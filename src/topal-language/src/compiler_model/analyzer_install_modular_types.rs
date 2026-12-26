@@ -53,12 +53,12 @@ impl Analyzer {
             self.modulars.insert(
                 name.clone(),
                 (
-                    CompilerModularType {
+                    std::sync::Arc::new(CompilerModularType {
                         name,
                         signed: declaration.signed,
                         lower,
                         upper,
-                    },
+                    }),
                     declaration.span,
                 ),
             );

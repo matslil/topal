@@ -14,7 +14,7 @@ from test_ext4_inode import GENERATION, inode
 from test_ext4_iteration import WALK, plan
 from test_ext4_link import link_inode
 from test_ext4_lookup import MEMBERS, ONE, LookupComparison, request
-from test_ext4_open import INSTALL, MOUNT, OPEN
+from test_ext4_open import EXCHANGE, INSTALL, MOUNT, OPEN
 from test_ext4_walk import OPEN as DESCEND
 from test_namespace import TREE
 from test_open_flags import FLAGS
@@ -201,7 +201,7 @@ class Ext4LinkedSlot(FollowComparison):
         super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *MODULES, TREE, FLAGS],
                              answer, check_file=check_file)
 
-    def test_open(self):
+    def linked(self, cases, extra=""):
         # The synthetic mount is /bin. No host paths or programs are read.
         item = inode(11, mode=0o100755, size=5, links=1, mapping=leaf((0, 1, 30)))
         source = self.link(b"busybox") + self.bind("destination", item)
@@ -215,6 +215,7 @@ class Ext4LinkedSlot(FollowComparison):
             ("backing repeated", "None"),
             ("number installed", "Some 0"),
             ("reference", "Some (1, 1)"),
+            *cases,
         ], source + """
 mount is bin
 word is 0
@@ -230,7 +231,122 @@ forwarded is next-request first-open
 repeated is select-member (member, (forwarded, permit))
 grant is Some ((7, Some name, 1, false, false, true, 0), {display(DESTINATION)})
 picked is select-member (member, (forwarded, grant))
-""" + INSTALL, data=NAMES, blocks=(30,))
+""" + INSTALL + extra, data=NAMES, blocks=(30,))
+
+    def test_open(self):
+        self.linked([])
+
+    def test_read(self):
+        # The file contains just five invented text bytes. Check that the
+        # redirect and the old link grant cannot supply the file's data.
+        payload = self.bind_block("payload", b"helloTAIL" + bytes(1015))
+        self.linked([
+            ("confirmed", "Some (1, 1)"),
+            ("window", display(Some((1, DESTINATION, 0, 5)))),
+            ("phase (load ((first-open, window), space))", "FileLoadUnavailable"),
+            ("phase (load ((repeated, window), space))", "FileLoadUnavailable"),
+            ("phase (load ((picked, window), (17, 23, 1024)))", "FileLoadUnavailable"),
+            ("phase (load ((picked, window), (20, 23, 1024)))", "FileLoadUnavailable"),
+            ("query requested", plan(21, 3)),
+            ("query allocated", plan(22, 30)),
+            ("piece received", display(Some((DESTINATION, 0, b"hello")))),
+            ("phase (after-collect stopped)", "FileLoadCancelled"),
+            ("file-reply stopped", "(None, None, None)"),
+            ("vfs immutable-file range-call-transfer declined", "None"),
+            ("file-reply accepted", display((Some((1, 0, 5)), Some((DESTINATION, 0, b"hello")), None))),
+            ("phase finished", "FileLoadComplete"),
+            ("vfs immutable-file range-call-transfer ready", display(Some(b"hello"))),
+            ("published first-result", "Some 5"),
+            ("slot-ref (both, 0)", "Some (1, 1)"),
+            ("alias", "Some (1, 2)"),
+            ("released closed", "Some false"),
+            ("slot-ref (kept, 0)", "None"),
+            ("slot-ref (kept, 1)", "Some (1, 2)"),
+            ("provider stale", "None"),
+            ("phase (next-load (accepted, provider stale))", "FileLoadUnavailable"),
+            ("provider from-alias", display(Some((1, DESTINATION, 1, 3)))),
+            ("query second-load", plan(23, 3)),
+            ("query alias-allocated", plan(24, 30)),
+            ("piece alias-data", display(Some((DESTINATION, 1, b"ell")))),
+            ("vfs immutable-file range-call-transfer alias-ready", display(Some(b"ell"))),
+            ("published alias-result", "Some 3"),
+            ("provider at-end", "None"),
+            ("end-report bytes", display(Some(b""))),
+            ("released last-close", "Some true"),
+            ("slot-ref (gone, 1)", "None"),
+            ("provider after-close", "None"),
+            ("phase (next-load (alias-step, provider after-close))", "FileLoadUnavailable"),
+        ], payload + self.bind("whole", b"hello") + self.bind("middle", b"ell") + EXCHANGE + """
+confirmed is vfs descriptors slots-open-reference (proposal, installed)
+owner is vfs immutable-file range-installed (opened, confirmed)
+request is (reference is reference, offset is absent, count is 8)
+planned is vfs immutable-file range-call (owner, (request, Some 5))
+window is vfs immutable-file range-provider-request planned
+load is filesystems ext4 open-file-load
+phase is filesystems ext4 file-load-phase
+query is filesystems ext4 file-load-request
+deliver is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+space is (21, 25, 1024)
+requested is load ((picked, window), space)
+allocation is transfer ((21, 30720, 0), (bitmap, payload))
+allocated is deliver (requested, (waiting is false, delivered is allocation))
+content is transfer ((21, 30720, 1), (bitmap, payload))
+received is deliver (allocated, (waiting is false, delivered is content))
+collection is propose-range (planned, piece received)
+feedback is range-feedback collection
+stopped is collect-file (filesystems ext4 cancel-file-load received, feedback)
+declined is advance-range (collection, file-reply stopped)
+accepted is collect-file (received, feedback)
+finished is after-collect accepted
+ready is advance-range (collection, file-reply accepted)
+
+# TK-DEC-550. Fixed target decisions let this VFS comparison use a
+# table with no inherited streams. The queue cases check the adapter.
+confirm is vfs immutable-file range-confirm
+publish is vfs immutable-file range-publish
+published is vfs immutable-file range-published-value
+held is vfs immutable-file range-published-state
+first-return is (reference is reference, offset is absent, count is 8, bytes is Some whole, invalid is false, refused is false, untouched is false, value is Some 5)
+first-result is publish (confirm (ready, Some whole), first-return)
+slot-ref is vfs descriptors slots-reference
+commit is vfs descriptors slots-finish
+slot-table is vfs descriptors slots-state
+file-state is vfs immutable-file range-state
+share is vfs descriptors slots-duplicate (committed, (0, 0, true))
+shared is vfs immutable-file range-copy-slot (held first-result, reference)
+share-report is vfs descriptors slots-report (acquired shared)
+both is slot-table (commit (committed, (share, share-report)))
+close-file is vfs immutable-file range-close-slot
+released is vfs immutable-file range-released
+closed is close-file (file-state shared, reference)
+no-ref : Optional (Int, Int) is None
+note is vfs descriptors slots-note (vfs descriptors slots-report no-ref, (0, reference, released closed))
+kept is slot-table (commit (both, (vfs descriptors slots-close (both, 0), note)))
+alias is slot-ref (kept, 1)
+invoke is vfs immutable-file range-call
+provider is vfs immutable-file range-provider-request
+positioned is (reference is alias, offset is Some 1, count is 3)
+stale is invoke (file-state closed, (positioned with (reference is reference), Some 3))
+from-alias is invoke (file-state closed, (positioned, Some 3))
+second-load is next-load (accepted, provider from-alias)
+alias-map is transfer ((23, 30720, 0), (bitmap, payload))
+alias-allocated is deliver (second-load, (waiting is false, delivered is alias-map))
+alias-block is transfer ((23, 30720, 1), (bitmap, payload))
+alias-data is deliver (alias-allocated, (waiting is false, delivered is alias-block))
+alias-offer is propose-range (from-alias, piece alias-data)
+alias-step is collect-file (alias-data, range-feedback alias-offer)
+alias-ready is advance-range (alias-offer, file-reply alias-step)
+alias-return is (reference is alias, offset is Some 1, count is 3, bytes is Some middle, invalid is false, refused is false, untouched is false, value is Some 3)
+alias-result is publish (confirm (alias-ready, Some middle), alias-return)
+at-end is invoke (held alias-result, (request with (reference is alias), Some 5))
+no-copy : Optional List Int is None
+end-report is vfs immutable-file range-outcome (confirm (at-end, no-copy))
+last-close is close-file (held alias-result, alias)
+last-note is vfs descriptors slots-note (vfs descriptors slots-report no-ref, (1, alias, released last-close))
+gone is slot-table (commit (kept, (vfs descriptors slots-close (kept, 1), last-note)))
+after-close is invoke (file-state last-close, (positioned, Some 3))
+""")
 
 
 if __name__ == "__main__":

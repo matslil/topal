@@ -474,11 +474,11 @@ pub gpt-partition is fn (
 # once. Only the active scan can offer a request from that interval.
 pub Discovery is Union
   RejectedDiscovery
-  Discovering : (Scan, Int, Int, Int)
+  Discovering : (Scan, Int, Int, Int, Int)
   ExhaustedDiscovery
   UndeliveredRead
   UnusableTable
-  FoundPartition : Scan
+  FoundPartition : (Scan, (Int, Int, Int, Int))
   CancelledDiscovery
 
 pub DiscoveryPhase is Enum (RefusedScan, ReadingTable, NoTickets, ReadFailure, InvalidTable, PartitionReady, ScanCancelled)
@@ -490,35 +490,56 @@ pub discovery-phase is fn (attempt : Discovery) -> DiscoveryPhase
     ExhaustedDiscovery then NoTickets
     UndeliveredRead then ReadFailure
     UnusableTable then InvalidTable
-    FoundPartition scan then PartitionReady
+    FoundPartition result then PartitionReady
     CancelledDiscovery then ScanCancelled
+
+# TK-DEC-754. Round up once, including a partial page.
+array-pages is fn ((count : Int, seen : Int), unit : Int) -> Optional Int
+  absent : Optional Int is None
+  unit = 0
+    true then absent
+    false then Some (1 + (quotient (((remaining-bytes (count, seen)) - 1) /% unit)))
+
+with-headers is fn (count : Optional Int) -> Optional Int
+  absent : Optional Int is None
+  count
+    None then absent
+    Some pages then Some (2 + pages)
+
+pub discovery-tickets is fn (unit : Int, limit : Int) -> Optional Int
+  absent : Optional Int is None
+  (logical-size? unit) and ((limit > 0) and (limit < 4294967296))
+    false then absent
+    true then with-headers (array-pages ((limit, 0), unit))
 
 # TK-DEC-535. A partial final page still needs its own ticket.
 array-fits? is fn (
   (layout : (Int, Int, Int, Int, Int), seen : Int, prior : Int, used : List (Int, List Int, Int, Int)),
-  capacity : Int
+  (left : Int, unit : Int)
 ) -> Boolean
-  within-capacity? (layout, (seen, capacity))
+  within-capacity? (layout, (seen, left, unit))
 
 within-capacity? is fn (
-  (base : Int, count : Int, first : Int, last : Int, expected : Int), (seen : Int, capacity : Int)
+  (base : Int, count : Int, first : Int, last : Int, expected : Int), (seen : Int, left : Int, unit : Int)
 ) -> Boolean
-  (remaining-bytes (count, seen)) <= capacity
+  array-pages ((count, seen), unit)
+    None then false
+    Some pages then pages <= left
 
 enough-reads? is fn (step : Step, (left : Int, unit : Int)) -> Boolean
   step
     Protective then left >= 3
     Primary then left >= 2
-    Entries fields then array-fits? (fields, left * unit)
+    Entries fields then array-fits? (fields, (left, unit))
 
 schedule is fn (
   (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
-  (ticket : Int, stop : Int, space : Int)
+  (first : Int, ticket : Int, stop : Int, space : Int)
 ) -> Discovery
   scan is Reading (region, slot, limit, tickets, step)
   enough-reads? (step, (stop - ticket, unit-size region))
     false then ExhaustedDiscovery
-    true then Discovering (scan, ticket, stop, space)
+    true then Discovering (scan, first, ticket, stop, space)
 
 schedule-start is fn (
   (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
@@ -526,7 +547,7 @@ schedule-start is fn (
 ) -> Discovery
   (first > 0) and ((stop > first) and (space >= (unit-size region)))
     false then RejectedDiscovery
-    true then schedule ((region, slot, limit, tickets, step), (first, stop, space))
+    true then schedule ((region, slot, limit, tickets, step), (first, first, stop, space))
 
 pub discover is fn (
   disk : Optional (Int, Int, Int, Int, Int, Int),
@@ -536,8 +557,22 @@ pub discover is fn (
     Reading fields then schedule-start (fields, (first, stop, space))
     otherwise RejectedDiscovery
 
+# TK-DEC-723. The board keeps ownership of the assignment. Only
+# the table reader knows how many logical reads the array needs.
+begin-selected is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, first : Int, stop : Int, space : Int), limit : Int
+) -> Discovery
+  discover (Some region, (slot, limit, first, stop, space))
+
+pub selected-discovery is fn (
+  selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), limit : Int
+) -> Discovery
+  selection
+    None then RejectedDiscovery
+    Some fields then begin-selected (fields, limit)
+
 scheduled-read is fn (
-  (scan : Scan, ticket : Int, stop : Int, space : Int)
+  (scan : Scan, first : Int, ticket : Int, stop : Int, space : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   gpt-read (scan, (ticket, space))
 
@@ -549,33 +584,69 @@ pub discovery-request is fn (
     Discovering data then scheduled-read data
     otherwise absent
 
-after-read is fn (scan : Scan, grant : (Int, Int, Int)) -> Discovery
+# TK-DEC-761. A current selection must still describe the entire
+# original grant. Only the discovery state supplies the next ticket.
+assigned-page is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
+  (selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), slots : Int, first : Int, ticket : Int, stop : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  (limit = slots) and (selected = (region, slot, first, stop, space))
+    false then absent
+    true then plan ((region, slot, limit, tickets, step), (ticket, space))
+
+assigned-read is fn (
+  (scan : Scan, first : Int, ticket : Int, stop : Int, space : Int),
+  (selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), slots : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  scan
+    Reading fields then assigned-page (fields, (selected, slots, first, ticket, stop, space))
+    otherwise absent
+
+current-read is fn (
+  attempt : Discovery, selection : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  attempt
+    Discovering data then assigned-read (data, selection)
+    otherwise absent
+
+pub selected-discovery-request is fn (
+  attempt : Discovery, (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), limit : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  selection
+    None then absent
+    Some fields then current-read (attempt, (fields, limit))
+
+after-read is fn (scan : Scan, grant : (Int, Int, Int, Int)) -> Discovery
   scan
     Unavailable then UnusableTable
-    Selected fields then FoundPartition scan
+    Selected fields then FoundPartition (scan, grant)
     Reading fields then schedule (fields, grant)
 
 accept-report is fn (
-  (scan : Scan, ticket : Int, stop : Int, space : Int),
+  (scan : Scan, first : Int, ticket : Int, stop : Int, space : Int),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> Discovery
-  data is (scan, ticket, stop, space)
+  data is (scan, first, ticket, stop, space)
   report delivered
     None then pending-report (data, report waiting)
     Some fields then final-report (data, report)
 
-pending-report is fn ((scan : Scan, ticket : Int, stop : Int, space : Int), waiting : Boolean) -> Discovery
+pending-report is fn ((scan : Scan, first : Int, ticket : Int, stop : Int, space : Int), waiting : Boolean) -> Discovery
   waiting
-    true then Discovering (scan, ticket, stop, space)
+    true then Discovering (scan, first, ticket, stop, space)
     false then UndeliveredRead
 
 final-report is fn (
-  (scan : Scan, ticket : Int, stop : Int, space : Int),
+  (scan : Scan, first : Int, ticket : Int, stop : Int, space : Int),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> Discovery
   report waiting
     true then UndeliveredRead
-    false then after-read (gpt-return ((scan, ticket, space), report delivered), (ticket + 1, stop, space))
+    false then after-read (gpt-return ((scan, ticket, space), report delivered), (first, ticket + 1, stop, space))
 
 pub discovery-return is fn (
   attempt : Discovery,
@@ -590,10 +661,31 @@ pub cancel-discovery is fn (attempt : Discovery) -> Discovery
     Discovering data then CancelledDiscovery
     otherwise attempt
 
+checked-result is fn (
+  (scan : Scan, grant : (Int, Int, Int, Int)), selection : (Optional (Int, Int, Int, Int, Int, Int), Int)
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int)) is None
+  gpt-partition (scan, selection)
+    None then absent
+    Some partition then Some (partition, grant)
+
+pub discovery-handoff is fn (
+  attempt : Discovery, selection : (Optional (Int, Int, Int, Int, Int, Int), Int)
+) -> Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int)) is None
+  attempt
+    FoundPartition result then checked-result (result, selection)
+    otherwise absent
+
+result-partition is fn (
+  (partition : ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), grant : (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int))
+  Some partition
+
 pub discovery-partition is fn (
   attempt : Discovery, selection : (Optional (Int, Int, Int, Int, Int, Int), Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None
-  attempt
-    FoundPartition scan then gpt-partition (scan, selection)
-    otherwise absent
+  discovery-handoff (attempt, selection)
+    None then absent
+    Some result then result-partition result

@@ -376,7 +376,7 @@ impl Generator<'_> {
                 );
                 LlValue::Rational(value)
             }
-            CompilerBinary::Modulo => {
+            CompilerBinary::Modulo | CompilerBinary::QuotientModulo => {
                 // Kernel components retain their certified runtime and allocation bound.
                 let runtime = if self.kernel_library_mode {
                     "runtime"
@@ -384,20 +384,20 @@ impl Generator<'_> {
                     self.needs_hosted_modulo = true;
                     "hosted"
                 };
-                LlValue::Int(body.instruction(
-                    &format!(
-                        "call ptr @topal.{runtime}.int.modulo(ptr {}, ptr {})",
-                        left.integer(),
-                        right.integer()
-                    ),
-                    span,
-                    &mut self.debug,
-                ))
-            }
-            CompilerBinary::QuotientModulo => {
+                if operation == CompilerBinary::Modulo {
+                    return LlValue::Int(body.instruction(
+                        &format!(
+                            "call ptr @topal.{runtime}.int.modulo(ptr {}, ptr {})",
+                            left.integer(),
+                            right.integer()
+                        ),
+                        span,
+                        &mut self.debug,
+                    ));
+                }
                 let pair = body.instruction(
                     &format!(
-                        "call ptr @topal.runtime.int.quotient.modulo(ptr {}, ptr {})",
+                        "call ptr @topal.{runtime}.int.quotient.modulo(ptr {}, ptr {})",
                         left.integer(),
                         right.integer()
                     ),
@@ -665,11 +665,13 @@ impl Generator<'_> {
                     tag: left_tag,
                     payloads: left_payloads,
                     sum,
+                    ..
                 },
                 LlValue::Sum {
                     tag: right_tag,
                     payloads: right_payloads,
                     sum: right_sum,
+                    ..
                 },
             ) => {
                 debug_assert_eq!(sum, right_sum);
@@ -1189,13 +1191,13 @@ impl Generator<'_> {
         );
 
         body.start_block(&true_label);
-        let true_value = self.emit_expression(when_true, body, environment);
+        let true_value = self.emit_decision_action(when_true, body, environment);
         let true_predecessor = body.current_block.clone();
         let true_location = self.debug.location(when_true.span, body.subprogram);
         body.terminator(&format!("br label %{merge_label}"), true_location);
 
         body.start_block(&false_label);
-        let false_value = self.emit_expression(when_false, body, environment);
+        let false_value = self.emit_decision_action(when_false, body, environment);
         let false_predecessor = body.current_block.clone();
         let false_location = self.debug.location(when_false.span, body.subprogram);
         body.terminator(&format!("br label %{merge_label}"), false_location);
@@ -1256,13 +1258,13 @@ impl Generator<'_> {
                 location,
             );
             body.start_block(&action_label);
-            let action = self.emit_expression(&rule.action, body, environment);
+            let action = self.emit_decision_action(&rule.action, body, environment);
             let predecessor = body.current_block.clone();
             body.terminator(&format!("br label %{merge}"), location);
             branches.push((action, predecessor));
             body.start_block(&next_label);
         }
-        let fallback = self.emit_expression(otherwise, body, environment);
+        let fallback = self.emit_decision_action(otherwise, body, environment);
         let fallback_predecessor = body.current_block.clone();
         let fallback_location = self.debug.location(otherwise.span, body.subprogram);
         body.terminator(&format!("br label %{merge}"), fallback_location);
@@ -1304,7 +1306,7 @@ impl Generator<'_> {
             (&greater, when_greater),
         ] {
             body.start_block(label);
-            let value = self.emit_expression(action, body, environment);
+            let value = self.emit_decision_action(action, body, environment);
             let predecessor = body.current_block.clone();
             let action_location = self.debug.location(action.span, body.subprogram);
             body.terminator(&format!("br label %{merge}"), action_location);
@@ -1347,7 +1349,7 @@ impl Generator<'_> {
         let mut branches = Vec::with_capacity(rules.len() + usize::from(otherwise.is_some()));
         for (rule, label) in rules.iter().zip(labels) {
             body.start_block(&label);
-            let value = self.emit_expression(&rule.action, body, environment);
+            let value = self.emit_decision_action(&rule.action, body, environment);
             let predecessor = body.current_block.clone();
             let action_location = self.debug.location(rule.action.span, body.subprogram);
             body.terminator(&format!("br label %{merge}"), action_location);
@@ -1355,7 +1357,7 @@ impl Generator<'_> {
         }
         body.start_block(&default);
         if let Some(otherwise) = otherwise {
-            let value = self.emit_expression(otherwise, body, environment);
+            let value = self.emit_decision_action(otherwise, body, environment);
             let predecessor = body.current_block.clone();
             let action_location = self.debug.location(otherwise.span, body.subprogram);
             body.terminator(&format!("br label %{merge}"), action_location);
@@ -1382,7 +1384,10 @@ impl Generator<'_> {
         span: Span,
     ) -> LlValue {
         let emitted_subject = self.emit_expression(subject, body, environment);
-        let LlValue::Sum { tag, payloads, sum } = emitted_subject else {
+        let LlValue::Sum {
+            tag, payloads, sum, ..
+        } = emitted_subject
+        else {
             unreachable!("checked decision subject is a nominal sum")
         };
         let labels = rules
@@ -1452,7 +1457,7 @@ impl Generator<'_> {
                 }
                 branch_environment.insert(name.clone(), payload);
             }
-            let value = self.emit_expression(&rule.action, body, &branch_environment);
+            let value = self.emit_decision_action(&rule.action, body, &branch_environment);
             let predecessor = body.current_block.clone();
             let action_location = self.debug.location(rule.action.span, body.subprogram);
             body.terminator(&format!("br label %{merge}"), action_location);
@@ -1460,7 +1465,7 @@ impl Generator<'_> {
         }
         body.start_block(&default);
         if let Some(otherwise) = otherwise {
-            let value = self.emit_expression(otherwise, body, environment);
+            let value = self.emit_decision_action(otherwise, body, environment);
             let predecessor = body.current_block.clone();
             let action_location = self.debug.location(otherwise.span, body.subprogram);
             body.terminator(&format!("br label %{merge}"), action_location);

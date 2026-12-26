@@ -566,8 +566,8 @@ impl Analyzer {
                 ));
             }
             if !discarded {
-                environment = decision_binding_environment(
-                    &environment,
+                insert_runtime_binding(
+                    &mut environment,
                     &name,
                     value_type.clone(),
                     name_span.start,
@@ -1495,7 +1495,7 @@ impl Analyzer {
         else {
             return Ok(());
         };
-        let mut capture_environment = environment.clone();
+        let mut capture_environment = Cow::Borrowed(environment);
         for capture in captures.iter().filter(|capture| {
             capture.parameter_name.starts_with("@ ") || capture.parameter_name.starts_with("root ")
         }) {
@@ -1508,7 +1508,9 @@ impl Analyzer {
                 .cloned()
                 .or_else(|| named_callable_capture_binding(capture))
             {
-                capture_environment.insert(capture.parameter_name.clone(), facts);
+                capture_environment
+                    .to_mut()
+                    .insert(capture.parameter_name.clone(), facts);
             }
         }
         let retained_names = captures

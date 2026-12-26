@@ -165,6 +165,56 @@ If only O2 differs, inspect the optimization plan with
 If both differ, check shared lowering, runtime and target assumptions first.
 Agreement still needs a rule-derived expectation.
 
+### Measure hosted LLVM text without running an application
+
+For a question about compiler output size, start with the
+[recorded counts](../../../../linux-kernel/step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses).
+The same fixed input and two compiler revisions can show how many bytes
+one lowering change saves. A different input needs a new baseline.
+
+If the question is whether a fixture change preserved the two measured
+inputs, use the [source comparison](../../../../linux-kernel/tools/device-tree/README.md#compare-the-child-read-inputs).
+Check its imports, fixed module paths and both caller builders through
+the overridden `compare_text`. They must still use only invented data
+and arithmetic. The source comparison reads the modules and prints the
+two digests without staging files or starting a Topal tool. Compare each
+digest to its own record and stop there. A match says nothing about
+expected answers, compiler output or a missing execution result.
+
+For the [seven-window ext4 comparison](../../../../linux-kernel/tools/device-tree/README.md#compare-the-seven-window-inputs-and-expected-answer),
+check the two digests separately. One covers the caller and ten modules.
+The other covers the expected bytes including the final newline.
+Use the source comparison for this question. The similarly named LLVM
+measurement builds the caller. A changed input can still ask for the
+same answer, and a matching expectation leaves execution unverified.
+
+If a fresh comparison is necessary, review the [child read fixture](../../../../linux-kernel/tools/device-tree/test_ext4_queue_file.py),
+[selected modules](#review-the-selected-source-files) and
+[measurement path](../../../../linux-kernel/tools/device-tree/README.md#measure-the-child-read-llvm-text).
+Check that the helper still intercepts the comparison before either
+interpreter and requests only hosted LLVM text. Review the
+[compiler path](../../../../src/topal-compiler/src/toolchain.rs) too.
+Even at `-O0`, `--emit llvm-ir` runs `llvm-as` and `opt` before
+publishing text. Check that the selected path stops before object
+generation and linking. Running the test by its name would build and
+run applications. Stop at the verified counts. A missing compiler,
+failed build or digest mismatch leaves the measurement open.
+Use the Linux child RSS line only for the completed text build.
+If the line is absent, leave the memory observation open. That counter
+cannot identify a compiler phase, total simultaneous memory use or
+why a different command ended. Neither the counts nor the counter
+establish application behavior or a guest boot.
+
+For an [optimized text question](../../../../linux-kernel/tools/device-tree/README.md#check-optimized-text-for-the-seven-reads),
+check the input digest and the recorded profile first. A compiler
+can select different passes at the same profile through explicit
+controls. Check the [manifest provenance](../../../../src/topal-compiler/src/artifact.rs)
+against the [selected pipeline](../../../../src/topal-compiler/src/optimization.rs).
+Use the [mock checks](../../../../linux-kernel/tools/device-tree/test_ext4_measurement.py)
+for a missing pipeline. A separate verified text result leaves
+object generation, linking and execution unverified. It cannot
+locate a failure in a different invocation.
+
 ### Check compiler options without running a workload
 
 To check which profiles `topalc test` accepts, first read `Arguments::parse`
@@ -494,21 +544,25 @@ To check whether a low memory budget stops validation, inspect the
 In `main`, budget calculation precedes the scope message and the only
 launch through `subprocess.run`. The tests replace that call and the
 memory reading before entering `main`. Only a temporary lock file is
-needed. Check that this is still true before selecting the three methods.
+needed. Check that this is still true before selecting the four methods.
 
 ```sh
 rtk proxy python3 -B scripts/run_bounded_test.py -f -v \
   MemoryBudgetTests.test_refused_budget_stops_before_launch \
   MemoryBudgetTests.test_budget_message_can_precede_a_failed_launch \
-  MemoryBudgetTests.test_budget_message_identifies_only_the_selected_scope
+  MemoryBudgetTests.test_budget_message_identifies_only_the_selected_scope \
+  MemoryBudgetTests.test_child_result_survives_exit_status_conversion
 ```
 
 With 8 GiB total and 1 GiB available, expect a refusal, no scope
 identifier and zero mock calls. With 4 GiB available, the mock raises
 `FileNotFoundError` in the second test. In the third, `main` returns
 the simulated exit code 17. Both capture a scope and call the mock
-once. Neither starts a process.
-Stop here. These tests cannot explain a prior interruption.
+once. Neither starts a process. The fourth test supplies signed child
+results through the mock. A simulated `-15` and an exit status of
+`241` must produce distinct reports. Success adds no result line.
+No signal is sent. Stop here. These tests cannot explain a prior
+interruption.
 
 ## Check one validation scope
 
@@ -521,8 +575,15 @@ original workload alone.
 | --- | --- |
 | The runner refused the budget with `insufficient available memory`. | The workload never started. |
 | Only the budget and `scope=` line is available. | The runner chose a budget. It prints this line before the launch attempt. Startup is unknown. |
+| The runner reported `direct child exited with status N`. | Its direct child exited with that status. The report alone does not establish that the workload started. |
+| The runner reported `direct child terminated by signal N`. | Its direct child ended on that signal. The sender, cause, and state of any other process are unknown. |
 | An interpreter comparison failed before compilation. | That comparison ran. Neither compiler profile is verified by it. |
 | A saved resource report records `oom-kill` for this exact scope. | Validation failed in that scope. A peak, a return code alone or another scope cannot establish this. |
+
+Read these messages only from the runner's own report. The outer
+status alone can represent more than one child result. Never infer a
+signal from a number in an older report. Keep a completed stage in
+the workload's report separate from the direct child's result.
 
 If evidence is missing, report the gap and stop. For a question about
 the runner itself, use the [mocked comparison](#check-a-refusal-without-starting-a-command).

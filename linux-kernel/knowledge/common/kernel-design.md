@@ -246,6 +246,19 @@ for zero length, wraparound, order, overlap and physical bounds.
 root from separately checksummed nodes. A hole and an unwritten extent
 supply no initialized storage for a directory read.
 
+For an [index entry](https://docs.kernel.org/filesystems/ext4/ifork.html#extent-tree),
+read the first logical block at byte 0 and the child block's low
+32 bits at byte 4 and high 16 bits at byte 8. The last two bytes
+are unused. Child keys increase strictly. In a nonempty external
+node the [first key](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/extents.c#L388-L453)
+agrees with its parent. A positive-depth node must have children.
+For filesystems using metadata checksums the [four-byte tail](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4_extents.h#L81-L97)
+starts immediately after the declared capacity of the node, including
+unused entry slots. [Extend the inode checksum seed](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/extents.c#L48-L71)
+with that prefix. Recheck the offsets, checksum features and parent
+key constraints on a baseline change. Topal's [external reader](../../design/root-block.md#tk-ext4-external-tree-001)
+additionally tracks physical exclusions across sibling subtrees.
+
 Without bigalloc each [block bitmap bit](https://docs.kernel.org/filesystems/ext4/bitmaps.html)
 represents one filesystem block relative to the group start. The
 [descriptor](https://docs.kernel.org/filesystems/ext4/group_descr.html)
@@ -258,6 +271,23 @@ including in the final group. [Bitmap and table checks](https://github.com/gregk
 depend on flexible group placement. Recheck all units, flags, checksum
 coverage and the [mapping decision](../../design/root-block.md#tk-ext4-block-001)
 when changing the baseline.
+
+## LK-CORE-EXT4-018 — Group metadata placement
+
+For the ordinary table format of the Linux 7.2.9 baseline, use the
+[superblock feature words](https://docs.kernel.org/filesystems/ext4/super.html)
+and the [group layout](https://docs.kernel.org/filesystems/ext4/blockgroup.html)
+together. With read-only compatible bit 0 clear, each group starts
+with a superblock and descriptors. With that bit set, use group zero,
+group one and positive powers of 3, 5 or 7. Compatible bit 0x200
+selects a different rule using explicit backup numbers.
+
+Account for the [growth reservation](#lk-core-ext4-004--inode-tables-and-root-selection)
+after the rounded descriptor table. With **incompatible** bit 0x200
+the bitmaps or table of another group can occupy space here. A
+descriptor still describes the allocation bitmap for its own group.
+Recheck the three feature words, backup placement and group-relative
+bit numbering when revisiting [Topal group coverage](../../design/root-block.md#tk-ext4-groups-001).
 
 ## LK-CORE-EXT4-007 — Linear directory blocks
 
@@ -430,6 +460,80 @@ the requested entry. Linux can return a hit earlier. Keep this
 difference explicit. Recheck both predicates and the checksum and
 fallback paths when updating the baseline.
 
+## LK-CORE-EXT4-019 — Indexed directory search
+
+Reviewed for Linux 7.2.9 on ext4 with file types, directory
+indexing, metadata checksums and ordinary byte names. The
+[index flag](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L493-L498)
+and the [feature](#lk-core-ext4-012--lookup-and-iteration)
+distinguish an indexed inode from a plain one. The
+[on-disk layout](https://docs.kernel.org/filesystems/ext4/directory.html)
+puts both dot entries at the start of logical block zero.
+The parent record extends to the end of the block. The index
+information starts at byte 24 inside that space.
+
+The [root shape and checksum](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L414-L486)
+are distinct from a [leaf](#lk-core-ext4-007--linear-directory-blocks).
+With eight bytes of root information, the table starts at
+byte 32. The first eight-byte slot holds capacity, count and
+the first child. Both numbers include that slot. For a block
+of size B, [capacity](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L577-L586)
+is (B − 40) / 8. Start CRC-32C with the directory inode seed.
+Cover the prefix ending just past the used slots, then the
+last eight bytes with only the checksum word zeroed. Omit
+unused slots. The child numbers are [logical blocks](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L537-L545)
+in this directory. Depth zero points directly to leaves.
+
+Linux [uses a name hash](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L795-L904)
+to choose a range. Later slots give lower bounds. The low bit
+permits [continuation across leaves](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L975-L1017)
+when names share a hash. This internal routing does not supply
+a Linux directory cookie. The [Topal index check](../../design/root-block.md#tk-ext4-directory-index-001)
+requires complete coverage before walking leaves for one name.
+Recheck flags, depth, range selection, continuation and checksum
+coverage on a baseline change.
+
+## LK-CORE-EXT4-020 — One interior directory level
+
+Reviewed for Linux 7.2.9 with the same features as
+[direct search](#lk-core-ext4-019--indexed-directory-search).
+At depth one each root slot names an interior block. Its first
+eight bytes mimic an empty entry covering the entire block.
+The [layout guide](https://docs.kernel.org/filesystems/ext4/directory.html)
+lists the first child at 0x0E. The pinned [node and slot layout](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L232-L269)
+and [count offset](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L414-L452)
+place it at 0x0C, after two 16-bit fields at offset eight.
+The next boundary starts at 0x10. The full-block record uses
+[65535 for 64 KiB](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2588-L2607)
+when written. Topal requires this canonical encoding.
+
+The [interior capacity](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L588-L596)
+is (B − 16) / 8 with metadata checksums. The checksum uses
+the same seed and tail as the root, with the shorter header.
+The first child inherits its parent's lower bound. Review the
+header, pointer offsets, continuation boundaries and checksum
+span together on a baseline change. Topal checks complete
+coverage independently of Linux's choice of a candidate leaf.
+
+## LK-CORE-EXT4-021 — Recovery indicators at root selection
+
+Reviewed for Linux 7.2.9. The [superblock](https://docs.kernel.org/filesystems/ext4/super.html)
+stores the filesystem state at byte 58, independently of the three
+feature words at 92, 96 and 100. The [state bits](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1235-L1238)
+include clean unmount, detected errors and orphan recovery. The
+[mount path](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5496-L5519)
+checks for a nonzero orphan list head at 232, the orphan-present
+flag and the journal recovery flag. The [feature definitions](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2156-L2211)
+distinguish an orphan file (compatible 0x1000) from possible work
+in that file (read-only compatible 0x10000). A filesystem with a
+journal can likewise have its recovery bit clear.
+
+Even a [read-only Linux mount](https://docs.kernel.org/admin-guide/ext4.html)
+can replay a journal and write to storage. The [Topal reader](../../design/root-block.md#tk-ext4-root-prepare-001)
+has no replay or repair path. Recheck these indicators, the
+[journal identity fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1422-L1425)
+and the supported feature set together on each baseline change.
+
 ## LK-CORE-EXT4-013 — Short symbolic links
 
 Reviewed for Linux 7.2.9. The mode identifies a symbolic link. Its
@@ -454,6 +558,104 @@ For [readlink](../x86_64/abi-and-entry.md#lk-x64-readlink-001--link-read-argumen
 observe the final link itself. Keep relative names, slashes and arbitrary
 nonzero bytes. Return at most the requested prefix without a terminator.
 Following the text for another operation requires a separate path walk.
+
+## LK-CORE-EXT4-014 — Sparse file positions
+
+Reviewed for [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release)
+on extent-mapped regular files. After [descriptor and selector
+admission](../x86_64/abi-and-entry.md#lk-x64-lseek-001--dense-file-positions),
+[ext4](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/file.c#L953-L979)
+uses an absolute signed start for [both searches](https://man7.org/linux/man-pages/man2/lseek.2.html).
+On success the file description retains the returned position. A
+failure preserves the old position.
+
+| Start | [Data](https://github.com/gregkh/linux/blob/v7.2.9/fs/iomap/seek.c#L55-L100) | [Hole](https://github.com/gregkh/linux/blob/v7.2.9/fs/iomap/seek.c#L9-L53) |
+| --- | --- | --- |
+| Negative, at EOF or beyond | `ENXIO` | `ENXIO` |
+| In data | Start itself | First following hole, or EOF |
+| In a hole | First following data, or `ENXIO` | Start itself |
+
+Use the [mapping class](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L3529-L3545).
+Stored zeros can be data. Physical discontinuity between logically
+adjacent data runs creates no hole. For an unwritten mapping the
+[iomap rules](https://docs.kernel.org/filesystems/iomap/operations.html#seek-data)
+also consult cached file blocks. An up-to-date cached block can
+count as data there. A read-only descriptor alone cannot settle this.
+
+The [Topal provider](../../design/root-block.md#tk-ext4-data-ranges-001)
+requires stable metadata and confirmation that no cached data needs
+to augment the initialized runs. Recheck cache classification, EOF
+and error behavior on a baseline update. This is separate from the
+[byte values returned by a read](#lk-core-ext4-010--regular-file-contents).
+
+## LK-CORE-EXT4-015 — Regular file attributes
+
+Reviewed against [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release).
+For a regular file, [generic attributes](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L83-L108)
+keep three independent quantities. The byte size can include holes,
+the preferred I/O size follows the inode block size, and the allocated
+count uses 512-byte units. An unwritten extent can contribute allocated
+space even when a [data search](#lk-core-ext4-014--sparse-file-positions)
+skips it.
+
+* [Allocation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5169-L5188)
+  uses the low count alone unless the filesystem enables huge files.
+  Then combine the high 16 bits with the low 32. Only a huge-file
+  inode on that filesystem needs conversion from filesystem blocks.
+  [Inline data and delayed allocation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L6319-L6351)
+  can add to this count at observation time.
+* The usual [Linux ownership fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5410-L5433)
+  combine two halves each. Check the mount's UID handling, identity
+  mappings and the caller's namespace before presenting these IDs.
+* In the [inode layout](https://docs.kernel.org/filesystems/ext4/inodes.html)
+  the order of the three base times differs from that of their extensions.
+  [Decode](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L902-L912)
+  signed low seconds before adding the two epoch bits. Each fitting
+  extension supplies its own nanoseconds. For a larger inode with zero
+  extra size, [Linux expands the effective size before decoding](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5539-L5555).
+
+On a baseline refresh, recheck those additions, the timestamp fit
+rules and the [native conversion](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L472-L502)
+before updating the [immutable owner](../../design/root-block.md#tk-ext4-file-stat-001).
+
+## LK-CORE-EXT4-016 — Directory attributes
+
+For [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release),
+the [directory operations](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L4224-L4239)
+select [ext4_getattr](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L6246-L6317).
+For an ordinary directory use the [inode attributes](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L83-L108)
+including byte size, link count and allocated sectors. Counting names
+in a directory listing would not supply these values. Keep the
+[directory type bits](https://docs.kernel.org/filesystems/ext4/inodes.html)
+separate from permissions. The [regular file adjustments](#lk-core-ext4-015--regular-file-attributes)
+for pending allocation are specific to the file operation.
+
+After [trailing slashes](https://man7.org/linux/man-pages/man7/path_resolution.7.html)
+the [last component](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2779-L2789)
+requires [directory resolution](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2819-L2826).
+Recheck those rules and the selected inode operation on a baseline
+refresh. A remaining component, even a dot, requires further resolution.
+
+## LK-CORE-EXT4-017 — Metadata of a short symbolic link
+
+Reviewed for [Linux 7.2.9](../../baseline.md#lk-baseline-001--pinned-upstream-release).
+For an ordinary unencrypted [short link](#lk-core-ext4-013--short-symbolic-links)
+[inode loading](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L5597-L5621)
+selects the [fast symlink operations](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/symlink.c#L131-L136).
+Their [attribute operation](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/inode.c#L6246-L6317)
+uses the [inode fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L83-L108).
+The size counts the target bytes without the terminator. In the
+supported form with no external attributes the allocation is zero.
+Keep the inode's own type, mode, link count, ownership, block size
+and timestamps even if the target is missing.
+
+The [choice of final object](../x86_64/abi-and-entry.md#lk-x64-stat-link-001--link-and-target-observations)
+distinguishes [`lstat` and `AT_SYMLINK_NOFOLLOW`](https://man7.org/linux/man-pages/man2/stat.2.html)
+from following the target. An intermediate link or a [trailing
+slash](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2779-L2789)
+still requires traversal. Recheck the operation and allocation rules
+before widening the [Topal observation](../../design/root-block.md#tk-ext4-stat-link-001)
+to encrypted, block-backed or external-attribute cases.
 
 ## LK-CORE-VFS-002 — A relative link at open
 
@@ -512,4 +714,18 @@ resumes at `/usr/bin/sh`. The final follow choice applies to `sh`.
 On refresh recheck root selection, [final flags](../x86_64/abi-and-entry.md#lk-x64-open-link-001--opening-a-directory-link)
 and mount restrictions before widening the [Topal continuation](../../design/source-boot-open.md#tk-vfs-open-restart-001)
 to scoped or restricted lookups.
+
+## LK-CORE-VFS-005 — An absolute target during stat
+
+Linux 7.2.9 uses the [lookup flags](https://github.com/gregkh/linux/blob/v7.2.9/fs/stat.c#L284-L294)
+for [pathname metadata](https://man7.org/linux/man-pages/man2/stat.2.html).
+When a traversed link starts with a slash, the [name walk](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L2074-L2086)
+returns to the [process root](https://man7.org/linux/man-pages/man7/path_resolution.7.html).
+The [expansion count](https://github.com/gregkh/linux/blob/v7.2.9/fs/namei.c#L1979-L1985)
+applies across that transition. For example, with `a` pointing to
+`/usr/bin`, `lstat("/disk/a/sh")` must resolve `a` and preserve the
+no-follow choice for `sh`. No open file description is needed.
+
+On refresh, check final component flags, root selection, traversal
+limits and trailing separators against the [Topal metadata walk](../../design/boot-stat.md#tk-vfs-stat-restart-001).
 

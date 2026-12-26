@@ -742,6 +742,9 @@ pub program-name-records is fn (
 captured-step is fn ((step : ProgramStep, block : (Int, List Int))) -> ProgramStep
   step
 
+captured-block is fn ((step : ProgramStep, block : (Int, List Int))) -> (Int, List Int)
+  block
+
 pub program-progress is fn (main : MainProgram) -> ProgramStep
   main
     NoMainRecords step then step
@@ -1193,6 +1196,361 @@ pub program-files is fn (
     MainTablePlan plan then file-tables (plan, (tables, hooks))
     otherwise UnknownFiles
 
+# TK-DEC-599. Retain the checked prefix until the program records
+# are complete. Only the current state can select the next window.
+pub MainInspection is Union
+  NoInspection
+  InspectPrefix : (Int, Int)
+  CheckInspection : ProgramPrefix
+  InspectTable : MainFormat
+  InspectName : (MainFormat, MainProgram)
+  InspectedMain : (MainFormat, MainProgram)
+  InspectedName : (MainFormat, MainProgram, (Int, List Int))
+  InspectionDeclined
+  InspectionFailure : Int
+
+pub inspection-begin is fn (approved : Optional (Int, Int)) -> MainInspection
+  approved
+    None then NoInspection
+    Some image then inspection-open image
+
+inspection-open is fn (image : (Int, Int)) -> MainInspection
+  program-prefix-request image
+    None then NoInspection
+    Some issued then InspectPrefix image
+
+inspection-step is fn ((format : MainFormat, records : MainProgram)) -> ProgramStep
+  program-progress records
+
+pub inspection-request is fn (state : MainInspection) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  state
+    InspectPrefix image then program-prefix-request image
+    InspectTable format then program-request (program-format-step format)
+    InspectName fields then program-request (inspection-step fields)
+    otherwise absent
+
+pub inspection-policy is fn (state : MainInspection) -> Optional (Int, Int, List Int)
+  absent : Optional (Int, Int, List Int) is None
+  state
+    CheckInspection prefix then program-prefix-check prefix
+    otherwise absent
+
+inspection-format is fn (format : MainFormat) -> MainInspection
+  format
+    MainTablePlan plan then InspectTable format
+    DeclinedMainFormat then InspectionDeclined
+    MainFormatFailure code then InspectionFailure code
+    UnknownMainFormat then NoInspection
+
+pub inspection-decide is fn (
+  state : MainInspection, decision : (Optional (Int, Int, List Int), Optional Int, Optional (Int, Int, Int))
+) -> MainInspection
+  state
+    CheckInspection prefix then inspection-format (program-format (prefix, decision))
+    otherwise NoInspection
+
+inspection-prefix is fn (prefix : ProgramPrefix) -> MainInspection
+  prefix
+    UnknownPrefix then NoInspection
+    PrefixReadFailure code then InspectionFailure code
+    ObservedPrefix data then CheckInspection prefix
+
+inspection-records is fn (format : MainFormat, records : MainProgram) -> MainInspection
+  records
+    NoMainRecords step then inspection-error step
+    MainNeedsName fields then InspectName (format, records)
+    MainReady fields then InspectedMain (format, records)
+
+inspection-error is fn (step : ProgramStep) -> MainInspection
+  step
+    ProgramError code then InspectionFailure code
+    otherwise NoInspection
+
+inspection-bytes is fn (
+  (state : MainInspection, block : (Int, List Int)),
+  report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> MainInspection
+  state
+    InspectTable format then inspection-records (format, program-table-records (program-format-step format, report))
+    InspectName fields then inspection-name (fields, (block, report))
+    otherwise NoInspection
+
+inspection-name is fn (
+  (format : MainFormat, records : MainProgram),
+  (block : (Int, List Int), report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int))
+) -> MainInspection
+  completed is program-name-records (records, report)
+  completed
+    MainReady fields then InspectedName (format, completed, block)
+    otherwise inspection-records (format, completed)
+
+# Compare the raw intervals before parsing. A name may even overlap
+# a row that follows its own declaration in the table.
+shared-bytes? is fn ((start : Int, prior : List Int), (offset : Int, data : List Int)) -> Boolean
+  start <= offset
+    true then same-overlap? (prior, (offset - start, data))
+    false then same-overlap? (data, (start - offset, prior))
+
+prefix-agrees? is fn (format : MainFormat, block : (Int, List Int)) -> Boolean
+  format
+    MainTablePlan plan then same-overlap? (planned-prefix plan, block)
+    otherwise false
+
+table-agrees? is fn ((step : ProgramStep, table : (Int, List Int)), block : (Int, List Int)) -> Boolean
+  shared-bytes? (table, block)
+
+name-agrees? is fn ((format : MainFormat, records : MainProgram), block : (Int, List Int)) -> Boolean
+  records
+    MainNeedsName fields then (prefix-agrees? (format, block)) and (table-agrees? (fields, block))
+    otherwise false
+
+inspection-agrees? is fn (state : MainInspection, block : (Int, List Int)) -> Boolean
+  state
+    InspectTable format then prefix-agrees? (format, block)
+    InspectName fields then name-agrees? (fields, block)
+    otherwise false
+
+inspection-data is fn (
+  (state : MainInspection, data : List Int),
+  (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> MainInspection
+  (entry-count data) <= count
+    false then NoInspection
+    true then consistent-inspection ((state, data, inspection-agrees? (state, (offset, data))), (tag, object, id, offset, count))
+
+consistent-inspection is fn (
+  (state : MainInspection, data : List Int, same : Boolean), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> MainInspection
+  issued is (tag, object, id, offset, count)
+  same
+    false then NoInspection
+    true then inspection-bytes ((state, (offset, data)), (ticket is Some issued, bytes is Some data))
+
+inspection-outcome is fn (
+  (state : MainInspection, issued : (Int, Int, Int, Int, Int)), (bytes : Optional List Int, error : Optional Int)
+) -> MainInspection
+  bytes
+    None then inspection-read-error (state, error)
+    Some data then inspection-result ((state, issued, data), error)
+
+inspection-read-error is fn (state : MainInspection, error : Optional Int) -> MainInspection
+  state
+    InspectTable format then inspection-error (error-only (false, error))
+    InspectName fields then inspection-error (error-only (true, error))
+    otherwise NoInspection
+
+inspection-result is fn (
+  (state : MainInspection, issued : (Int, Int, Int, Int, Int), data : List Int), error : Optional Int
+) -> MainInspection
+  error
+    None then inspection-data ((state, data), issued)
+    Some code then NoInspection
+
+inspection-match is fn (
+  (state : MainInspection, bytes : Optional List Int, error : Optional Int), issued : (Int, Int, Int, Int, Int)
+) -> MainInspection
+  prefix-ticket? (inspection-request state, issued)
+    false then NoInspection
+    true then inspection-outcome ((state, issued), (bytes, error))
+
+inspection-report is fn (
+  (state : MainInspection, bytes : Optional List Int, error : Optional Int), ticket : Optional (Int, Int, Int, Int, Int)
+) -> MainInspection
+  ticket
+    None then NoInspection
+    Some issued then inspection-match ((state, bytes, error), issued)
+
+pub inspection-return is fn (
+  state : MainInspection, (report : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> MainInspection
+  state
+    InspectPrefix image then inspection-prefix (program-prefix-read (image, (report, error)))
+    otherwise inspection-report ((state, report bytes, error), report ticket)
+
+pub inspection-main is fn (state : MainInspection) -> ProgramStep
+  state
+    InspectedMain fields then inspection-step fields
+    InspectedName fields then named-step fields
+    otherwise MissingProgramEvidence
+
+named-step is fn ((format : MainFormat, records : MainProgram, name : (Int, List Int))) -> ProgramStep
+  program-progress records
+
+inspected-direct is fn ((format : MainFormat, records : MainProgram)) -> ProgramFiles
+  absent : Optional (Int, Int, Int) is None
+  program-files (format, (program-direct-tables records, absent))
+
+pub inspection-direct is fn (state : MainInspection) -> ProgramFiles
+  state
+    InspectedMain fields then inspected-direct fields
+    otherwise UnknownFiles
+
+# TK-DEC-600. Only the name from these main records can start the
+# second reader. Keep both records until the current key is checked.
+pub InterpreterInspection is Union
+  NoInterpreterInspection
+  InspectHeader : (MainFormat, MainProgram, InterpreterHeader, List (Int, List Int))
+  InspectInterpreterTable : (MainFormat, MainProgram, InterpreterTable, List (Int, List Int))
+  InspectedInterpreter : (MainFormat, MainProgram, InterpreterTable)
+  InterpreterInspectionError : Int
+
+# TK-DEC-602. Two independent descriptions can name the same object.
+# Retain only the observed spans, including the untrimmed name.
+alias-header is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (plan : (((Int, Int), Int, Int), List Int), table : (Int, List Int), name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  spans : List (Int, List Int) is Empty
+  observed is spans append (0, planned-prefix plan) append table append name
+  fits is observed fold true { ok, (offset, bytes) } ok and ((offset + (entry-count bytes)) <= size)
+  fits
+    true then InspectHeader (format, records, header, observed)
+    false then NoInterpreterInspection
+
+alias-records is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (plan : (((Int, Int), Int, Int), List Int), name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  records
+    MainReady fields then alias-header ((format, records, header), (plan, captured-block fields, name, size))
+    otherwise NoInterpreterInspection
+
+alias-plan is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  format
+    MainTablePlan plan then alias-records ((format, records, header), (plan, name, size))
+    otherwise NoInterpreterInspection
+
+inspection-identity is fn (
+  (format : MainFormat, records : MainProgram, name : (Int, List Int), header : InterpreterHeader),
+  (object : Int, version : Int, path : List Int, selected : Int, size : Int, mode : Int, description : Int)
+) -> InterpreterInspection
+  key is (object, version, path, selected, size, mode, description)
+  same-main? (key, interpreter-lookup (program-progress records))
+    false then NoInterpreterInspection
+    true then inspection-source ((format, records, header), (object = selected, name, size))
+
+inspection-source is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader),
+  (same : Boolean, name : (Int, List Int), size : Int)
+) -> InterpreterInspection
+  separate : List (Int, List Int) is Empty
+  same
+    false then InspectHeader (format, records, header, separate)
+    true then alias-plan ((format, records, header), (name, size))
+
+inspection-header is fn (
+  (format : MainFormat, records : MainProgram, name : (Int, List Int)), header : InterpreterHeader
+) -> InterpreterInspection
+  header
+    ReadInterpreterHeader key then inspection-identity ((format, records, name, header), key)
+    otherwise NoInterpreterInspection
+
+pub inspection-attach is fn (
+  state : MainInspection,
+  (authorized : InterpreterResolution, description : Int, retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> InterpreterInspection
+  state
+    InspectedName fields then inspection-header (fields, interpreter-header-start (authorized, (description, retained)))
+    otherwise NoInterpreterInspection
+
+inspection-header-ticket is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader, observed : List (Int, List Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  interpreter-header-request header
+
+inspection-table-ticket is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable, observed : List (Int, List Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  interpreter-table-request table
+
+pub inspection-peer-request is fn (state : InterpreterInspection) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  state
+    InspectHeader fields then inspection-header-ticket fields
+    InspectInterpreterTable fields then inspection-table-ticket fields
+    otherwise absent
+
+agrees-with-main? is fn (observed : List (Int, List Int), block : (Int, List Int)) -> Boolean
+  observed fold true { ok, earlier } ok and (shared-bytes? (earlier, block))
+
+consistent-header? is fn (
+  observed : List (Int, List Int), (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int)
+) -> Boolean
+  agrees-with-main? (observed, (0, header))
+
+consistent-interpreter? is fn (
+  observed : List (Int, List Int),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), header : List Int, table : List Int)
+) -> Boolean
+  block is (little (header, 32, 8), table)
+  (same-overlap? (header, block)) and (agrees-with-main? (observed, block))
+
+complete-interpreter is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable), same : Boolean
+) -> InterpreterInspection
+  same
+    false then NoInterpreterInspection
+    true then InspectedInterpreter (format, records, table)
+
+inspection-table is fn (
+  (format : MainFormat, records : MainProgram, observed : List (Int, List Int)), table : InterpreterTable
+) -> InterpreterInspection
+  table
+    UnknownInterpreterTable then NoInterpreterInspection
+    InterpreterTableFailure code then InterpreterInspectionError code
+    ReadInterpreterTable fields then InspectInterpreterTable (format, records, table, observed)
+    InterpreterTableData data then complete-interpreter ((format, records, table), consistent-interpreter? (observed, data))
+
+matching-header is fn (header : InterpreterHeader, same : Boolean) -> InterpreterHeader
+  same
+    true then header
+    false then UnknownHeader
+
+checked-header is fn (observed : List (Int, List Int), header : InterpreterHeader) -> InterpreterHeader
+  header
+    InterpreterHeaderData data then matching-header (header, consistent-header? (observed, data))
+    otherwise header
+
+inspect-header-reply is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader, spans : List (Int, List Int)),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterInspection
+  observed is checked-header (spans, interpreter-header-read (header, (report, error)))
+  inspection-table ((format, records, spans), program-interpreter-table (records, observed))
+
+inspect-table-reply is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable, spans : List (Int, List Int)),
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterInspection
+  inspection-table ((format, records, spans), interpreter-table-read (table, (report, error)))
+
+pub inspection-peer-return is fn (
+  state : InterpreterInspection,
+  (report : Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), error : Optional Int)
+) -> InterpreterInspection
+  state
+    InspectHeader fields then inspect-header-reply (fields, (report, error))
+    InspectInterpreterTable fields then inspect-table-reply (fields, (report, error))
+    otherwise NoInterpreterInspection
+
+inspected-pair is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable),
+  (retained : Optional (Int, Int, List Int, Int, Int, Int, Int), hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  program-files (format, (program-paired-tables (records, (table, retained)), hooks))
+
+pub inspection-pair is fn (
+  state : InterpreterInspection,
+  (retained : Optional (Int, Int, List Int, Int, Int, Int, Int), hooks : Optional (Int, Int, Int))
+) -> ProgramFiles
+  state
+    InspectedInterpreter fields then inspected-pair (fields, (retained, hooks))
+    otherwise UnknownFiles
+
 # TK-X64-ELF-LOAD-INPUT-001. Decode the accepted table in file order.
 # The seven fields are original index, flags, offset, virtual start,
 # file length, memory length and alignment. No physical field is used.
@@ -1355,3 +1713,271 @@ pub program-file-order is fn (files : ProgramFiles) -> List (Int, Int)
     SingleFile data then single-order data
     TwoFiles data then two-file-order data
     otherwise initial
+
+# TK-DEC-576. Keep the two readers and the placement receipt together.
+# The current main observation comes from the checked program opening.
+load-version is fn (
+  (object : Int, description : Int, size : Int, kind : Int, entry : Int, offset : Int, count : Int, rows : List (Int, Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int)
+  (object, description, size)
+
+include-version is fn (
+  versions : List (Int, Int, Int),
+  input : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  input
+    None then versions
+    Some fields then versions append (load-version fields)
+
+file-count is fn (retained : Optional (Int, Int, List Int, Int, Int, Int, Int)) -> Int
+  retained
+    None then 1
+    Some key then 2
+
+no-load-inputs is fn () -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  none : List (Int, Int) is Empty
+  initial : List (Int, Int, Int) is Empty
+  (order is none, main is no-load-input (), interpreter is no-load-input (), versions is initial)
+
+pub program-load-inputs is fn (
+  files : ProgramFiles,
+  (current : Optional (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  initial : List (Int, Int, Int) is Empty
+  order is program-file-order files
+  main is program-main-loads (files, current)
+  peer is program-interpreter-loads (files, retained)
+  versions is include-version (include-version (initial, main), peer)
+  expected is file-count retained
+  ((entry-count order) = expected) and ((entry-count versions) = expected)
+    false then no-load-inputs ()
+    true then (order is order, main is main, interpreter is peer, versions is versions)
+
+# TK-DEC-586. Use the checked opening and the keys from one VFS state.
+# Recheck identities without decoding the tables for every small read.
+direct-reader-version is fn (
+  (facts : (Int, Int, Int, Int), tables : ProgramTables),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  tables
+    DirectTables fields then checked-direct-version (fields, readers)
+    otherwise empty
+
+checked-direct-version is fn (
+  (image : (Int, Int), block : (Int, List Int), stack : StackDeclaration),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  single-reader-versions (image, readers)
+
+single-reader-versions is fn (
+  image : (Int, Int),
+  (owner : (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  (same-owner? (image, owner)) and ((file-count retained) = 1)
+    false then empty
+    true then empty append owner
+
+checked-pair-versions is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), block : (Int, List Int), header : List Int, table : List Int, stack : StackDeclaration),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  two-reader-versions (key, readers)
+
+two-reader-versions is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int),
+  (owner : (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  (matching-key? (key, retained)) and (same-owner? (origin-image key, owner))
+    false then empty
+    true then empty append owner append (private-owner key)
+
+paired-reader-versions is fn (
+  (first : (Int, Int, Int, Int), second : (Int, Int, Int, Int), tables : ProgramTables),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  tables
+    PairedTables fields then checked-pair-versions (fields, readers)
+    otherwise empty
+
+reader-versions is fn (
+  files : ProgramFiles, readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  files
+    SingleFile data then direct-reader-version (data, readers)
+    TwoFiles data then paired-reader-versions (data, readers)
+    otherwise empty
+
+checked-main-reader is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int)
+  missing : Optional (Int, Int, Int) is None
+  held
+    None then missing
+    Some key then same-reader (key = (source, name, object, size, mode, description), (object, description, size))
+
+same-reader is fn (matches : Boolean, owner : (Int, Int, Int)) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  matches
+    true then Some owner
+    false then absent
+
+current-reader is fn (
+  checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  held : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int)
+  missing : Optional (Int, Int, Int) is None
+  checked
+    None then missing
+    Some key then checked-main-reader (key, held)
+
+# TK-DEC-678. A map can be needed to read the first metadata.
+# Use the same held keys as completed files. Keep this observation
+# separate from the record checks that authorize load inputs.
+pub inspection-main-versions is fn (
+  state : MainInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  state
+    InspectPrefix image then selected-main-versions (image, (current-reader (checked, keys main), keys retained))
+    otherwise empty
+
+selected-main-versions is fn (
+  image : (Int, Int),
+  (current : Optional (Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  current
+    None then empty
+    Some owner then single-reader-versions (image, (owner, retained))
+
+header-versions is fn (
+  (format : MainFormat, records : MainProgram, header : InterpreterHeader, observed : List (Int, List Int)),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  header
+    ReadInterpreterHeader key then two-reader-versions (key, readers)
+    otherwise empty
+
+pending-peer-versions is fn (
+  state : InterpreterInspection,
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  state
+    InspectHeader fields then header-versions (fields, readers)
+    otherwise empty
+
+pub inspection-peer-versions is fn (
+  state : InterpreterInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  current-reader (checked, keys main)
+    None then empty
+    Some owner then pending-peer-versions (state, (owner, keys retained))
+
+# TK-DEC-679. Bind each pending metadata request to the versions
+# checked at this idle boundary, before any storage reservation.
+inspection-read is fn (
+  request : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  empty? versions
+    true then (ticket is absent, versions is empty)
+    false then ticket-versions (request, versions)
+
+ticket-versions is fn (
+  request : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  empty : List (Int, Int, Int) is Empty
+  request
+    None then (ticket is request, versions is empty)
+    Some issued then (ticket is request, versions is versions)
+
+main-request-versions is fn (
+  (tag : Int, object : Int, id : Int, offset : Int, count : Int),
+  readers : (Optional (Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  selected-main-versions ((object, id), readers)
+
+pub inspection-main-read is fn (
+  state : MainInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  request is inspection-request state
+  empty : List (Int, Int, Int) is Empty
+  request
+    None then inspection-read (request, empty)
+    Some issued then inspection-read (request, main-request-versions (issued, (current-reader (checked, keys main), keys retained)))
+
+interpreter-read-versions is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), bytes : List Int, offset : Int, count : Int),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  two-reader-versions (key, readers)
+
+table-versions is fn (
+  (format : MainFormat, records : MainProgram, table : InterpreterTable, observed : List (Int, List Int)),
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  table
+    ReadInterpreterTable fields then interpreter-read-versions (fields, readers)
+    otherwise empty
+
+peer-read-versions is fn (
+  state : InterpreterInspection,
+  readers : ((Int, Int, Int), Optional (Int, Int, List Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int)
+  state
+    InspectInterpreterTable fields then table-versions (fields, readers)
+    otherwise pending-peer-versions (state, readers)
+
+pub inspection-peer-read is fn (
+  state : InterpreterInspection,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), versions : List (Int, Int, Int))
+  request is inspection-peer-request state
+  empty : List (Int, Int, Int) is Empty
+  current-reader (checked, keys main)
+    None then inspection-read (request, empty)
+    Some owner then inspection-read (request, peer-read-versions (state, (owner, keys retained)))
+
+pub program-reader-versions is fn (
+  files : ProgramFiles,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  current-reader (checked, keys main)
+    None then empty
+    Some owner then reader-versions (files, (owner, keys retained))
+
+pub program-reader-inputs is fn (
+  files : ProgramFiles,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)))
+) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  versions is program-reader-versions (files, (checked, keys))
+  inputs is program-load-inputs (files, (current-reader (checked, keys main), keys retained))
+  versions = (inputs versions)
+    false then no-load-inputs ()
+    true then inputs
+
+# TK-DEC-613. A storage-backed load also needs the provider's complete
+# current observation. Never disclose a partial set on disagreement.
+pub program-backed-inputs is fn (
+  files : ProgramFiles,
+  (checked : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), backing : List (Int, Int, Int))
+) -> Record (order : List (Int, Int), main : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), interpreter : Optional (Int, Int, Int, Int, Int, Int, Int, List (Int, Int, Int, Int, Int, Int, Int)), versions : List (Int, Int, Int))
+  inputs is program-reader-inputs (files, (checked, keys))
+  (not (empty? backing)) and (backing = (inputs versions))
+    false then no-load-inputs ()
+    true then inputs

@@ -19,6 +19,16 @@ load lab helpers without adding evidence about those fields.
 For an interrupted validation, [match the report to the runner](../topal-debug/references/toolchain.md#check-one-validation-scope).
 Require evidence from the workload before reporting that it started.
 
+Before rebuilding a hosted tool, check the selected comparison's
+documented build profile and the last confirmed build. A newer source
+file can establish that a binary needs attention. Timestamps alone
+cannot identify its profile. For the [kernel policy comparisons](../../../linux-kernel/tools/device-tree/README.md#check-entry-after-loading),
+check the [interpreter build](../../../linux-kernel/step-4-device-tree.md#hosted-verification)
+separately from the caller's `-O0` and `-O2` builds. Rebuild only the
+required tools. If a profile is unknown, record that gap. For a
+[stack failure](../topal-debug/references/toolchain.md#interpreter-stack-failures),
+identify which process stopped before changing any input or limit.
+
 Before a test run, review the selected methods and their helpers for
 builds, guest launches, external effects and writes. A suite can
 exercise more than its name suggests.
@@ -55,8 +65,13 @@ when the report is incomplete.
 
 For Cargo, review the package, target, enabled features and build steps
 separately from the test body. Even a list request can compile a target
-and run build scripts. A successful exit with zero matching cases leaves
-the claim unchecked. The [compiler example](../topal-debug/references/toolchain.md#check-compiler-options-without-running-a-workload)
+and run build scripts. With Rust's standard test harness, use `-- --exact`
+and the full path of each reviewed test. Ordinary filters match substrings.
+For example, `artifact::tests::` also matches `systems_artifact::tests::`,
+which includes [building and publishing temporary artifacts](../../../src/topal-compiler/src/systems_artifact_tests_publication.rs).
+Check names as well as counts. If the selection is empty or unexpected,
+stop dependent work, check the module paths and report any extra effects.
+The [compiler example](../topal-debug/references/toolchain.md#check-compiler-options-without-running-a-workload)
 shows how to verify the target without broadening the run.
 
 ## Check where a run stops

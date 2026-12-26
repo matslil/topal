@@ -23,14 +23,6 @@ pub(crate) fn compile(
         &options.library_root,
         options.standard_library.as_deref(),
     )?;
-    let llvm = backend::lower(checked.program(), &options.source_name);
-    toolchain::materialize(
-        checked.program(),
-        checked.static_archives(),
-        checked.shared_objects(),
-        checked.foreign_dependencies(),
-        &llvm,
-        options,
-        &plan,
-    )
+    let (llvm, inputs) = backend::lower(checked, &options.source_name);
+    toolchain::materialize(inputs, llvm, options, &plan)
 }

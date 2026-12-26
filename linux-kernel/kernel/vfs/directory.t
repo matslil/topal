@@ -587,3 +587,51 @@ pub directory-cwd-observation is fn (state : DirectoryDescription, (selected : O
   selected
     None then missing
     Some pair then bound-listing (pair, directory-observe (state, (pair, expected)))
+
+# TK-DEC-562. Keep the table selection with the live observation
+# while comparing every retained row, even beyond the current page.
+listed-stat-fields is fn (
+  (id : Int, rows : List (Int, Int, Int, List Int), facts : ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  (owner : Int, serial : Int, observed : List (Int, Int, Int, List Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is ((id > 0) and (id = owner)) and (serial > 0)
+  result is rows fold (observed, same) { comparison, row } compare-row (comparison, row)
+  all-matched? result
+    false then absent
+    true then Some facts
+
+listed-stat-reference is fn (
+  (selected : Optional (Int, Int), observation : (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))),
+  (owner : Int, serial : Int, rows : List (Int, Int, Int, List Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  selected
+    None then absent
+    Some pair then listed-stat-selected ((observation, (owner, serial, rows)), pair = (owner, serial))
+
+listed-stat-selected is fn (
+  (observation : (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))), cursor : (Int, Int, List (Int, Int, Int, List Int))), same : Boolean
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same
+    false then absent
+    true then listed-stat-fields (observation, cursor)
+
+listed-stat-observed is fn (
+  (selected : Optional (Int, Int), cursor : Optional (Int, Int, List (Int, Int, Int, List Int))),
+  observation : (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  cursor
+    None then absent
+    Some confirmed then listed-stat-reference ((selected, observation), confirmed)
+
+pub directory-stat-observation is fn (
+  (selected : Optional (Int, Int), cursor : Optional (Int, Int, List (Int, Int, Int, List Int))),
+  observation : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some fields then listed-stat-observed ((selected, cursor), fields)

@@ -1,5 +1,6 @@
 """TK-VIRTIO-READER-001. One synthetic byte request across queue transfers."""
 
+from struct import pack
 import unittest
 
 from published_directory import PublishedComparison
@@ -68,6 +69,88 @@ offer is (first, (0, 1, 0), shape)
 control is (first, 1, Some (0, 0, 513))
 buffer is (first, left append 0)
 receipts is (offer, control, buffer)
+"""
+RING_FIELDS = KEYS + f"""
+inspect-index is transport virtio-block reader-used-index
+observe is transport virtio-block reader-used-fields
+one : List Int is {display(pack("<H", 1))}
+two : List Int is {display(pack("<H", 2))}
+cell : List Int is {display(pack("<II", 0, 513))}
+sample is (first, 2, one)
+following is (second, 2, two)
+"""
+RING = RING_FIELDS + """
+sent is advance (reading, post (first, (0, 1, 0), shape))
+seen is advance (sent, observe (sample, Some (4, cell)))
+half is advance (seen, copy (first, left append 0))
+posted is advance (half, post (second, (1, 2, 0), shape))
+accepted is observe (following, Some (12, cell))
+returned is advance (posted, accepted)
+reply is copy (second, right append 0)
+"""
+
+BUILD = RING_FIELDS + """
+needs is transport virtio-block reader-buffers
+provide is transport virtio-block buffer-supply
+build is transport virtio-block reader-begin
+work is transport virtio-block reader-work
+confirm is transport virtio-block reader-confirm
+notice is transport virtio-block reader-notice
+resolve is transport virtio-block reader-resolve
+no-value : List Int is Empty
+enabled-flags is no-value append 0 append 0
+skip-flags is no-value append 1 append 0
+installed is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 33))
+operations is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+"""
+CONSTRUCTION = BUILD + """
+initial is provide (installed, (needs (reading, 9), 34, 35))
+started is build (reading, initial)
+published is operations fold started { state, i } confirm (state, (installed, work (state, installed), true))
+first-flags is notice (published, installed)
+sent is resolve (published, (installed, first-flags, skip-flags, true))
+seen is advance (sent, observe (sample, Some (4, cell)))
+half is advance (seen, copy (first, left append 0))
+replacement is provide (installed, (needs (half, 9), 36, 37))
+resumed is build (half, replacement)
+prefix is operations select-index (0 .. 23)
+last is prefix fold resumed { state, i } confirm (state, (installed, work (state, installed), true))
+final-work is work (last, installed)
+"""
+
+ORDERED = BUILD + f"""
+ordered is transport virtio-block ordered-reader
+tracking is ordered (port, selection)
+collection is transport virtio-block reader-collection
+returned is transport virtio-block reader-collected
+head : List Int is {display(pack("<I", 0))}
+length : List Int is {display(pack("<I", 513))}
+initial is provide (installed, (needs (tracking, 9), 34, 35))
+started is build (tracking, initial)
+published is operations fold started {{ state, i }} confirm (state, (installed, work (state, installed), true))
+left0 is resolve (published, (installed, notice (published, installed), skip-flags, true))
+"""
+
+
+def collect_piece(prefix, index):
+    states = []
+    for i in range(10):
+        state = f"{prefix}{i}"
+        data = {2: index, 3: "head", 4: "length"}.get(i, "no-value")
+        states.append(f"{prefix}{i + 1} is returned ({state}, (installed, collection ({state}, installed), {data}, true))")
+    return "\n".join(states) + "\n"
+
+
+SECOND = ORDERED + collect_piece("left", "one") + """
+first-copy is collection (left10, installed)
+half is returned (left10, (installed, first-copy, left append 0, true))
+replacement is provide (installed, (needs (half, 9), 36, 37))
+resumed is build (half, replacement)
+visible is operations fold resumed { state, i } confirm (state, (installed, work (state, installed), true))
+sending is resolve (visible, (installed, notice (visible, installed), enabled-flags, true))
+right0 is resolve (sending, (installed, notice (sending, installed), no-value, true))
+""" + collect_piece("right", "two") + """
+second-copy is collection (right10, installed)
 """
 
 
@@ -169,6 +252,273 @@ following is begin (free, Some (region, (12, 0, 512, 512)))
             ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
         ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
 
+    def test_used_fields(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("inspect-index (reading, sample)", "NoUsedStep"),
+            ("inspect-index (sent, sample)", "ReadUsedEntry (4, 8)"),
+            ("step seen", "Used"),
+            ("deliver (half, owner)", "None"),
+            ("inspect-index (posted, sample)", "NoUsedStep"),
+            ("inspect-index (posted, (second, 2, one))", "WaitForUsed"),
+            ("inspect-index (posted, following)", "ReadUsedEntry (12, 8)"),
+            ("step stale", "Posted"), ("step waiting", "Posted"),
+            ("step returned", "Used"), ("deliver (returned, owner)", "None"),
+            ("deliver (done, owner)", display(answer)),
+            ("inspect-index (done, following)", "NoUsedStep"),
+            ("phase (release (done, owner))", "Idle"),
+        ], RING + """
+stale is advance (posted, observe (sample, Some (4, cell)))
+waiting is advance (stale, observe ((second, 2, one), Some (4, cell)))
+done is advance (advance (waiting, accepted), reply)
+""")
+
+    def test_used_failure(self):
+        self.compare_reader([
+            ("result (broken, owner)", "InvalidTransfer"),
+            ("result (late, owner)", "InvalidTransfer"),
+            ("deliver (late, owner)", "None"),
+            ("phase (release (late, owner))", "Broken"),
+            ("drain (release (late, owner))", DRAIN),
+            ("result (cancelled, owner)", "CancelledRead"),
+            ("deliver (cancelled, owner)", "None"),
+            ("drain (release (cancelled, owner))", DRAIN),
+        ], RING + CLOSE + """
+broken is advance (posted, observe (following, Some (4, cell)))
+late is advance (advance (broken, accepted), reply)
+cancelled is advance (advance (cancel (posted, owner), accepted), reply)
+""")
+
+    def test_construction(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("step started", "Building"),
+            ("step published", "Published"),
+            ("step sent", "Posted"),
+            ("step seen", "Used"),
+            ("frame half", expected(2049)),
+            ("step (build (half, initial))", "Prepared"),
+            ("step resumed", "Building"),
+            ("step last", "Building"),
+            ("final-work", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                           "(9, 31, 32, 33), 36, 37, 23, PrepareAvailable 32)"),
+            ("work (late, installed)", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                                       "(9, 31, 32, 33), 36, 37, 23, PrepareAvailable 32)"),
+            ("step delayed", "Published"),
+            ("step sending", "Notifying"),
+            ("request", "NotifyQueue ((7, 3, 42, 2), 9, 0)"),
+            ("step posted", "Posted"),
+            ("work (posted, installed)", "NoWork"),
+            ("step returned", "Used"),
+            ("deliver (returned, owner)", "None"),
+            ("deliver (completed, owner)", display(answer)),
+            ("deliver (build (completed, initial), owner)", display(answer)),
+            ("phase (release (completed, owner))", "Idle"),
+        ], CONSTRUCTION + """
+late is confirm (last, (installed, work (started, installed), true))
+updated is confirm (late, (installed, final-work, true))
+delayed is resolve (updated, (installed, first-flags, skip-flags, true))
+sending is resolve (delayed, (installed, notice (delayed, installed), enabled-flags, true))
+request is notice (sending, installed)
+posted is resolve (sending, (installed, request, no-value, true))
+returned is advance (posted, observe (following, Some (12, cell)))
+completed is advance (returned, copy (second, right append 0))
+""")
+
+    def test_construction_failure(self):
+        self.compare_reader([
+            ("result (last, owner)", "Receiving"),
+            ("deliver (last, owner)", "None"),
+            ("result (lost, owner)", "InvalidTransfer"),
+            ("result (failed, owner)", "InvalidTransfer"),
+            ("result (unnotified, owner)", "InvalidTransfer"),
+            ("deliver (unnotified, owner)", "None"),
+            ("drain (release (unnotified, owner))", DRAIN),
+            ("result (late, owner)", "InvalidTransfer"),
+            ("deliver (late, owner)", "None"),
+            ("phase (release (late, owner))", "Broken"),
+            ("drain (release (late, owner))", DRAIN),
+            ("drain (release (lost, owner))", DRAIN),
+            ("step wrong-owner", "Building"),
+            ("result (closed, owner)", "CancelledRead"),
+            ("work (closed, installed)", "NoWork"),
+            ("deliver (closed, owner)", "None"),
+            ("phase (release (closed, owner))", "Draining"),
+            ("drain (release (closed, owner))", DRAIN),
+        ], CONSTRUCTION + CLOSE + """
+moved is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 38))
+lost is confirm (last, (moved, final-work, true))
+failed is confirm (last, (installed, final-work, false))
+updated is confirm (last, (installed, final-work, true))
+sending is resolve (updated, (installed, notice (updated, installed), enabled-flags, true))
+unnotified is resolve (sending, (installed, notice (sending, installed), no-value, false))
+late is confirm (failed, (installed, final-work, true))
+wrong-owner is cancel (last, (7, 3, 12))
+closed is cancel (wrong-owner, owner)
+""")
+
+    def test_ordered(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("step left0", "Completing"),
+            ("first-copy", "Perform ((7, 3, 42, 1), (7, 3, 11, 2048, 1), "
+                           "(9, 31, 32, 33), 34, 35, 10, CopyReply (35, 513))"),
+            ("deliver (left10, owner)", "None"),
+            ("frame half", expected(2049)),
+            ("deliver (half, owner)", "None"),
+            ("step (build (half, initial))", "Prepared"),
+            ("collection (right3, installed)", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                                               "(9, 31, 32, 33), 36, 37, 3, ReadUsedHead (33, 12, 4))"),
+            ("collection (right4, installed)", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                                               "(9, 31, 32, 33), 36, 37, 4, ReadUsedLength (33, 16, 4))"),
+            ("second-copy", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                            "(9, 31, 32, 33), 36, 37, 10, CopyReply (37, 513))"),
+            ("step stale", "Completing"),
+            ("deliver (stale, owner)", "None"),
+            ("phase (ack (stale, selection))", "Unavailable"),
+            ("deliver (done, owner)", display(answer)),
+            ("phase (ack (done, other))", "Unavailable"),
+            ("phase (ack (done, selection))", "Idle"),
+            ("collection (done, installed)", "NoWork"),
+        ], SECOND + REPORT + """
+stale is returned (right10, (installed, first-copy, left append 0, true))
+done is returned (stale, (installed, second-copy, right append 0, true))
+""")
+
+    def test_ordered_signals(self):
+        prefix = "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), (9, 31, 32, 33), 36, 37, "
+        self.compare_reader([
+            ("collection (after-queue, installed)", prefix + "1, ReturnUsed 33)"),
+            ("collection (quiet, installed)", prefix + "1, ConfirmSignal)"),
+            ("check-only", prefix + "1, ConfirmConfiguration false)"),
+            ("check-joint", prefix + "1, ConfirmConfiguration true)"),
+            ("review action", "None"),
+            ("review check-joint", "Some ((7, 3, 42, 2), (9, 31, 32, 33), (0, 36, 37, 1), true)"),
+            ("collection (after-change, installed)", prefix + "2, ConfirmSignal)"),
+            ("collection (after-joint, installed)", prefix + "2, ReturnUsed 33)"),
+            ("deliver (after-joint, owner)", "None"),
+            ("result (wrong, owner)", "InvalidTransfer"),
+            ("result (generic, owner)", "InvalidTransfer"),
+            ("deliver (generic, owner)", "None"),
+            ("drain (release (generic, owner))", DRAIN),
+            ("result (invalid, owner)", "InvalidTransfer"),
+            ("deliver (invalid, owner)", "None"),
+            ("drain (release (invalid, owner))", DRAIN),
+            ("result (stopped, owner)", "CancelledRead"),
+            ("deliver (stopped, owner)", "None"),
+            ("drain (release (stopped, owner))", DRAIN),
+        ], SECOND + CLOSE + """
+notify is transport virtio-block reader-signalled
+action is collection (right0, installed)
+after-queue is notify (right0, (installed, action, Some (true, false)))
+quiet is notify (right0, (installed, action, Some (false, false)))
+changed is notify (right0, (installed, action, Some (false, true)))
+joint is notify (right0, (installed, action, Some (true, true)))
+check-only is collection (changed, installed)
+check-joint is collection (joint, installed)
+review is transport virtio-block recheck-request
+recheck is transport virtio-block reader-rechecked
+after-change is recheck (changed, (installed, check-only, review check-only))
+after-joint is recheck (joint, (installed, check-joint, review check-joint))
+invalid is recheck (joint, (installed, check-joint, review action))
+wrong is recheck (joint, (installed, check-joint, review check-only))
+generic is returned (joint, (installed, check-joint, no-value, true))
+stopped is cancel (joint, owner)
+""")
+
+    def test_ordered_failure(self):
+        self.compare_reader([
+            ("result (broken, owner)", "InvalidTransfer"),
+            ("deliver (broken, owner)", "None"),
+            ("drain (release (broken, owner))", DRAIN),
+            ("result (late, owner)", "InvalidTransfer"),
+            ("deliver (late, owner)", "None"),
+            ("result (short, owner)", "InvalidTransfer"),
+            ("drain (release (short, owner))", DRAIN),
+            ("result (failed, owner)", "FailedRead"),
+            ("deliver (failed, owner)", "None"),
+            ("phase (release (failed, owner))", "Idle"),
+            ("step still-open", "Completing"),
+            ("result (cancelled, owner)", "CancelledRead"),
+            ("collection (cancelled, installed)", "NoWork"),
+            ("deliver (cancelled, owner)", "None"),
+            ("drain (release (cancelled, owner))", DRAIN),
+        ], SECOND + CLOSE + """
+changed is Some (session, (42, 256, 4096, 254, 513), (9, 31, 38, 33))
+broken is returned (right10, (changed, second-copy, right append 0, true))
+late is returned (broken, (installed, second-copy, right append 0, true))
+short is returned (right10, (installed, second-copy, right, true))
+failed is returned (right10, (installed, second-copy, right append 1, true))
+still-open is cancel (right10, (7, 3, 12))
+cancelled is cancel (still-open, owner)
+""")
+
+    def test_ordered_admission(self):
+        self.compare_reader([
+            ("phase (refused (ordered (port, missing)))", "Idle"),
+            ("phase (refused (ordered (port, wrong)))", "Idle"),
+            ("phase (release (empty, owner))", "Idle"),
+            ("step (advance (tracking, post offer))", "Prepared"),
+            ("step (transfer (tracking, receipts))", "Prepared"),
+            ("step (advance (half, post next-post))", "Prepared"),
+            ("step aggregate", "Prepared"),
+            ("step grouped", "Prepared"),
+            ("deliver (grouped, owner)", "None"),
+            ("step (advance (right10, copy (second, right append 0)))", "Completing"),
+        ], SECOND + REPORT + TRANSFER + """
+wrong is Some ((7, 4, 1048576, 2097152, 512, 512), (11, 510, 5, 5))
+empty is ordered (port, Some (region, (11, 510, 0, 0)))
+next-post is (second, (1, 2, 0), shape)
+next-copy is (second, right append 0)
+aggregate is transfer (half, (next-post, (second, 2, Some (1, 0, 513)), next-copy))
+grouped is transport virtio-block reader-ring-transfer (half, (next-post, (following, Some (12, cell)), next-copy))
+""")
+
+    def test_ring_transfer(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("step (batch (sent, combined))", "Posted"),
+            ("step (batch (seen, combined))", "Used"),
+            ("frame middle", expected(2049)),
+            ("deliver (middle, owner)", "None"),
+            ("deliver (complete, owner)", display(answer)),
+            ("deliver (batch (complete, combined), owner)", display(answer)),
+            ("phase (release (complete, owner))", "Idle"),
+            ("result (wrong-slot, owner)", "InvalidTransfer"),
+            ("deliver (wrong-slot, owner)", "None"),
+            ("drain (release (wrong-slot, owner))", DRAIN),
+        ], RING + TRANSFER + CLOSE + """
+batch is transport virtio-block reader-ring-transfer
+combined is (offer, (sample, Some (4, cell)), buffer)
+middle is batch (reading, combined)
+second-post is (second, (1, 2, 0), shape)
+last is (second, right append 0)
+complete is batch (middle, (second-post, (following, Some (12, cell)), last))
+wrong-slot is batch (middle, (second-post, (following, Some (4, cell)), last))
+""")
+
+    def test_ring_keys(self):
+        self.compare_reader([
+            ("step stale-post", "Prepared"),
+            ("step stale-control", "Posted"),
+            ("step stale-buffer", "Used"),
+            ("step waiting", "Posted"),
+            ("step also-waiting", "Posted"),
+            ("deliver (stale-buffer, owner)", "None"),
+            ("frame resumed", expected(2049)),
+            ("step (advance (waiting, observe fields-seen))", "Used"),
+        ], RING + TRANSFER + f"""
+batch is transport virtio-block reader-ring-transfer
+fields-seen is (sample, Some (4, cell))
+stale-post is batch (reading, ((second, (0, 1, 0), shape), fields-seen, buffer))
+stale-control is batch (reading, (offer, ((second, 2, one), Some (4, cell)), buffer))
+stale-buffer is batch (reading, (offer, fields-seen, (second, left append 0)))
+old : List Int is {display(bytes(2))}
+waiting is batch (reading, (offer, ((first, 2, old), Some (4, cell)), buffer))
+also-waiting is batch (waiting, (offer, fields-seen, buffer))
+resumed is advance (stale-buffer, copy buffer)
+""")
+
     def test_transfer(self):
         answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
         self.compare_reader([
@@ -230,6 +580,33 @@ bad-buffer is transfer (reading, (offer, control, (first, left)))
 delayed is transfer (reading, (offer, (first, 0, Some (0, 0, 513)), buffer))
 late is transfer (cancel (delayed, owner), receipts)
 """)
+
+    def test_handoff(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        answer = Some((region, 11, 510, 5, bytes(range(11, 16))))
+        cases = []
+        setup = DONE + CLOSE + REPORT + """
+collect-read is transport virtio-block reader-handoff
+note is transport virtio-block handoff-report
+successor is transport virtio-block handoff-port
+cancelled is cancel (returned, owner)
+broken is advance (posted, used (second, 2, Some (1, 0, 512)))
+failed is advance (returned, copy (second, right append 1))
+view is Some ((7, 3, 1048064, 2097664, 512, 512), (11, 1022, 5, 5))
+"""
+        for i, (state, request, waiting, data, port) in enumerate([
+                ("half", "selection", True, None, "Unavailable"),
+                ("done", "other", False, None, "Unavailable"),
+                ("done", "view", False, None, "Unavailable"),
+                ("done", "selection", False, answer, "Idle"),
+                ("broken", "selection", False, None, "Broken"),
+                ("failed", "selection", False, None, "Idle"),
+                ("cancelled", "other", False, None, "Unavailable"),
+                ("cancelled", "selection", False, None, "Draining")]):
+            setup += f"pair{i} is collect-read ({state}, {request})\nreport{i} is note pair{i}\n"
+            cases.extend([(f"report{i} waiting", display(waiting)), (f"report{i} delivered", display(data)),
+                          (f"phase (successor pair{i})", port)])
+        self.compare_reader(cases + [("drain (successor pair7)", DRAIN)], setup)
 
     def test_waiting_report(self):
         self.compare_reader([

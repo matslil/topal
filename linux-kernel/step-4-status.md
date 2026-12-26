@@ -186,6 +186,71 @@ leave the stack budget and live transfer open.
 
 ## Hosted comparisons
 
+The [range file collection](step-4-source-descriptors.md#keeping-several-range-descriptions)
+retains multiple confirmed regular file opens. A live slot reference
+selects one description even when two opens name the same inode.
+Duplicates and closes now apply only after the table confirms the
+acquisition and all releases. Replacing a slot can retire one
+description while adding an alias to another.
+Sequential reads advance all aliases together. Positional reads and
+rejected receipts leave the shared position unchanged.
+The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
+now follows one synthetic ext4 lookup through the descriptor table,
+file collection, storage receipts and x86-64 result.
+The [next request](step-4-root-block.md#counting-tickets-for-the-next-descriptor-read)
+uses the retained map to count fresh allocation and data reads.
+The [file reader](step-4-root-block.md#renewing-an-open-files-tickets)
+can reserve a new prefix from the device when its grant is too short.
+The [two reads through EOF](step-4-root-block.md#following-the-same-descriptor-to-eof)
+passed both interpreters. The bounded runner reported signal 15 for
+its direct child before confirming the first hosted build. Leave
+the combined test paused. Both compiled results remain open.
+
+The [PCI capability walk](step-4-root-block.md#following-the-block-capability-list)
+checks one supplied modern block function from ordered dwords.
+The [layout checks](step-4-root-block.md#selecting-the-block-register-regions)
+bind the register ranges to the supported BAR capacities and verify
+the whole notification field.
+The [interrupt status checks](step-4-root-block.md#selecting-the-interrupt-status-byte)
+require a current MSI-X mode observation and preserve simultaneous
+queue and configuration indications from one synthetic INTx byte.
+The [Q35 selection](step-4-root-block.md#selecting-the-root-controller)
+excludes the seed and carries the configuration length into negotiation
+and sampling. The [queue check](step-4-root-block.md#checking-the-root-queue)
+requires the same controller, a usable notification field and the
+manifest's single 256-entry queue before planning transfers.
+The [storage planner](step-4-root-block.md#sizing-the-split-queue)
+sizes the three queue buffers independently of the payload limit.
+The [PCI setup](step-4-root-block.md#requiring-the-three-queue-references)
+requires all three publication receipts in order before accepting
+the enable readback. Live buffer ownership remains unverified.
+The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
+now derives a session and budget together from the PCI function,
+configuration and publication records.
+The [reservation](step-4-root-block.md#reserving-the-root-inquiry)
+keeps that layout with the identity ticket and returns the successor
+supply immediately.
+The [identity inquiry](step-4-root-block.md#from-pci-selection-to-partition-discovery)
+now uses that function and the ready session to select the disk
+for partition discovery after a matching serial reply.
+The [consumption check](step-4-root-block.md#returning-the-identity-and-port)
+returns the port with that reply and checks the full queue budget
+before offering a scan.
+The [partition scan](step-4-root-block.md#scanning-on-the-returned-port)
+continues on that port and checks the current queue again before
+publishing the partition and its remaining tickets.
+Even with unchanged limits, [replacing queue buffers](step-4-root-block.md#rejecting-replacement-buffers)
+or the translation domain invalidates the old assignment.
+The [accepted features](step-4-root-block.md#retaining-negotiated-features)
+and [notification field](step-4-root-block.md#retaining-the-pci-notification-field)
+must also match at scan entry and publication. The board compares
+the [original device words](step-4-root-block.md#retaining-device-limits-before-clipping)
+even when the queue or mapping limits hide a change.
+The [board scan](step-4-root-block.md#binding-a-scan-to-its-assignment)
+retains the original assignment and identity evidence through both
+the table handoff and partition selection.
+These observations are synthetic. Live PCI access remains open.
+
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits
 reads and verifies completion before supplying filesystem bytes.
@@ -199,13 +264,125 @@ from an invented identity reply through five reads to preliminary
 ext4 geometry. The [logical reader](step-4-root-block.md#completing-a-logical-read)
 accepts one ext4 request and schedules both transfers. A short
 final completion or cancellation withholds the whole record.
+The [combined handoff](step-4-root-block.md#collecting-a-report-and-its-port)
+checks the same selection for the report and the returned port.
+The [descriptor encoder](step-4-root-block.md#encoding-direct-block-descriptors)
+selects each header or reply span and encodes length, flags and link
+while keeping device references private to the provider.
+The [available ring](step-4-root-block.md#encoding-the-available-ring)
+uses the same order to choose the head slot and next index bytes.
+The [used ring check](step-4-root-block.md#checking-the-used-ring-bytes)
+selects the entry after index progress and checks every byte before
+allowing a separate return of the payload.
+The [two-transfer check](step-4-root-block.md#checking-both-transfers-of-a-logical-read)
+rejects the old slot after progress and preserves the second request
+for recovery without releasing the first part.
+The [combined transfer](step-4-root-block.md#submitting-the-three-transfer-receipts-together)
+accepts the original ring bytes and preserves all three receipt tokens.
+The [Q35 comparison](step-4-root-block.md#using-ring-fields-from-identity-to-inode-2)
+checks synthetic used fields for all 39 submissions from identity
+to inode 2 and rejects the previous slot on the last read.
+The [systems model](step-4-root-block.md#checking-dma-fields-against-buffer-declarations)
+checks integer fields and full reference spans against declared DMA
+buffer sizes and alignment while retaining the sealed entropy profile.
+The [block requests](step-4-root-block.md#sizing-the-header-and-reply)
+reserve space for the final status byte on every transfer.
+The [provider receipt check](step-4-root-block.md#checking-the-buffer-receipt)
+withholds header and status stores on stale requests or conflicting labels.
+The [descriptor binding](step-4-root-block.md#binding-a-direct-descriptor)
+and available stores use the same receipt and chain as the byte encoder.
+The [Q35 installation](step-4-root-block.md#checking-the-installation-through-inode-2)
+selects the original control buffers through the superblock and
+inode reads. Changing the queue bounds withholds all three proposals.
+The [construction phase](step-4-root-block.md#confirming-each-queue-operation)
+checks each operation from CPU access through index visibility
+and retains the drain key even on failure after the index store.
+The [split reader](step-4-root-block.md#building-both-parts-of-a-split-read)
+applies that sequence twice and withholds the first part on failure
+or cancellation of the second.
+The [notification decision](step-4-root-block.md#resolving-notification-after-publication)
+checks synthetic suppression flags after publication and keeps a
+failed notification separate from a completed read.
+The [Q35 write check](step-4-root-block.md#selecting-the-q35-notification-write)
+compares the PCI function, effective field and queue index before
+accepting the provider report.
+The [volume comparison](step-4-root-block.md#checking-publication-across-the-partition-boundary)
+uses individual confirmations for identity, the last GPT page and
+four metadata reads. The table passed both profiles. The inode
+case passed both interpreters and hosted `-O0`. The runner reported
+signal 15 before a confirmed `-O2` build. Leave the interrupted
+case aside. The optimized result and cause remain unknown.
+The [ordered completion checks](step-4-root-block.md#collecting-one-submission-in-order)
+retain buffer labels from construction through copying the
+serial. Aggregate receipts cannot advance that completion.
+The [ordered byte reader](step-4-root-block.md#collecting-both-sectors-of-a-read)
+keeps that choice across sector boundaries. Failure on the
+second copy withholds the entire result.
+The [Q35 signal check](step-4-root-block.md#matching-the-q35-interrupt-to-a-wait)
+compares the operation number as well as the queue, buffers,
+controller and field. The [combined signal](step-4-root-block.md#keeping-the-queue-indication-through-revalidation)
+retains queue activity through a synthetic configuration recheck
+before the identity request can advance to partition discovery.
+Both port and reader require a [configuration receipt](step-4-root-block.md#matching-a-configuration-receipt)
+for the pending operation. An ordinary completion cannot advance it.
+The [running configuration check](step-4-root-block.md#checking-an-enabled-queue)
+requires the exact queue and device fields between two matching
+generation bytes. The [PCI projection](step-4-root-block.md#selecting-running-configuration-fields)
+withholds the complete sequence if any read falls outside its region
+or uses the wrong width. The [Q35 inquiry](step-4-root-block.md#rechecking-the-running-q35-queue)
+now checks 13 synthetic reports against the active assignment and
+the pending operation before accepting the used ring. Live
+configuration changes remain open.
 Live queue ownership and device I/O remain open.
+The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
+now spends the first ticket of a checked device reservation and keeps
+the whole session with the serial through the board decision.
 Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
 now derives the partition location from supplied blocks. Both 512-byte
 and 4096-byte logical blocks led to the same synthetic byte range.
 A [bounded discovery attempt](step-4-root-block.md#scheduling-partition-discovery)
 now assigns the read tickets, checks the complete page budget and
 selects the partition used for the first filesystem request.
+The [GPT reservation](step-4-root-block.md#sizing-a-gpt-reservation)
+uses the logical block size to count pages before reading the header.
+The [startup reservation](step-4-root-block.md#reserving-startup-tickets)
+adds the identity request and a filesystem allowance to that bound.
+The [saved limit](step-4-root-block.md#preserving-the-filesystem-allowance)
+controls both table admission and the cursor returned to the filesystem.
+The [GPT request check](step-4-root-block.md#checking-a-table-assignment-during-discovery)
+requires the original disk, slot, entry limit and grant before each read.
+The [Q35 board](step-4-root-block.md#rechecking-the-queue-during-discovery)
+withholds that grant if readiness or the queue binding changes.
+The [128-slot comparison](step-4-root-block.md#scanning-128-slots-on-one-queue)
+follows 34 reads on the identity port, including the final checksum.
+The [next four reads](step-4-root-block.md#from-the-final-gpt-page-to-inode-2)
+use the same synthetic queue to verify inode 2 and exhaust the grant.
+The [ext4 request check](step-4-root-block.md#checking-the-selection-before-each-read)
+requires the original selection throughout inode and group reads.
+The [completed scan](step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
+retains the original grant and first unused ticket with that partition.
+The [Q35 handoff](step-4-root-block.md#from-one-reservation-to-the-first-ext4-request)
+uses the unused part of the identity reservation for ext4 and stops
+if the table leaves fewer than four tickets.
+The [complete synthetic sequence](step-4-root-block.md#from-q35-identity-to-the-prepared-directory)
+reaches inode 2 and all three group descriptors on that queue,
+then verifies the original assignment again at release.
+Both interpreters followed [the same queue to a file](step-4-root-block.md#looking-up-a-file-on-the-original-queue).
+The bounded runner reported signal 15 for its direct child before
+confirming a compiled build. The cause and both compiled answers
+remain unknown.
+The [reusable root session](step-4-root-block.md#reusing-the-prepared-root-for-separate-opens)
+retains the directory across lookups and assigns a separate ticket
+interval to each reader. A [fresh reservation](step-4-root-block.md#renewing-the-root-ticket-range)
+can replace a short tail without repeating the metadata scan.
+Both interpreters confirmed [stat and open](step-4-root-block.md#sharing-the-root-between-stat-and-open)
+on one scan with independent permission checks and tickets.
+Signal 15 interrupted the combined comparison before the first
+confirmed build. The cause and both compiled answers remain unknown.
+The [initial file read](step-4-root-block.md#reading-the-file-with-the-remaining-lookup-tickets)
+uses only the remaining tickets from its own open. A provider window
+still requires the description and file version.
+Serialization and mount stability remain the responsibility of the owner.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled
 GPT reads and both ext4 transfers. Only the second transfer supplied
@@ -216,12 +393,20 @@ extents and records. The [checksum check](step-4-root-block.md#primary-checksum-
 retains a metadata seed only when the primary checksum and layout
 agree with the delivered record. The [group descriptor check](step-4-root-block.md#ordinary-group-descriptors)
 uses that seed, the group number and the exact delivered record.
+The [root condition](step-4-root-block.md#checking-the-primary-before-root-preparation)
+checks recovery indicators and the supported read-only profile
+on the same primary delivery. Journal replay remains unimplemented.
 The [inode reader](step-4-root-block.md#selecting-the-root-inode)
 checks the selected group's bitmap and table locations, the inode
 checksum and the dimensions of inode 2. The [allocation check](step-4-root-block.md#checking-root-allocation)
 requires its bit to be set in the verified inode bitmap before both
 request and delivery. The [root loader](step-4-root-block.md#loading-the-allocated-root)
-schedules these four metadata reads on a pinned partition. The
+schedules these four metadata reads on a pinned partition.
+[Root preparation](step-4-root-block.md#preparing-the-root-across-all-groups)
+also checks the primary condition, reserves tickets for every group
+and rechecks the partition on release. A [delegated open](step-4-root-block.md#opening-a-name-with-the-remaining-root-tickets)
+now carries the remaining tickets to a file in another group. This
+hosted comparison ends before installing a descriptor. The
 [queue comparison](step-4-root-block.md#following-one-queue-to-inode-2)
 uses the individual decoders through inode 2. A free inode causes
 no fifth transfer. The [ticket comparison](step-4-root-block.md#feeding-queue-reports-to-the-loader)
@@ -229,6 +414,187 @@ checks the same inode bytes under different tickets. In the
 [complete schedule](step-4-root-block.md#selecting-every-read-on-one-queue)
 the loader selects all four reads on one synthetic queue. Moving
 the bitmap and table changes the final two sectors as expected.
+The [external extent decoder](step-4-root-block.md#checking-external-extent-branches)
+checks child ranges and retains their physical exclusions. Inode-only
+readers still refuse external maps.
+The [complete external walk](step-4-root-block.md#walking-the-complete-external-tree)
+checks each child against the inode seed before returning the
+initialized runs and occupied ranges.
+The [indexed regular-file path](step-4-root-block.md#reading-an-indexed-regular-file)
+checks each node's bitmap allocation and carries the lookup and
+walk tickets into the direct file cursor. A [scheduled VFS read](step-4-root-block.md#scheduling-an-indexed-vfs-window)
+shares that step and consumes one grant for metadata and data.
+The [open member scheduler](step-4-root-block.md#keeping-the-open-description-through-the-index-walk)
+retains the VFS description and original window until both pieces
+are confirmed. A [second read through an alias](step-4-root-block.md#reading-again-from-the-same-verified-map)
+uses the verified map and fresh allocation and data tickets.
+The [indexed seek comparison](step-4-root-block.md#seeking-on-an-indexed-file-before-reading)
+checks the complete map before any data read. The VFS and x86-64
+adapter agree on both sparse seek modes and a miss at EOF. Live
+cache state remains open. A [completed private read](step-4-root-block.md#keeping-a-verified-map-after-a-private-read)
+retains the same map for ELF sizing and subsequent windows.
+The [private map comparison](step-4-root-block.md#preparing-a-private-file-before-the-first-read)
+checks external nodes before the first read and rechecks both
+descriptions before returning either file.
+One [read-only ELF row](step-4-root-block.md#reading-a-split-elf-span-from-an-indexed-file)
+now drives allocation and two VFS deliveries from that map.
+The row and execution decision are supplied. Both interpreter modes
+passed. Both compiled results remain open after signal 15.
+The [indexed ELF inspection](step-4-root-block.md#decoding-the-main-elf-table-through-an-indexed-file)
+now derives a read-only row from a mounted synthetic file. The
+prefix exhausted its grant. The table obtained two more block
+tickets on the same description. Both interpreter modes and the
+hosted unoptimized result passed. Optimized compilation exceeded
+the 60-second deadline.
+The [group interval check](step-4-root-block.md#reserving-group-headers)
+accounts for sparse and dense backup reservations. Multiple flexible
+groups require more than the first descriptor before a data read.
+
+The [descriptor scan](step-4-root-block.md#accounting-for-movable-group-metadata)
+now reserves movable metadata and every group header before
+declaring the synthetic volume layout complete.
+
+A [single root block](step-4-root-block.md#reading-a-root-block-in-another-group)
+now yields checked names from the short final group. Its allocation
+bitmap was in group zero. The [continuing walk](step-4-root-block.md#crossing-groups-during-a-directory-walk)
+also switches allocation maps within one contiguous extent and
+publishes the listing only after both blocks pass. The
+[inode bitmap request](step-4-root-block.md#finding-the-inode-bitmap-across-groups)
+now uses the retained descriptor for the inode's group. A
+[lookup in a completed listing](step-4-root-block.md#looking-up-an-inode-in-another-group)
+also checks that bitmap before exposing the target slot. The
+[exact search](step-4-root-block.md#searching-the-grouped-root-by-name)
+supports a single plain leaf even where listing would require hash
+cookies. The [component loader](step-4-root-block.md#loading-a-component-across-groups)
+requests the target group's inode bitmap and slot separately. A
+[regular file read](step-4-root-block.md#reading-data-with-a-complete-group-scan)
+can then use the physical data group's bitmap on the same scan.
+The [sparse range projection](step-4-root-block.md#finding-sparse-ranges-across-groups)
+uses the same leaf after checking the open and cache observation.
+A [second grouped read](step-4-root-block.md#reading-a-grouped-file-again)
+retains the map and remaining grant and rechecks allocation.
+The [grouped open map](step-4-root-block.md#preparing-a-grouped-file-map-before-reading)
+can also supply the ranges before the first read. The
+[shared scan](step-4-root-block.md#sharing-a-completed-group-scan)
+and [retained inode bitmap](step-4-root-block.md#sharing-checked-inode-bitmaps)
+now pass all five grouped map comparisons in both interpreter modes
+and both hosted x86-64 compiler profiles.
+The [first read from a grouped open](step-4-root-block.md#starting-a-grouped-read-from-an-open-file)
+can also start without preparing a separate map. It keeps the
+description and interval through collection.
+The [external file reader](step-4-root-block.md#following-external-extents-across-groups)
+checks each index node and data block against the descriptor for
+its physical group. With [the selected member](step-4-root-block.md#keeping-the-selected-member-with-the-inode)
+retained by the target, the local index binding comparison now
+passes both interpreter modes and both hosted profiles.
+A [delegated open at the grouped root](step-4-root-block.md#opening-a-file-at-the-grouped-root)
+now retains the request through the inode bitmap and slot reads.
+A [grouped metadata query](step-4-root-block.md#reading-metadata-at-the-grouped-root)
+can return a regular file's attributes or a confirmed miss. A
+separate private grant allows a direct read of the synthetic
+file. The [private storage owner](step-4-root-block.md#reserving-tickets-after-a-grouped-lookup)
+checks both readers' lookup tickets, preserves the file across
+renewal and uses its retained map for a second read. A
+[program search at the grouped root](step-4-root-block.md#starting-a-program-search-at-the-grouped-root)
+can receive a namespace delegation and select the checked file
+or report a missing name. The [grouped VFS read](step-4-root-block.md#reading-a-grouped-program-file-through-the-vfs)
+retains the original 256-byte ticket and returns the five bytes
+of the synthetic file through release. A [grouped child search](step-4-root-block.md#following-a-directory-across-groups)
+now reads `bin/sh` across groups and retains the parent’s block
+reservations and earlier tickets. [Delegated open and stat](step-4-root-block.md#checking-delegated-paths-across-groups)
+retain the exact request across that descent. The two-directory
+stat case and the [nested program binding](step-4-root-block.md#binding-a-program-below-a-grouped-directory)
+passed both interpreters. Each run ended with signal 15 before
+confirmation of the first compiled build. Both compiled results
+for each case remain open. The nested VFS read and two grouped
+root controls did not run in that batch. The separate local
+`Ext4PathStat.test_program_file` regression passed both
+interpreters. Both compiled results remain open after signal 15.
+
+[Grouped relative links](step-4-root-block.md#following-relative-links-across-groups)
+now reuse the containing directory and require a new bitmap
+for the replacement. Both interpreter modes resolved `bin//sh`
+to `bin/busybox` for open and stat. In each comparison the
+bounded runner reported signal 15 for its direct child before
+confirming the first compiled build. Both compiled results
+remain open for each case. Four grouped boundary cases and two
+local regressions passed both interpreters and hosted profiles.
+
+A [grouped listing](step-4-root-block.md#retaining-directory-attributes-across-groups)
+can open the scanned mount or a selected child and report
+the attributes of that directory. Five synthetic cases and four
+regressions passed both interpreters and hosted x86-64 profiles.
+Live descriptor and device checks remain open.
+
+An [absolute link to a scanned mount](step-4-root-block.md#restarting-at-a-scanned-root-after-an-absolute-link)
+can restart an open or metadata search with a new root grant
+and both sets of ticket exclusions. Five synthetic cases and
+three local regressions passed in all four modes. The grouped
+cases supply the namespace decisions directly.
+
+A [program search across scanned mounts](step-4-root-block.md#restarting-a-program-search-at-a-scanned-root)
+retains the original caller, spelling and initial allowance.
+The destination needs a fresh grant and a smaller remaining
+allowance. Four cases with synthetic namespace decisions and
+one local interpreter lookup passed in all four modes.
+
+The [two-mount program lookup](step-4-root-block.md#acquiring-a-program-through-a-second-mount)
+now uses the namespace for both decisions. The VFS binding
+passed all four modes. Both interpreter modes confirmed the
+clipped read and release. The runner reported signal 15 for
+its direct child before confirming the first compiled build
+of the read case. The cause and both compiled answers remain
+unknown.
+
+A [terminal scanned mount](step-4-root-block.md#reading-the-scanned-mount-itself)
+can supply root attributes without an open or listing. Five
+cases and four regressions passed in both interpreter modes
+and both hosted x86-64 profiles.
+
+The [scanned mount stat checks](step-4-root-block.md#delivering-a-scanned-mount-stat-record)
+now cover direct lookup and an absolute link from a second
+mount. Both cases passed in all four modes, including the
+exact 144-byte x86-64 record. The copy receipts are synthetic.
+
+The [direct directory index check](step-4-root-block.md#checking-a-direct-directory-index)
+verifies both leading entries and the complete leaf table,
+including its own checksum. Eight synthetic cases passed in
+both interpreter modes and both hosted x86-64 profiles.
+
+An [exact indexed search](step-4-root-block.md#searching-all-directly-indexed-leaves)
+checks every leaf before returning one match or miss. Ten
+synthetic cases and seven regressions passed in all four modes.
+Hash placement and indexed cookies remain open.
+
+A [delegated metadata request through an indexed child](step-4-root-block.md#crossing-groups-through-an-indexed-child)
+and the plain child regression passed all four modes. Both
+interpreters confirmed the indexed open and file read. The
+runner reported signal 15 for its direct child before confirming
+the first compiled build. The cause and compiled answers are
+unknown. The parent and seed refusal cases did not run.
+
+The [indexed directory metadata checks](step-4-root-block.md#reading-indexed-directory-attributes)
+use the checked inode and volume without reading directory
+pages. Six new cases and seven regressions passed in all four
+modes. This leaves indexed iteration and live delivery open.
+
+The [interior index checks](step-4-root-block.md#checking-one-interior-directory-level)
+cover a depth-one root, inherited boundaries and disjoint
+child pointers. Five cases and ten regressions passed in both
+interpreters and both hosted x86-64 profiles.
+
+The [one-level indexed walk](step-4-root-block.md#searching-through-interior-directory-blocks)
+can now find a name even when its leaf precedes its parent
+in the directory file. Ten hosted cases passed in all four
+modes, including refusal of a checksummed but unreferenced
+leaf. Deeper indexes and live directory reads remain open.
+
+For [stat through a late interior block](step-4-root-block.md#returning-stat-through-a-late-interior-block),
+both interpreters confirmed all 144 bytes and the refusal cases.
+The runner reported signal 15 for its direct child before
+confirming the first compiled build. The cause and both compiled
+results are unknown. Leave that comparison paused.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
@@ -245,14 +611,170 @@ synthetic `bin/shell` example reaches the second component's inode request.
 An [exact search](step-4-root-block.md#searching-for-one-name) can
 select one component in a plain directory even when listing it would
 require hash cookies. A search result supplies no listing or second lookup.
+The [component loader](step-4-root-block.md#scheduling-one-pathname-component)
+selects each bitmap, directory block and inode slot within the owner's
+ticket and capacity limits. Only a completed miss can retain a missing
+open request. A granted child search continues with the parent's ticket
+history and supplies a checked target for `bin/shell`.
+The [delegated continuation](step-4-root-block.md#continuing-a-delegated-component)
+keeps the original request and remaining read grant across a directory.
+A relative link changes the request and consumes one expansion.
+Only a matching grant for that new request can authorize descent.
+An absolute link hands the text and unconsumed suffix to the namespace.
+The [single queue comparison](step-4-root-block.md#following-the-queue-to-a-name)
+uses the [full loader and search together](step-4-root-block.md#hosted-compiler-resources)
+and follows 21 synthetic transfers to the inode request for `bin`.
+A missing name and an invalid directory checksum give separate answers.
+The [22nd transfer](step-4-root-block.md#reading-the-selected-inode)
+supplies the selected inode. The reader rejects a record checksummed
+for another allocated slot. [Moving the table](step-4-root-block.md#moving-the-inode-table)
+changes both inode requests. The same bytes at the old offset no
+longer supply a target. These hosted checks use invented sectors.
+The [regular file comparison](step-4-root-block.md#following-a-regular-file-open-on-the-same-queue)
+follows the same port to a verified `shell` inode. Offering a backing
+for the open requires the separate grant for that file.
+The [descriptor check](step-4-root-block.md#installing-a-descriptor-after-the-queue-lookup)
+first checks the mount request separately. The combined caller
+resolves `/disk/shell`, installs descriptor 4 and selects five bytes
+in both interpreter modes and both hosted compiler profiles.
+The [1 KiB block case](step-4-root-block.md#reading-through-the-installed-descriptor)
+follows 14 transfers through a five-byte read and EOF, including
+in the combined pathname comparison. A mismatched copy receipt leaves
+the first five bytes available at offset zero.
+The [ext4 file loader](step-4-root-block.md#scheduling-a-file-window)
+retains the selection through partial reports and checks the accepted
+piece and remaining VFS window before reading a second block.
+The [VFS proposal](step-4-source-descriptors.md#waiting-for-the-storage-provider)
+keeps the original description and window with the accepted bytes.
+An [ext4 confirmation](step-4-root-block.md#confirming-a-piece-on-the-same-open)
+is required before the VFS continues the read or offers a transfer.
+The [next request on the same open](step-4-root-block.md#starting-the-next-read-on-the-same-open)
+uses the unused tickets from the completed load and checks allocation
+again even for the same block.
+The [two-read queue case](step-4-root-block.md#reading-twice-through-one-descriptor)
+uses the same descriptor for `abc`, the short read `de` and EOF.
+The [positional read](step-4-root-block.md#reading-across-two-blocks-on-one-queue)
+follows 18 transfers across two extents. It returns seven bytes
+at offset 1021 and leaves the next sequential request at zero.
+The [arithmetic seek checks](step-4-source-descriptors.md#seeking-in-a-file-supplied-on-demand)
+use the size at open and share position across aliases. They cover
+reads after a move, signed limits and stale references. An [end-relative
+seek on the same queue](step-4-root-block.md#seeking-before-the-two-block-read)
+selects offset 1021. An ordinary seven-byte read then leaves just the
+last byte at 1028. The [data map](step-4-root-block.md#deriving-logical-data-ranges)
+uses the open inode, checks the grant and clips initialized runs at EOF.
+The [descriptor searches](step-4-source-descriptors.md#searching-for-data-and-holes)
+distinguish a missing map from a confirmed `ENXIO` and publish the
+position across aliases only on a matching decision. The [queue
+comparison](step-4-root-block.md#following-sparse-seeks-on-one-queue)
+follows an unwritten block and a gap to five bytes at 2048. Live
+cache tracking and native sparse seeks remain open.
+The [open inode comparison](step-4-root-block.md#observing-an-open-inode)
+distinguishes allocated sectors, byte length and preferred I/O size.
+It also checks ownership and all three file times on a stable view.
+The [descriptor owner](step-4-source-descriptors.md#observing-regular-file-attributes-through-an-alias)
+checks the live alias, inode view and mount confirmation together.
+The [queue comparisons](step-4-root-block.md#from-a-pathname-to-a-stat-record)
+match all 144 bytes for pathname `newfstatat`, empty-name `newfstatat`
+and `fstat` after ten synthetic submissions per caller. The pathname
+case needs no descriptor table. The other caller retains offset zero.
+The [slot decision](step-4-source-descriptors.md#checking-a-missing-slot-before-stat-delivery)
+distinguishes a confirmed `EBADF` from a stale response and checks
+capacity only for a complete live record.
+The [empty-name comparison](step-4-source-descriptors.md#observing-a-regular-file-with-an-empty-name)
+checks mounted regular files through `newfstatat` and refuses
+crossed alias replies. A regular file cannot be a relative base.
+An [independent stat lookup](step-4-root-block.md#looking-up-a-stat-request-without-opening-the-file)
+retains the request through two directory searches without proposing
+a descriptor.
+The [regular file observation](step-4-root-block.md#completing-a-stat-search)
+checks path and descriptor agreement, confirmed misses and a
+trailing separator on a regular file.
+The [directory member](step-4-root-block.md#observing-a-directory-member)
+keeps its type through the mount decision. A terminal separator
+needs no directory listing. A remaining component requires resolution.
+The [directory record](step-4-root-block.md#from-a-directory-name-to-a-stat-record)
+matches all 144 bytes for `/disk/bin///` after ten synthetic submissions.
+The [final no-follow selection](step-4-root-block.md#observing-a-short-link)
+reports the link's own inode and byte length even if its target
+is missing or the expansion allowance is zero.
+The [queue comparison](step-4-root-block.md#from-a-short-link-to-a-stat-record)
+checks the 144-byte record for `/bin/sh` with both `lstat` and
+`newfstatat`. The target inode is absent from the deliveries.
+The [relative stat walk](step-4-root-block.md#following-a-relative-link-during-stat)
+restarts at the verified parent with one fewer expansion. The
+destination requires its own permission and matching request.
+The [followed queue lookup](step-4-root-block.md#from-a-followed-link-to-a-stat-record)
+checks inode 11 for `busybox` after fifteen synthetic submissions.
+The no-follow call ends at link inode 13 after ten.
+The [namespace restart](step-4-root-block.md#returning-to-the-namespace-during-stat)
+can cross mounts through an absolute target while preserving the
+original view, follow choice and remaining expansion count.
+The [ext4 continuation](step-4-root-block.md#returning-an-ext4-stat-link-to-the-namespace)
+keeps link text separate from the remaining bytes. A new search
+requires the destination grant and excludes reads from both walks.
+The [combined stat comparison](step-4-root-block.md#following-an-absolute-link-across-mounts-during-stat)
+uses mounts 7 and 8 of one synthetic volume and follows an
+intermediate link with final following disabled.
+The [paired queue callers](step-4-root-block.md#comparing-absolute-and-relative-targets-on-one-queue)
+compare the full target record after resolving `busybox` and
+`/bin/busybox` through the same namespace.
+The [mounted root](step-4-root-block.md#observing-the-mounted-root)
+uses the retained inode 2 with a separate confirmation of the
+selected mount. No directory listing or further read is needed.
+The [queue caller](step-4-root-block.md#from-a-mount-name-to-a-stat-record)
+checks the four selectors and the full `/disk/` record after five
+synthetic submissions. A child request cannot use that reply.
+An [opened directory](step-4-root-block.md#observing-an-open-directory)
+retains its own checked inode and listing. The directory owner
+compares the selected reference and all rows before the mount
+confirms the visible fields.
+The [directory descriptor](step-4-root-block.md#metadata-through-a-directory-descriptor)
+uses those fields for `fstat` and empty-name `newfstatat`. The
+child case keeps the next directory entry after the first page.
+The [initial storage request](step-4-source-descriptors.md#starting-a-read-on-the-right-open-description)
+identifies the live open description. The [retained file](step-4-root-block.md#retaining-the-opened-file-for-a-read)
+supplies the checked inode for that description. A different open
+of the same file cannot start its loader.
+The [installation check](step-4-source-descriptors.md#confirming-a-new-file-description)
+requires the full proposed table and matching first acquisition.
+With [two opens of the same sparse inode](step-4-root-block.md#opening-the-same-sparse-inode-twice),
+the second description assembled a five-byte offer across a hole
+and an unwritten extent without a storage request.
+The [child directory read](step-4-root-block.md#reading-through-a-child-directory-on-one-queue)
+follows 19 transfers for `/disk/bin//shell`, installs descriptor 4
+and offers `abcde`. With [whole union joins](step-4-root-block.md#joining-whole-hosted-unions),
+the same application also checks the rejected copy, the next request
+at offset zero and the successful copy through EOF. Both interpreter
+modes and the hosted x86-64 results at `-O0` and `-O2` passed.
+The [longer retry](step-4-root-block.md#retrying-a-child-read-after-a-failed-copy)
+starts four more transfers on the same queue after rejecting the first
+receipt. With the [revised sector selection](step-4-root-block.md#selecting-bytes-from-a-sector),
+the 23-submission delegated retry and 18-submission root retry both
+passed both interpreter modes and the hosted x86-64 checks at `-O0`
+and `-O2`. With [smaller checked expressions](step-4-root-block.md#storing-custom-generator-metadata-with-its-traversal),
+the 23-submission full pathname retry also passed both interpreter
+modes, both hosted builds, the artifact checks and both results.
+The same description retries at offset zero, rechecks allocation,
+reads `abcde` again, accepts the matching receipt and reaches EOF.
+Live storage and a mounted root remain open.
 The [short link reader](step-4-root-block.md#reading-a-short-symbolic-link)
 keeps that path separate from the text in the inode. It checks the
 mount, suffix and inode grant before replying to a delegated link read.
 The [delegated open](step-4-root-block.md#opening-an-ext4-member)
 can use one ordinary name from a final relative link to continue in
 the containing directory. The synthetic `/bin/sh` open selects
-`busybox` under a separate grant and returns descriptor 0. No program
-was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
+`busybox` under a separate grant and returns descriptor 0. The
+[first read](step-4-root-block.md#reading-the-target-of-a-relative-link)
+rejects both earlier inode tickets and offers the five text bytes
+`hello`. The [remaining alias](step-4-root-block.md#reading-through-the-surviving-alias)
+reads `ell` at offset 1 after the original slot closes.
+With [one synthetic queue and inherited descriptors](step-4-root-block.md#following-a-relative-link-on-one-queue),
+the same `/bin/sh` request rechecks the directory for `busybox`.
+The 15-submission open rejects stale grants. The 19-submission read
+returns `hello` through descriptor 4 and reaches EOF. Both interpreter
+modes and the hosted x86-64 checks at `-O0` and `-O2` passed. No
+program was run from that file. A [pathname from the VFS](step-4-root-block.md#searching-from-a-delegated-pathname)
 now supplies successive names to the root and child directory search.
 The synthetic `/disk/bin//shell` comparison reaches the same descriptor
 through two directory grants and a final regular-file decision.
@@ -278,9 +800,10 @@ checks the supplied read grant and collects a bounded result.
 The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member-through-a-descriptor)
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
-checks, user copies, stable media, indexed directories,
-external extent nodes, other groups, live partition discovery, queue
-operation, full filesystem validation and a live root mount remain open.
+checks, user copies, stable media, indexed directory iteration,
+external directory extent nodes, multi-group path traversal, live
+partition discovery, queue operation, full filesystem validation
+and a live root mount remain open.
 
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
 the table fields, program entries and selected name from one retained
@@ -292,6 +815,15 @@ uses a separate private reference and preserves the main file position.
 The [next check](step-4-elf-interpreter.md#checking-the-interpreter-table)
 orders the main file result before the interpreter format checks
 and reads the complete requested table on the same reference.
+The [initial reader identities](step-4-elf-interpreter.md#checking-reader-identities-before-the-first-metadata-read)
+can now come from the pending prefix or interpreter header and the
+current approval and idle keys before the tables are available.
+Each [metadata ticket](step-4-elf-interpreter.md#checking-the-five-metadata-requests-against-the-readers)
+can carry fresh versions for storage between reads.
+The [metadata reservation](step-4-root-block.md#reserving-one-metadata-window)
+keeps the original request when counting a shorter read. Both
+interpreter modes passed. Both compiled results for the corrected
+comparison remain open after signal 15.
 The [combined records](step-4-elf-interpreter.md#retaining-both-program-tables)
 now derive the main result and stack declaration from the accepted
 table. The native x86-64 kernel reads no GNU property payload. An
@@ -307,13 +839,377 @@ vector](step-4-elf-interpreter.md#retaining-the-native-auxiliary-vector)
 connects those observations to the procfs snapshot offer for the same
 image. The [entry calculation](step-4-elf-interpreter.md#planning-the-ordinary-entry-stack)
 now derives the payload locations and the saved bytes from one copy.
+The [word encoder](step-4-elf-interpreter.md#encoding-the-initial-words)
+selects and encodes the initial slots one page at a time.
+The [stack page builder](step-4-elf-interpreter.md#constructing-initial-stack-pages)
+combines those bytes with the saved vector, payloads and zero padding.
+The [stack handoff](step-4-runtime-environments.md#rechecking-the-stack-at-approval)
+checks capacity before the first page and all contents again before
+descriptor approval. A changed filename terminator after confirmation
+left the original process and descriptor intact.
 The [ordinary replacement](step-4-runtime-environments.md#replacing-an-ordinary-program)
 checks stack-dependent input limits, changes the main file and
 descriptor table together, then waits for startup confirmation
 before offering the saved vector to procfs. These are hosted
 comparisons on synthetic observations. [Main file lookup](step-4-runtime-environments.md#looking-up-the-main-executable)
 now carries the caller and original spelling through local link
-traversal to a proposed execution check. The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
+traversal to a proposed execution check. A [mounted search](step-4-runtime-environments.md#continuing-a-program-search-at-a-mount)
+can resume through a link on the same permission snapshot and
+link budget. Its [error reply](step-4-runtime-environments.md#returning-a-mounted-search-error)
+must identify both the original search and the current delegation.
+The [ext4 walk](step-4-runtime-environments.md#returning-an-ext4-search-error)
+retains that request from the first directory read through a missing
+component, a regular file before a separator or an exhausted link.
+The [mount confirmation](step-4-runtime-environments.md#selecting-the-mounted-member)
+maps verified storage metadata to an object number disjoint from
+the local namespace. [Startup](step-4-runtime-environments.md#completing-the-admitted-search)
+can use that number and the original name to request an execution
+decision for the same running image after the handoff. On the
+[synthetic queue](step-4-root-block.md#from-a-program-name-to-a-permission-request),
+the request keeps `/bin/sh` when the selected inode belongs to `busybox`.
+The [private reference](step-4-runtime-environments.md#acquiring-the-mounted-program)
+can carry an approved selection into the input request while keeping
+the storage view separate from the VFS identity.
+Its [positional windows](step-4-runtime-environments.md#reading-a-private-mounted-window)
+return the requested ticket and complete bytes only after the
+provider confirms each piece. EOF needs no storage request.
+The [mounted prefix comparison](step-4-runtime-environments.md#checking-the-first-bytes-of-a-mounted-program)
+follows argument copying and both policy decisions through the
+ELF handler's decline of a five-byte text file.
+One [main inspection](step-4-elf-interpreter.md#keeping-the-main-inspection-together)
+now carries the prefix approval through the table and optional
+interpreter name. It checks overlapping bytes before lookup.
+A [missing interpreter on ext4](step-4-elf-interpreter.md#looking-up-a-missing-interpreter-on-ext4)
+returns a search error bound to the main description.
+The [relative link](step-4-elf-interpreter.md#following-an-interpreter-link-on-ext4)
+keeps that identity through a second directory search. An
+[absolute link](step-4-elf-interpreter.md#returning-an-absolute-interpreter-link-to-the-process-root)
+returns to the process root before the new member is selected.
+The [paired inspection](step-4-elf-interpreter.md#continuing-inspection-with-the-interpreter)
+checks the selected name before requesting the second header and
+keeps the original main records through the interpreter table.
+When [two descriptions select one object](step-4-elf-interpreter.md#checking-two-descriptions-of-one-object),
+the interpreter must agree with all overlapping main reads, including
+the raw name field.
+The [ext4 reader](step-4-root-block.md#reading-a-private-program-from-the-completed-search)
+can use the retained lookup and a private grant to serve that
+window without installing a descriptor.
+The [storage acquisition](step-4-root-block.md#acquiring-storage-from-the-program-search)
+compares the retained search, idle VFS reader and storage grant
+before reading five bytes of text.
+The [19-submission queue comparison](step-4-root-block.md#from-the-program-search-to-the-first-file-bytes)
+connects the original name, mount, input copy, inspection, private
+read and release. It uses text bytes and simulated owner reports.
+The [mounted interpreter reference](step-4-elf-interpreter.md#retaining-a-mounted-interpreter)
+checks the live main file, selected member and separate owner grant
+before acquiring a second private description.
+Its [private reads](step-4-elf-interpreter.md#reading-the-mounted-interpreter)
+retain the selection and ticket through a short transfer and reject
+replies for the original description.
+The [VFS reader selection](step-4-elf-interpreter.md#choosing-the-private-reader)
+keeps both references together. A single ticket picks the description
+even when both names refer to the same file.
+Each idle [private description](step-4-elf-interpreter.md#keeping-the-mount-selection-with-a-private-reader)
+retains the original search and the final mount query with its storage view.
+The [attachment step](step-4-elf-interpreter.md#attaching-to-the-completed-name-read)
+acquires the interpreter from the completed main window and its exact
+answer, so the owner can discard earlier reader states.
+The [combined comparison](step-4-elf-interpreter.md#checking-both-files-through-a-mount)
+follows two links and five reads from the submitted name through
+both file tables. Both inspection states now supply the read requests.
+The metadata case has no load segments. Two further cases use the
+same handoff for read-only intervals and their contents.
+The [ext4 comparison](step-4-root-block.md#reading-two-interpreter-windows-on-ext4)
+separately checks delivery of two interpreter windows, including
+fresh allocation checks when both use the same data block.
+The [ELF and storage comparison](step-4-root-block.md#reading-the-interpreter-selected-by-the-main-file)
+now feeds all five VFS replies back to the reader in one caller.
+The main file uses supplied bytes. The completed name read selects
+the interpreter on ext4. Both metadata windows come from the selected
+inode. The version check sees both files until the references close.
+The combined case passed both interpreter modes and both hosted
+compiler profiles.
+The [single volume comparison](step-4-root-block.md#reading-both-files-on-one-volume)
+starts at admission of `/tmp/app`. It obtains all five windows from
+two distinct ext4 inodes. The interpreter name returned by the first
+file selects `/tmp/shell` on the same mount. Both interpreter modes
+and hosted x86-64 builds and results at `-O0` and `-O2` passed.
+Both files contain only ELF metadata and the caller supplies the
+block replies.
+The [second case](step-4-root-block.md#returning-both-load-inputs-from-one-volume)
+includes a read-only load row in each file. It checks both pinned
+views against the exhausted grants before returning the two rows.
+The [content case](step-4-root-block.md#reading-both-segments-after-grant-renewal)
+supplies those two rows and the five metadata requests. After
+renewal it checks both file reads and a 113-byte zero tail against
+the placement. The [combined case](step-4-root-block.md#using-the-same-plan-to-size-and-read)
+connects both inspections to those content checks. Both callers
+use the plan's [stored spans](step-4-elf-interpreter.md#returning-the-initial-file-spans)
+and [retained block maps](step-4-root-block.md#sizing-grants-for-all-stored-spans)
+to share four tickets
+between two whole-file reads. A shortage or conflict withholds both files.
+Both interpreter modes, the separate LLVM text checks at `-O0`
+and `-O2` and the hosted x86-64 `-O0` executable comparison passed.
+The bounded runner reported signal 15 for its direct child before
+confirmation of the combined `-O2` executable build. The cause and
+optimized result remain open. The separate content case passed
+both executable comparisons. These results predate the
+[page builder observation](step-4-elf-interpreter.md#sizing-storage-from-the-admitted-page-builder).
+The [split-read case](step-4-root-block.md#filling-private-pages-from-an-ext4-file)
+checks two private page lists from one ext4 file with supplied
+format decisions. It passed both interpreter and compiler modes.
+The [reservation decision](step-4-root-block.md#confirming-the-assigned-ticket-range)
+reports the exact prefix assigned to both files and checks a supplied
+confirmation against the original version order and current views.
+The [single-queue check](step-4-root-block.md#matching-both-files-to-one-device)
+binds both files and the receipt to one device and media generation.
+All four hosted cases passed. Live device pinning, queue serialization
+and reservations across devices remain open.
+The [driver and page builder](step-4-root-block.md#reserving-the-split-reads-before-page-construction)
+now check that reservation together for one file. A stale ticket
+proposal and a [receipt for a later media generation](step-4-root-block.md#checking-the-device-before-the-first-private-read)
+each withheld the first read. The seven-module comparison passed
+both interpreter and compiler modes. The [full image comparison](step-4-root-block.md#rechecking-the-first-ext4-page-at-handoff)
+also passed in all four modes. Changing the first byte after the last
+confirmation withheld the proposal and filename even with the correct
+second page and receipt. A separate [paired-window
+refusal](step-4-root-block.md#confirming-the-assigned-ticket-range)
+still lacks both compiled results after signal 15.
+The [updated split-read caller](step-4-root-block.md#keeping-both-requests-from-the-file-read-to-the-page-receipt)
+keeps the VFS and ELF requests through their independent confirmations.
+Both interpreter modes passed. Both compiled results for this revision
+of `Ext4PrivatePages.test_split` remain open after signal 15.
+Live admission, page installation and execution remain open.
+The [storage owner](step-4-root-block.md#keeping-storage-between-private-reads)
+checks the original VFS ticket across a read clipped at EOF and
+carries only unused block tickets to the next window.
+The [second grant](step-4-root-block.md#retaining-both-storage-grants)
+must be disjoint even from tickets the first file already used.
+The storage owner also excludes [both lookup histories](step-4-root-block.md#excluding-both-searches-from-storage-grants)
+from each original grant when the second reader joins.
+The [renewal check](step-4-root-block.md#renewing-a-grant-without-a-new-lookup)
+keeps the original files pinned as storage grants change. It
+excludes all earlier intervals, even unused tickets from grants
+retired before the second lookup.
+The [attachment check](step-4-root-block.md#attaching-a-second-search-to-existing-storage)
+ties the interpreter's search and provider to the retained VFS key
+and the main file's idle storage before joining the two grants.
+The [combined reader](step-4-root-block.md#alternating-the-two-vfs-readers)
+alternates two descriptions of one object and checks their actual
+VFS requests, ext4 confirmations and returned byte lists together.
+A [two-piece read](step-4-root-block.md#completing-one-private-read-across-a-hole)
+crosses from stored bytes into a hole under one VFS ticket.
+The [same sparse interval](step-4-root-block.md#reading-a-complete-image-interval-across-a-hole)
+requires an exact in-file length for the loader while an ordinary
+read can stop at EOF.
+The [direct metadata comparison](step-4-root-block.md#reading-elf-metadata-from-an-ext4-member)
+connects inspection, both private windows and one read-only load
+row to the same ext4 file. Release removes the current version.
+The [name comparison](step-4-root-block.md#reading-a-name-across-the-prefix-boundary)
+reads a name spanning the prefix boundary from an ext4 member.
+It stops at the interpreter search request.
+The [load inputs](step-4-elf-interpreter.md#checking-the-complete-set-of-files)
+keep both current versions in order. A lost interpreter invalidates
+the complete set even when the main file is still available.
+The [VFS observation](step-4-elf-interpreter.md#observing-all-idle-file-views)
+returns the full pinned views in that order only while both readers
+are idle. A direct load gets a single view.
+The [ext4 comparison](step-4-root-block.md#checking-idle-storage-against-both-file-versions)
+withholds the versions if the complete VFS views and all stored
+files disagree, even if the object numbers and sizes still match.
+The [ELF reader](step-4-elf-interpreter.md#confirming-storage-before-returning-load-inputs)
+returns the load inputs only when the storage report agrees with
+the current readers and the versions derived from both tables.
+The [mounted placement case](step-4-elf-interpreter.md#placing-both-mounted-files)
+checks two read-only intervals, including a 114-byte zero tail.
+Neither interval qualifies for entry.
+The [segment policy](step-4-elf-interpreter.md#checking-segment-contents)
+requests bounded pieces in file order. It checks matching byte
+observations and a separate zero tail before reporting completion.
+The [destination check](step-4-elf-interpreter.md#splitting-work-at-page-boundaries)
+also splits stored bytes and zeros at the placed page boundary.
+The [resource calculation](step-4-elf-interpreter.md#counting-pages-and-piece-tickets)
+counts segment pages, reads and zero pieces without expanding the
+declared memory intervals. A short ticket grant stops private page
+construction before its first read. The [ticket comparison](step-4-elf-interpreter.md#checking-the-ticket-sum-at-full-word-width)
+also passed isolated x86-64 LLVM verification with a 66-bit sum and
+a 768-byte temporary storage bound. Freestanding execution remains open.
+The [private page check](step-4-elf-interpreter.md#building-private-pages)
+compares the whole page, including earlier bytes and zero padding,
+before advancing to the next piece.
+The [owner report](step-4-elf-interpreter.md#checking-the-final-storage-report)
+must cover the original rows, last page and ticket, and usable
+stack bounds before the storage handoff.
+The [private image owner](step-4-elf-interpreter.md#checking-every-private-page-at-handoff)
+also checks page capacity at admission and every observed page at
+handoff, including earlier text and zero padding.
+The [remaining supply](step-4-elf-interpreter.md#passing-the-remaining-capacity-to-the-stack)
+identifies that successor and page size. It accounts separately
+for tickets consumed by each piece and slots occupied by file pages.
+The [mounted pair](step-4-elf-interpreter.md#checking-both-mounted-segments)
+supplies those file pieces through two private readers. The caller
+checks 420 logical bytes and withdraws completion on release.
+The [freshness comparison](step-4-elf-interpreter.md#rechecking-both-readers)
+uses the original tables to recheck the reader keys on every piece.
+The [completed plan](step-4-elf-interpreter.md#retaining-the-original-placement)
+returns the original layout even when another layout could fit the
+same files. Completion cannot confer entry rights.
+The [joint reservation check](step-4-elf-interpreter.md#checking-file-and-stack-reservations-together)
+excludes all stack pages from both files while retaining the exact
+byte window for the target.
+The [load session](step-4-elf-interpreter.md#keeping-one-caller-through-all-segment-reads)
+binds both files to one caller, successor and copied input. It
+withholds the startup proposal until all receipts agree.
+The [staging check](step-4-elf-interpreter.md#checking-the-source-before-staging)
+retains the confirmed file bytes separately from the owner's observation.
+The [owner comparison](step-4-runtime-environments.md#checking-the-current-load-owners)
+checks the copied spelling, original decisions and current private
+reader keys before returning a caller, successor or file versions.
+The [combined reader case](step-4-runtime-environments.md#from-private-reads-to-an-entry-proposal)
+checks 4 KiB text and zero pages against a numeric layout through entry planning.
+A [changed main page](step-4-runtime-environments.md#rechecking-all-three-file-pages-before-entry),
+earlier storage report for the same final file page or changed stack
+terminator leaves the original process and marked descriptor intact.
+The [stack receives the remaining tickets and slots](step-4-runtime-environments.md#sharing-file-and-stack-capacity)
+from the file image. [Every stack operation](step-4-runtime-environments.md#carrying-the-file-delivery-through-every-stack-operation)
+requires the original usable window and capacity even when two
+different reservations produce the same entry and page keys. It
+retains the [file versions and segment rows](step-4-runtime-environments.md#binding-the-file-layout-to-the-stack)
+and the [first file ticket and occupied slot count](step-4-runtime-environments.md#retaining-the-original-file-reservation).
+The [owner's slot observation](step-4-runtime-environments.md#confirming-the-slot-of-each-page)
+must match each file piece and stack page before confirmation.
+The [Topal storage action](step-4-runtime-environments.md#writing-and-checking-a-private-slot)
+now writes, verifies and erases private page bytes in an ordinary
+x86-64 array test. The [file and stack owners](step-4-runtime-environments.md#preparing-words-from-file-and-stack-offers)
+derive its shared inputs, prior words and proposed words from
+current offers. The [two-slot comparison](step-4-runtime-environments.md#passing-the-file-offers-to-two-storage-slots)
+passes typed file offers into the compiled action. The [receipt
+reader](step-4-runtime-environments.md#reading-complete-storage-receipts)
+checks the header and page for each transfer. Both compiled results
+for the synthetic file receipt case remain open after signal 15.
+The [hosted exchange](step-4-runtime-environments.md#returning-the-stored-bytes-to-the-loader)
+now returns four complete observations and a fresh inventory from
+the two arrays to the interpreted file loader. The [stack inventory](step-4-runtime-environments.md#reading-the-stack-inventory-at-approval)
+checks every header at handoff and passes the observed bytes to
+approval. The [six-slot comparison](step-4-runtime-environments.md#sharing-six-slots-between-two-readers-and-the-stack)
+passes the two readers and three stack pages through the same
+compiled storage action. The interpreted loader rechecks the
+file inventory before each stack transfer and checks all six
+pages before returning descriptor approval. The [frame comparison](step-4-runtime-environments.md#comparing-retained-frame-bindings)
+checks each first assignment, current grant and page read as data.
+The [allocator model](step-4-runtime-environments.md#holding-six-pages-in-the-allocator-model)
+holds six distinct frames through approval and releases partial
+reservations on exhaustion. The [compiled page action](step-4-runtime-environments.md#writing-a-page-without-a-staging-header)
+can write and check a separate header-free payload in a borrowed
+array. The [binding action](step-4-runtime-environments.md#retaining-the-first-assignment-in-topal)
+keeps the first page ticket, placement and grant in private metadata.
+The [paired exchange](step-4-runtime-environments.md#reading-the-separate-page-at-every-transfer)
+compares all 22 separate reads with the model and staging records.
+Each read now returns the [stored assignment](step-4-runtime-environments.md#reading-the-first-assignment-alongside-each-page)
+to the Topal inventory check. The model checks the expected identity
+independently. The [withdrawal cases](step-4-runtime-environments.md#retiring-slots-when-an-offer-ends-early)
+verify all three stores are clear after an incomplete offer.
+The [target check](step-4-runtime-environments.md#checking-each-proposed-target-against-the-frame-owner)
+now derives one run per proposed virtual page from the checked
+grants. The [inactive space check](step-4-runtime-environments.md#accounting-for-the-complete-inactive-space)
+accounts for reported gaps, pinned pages and guards throughout the
+application interval. The [six-page handoff](step-4-runtime-environments.md#reading-the-inactive-space-before-descriptor-approval)
+requires this check on the model's final walk before descriptor approval.
+The [kernel handoff](step-4-runtime-environments.md#checking-one-reservation-across-the-final-handoff)
+now checks the walk, frame inventory and requested ranges against
+one reservation and its original file and stack counts.
+The [construction request](step-4-runtime-environments.md#requesting-construction-before-the-walk)
+checks proposed pages, the pinned set and guards before an inactive
+space is built. The [model provider](step-4-runtime-environments.md#building-the-inactive-model-from-the-request)
+uses that request to build its pages, then returns an independent walk.
+The [paired loader](step-4-runtime-environments.md#receiving-page-proposals-from-the-provider)
+uses the model provider's first assignments and nonconsecutive grants.
+The [file and stack transfers](step-4-runtime-environments.md#carrying-requested-rights-with-each-transfer)
+carry the requested application permissions with the original storage facts.
+The [model provider](step-4-runtime-environments.md#proposing-pages-from-the-transfer-permissions)
+uses those permissions for each proposal and refuses a change on a later piece.
+The [compiled binding](step-4-runtime-environments.md#reading-the-original-permissions-from-topal)
+retains those rights with the first grant and supplies the proposal on readback.
+The [array caller](step-4-runtime-environments.md#retiring-the-original-assignment-on-a-refused-transfer)
+keeps the previous ticket for cleanup on a refused continuation.
+The [portable decoder](step-4-runtime-environments.md#decoding-the-binding-without-the-represented-page)
+checks the observed bytes and reserved width before returning either identity or rights.
+The [kernel inventory](step-4-runtime-environments.md#checking-compiled-binding-bytes-through-construction-and-launch)
+checks each stored proposal against the independent target before handoff.
+The [backing request](step-4-runtime-environments.md#requesting-backing-for-the-next-piece)
+keeps the first page ticket separate from the most recent receipt.
+The [pending write](step-4-runtime-environments.md#keeping-the-file-request-through-confirmation)
+retains the request independently of the observed bytes. Both compiled
+answers for each of `ElfImage.test_backing_records` and
+`ElfImage.test_write_sequence` remain open.
+The [two-slot test](step-4-runtime-environments.md#driving-the-two-slots-from-the-load-plan)
+now uses the requested file ranges and backing throughout the exchange.
+The [two-reader test](step-4-runtime-environments.md#keeping-both-readers-requests-through-storage)
+also keeps the original requests and rejects an early zero-fill receipt
+even when the preceding page has identical bytes.
+The [VFS image window](step-4-elf-interpreter.md#keeping-a-single-image-ticket-through-partial-reads)
+keeps the original ticket while a provider delivers several pieces,
+without issuing a second initial request or exposing partial bytes.
+The [file inventory request](step-4-runtime-environments.md#requesting-the-occupied-file-slots)
+uses the original reservation, occupied slot count and retained page
+width. The owner checks fresh records with the same live image.
+The [two-slot comparison](step-4-runtime-environments.md#waiting-for-the-file-inventory-request)
+withholds both final observations on a missing, short or mismatched
+request and checks that both arrays are cleared.
+The [final request](step-4-runtime-environments.md#using-only-the-confirmed-stack-pages)
+takes counts and ranges from the completed stack even when the
+reservation includes an unused page.
+The [x86-64 owner](step-4-runtime-environments.md#checking-the-inventory-before-construction-on-x86-64)
+now checks the whole file and stack inventory before issuing the
+construction requirements and again at launch.
+The [descriptor owner](step-4-runtime-environments.md#keeping-the-construction-through-startup)
+retains the construction across commit and startup so a late receipt
+from an earlier attempt cannot publish the executable.
+The [paired check](step-4-runtime-environments.md#applying-the-checked-handoff-to-the-descriptor-table)
+now follows the verified image through descriptor release, startup
+confirmation and comparison of the saved auxiliary vector.
+The [startup adapter](step-4-runtime-environments.md#retaining-the-entry-from-the-approved-stack)
+now derives the file boundary from the plan and keeps the accepted
+instruction position, stack position and auxiliary bytes together.
+The [process owner](step-4-runtime-environments.md#publishing-the-saved-vector-with-the-executable)
+requires both positions at confirmation and publishes only the
+vector retained through the matching descriptor commit.
+The [paired exchange](step-4-runtime-environments.md#checking-the-launch-request-from-the-paired-loader)
+now checks those positions and reads the saved vector directly
+from the confirmed process.
+The [ordinary procfs reads](step-4-proc-directory.md#reading-the-ordinary-vector-across-launches)
+return all 384 bytes in one logical read and retain an earlier
+description's position across a later launch.
+The freestanding provider still needs to bind and verify
+actual frames, install the pages and start a live process.
+The [requested access ranges](step-4-elf-interpreter.md#computing-the-requested-access-at-entry)
+cover the complete memory extent of each load and the occupied
+stack. [Descriptor approval](step-4-runtime-environments.md#checking-access-before-descriptor-approval)
+requires the exact observed ranges after the last stack confirmation.
+The [storage comparison](step-4-runtime-environments.md#checking-the-slots-behind-each-range)
+also checks that the original file and stack slots cover those
+ranges exactly, even when the owner reports a range in several parts.
+Physical installation and protection remain unverified.
+The [next action](step-4-elf-interpreter.md#choosing-the-next-private-image-action)
+distinguishes a read, a zero fill, a pending confirmation, the final
+storage check and two failure states. The [image owner](step-4-elf-interpreter.md#keeping-zero-fills-out-of-the-reader)
+returns the ordered versions with each file ticket and stages
+zero fills locally. The [private reader](step-4-elf-interpreter.md#checking-the-file-set-before-each-image-read)
+checks both file versions and requires the entire interval to fit
+before requesting any bytes. The [revised failure cases](step-4-runtime-environments.md#distinguishing-reader-loss-from-a-failed-load)
+passed both hosted compiler levels, including withdrawal of the
+reservation. The earlier cases stopped before confirming the optimized
+build after signal 15. The cause remains unknown.
+The [x86-64 adapter](step-4-runtime-environments.md#checking-the-entry-after-loading)
+uses those exact bounds and rechecks the name and both vectors.
+One missing byte of usable stack prevents the entry proposal.
+The [final comparison](step-4-runtime-environments.md#rechecking-the-prepared-entry)
+withholds descriptor approval on a changed payload, vector or
+interpreter position even when the descriptor key matches.
+The [stack session](step-4-runtime-environments.md#confirming-every-stack-page)
+also requires independent observations of every initial page
+and a current holding report for the entire stack.
+The [ordinary startup module](step-4-runtime-environments.md#checking-the-process-limit-before-search)
 orders the name copy, process limit recheck, directory search and
 open decision. It directs the owner to clear the pending flag before
 lookup even when the file is absent. The [accounting comparison](step-4-runtime-environments.md#carrying-the-process-limit-across-attempts)
@@ -1396,8 +2292,10 @@ merely because a PR is open.
 
 ## Review packaging
 
-The open Step 4 work is consolidated into one PR against the repository default
-branch. Definition, specification, implementation and qualification stages remain
-separate commits. Further Step 4 increments update that PR. Previously published
-increment PRs retain their historical review/evidence references and are
-superseded by the consolidated PR. No automatic merge is authorized.
+[PR #1027](https://github.com/matslil/topal/pull/1027) merged the earlier
+Step 4 work and text-only artifact policy into `main` at `d474409854eb`.
+The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041)
+now targets `main`. Check GitHub for the current base, head and
+review state before updating the PR. Keep each further
+stage in its own commit on the active follow-up. Earlier increment PRs
+retain their historical evidence. No automatic merge is authorized.

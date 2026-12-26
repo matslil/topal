@@ -184,6 +184,32 @@ kept dynamic failure handling and kernel arithmetic on their existing
 paths. The shared runtime digest is unchanged. No assembly or language
 change was needed.
 
+### Cost of extracting eight bytes
+
+The [hosted arithmetic helper](../src/topal-compiler/src/runtime/hosted_modulo.ll)
+also handles direct `/%` on two positive integers that fit in a word.
+Splitting a 64-bit value into octets needs the quotient as well as
+the residue. The [general implementation](../src/topal-compiler/src/runtime/value_core.ll)
+builds intermediate values for each dividend bit.
+
+For positive operands the unsigned quotient and remainder satisfy
+the [Euclidean rule](../spec/numbers.md#topal-num-int-quotient-modulo-001--euclidean-integer-quotient-and-modulo).
+Both fit the original width. Convert each back to the canonical
+unbounded representation, including zero. The guard checks both
+operands before either division instruction. A negative, zero or
+wider input takes the exact general path. Dynamic errors and kernel
+components retain their original lowering.
+
+The [two compiler tests](../src/topal-compiler/src/codegen/tests/emits_required_nat_validation_for_dynamic_list_insertion.rs)
+checked both direct operations, component selection and dynamic
+failure selection. The [command-line regression](../src/topal-compiler/tests/cli/hosted_modulo.rs)
+compared both operations on twenty operand pairs against Rust's
+exact Euclidean results at `-O0` and `-O2`. It verified each
+executable against its manifest before running it. All three
+tests passed under the 1455 MiB compiler budget. I reviewed this
+as high risk for sign, zero handling, truncation and the separation
+of kernel arithmetic. These results cover hosted arithmetic only.
+
 ## Following the procfs directory link
 
 [TK-DEC-373](design/device-tree-files.md#tk-linux-device-tree-link-001)

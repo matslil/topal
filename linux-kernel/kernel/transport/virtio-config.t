@@ -15,6 +15,12 @@ required-high is fn (platform : Boolean) -> Int
     true then 3
     false then 1
 
+selected-low is fn (low : Int) -> Int
+  # Retain low bits 1 and 2 for limits and 5 and 6 for disk properties.
+  limits is (low % 8) - (low % 2)
+  properties is (low % 128) - (low % 32)
+  limits + properties
+
 pub block-choice is fn (
   (device : Int, lifetime : Int, kind : Int, status : Int),
   (low : Int, high : Int, platform : Boolean)
@@ -23,12 +29,9 @@ pub block-choice is fn (
   identified is (kind = 2) and (status = 3)
   words is (word? low) and (word? high)
   required is required-high platform
-  # Retain low bits 1 and 2 for limits and 5 and 6 for disk properties.
-  limits is (low % 8) - (low % 2)
-  properties is (low % 128) - (low % 32)
   (bound and identified) and (words and ((high % 4) = required))
     false then NoFeatures
-    true then Proposed (device, lifetime, limits + properties, required)
+    true then Proposed (device, lifetime, selected-low low, required)
 
 pub selected-features is fn (features : BlockFeatures) -> Optional (Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int) is None
@@ -75,6 +78,53 @@ pub config-offsets is fn (features : BlockFeatures, length : Int) -> Optional Li
   features
     Accepted chosen then planned-fields (chosen, length)
     otherwise absent
+
+# TK-DEC-741. Carry the selected PCI configuration extent through
+# both parts of feature negotiation. No caller-supplied sample size.
+pub BlockSetup is Union
+  NoSetup
+  Configuring : (BlockFeatures, Int)
+
+controller-offer is fn (
+  (device : Int, lifetime : Int, length : Int),
+  (source : Int, epoch : Int, status : Int, low : Int, high : Int, platform : Boolean)
+) -> BlockSetup
+  current is (device = source) and (lifetime = epoch)
+  current and ((length >= 8) and (length < 4294967296))
+    false then NoSetup
+    true then Configuring (block-choice ((device, lifetime, 2, status), (low, high, platform)), length)
+
+pub pci-setup is fn (
+  controller : Optional (Int, Int, Int), observation : (Int, Int, Int, Int, Int, Boolean)
+) -> BlockSetup
+  controller
+    None then NoSetup
+    Some fields then controller-offer (fields, observation)
+
+setup-choice is fn ((features : BlockFeatures, length : Int)) -> Optional (Int, Int, Int, Int)
+  selected-features features
+
+pub pci-choice is fn (setup : BlockSetup) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  setup
+    NoSetup then absent
+    Configuring data then setup-choice data
+
+accept-setup is fn (
+  (features : BlockFeatures, length : Int), observation : (Int, Int, Int, Int, Int)
+) -> BlockSetup
+  Configuring (confirm-features (features, observation), length)
+
+pub pci-confirm is fn (setup : BlockSetup, observation : (Int, Int, Int, Int, Int)) -> BlockSetup
+  setup
+    NoSetup then NoSetup
+    Configuring data then accept-setup (data, observation)
+
+pub pci-config-offsets is fn (setup : BlockSetup) -> Optional List Int
+  absent : Optional List Int is None
+  setup
+    NoSetup then absent
+    Configuring data then config-offsets data
 
 # TK-DEC-523. Keep the two feature words, PCI generation and four
 # storage limits with the original device and driver lifetime.
@@ -176,6 +226,13 @@ pub block-limits is fn (
     Accepted chosen then sample ((chosen, length), observation)
     otherwise NoLimits
 
+pub pci-limits is fn (
+  setup : BlockSetup, observation : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> BlockLimits
+  setup
+    NoSetup then NoLimits
+    Configuring data then block-limits (data, observation)
+
 pub stable-config is fn (limits : BlockLimits) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None
   limits
@@ -186,6 +243,94 @@ pub config-changed? is fn (limits : BlockLimits) -> Boolean
   limits
     ChangedConfig then true
     otherwise false
+
+# TK-DEC-785. Recheck the running single queue without reusing
+# startup observations. Keep the original words before clipping.
+pub RunningCheck is Union
+  NoCheck
+  Checking : (Int, Int, List (Int, Int))
+
+checked-words is fn (
+  (revision : Int, entries : Int, words : List (Int, Int)), limits : BlockLimits
+) -> RunningCheck
+  limits
+    StableLimits data then Checking (revision, entries, words)
+    otherwise NoCheck
+
+chosen-words is fn (
+  (chosen : (Int, Int, Int, Int), length : Int, revision : Int, entries : Int), words : List (Int, Int)
+) -> RunningCheck
+  planned-fields (chosen, length)
+    None then NoCheck
+    Some offsets then checked-words ((revision, entries, words), exact-fields ((chosen, revision, offsets), words))
+
+pub running-check is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int, length : Int, revision : Int, entries : Int), words : List (Int, Int)
+) -> RunningCheck
+  owner is (device > 0) and (lifetime > 0)
+  accepted is ((low >= 0) and (low = (selected-low low))) and ((high = 1) or (high = 3))
+  stable is (revision >= 0) and (revision < 256)
+  depth is (entries >= 4) and (power? (entries, 32768))
+  (owner and accepted) and (stable and depth)
+    false then NoCheck
+    true then chosen-words (((device, lifetime, low, high), length, revision, entries), words)
+
+# Region, displacement, width and little-endian value. The queue
+# notification offset must still select the installed PCI field.
+running-sequence is fn (
+  (revision : Int, entries : Int, words : List (Int, Int)), index : Int
+) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  before is empty append (1, 20, 1, 15) append (1, 21, 1, revision)
+  queue is before append (1, 18, 2, 1) append (1, 22, 2, 0) append (1, 24, 2, entries)
+  active is queue append (1, 28, 2, 1) append (1, 30, 2, index)
+  sample is words fold active { result, (offset, value) } result append (4, offset, 4, value)
+  sample append (1, 21, 1, revision) append (1, 20, 1, 15)
+
+pub running-reads is fn (check : RunningCheck) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  check
+    NoCheck then empty
+    Checking data then (running-sequence (data, 0)) fold empty { result, (kind, offset, width, value) } result append (kind, offset, width)
+
+read-index is fn (previous : Int, (kind : Int, offset : Int, width : Int, value : Int)) -> Int
+  (kind, offset, width) = (1, 30, 2)
+    true then value
+    false then previous
+
+remaining-reads is fn (
+  (first : (Int, Int, Int, Int), rest : List (Int, Int, Int, Int)),
+  (expected : List (Int, Int, Int, Int), row : (Int, Int, Int, Int))
+) -> List (Int, Int, Int, Int)
+  first = row
+    true then rest
+    false then expected
+
+consume-read is fn (
+  expected : List (Int, Int, Int, Int), row : (Int, Int, Int, Int)
+) -> List (Int, Int, Int, Int)
+  expected
+    Empty then expected
+    Entry (first, rest) then remaining-reads ((first, rest), (expected, row))
+
+matching-index is fn (
+  data : (Int, Int, List (Int, Int)), observed : List (Int, Int, Int, Int)
+) -> Optional Int
+  absent : Optional Int is None
+  index is observed fold -1 { previous, row } read-index (previous, row)
+  expected is running-sequence (data, index)
+  # With equal lengths, even one unmatched row leaves a nonempty tail.
+  exact is (entry-count observed) = (entry-count expected)
+  rest is observed fold expected { pending, row } consume-read (pending, row)
+  ((index >= 0) and (index < 65536)) and (exact and (empty? rest))
+    true then Some index
+    false then absent
+
+pub running-index is fn (check : RunningCheck, observed : List (Int, Int, Int, Int)) -> Optional Int
+  absent : Optional Int is None
+  check
+    NoCheck then absent
+    Checking data then matching-index (data, observed)
 
 # TK-DEC-524. Bound a direct chain in exact bytes. Only the data
 # and status use writable space. The header counts toward the chain.
@@ -268,6 +413,20 @@ pub plan-queue is fn (
     StableLimits data then inspect-queue (data, observation)
     otherwise NoQueue
 
+# TK-DEC-742. Only a selected PCI queue can reach the planner.
+pci-queue is fn (
+  (limits : BlockLimits, mapping : Int, space : Int),
+  (device : Int, lifetime : Int, index : Int, entries : Int, enabled : Int)
+) -> BlockQueue
+  plan-queue (limits, (device, lifetime, index, entries, enabled, mapping, space))
+
+selected-plan is fn (
+  (limits : BlockLimits, source : Optional (Int, Int, Int, Int, Int)), (mapping : Int, space : Int)
+) -> BlockQueue
+  source
+    None then NoQueue
+    Some fields then pci-queue ((limits, mapping, space), fields)
+
 budget-fields is fn (
   (device : Int, lifetime : Int, capacity : Int, unit : Int, maximum : Int),
   (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
@@ -284,6 +443,111 @@ pub queue-budget is fn (queue : BlockQueue) -> Optional (Int, Int, Int, Int)
   queue
     NoQueue then absent
     PlannedQueue plan then planned-budget plan
+
+# TK-DEC-744. Use the ring depth even when the device has negotiated
+# fewer data segments. Each role has its own minimum alignment.
+storage-part is fn (
+  (device : Int, lifetime : Int, revision : Int, index : Int, entries : Int, enabled : Int),
+  (domain : Int, role : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  key is (device, lifetime, revision, index, entries, domain)
+  role
+    = 1 then Some (key, 1, 16 * entries, 16)
+    = 2 then Some (key, 2, 6 + (2 * entries), 2)
+    = 3 then Some (key, 3, 6 + (8 * entries), 4)
+    otherwise absent
+
+storage-plan is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)),
+  (domain : Int, role : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  domain > 0
+    false then absent
+    true then storage-part (queue-key (session, budget), (domain, role))
+
+pub queue-storage is fn (
+  queue : BlockQueue, request : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  queue
+    PlannedQueue fields then storage-plan (fields, request)
+    otherwise absent
+
+# TK-DEC-745. Buffer labels represent successful provider reports
+# in publication order. The provider retains the actual resources.
+pub QueuePopulation is Union
+  NoPopulation
+  Installing : (BlockQueue, Int, List Int)
+
+pub plan-pci-queue is fn (
+  (limits : BlockLimits, source : Optional (Int, Int, Int, Int, Int)), (mapping : Int, space : Int, domain : Int)
+) -> QueuePopulation
+  queue is selected-plan ((limits, source), (mapping, space))
+  empty : List Int is Empty
+  queue-storage (queue, (domain, 1))
+    None then NoPopulation
+    Some first then Installing (queue, domain, empty)
+
+population-budget is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int)
+) -> Optional (Int, Int, Int, Int)
+  queue-budget queue
+
+pub pci-queue-budget is fn (population : QueuePopulation) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  population
+    NoPopulation then absent
+    Installing data then population-budget data
+
+next-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  queue-storage (queue, (domain, (entry-count labels) + 1))
+
+pub queue-needed is fn (population : QueuePopulation) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  population
+    NoPopulation then absent
+    Installing data then next-part data
+
+accept-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int), (matches : Boolean, label : Int)
+) -> QueuePopulation
+  fresh is (label > 0) and (not (labels contains-entry label))
+  matches and fresh
+    false then NoPopulation
+    true then Installing (queue, domain, labels append label)
+
+report-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int),
+  (reported : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), label : Int)
+) -> QueuePopulation
+  data is (queue, domain, labels)
+  next-part data
+    None then NoPopulation
+    Some expected then accept-part (data, (expected = reported, label))
+
+pub queue-installed is fn (
+  population : QueuePopulation, receipt : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)
+) -> QueuePopulation
+  population
+    NoPopulation then NoPopulation
+    Installing data then report-part (data, receipt)
+
+# TK-DEC-750. Only complete reports identify a queue installation.
+buffer-labels is fn ((queue : BlockQueue, domain : Int, labels : List Int)) -> List Int
+  empty : List Int is Empty
+  (entry-count labels) = 3
+    false then empty
+    true then (empty append domain) concat labels
+
+pub queue-installation is fn (population : QueuePopulation) -> List Int
+  empty : List Int is Empty
+  population
+    NoPopulation then empty
+    Installing data then buffer-labels data
 
 # TK-DEC-525. Keep enablement and driver readiness separate. Each
 # observation also identifies queue zero and the configuration sample.
@@ -315,6 +579,20 @@ pub queue-enabled is fn (
   (status = 11) and (matches-queue? (queue, observed))
     false then NoConfirmation
     true then EnabledQueue queue
+
+confirm-population is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int), observation : ((Int, Int, Int, Int, Int, Int), Int)
+) -> QueueConfirmation
+  (entry-count labels) = 3
+    false then NoConfirmation
+    true then queue-enabled (queue, observation)
+
+pub pci-queue-enabled is fn (
+  population : QueuePopulation, observation : ((Int, Int, Int, Int, Int, Int), Int)
+) -> QueueConfirmation
+  population
+    NoPopulation then NoConfirmation
+    Installing data then confirm-population (data, observation)
 
 check-ready is fn (
   queue : BlockQueue, (observed : (Int, Int, Int, Int, Int, Int), status : Int)

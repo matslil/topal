@@ -12,6 +12,7 @@ impl DebugInfo {
         let source = topal_source::SourceText::new("").expect("empty source is valid");
         let mut debug = Self {
             nodes: Vec::new(),
+            hosted_locations: None,
             file: 0,
             compile_unit: 0,
             empty: 0,
@@ -1352,26 +1353,49 @@ impl DebugInfo {
         ))
     }
 
+    fn begin_hosted_function(&mut self) {
+        self.hosted_locations = Some(BTreeMap::new());
+    }
+
     fn location(&mut self, span: Span, scope: usize) -> usize {
+        // TOPAL-COMPILER-DEBUG-001. A non-distinct DILocation depends
+        // only on scope and the position of the first source byte.
+        // The source map is fixed throughout emission of one function.
+        let key = (scope, span.start);
+        if let Some(locations) = &self.hosted_locations
+            && let Some(&id) = locations.get(&key)
+        {
+            return id;
+        }
         let (_, position) = self.source_position(span);
-        self.node(format!(
+        let id = self.node(format!(
             "!DILocation(line: {}, column: {}, scope: !{scope})",
             position.line, position.column
-        ))
+        ));
+        if let Some(locations) = &mut self.hosted_locations {
+            locations.insert(key, id);
+        }
+        id
     }
 
     fn finish(&mut self) -> String {
+        let mut output = String::new();
+        self.append_to(&mut output);
+        output
+    }
+
+    fn append_to(&mut self, output: &mut String) {
         let dwarf = self.node("!{i32 2, !\"Dwarf Version\", i32 5}".into());
         let debug_version = self.node("!{i32 2, !\"Debug Info Version\", i32 3}".into());
         let ident = self.node(format!("!{{!\"topalc {}\"}}", env!("CARGO_PKG_VERSION")));
-        let mut output = format!(
+        let _ = write!(
+            output,
             "!llvm.dbg.cu = !{{!{}}}\n!llvm.module.flags = !{{!{dwarf}, !{debug_version}}}\n!llvm.ident = !{{!{ident}}}\n",
             self.compile_unit
         );
         for (id, node) in self.nodes.iter().enumerate() {
             let _ = writeln!(output, "!{id} = {node}");
         }
-        output
     }
 }
 

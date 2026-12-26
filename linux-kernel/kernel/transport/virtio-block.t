@@ -310,13 +310,30 @@ pub session-read is fn (
 Cursor is Union
   Position : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int)
 
+ReturnPolicy is Union
+  WholeReturn
+  TrackReturn : ((Int, Int, Int, Int), Int, Int)
+
 Order is Union
-  Reserved : (Cursor, BlockCommand)
+  Reserved : (Cursor, BlockCommand, ReturnPolicy)
+
+policy-of is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)) -> ReturnPolicy
+  policy
+
+return-policy is fn (order : Order) -> ReturnPolicy
+  order
+    Reserved fields then policy-of fields
+
+ReturnStep is Enum (SignalStep, CheckBeforeWait, CheckBeforeControl, ControlStep, IndexStep, HeadStep, LengthStep, ResumeStep, TableStep, AvailableStep, HeaderStep, ReplyStep, RearmStep, CopyStep)
 
 # Keep the order once, independent of the current progress. Only a
 # reclaimed submission holds returned bytes.
 Progress is Union
   AwaitingPublication
+  BuildingFields : ((Int, Int, Int, Int), Int, Int, Int)
+  CheckingFlags : (Int, Int, Int, Int)
+  SendingNotice : (Int, Int, Int, Int)
+  Collecting : (ReturnStep, Int)
   AwaitingCompletion
   AwaitingReturn
   Returned : List Int
@@ -329,11 +346,15 @@ pub BlockPort is Union
   HeldPort : (Order, Progress)
   StoppedPort
 
-pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Replied, Broken, Draining, Stopped)
+pub PortPhase is Enum (Unavailable, Idle, Prepared, Building, Published, Notifying, Completing, Posted, Used, Replied, Broken, Draining, Stopped)
 
 held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
   progress
     AwaitingPublication then Prepared
+    BuildingFields data then Building
+    CheckingFlags controls then Published
+    SendingNotice controls then Notifying
+    Collecting data then Completing
     AwaitingCompletion then Posted
     AwaitingReturn then Used
     Returned bytes then Replied
@@ -421,7 +442,7 @@ room is fn ((revision : Int, entries : Int, segment : Int, slots : Int, space : 
 reserve is fn (cursor : Cursor, command : BlockCommand) -> BlockPort
   command
     NoCommand then IdlePort cursor
-    otherwise HeldPort (Reserved (cursor, command), AwaitingPublication)
+    otherwise HeldPort (Reserved (cursor, command, WholeReturn), AwaitingPublication)
 
 prepare-read is fn (
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
@@ -454,7 +475,35 @@ pub reserve-identity is fn (port : BlockPort, ticket : Int) -> BlockPort
     IdlePort cursor then queue-identity (cursor, ticket)
     otherwise port
 
-held is fn ((cursor : Cursor, command : BlockCommand)) -> BlockCommand
+# TK-DEC-724. The identity request must belong to this session,
+# including its negotiated transfer geometry.
+cursor-session is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+) -> (Int, Int, Int, Int, Int)
+  session
+
+current-session is fn (cursor : Cursor) -> (Int, Int, Int, Int, Int)
+  cursor
+    Position data then cursor-session data
+
+selected-inquiry is fn (port : BlockPort, (session : (Int, Int, Int, Int, Int), ticket : Int)) -> BlockPort
+  port
+    IdlePort cursor then match-inquiry (cursor, (session, ticket))
+    otherwise port
+
+match-inquiry is fn (cursor : Cursor, (session : (Int, Int, Int, Int, Int), ticket : Int)) -> BlockPort
+  session = (current-session cursor)
+    false then IdlePort cursor
+    true then queue-identity (cursor, ticket)
+
+pub selected-identity is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int), Int)
+) -> BlockPort
+  selection
+    None then port
+    Some fields then selected-inquiry (port, fields)
+
+held is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)) -> BlockCommand
   command
 
 retained is fn (order : Order) -> BlockCommand
@@ -527,7 +576,7 @@ cursor-order is fn (
   order-fields ((session, completed, payload command), budget)
 
 describe is fn (
-  (cursor : Cursor, command : BlockCommand)
+  (cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)
 ) -> ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
   cursor
     Position data then cursor-order (data, command)
@@ -544,6 +593,644 @@ pub port-plan is fn (port : BlockPort) -> Publication
   order-at (port, Prepared)
     Current order then PublishChain (proposal order)
     otherwise NoPublication
+
+# TK-DEC-770. Request fresh, zeroed header and reply storage. Keep
+# the token, domain and command key with both (size, alignment) pairs.
+pub BufferRequest is Union
+  NoBuffers
+  RequestBuffers : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int))
+
+buffer-sizes is fn (
+  (token : (Int, Int, Int, Int), domain : Int),
+  (key : (Int, Int, Int, Int, Int), bytes : List Int, writable : Int)
+) -> BufferRequest
+  domain > 0
+    false then NoBuffers
+    true then RequestBuffers (token, domain, key, (entry-count bytes, 8), (writable, 1))
+
+order-buffers is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (domain : Int, frame : Optional ((Int, Int, Int, Int, Int), List Int, Int))
+) -> BufferRequest
+  frame
+    None then NoBuffers
+    Some fields then buffer-sizes ((token, domain), fields)
+
+pub port-buffers is fn (port : BlockPort, domain : Int) -> BufferRequest
+  order-at (port, Prepared)
+    Inactive then NoBuffers
+    Current order then order-buffers (proposal order, (domain, command-frame (retained order)))
+
+# TK-DEC-771. Keep the installation and the provider's original
+# request together. Labels describe observations, never addresses.
+pub BufferSupply is Union
+  NoSupply
+  Supplied : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), BufferRequest, Int, Int)
+
+fresh-label? is fn (label : Int, (table : Int, available : Int, used : Int)) -> Boolean
+  (label > 0) and (not ((label = table) or ((label = available) or (label = used))))
+
+distinct-storage? is fn (
+  (domain : Int, table : Int, available : Int, used : Int), (message : Int, reply : Int)
+) -> Boolean
+  controls is (table, available, used)
+  distinct is not ((table = available) or ((table = used) or (available = used)))
+  live is ((domain > 0) and (table > 0)) and ((available > 0) and (used > 0))
+  fresh is (fresh-label? (message, controls)) and (fresh-label? (reply, controls))
+  (distinct and live) and (fresh and (not (message = reply)))
+
+reported-supply is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int)),
+  (request : BufferRequest, message : Int, reply : Int)
+) -> BufferSupply
+  Supplied (session, budget, controls, request, message, reply)
+
+pub buffer-supply is fn (
+  installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+  (request : BufferRequest, message : Int, reply : Int)
+) -> BufferSupply
+  installation
+    None then NoSupply
+    Some fields then reported-supply (fields, (request, message, reply))
+
+Construction is Union
+  NoConstruction
+  Construct : (Order, Int, Int, Int, Int, Int, Int)
+
+same-buffers? is fn (
+  expected : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int)),
+  observed : BufferRequest
+) -> Boolean
+  observed
+    NoBuffers then false
+    RequestBuffers actual then actual = expected
+
+matching-buffers? is fn (expected : BufferRequest, observed : BufferRequest) -> Boolean
+  expected
+    NoBuffers then false
+    RequestBuffers fields then same-buffers? (fields, observed)
+
+cursor-layout is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  (session, budget)
+
+reserved-layout is fn (
+  (cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)
+) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  cursor
+    Position data then cursor-layout data
+
+order-layout is fn (order : Order) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  order
+    Reserved fields then reserved-layout fields
+
+construction is fn (
+  order : Order,
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    request : BufferRequest, message : Int, reply : Int)
+) -> Construction
+  distinct is distinct-storage? (controls, (message, reply))
+  distinct and ((order-layout order) = (session, budget))
+    false then NoConstruction
+    true then check-receipt ((order, request, message, reply), controls)
+
+check-receipt is fn (
+  (order : Order, request : BufferRequest, message : Int, reply : Int),
+  (domain : Int, table : Int, available : Int, used : Int)
+) -> Construction
+  wanted is order-buffers (proposal order, (domain, command-frame (retained order)))
+  matching-buffers? (wanted, request)
+    false then NoConstruction
+    true then Construct (order, table, available, message, reply, domain, used)
+
+supplied-order is fn (order : Order, supply : BufferSupply) -> Construction
+  supply
+    NoSupply then NoConstruction
+    Supplied data then construction (order, data)
+
+construction-at is fn (port : BlockPort, supply : BufferSupply) -> Construction
+  order-at (port, Prepared)
+    Inactive then NoConstruction
+    Current order then supplied-order (order, supply)
+
+# Each store is (buffer, offset, width, value). The fresh reply is
+# already zeroed. Initialize the final status to a non-success value.
+initial-stores is fn (
+  (message : Int, reply : Int), (kind : Int, sector : Int, size : Int)
+) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  words is empty append (message, 0, 4, kind) append (message, 4, 4, 0)
+  words append (message, 8, 8, sector) append (reply, size, 1, 255)
+
+read-stores is fn (
+  labels : (Int, Int), (device : Int, generation : Int, ticket : Int, sector : Int, count : Int)
+) -> List (Int, Int, Int, Int)
+  initial-stores (labels, (0, sector, count * 512))
+
+command-stores is fn ((order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  retained order
+    NoCommand then empty
+    GetIdentity owner then initial-stores ((message, reply), (8, 0, 20))
+    ReadSectors details then read-stores ((message, reply), sector-key details)
+
+pub port-stores is fn (port : BlockPort, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  construction-at (port, supply)
+    NoConstruction then empty
+    Construct data then command-stores data
+
+# TK-DEC-763. Bind the reference at the table offset through the
+# buffer provider. Only the eight bytes at offset + 8 are ordinary data.
+pub DirectDescriptor is Union
+  NoDescriptor
+  HeaderDescriptor : (Int, Int, Int, List Int)
+  ReplyDescriptor : (Int, Int, Int, List Int)
+
+little-half is fn (value : Int) -> List Int
+  empty : List Int is Empty
+  empty append (value % 256) append (quotient (value /% 256))
+
+descriptor-fields is fn ((length : Int, flags : Int, next : Int)) -> List Int
+  (little-word length) concat (little-half flags) concat (little-half next)
+
+# TK-DEC-772. Use one selection of offset, target span, flags and
+# successor for both the encoded bytes and the provider operations.
+data-descriptor is fn ((index : Int, segment : Int, length : Int)) -> (Int, Int, Int, Int, Int)
+  offset is (index - 1) * segment
+  (16 * index, offset, length, 3, index + 1)
+
+reply-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> (Int, Int, Int, Int, Int)
+  index <= full
+    true then data-descriptor (index, segment, segment)
+    false then final-descriptor ((full, segment, last), index)
+
+final-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> (Int, Int, Int, Int, Int)
+  index = (full + 1)
+    true then data-descriptor (index, segment, last)
+    false then (16 * index, (full * segment) + last, 1, 2, 0)
+
+chain-entry is fn ((full : Int, segment : Int, last : Int), index : Int) -> (Int, Int, Int, Int, Int)
+  index = 0
+    true then (0, 0, 16, 1, 1)
+    false then reply-descriptor ((full, segment, last), index)
+
+encoded-entry is fn ((base : Int, offset : Int, length : Int, flags : Int, next : Int)) -> DirectDescriptor
+  fields is descriptor-fields (length, flags, next)
+  base = 0
+    true then HeaderDescriptor (base, offset, length, fields)
+    false then ReplyDescriptor (base, offset, length, fields)
+
+in-chain? is fn (shape : (Int, Int, Int), index : Int) -> Boolean
+  (index >= 0) and (index <= (status-index shape))
+
+choose-descriptor is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (expected : (Int, Int, Int, Int), index : Int)
+) -> DirectDescriptor
+  (expected = token) and (in-chain? (shape, index))
+    true then encoded-entry (chain-entry (shape, index))
+    false then NoDescriptor
+
+status-index is fn ((full : Int, segment : Int, last : Int)) -> Int
+  full + 2
+
+pub port-descriptor is fn (
+  port : BlockPort, selection : ((Int, Int, Int, Int), Int)
+) -> DirectDescriptor
+  port-plan port
+    NoPublication then NoDescriptor
+    PublishChain fields then choose-descriptor (fields, selection)
+
+# The first tuple requests a private eight-byte reference and names
+# the full target length. Only the three following fields are integers.
+pub DescriptorStores is Union
+  NoStores
+  StoreDescriptor : ((Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int))
+
+bind-entry is fn (
+  (table : Int, message : Int, reply : Int), (base : Int, offset : Int, length : Int, flags : Int, next : Int)
+) -> DescriptorStores
+  empty : List (Int, Int, Int, Int) is Empty
+  size is empty append (table, base + 8, 4, length)
+  stores is size append (table, base + 12, 2, flags) append (table, base + 14, 2, next)
+  base = 0
+    true then StoreDescriptor ((table, base, message, offset, 8, length), stores)
+    false then StoreDescriptor ((table, base, reply, offset, 8, length), stores)
+
+bind-part is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (table : Int, message : Int, reply : Int, index : Int)
+) -> DescriptorStores
+  in-chain? (shape, index)
+    false then NoStores
+    true then bind-entry ((table, message, reply), chain-entry (shape, index))
+
+bound-entry is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int), index : Int
+) -> DescriptorStores
+  bind-part (proposal order, (table, message, reply, index))
+
+pub port-binding is fn (port : BlockPort, (supply : BufferSupply, index : Int)) -> DescriptorStores
+  construction-at (port, supply)
+    NoConstruction then NoStores
+    Construct data then bound-entry (data, index)
+
+# TK-DEC-764. The head and the index are separate 16-bit stores.
+# The provider must order the descriptor and head before the index.
+available-slot is fn (slot : Int) -> Int
+  4 + (slot * 2)
+
+available-fields is fn ((slot : Int, next : Int, head : Int)) -> (Int, List Int, Int, List Int)
+  (available-slot slot, little-half head, 2, little-half next)
+
+slot-stores is fn (available : Int, (slot : Int, next : Int, head : Int)) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  empty append (available, available-slot slot, 2, head) append (available, 2, 2, next)
+
+chain-stores is fn (
+  available : Int, (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int))
+) -> List (Int, Int, Int, Int)
+  slot-stores (available, entry)
+
+available-stores is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)
+) -> List (Int, Int, Int, Int)
+  chain-stores (available, proposal order)
+
+pub port-available-stores is fn (port : BlockPort, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  construction-at (port, supply)
+    NoConstruction then empty
+    Construct data then available-stores data
+
+# TK-DEC-774. A provider can apply the request one checked operation
+# at a time. Never materialize the whole chain to find the next field.
+pub QueueOperation is Union
+  NoOperation
+  ConfirmOwnership
+  StoreInteger : (Int, Int, Int, Int)
+  BindSpan : (Int, Int, Int, Int, Int, Int)
+  PrepareHeader : Int
+  PrepareReply : Int
+  PrepareTable : Int
+  OrderHead : Int
+  PrepareAvailable : Int
+  ConfirmSignal
+  ConfirmConfiguration : Boolean
+  ReturnUsed : Int
+  ReadUsedIndex : (Int, Int, Int)
+  ReadUsedHead : (Int, Int, Int)
+  ReadUsedLength : (Int, Int, Int)
+  ReturnTable : Int
+  ReturnAvailable : Int
+  ReturnHeader : Int
+  ReturnReply : Int
+  PrepareUsed : Int
+  CopyReply : (Int, Int)
+
+pub QueueWork is Union
+  NoWork
+  Perform : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int, Int, QueueOperation)
+
+begin-fields is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)
+) -> BlockPort
+  HeldPort (order, BuildingFields ((domain, table, available, used), message, reply, 0))
+
+pub port-begin is fn (port : BlockPort, supply : BufferSupply) -> BlockPort
+  construction-at (port, supply)
+    NoConstruction then port
+    Construct data then begin-fields data
+
+# TK-DEC-779. Select the completion protocol before any store.
+track-reservation is fn (
+  (cursor : Cursor, command : BlockCommand, previous : ReturnPolicy), policy : ReturnPolicy
+) -> Order
+  Reserved (cursor, command, policy)
+
+track-order is fn (order : Order, policy : ReturnPolicy) -> Order
+  order
+    Reserved fields then track-reservation (fields, policy)
+
+begin-ordered is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)
+) -> BlockPort
+  tracked is track-order (order, TrackReturn ((domain, table, available, used), message, reply))
+  begin-fields (tracked, table, available, message, reply, domain, used)
+
+pub port-begin-ordered is fn (port : BlockPort, supply : BufferSupply) -> BlockPort
+  construction-at (port, supply)
+    NoConstruction then port
+    Construct data then begin-ordered data
+
+select-store is fn (
+  (remaining : Int, selected : Optional (Int, Int, Int, Int)), field : (Int, Int, Int, Int)
+) -> (Int, Optional (Int, Int, Int, Int))
+  remaining = 0
+    true then (-1, Some field)
+    false then (remaining - 1, selected)
+
+selected-store is fn ((remaining : Int, selected : Optional (Int, Int, Int, Int))) -> QueueOperation
+  selected
+    None then NoOperation
+    Some field then StoreInteger field
+
+integer-operation is fn (stores : List (Int, Int, Int, Int), index : Int) -> QueueOperation
+  absent : Optional (Int, Int, Int, Int) is None
+  selected-store (stores fold (index, absent) { state, field } select-store (state, field))
+
+descriptor-operation is fn (
+  (binding : (Int, Int, Int, Int, Int, Int), stores : List (Int, Int, Int, Int)), field : Int
+) -> QueueOperation
+  field = 0
+    true then BindSpan binding
+    false then integer-operation (stores, field - 1)
+
+table-operation is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int),
+  (index : Int, field : Int)
+) -> QueueOperation
+  bound-entry ((order, table, available, message, reply, domain, used), index)
+    NoStores then NoOperation
+    StoreDescriptor fields then descriptor-operation (fields, field)
+
+publish-operation is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int),
+  index : Int
+) -> QueueOperation
+  index
+    = 0 then PrepareHeader message
+    = 1 then PrepareReply reply
+    = 2 then PrepareTable table
+    = 3 then integer-operation (chain-stores (available, proposal order), 0)
+    = 4 then OrderHead available
+    = 5 then integer-operation (chain-stores (available, proposal order), 1)
+    = 6 then PrepareAvailable available
+    otherwise NoOperation
+
+descriptor-count is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int))
+) -> Int
+  (status-index shape) + 1
+
+operation-at is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int),
+  index : Int
+) -> QueueOperation
+  data is (order, table, available, message, reply, domain, used)
+  publication is 5 + (4 * (descriptor-count (proposal order)))
+  index
+    = 0 then ConfirmOwnership
+    < 5 then integer-operation (command-stores data, index - 1)
+    < publication then table-operation (data, (index - 5) /% 4)
+    otherwise publish-operation (data, index - publication)
+
+requested-work is fn (
+  (order : Order, message : Int, reply : Int, index : Int),
+  (domain : Int, table : Int, available : Int, used : Int)
+) -> QueueWork
+  action is operation-at ((order, table, available, message, reply, domain, used), index)
+  completion-key (retained order)
+    None then NoWork
+    Some key then Perform (private-key (proposal order), key, (domain, table, available, used), message, reply, index, action)
+
+installed? is fn (
+  (order : Order, controls : (Int, Int, Int, Int)),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), current : (Int, Int, Int, Int))
+) -> Boolean
+  (controls = current) and ((order-layout order) = (session, budget))
+
+checked-work is fn (
+  (order : Order, installation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (controls : (Int, Int, Int, Int), message : Int, reply : Int, index : Int)
+) -> QueueWork
+  installed? ((order, controls), installation)
+    false then NoWork
+    true then requested-work ((order, message, reply, index), controls)
+
+building-work is fn (
+  (order : Order, progress : Progress), installation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  progress
+    BuildingFields fields then checked-work ((order, installation), fields)
+    otherwise NoWork
+
+active-work is fn (
+  port : BlockPort, installation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port
+    HeldPort data then building-work (data, installation)
+    otherwise NoWork
+
+pub port-work is fn (
+  port : BlockPort, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  installation
+    None then NoWork
+    Some current then active-work (port, current)
+
+advance-work is fn (
+  order : Order,
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> BlockPort
+  action
+    NoOperation then HeldPort (order, Malformed)
+    PrepareAvailable label then HeldPort (order, CheckingFlags controls)
+    otherwise HeldPort (order, BuildingFields (controls, message, reply, index + 1))
+
+reported-work is fn (
+  (port : BlockPort, order : Order, expected : QueueWork, success : Boolean),
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> BlockPort
+  observed is Perform (token, key, controls, message, reply, index, action)
+  same-order? (order, token)
+    false then port
+    true then accept-work (order, (expected, success and (expected = observed)))
+
+accept-work is fn (order : Order, (expected : QueueWork, matches : Boolean)) -> BlockPort
+  matches
+    false then HeldPort (order, Malformed)
+    true then advance-expected (order, expected)
+
+advance-expected is fn (order : Order, expected : QueueWork) -> BlockPort
+  expected
+    NoWork then HeldPort (order, Malformed)
+    Perform data then advance-work (order, data)
+
+confirm-work is fn (
+  (port : BlockPort, order : Order, expected : QueueWork), (observed : QueueWork, success : Boolean)
+) -> BlockPort
+  expected
+    NoWork then HeldPort (order, Malformed)
+    otherwise confirm-current ((port, order, expected, success), observed)
+
+confirm-current is fn (
+  (port : BlockPort, order : Order, expected : QueueWork, success : Boolean), observed : QueueWork
+) -> BlockPort
+  observed
+    NoWork then HeldPort (order, Malformed)
+    Perform data then reported-work ((port, order, expected, success), data)
+
+pub port-confirm is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, success : Boolean)
+) -> BlockPort
+  order-at (port, Building)
+    Inactive then port
+    Current order then confirm-work ((port, order, port-work (port, installation)), (observed, success))
+
+# TK-DEC-776. A provider observation of flags must follow index
+# visibility. No completion or CPU buffer authority follows from it.
+pub QueueNotice is Union
+  NoNotice
+  ReadSuppression : ((Int, Int, Int, Int), Int, Int, Int, Int)
+  NotifyQueue : ((Int, Int, Int, Int), Int, Int)
+
+select-notice is fn (
+  (order : Order, sending : Boolean), (domain : Int, table : Int, available : Int, used : Int)
+) -> QueueNotice
+  token is private-key (proposal order)
+  sending
+    false then ReadSuppression (token, domain, used, 0, 2)
+    true then NotifyQueue (token, domain, 0)
+
+current-notice is fn (
+  (order : Order, controls : (Int, Int, Int, Int), sending : Boolean),
+  current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  installed? ((order, controls), current)
+    false then NoNotice
+    true then select-notice ((order, sending), controls)
+
+held-notice is fn (
+  (order : Order, progress : Progress),
+  current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  progress
+    CheckingFlags controls then current-notice ((order, controls, false), current)
+    SendingNotice controls then current-notice ((order, controls, true), current)
+    otherwise NoNotice
+
+installed-notice is fn (
+  port : BlockPort, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  port
+    HeldPort data then held-notice (data, current)
+    otherwise NoNotice
+
+pub port-notice is fn (
+  port : BlockPort, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  installation
+    None then NoNotice
+    Some current then installed-notice (port, current)
+
+# TK-DEC-777. Only the notification step selects a transport write.
+pub notice-request is fn (notice : QueueNotice) -> Optional ((Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int), Int, Int) is None
+  notice
+    NotifyQueue request then Some request
+    otherwise absent
+
+suppression is fn (
+  (order : Order, controls : (Int, Int, Int, Int)), bytes : List Int
+) -> BlockPort
+  empty : List Int is Empty
+  bytes = (empty append 0 append 0)
+    true then HeldPort (order, SendingNotice controls)
+    false then finish-notice (order, bytes = (empty append 1 append 0))
+
+finish-notice is fn (order : Order, accepted : Boolean) -> BlockPort
+  accepted
+    false then HeldPort (order, Malformed)
+    true then wait-completion order
+
+wait-completion is fn (order : Order) -> BlockPort
+  return-policy order
+    WholeReturn then HeldPort (order, AwaitingCompletion)
+    TrackReturn fields then HeldPort (order, Collecting (SignalStep, 0))
+
+notice-result is fn ((order : Order, progress : Progress), bytes : List Int) -> BlockPort
+  progress
+    CheckingFlags controls then suppression ((order, controls), bytes)
+    SendingNotice controls then finish-notice (order, (entry-count bytes) = 0)
+    otherwise HeldPort (order, progress)
+
+flag-token is fn ((token : (Int, Int, Int, Int), domain : Int, used : Int, offset : Int, width : Int)) -> (Int, Int, Int, Int)
+  token
+
+notice-token is fn ((token : (Int, Int, Int, Int), domain : Int, queue : Int)) -> (Int, Int, Int, Int)
+  token
+
+unrelated-notice? is fn (order : Order, observed : QueueNotice) -> Boolean
+  observed
+    NoNotice then false
+    ReadSuppression fields then not (same-order? (order, flag-token fields))
+    NotifyQueue fields then not (same-order? (order, notice-token fields))
+
+check-notice is fn (
+  (order : Order, progress : Progress), (expected : QueueNotice, observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockPort
+  pending is held-phase (order, progress)
+  (pending = Published) or (pending = Notifying)
+    false then HeldPort (order, progress)
+    true then resolve-pending ((order, progress), (expected, observed, bytes, success))
+
+resolve-pending is fn (
+  (order : Order, progress : Progress), (expected : QueueNotice, observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockPort
+  expected
+    NoNotice then HeldPort (order, Malformed)
+    otherwise resolve-current ((order, progress), (unrelated-notice? (order, observed), success and (expected = observed), bytes))
+
+resolve-current is fn (
+  (order : Order, progress : Progress), (unrelated : Boolean, valid : Boolean, bytes : List Int)
+) -> BlockPort
+  unrelated
+    true then HeldPort (order, progress)
+    false then apply-notice ((order, progress), (valid, bytes))
+
+apply-notice is fn ((order : Order, progress : Progress), (valid : Boolean, bytes : List Int)) -> BlockPort
+  valid
+    false then HeldPort (order, Malformed)
+    true then notice-result ((order, progress), bytes)
+
+pub port-resolve is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockPort
+  port
+    HeldPort data then check-notice (data, (port-notice (port, installation), observed, bytes, success))
+    otherwise port
+
+pub ring-update is fn (completed : Int, size : Int) -> Optional (Int, List Int, Int, List Int)
+  absent : Optional (Int, List Int, Int, List Int) is None
+  ring-position (completed, size)
+    None then absent
+    Some position then Some (available-fields (available-entry position))
+
+publish-fields is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  expected : (Int, Int, Int, Int)
+) -> Optional (Int, (Int, List Int, Int, List Int))
+  absent : Optional (Int, (Int, List Int, Int, List Int)) is None
+  token = expected
+    true then Some ((status-index shape) + 1, available-fields entry)
+    false then absent
+
+pub port-publication is fn (
+  port : BlockPort, token : (Int, Int, Int, Int)
+) -> Optional (Int, (Int, List Int, Int, List Int))
+  absent : Optional (Int, (Int, List Int, Int, List Int)) is None
+  port-plan port
+    NoPublication then absent
+    PublishChain fields then publish-fields (fields, token)
 
 posted? is fn (
   (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
@@ -580,11 +1267,11 @@ private-key is fn (
 same-order? is fn (order : Order, token : (Int, Int, Int, Int)) -> Boolean
   (private-key (proposal order)) = token
 
-check-used is fn (
-  (order : Order, slot : Int), entry : (Int, Int, Int)
-) -> BlockPort
-  length is (payload (retained order)) + 1
-  entry = (slot, 0, length)
+written-length is fn (order : Order) -> Int
+  (payload (retained order)) + 1
+
+checked-entry is fn (order : Order, valid : Boolean) -> BlockPort
+  valid
     false then HeldPort (order, Malformed)
     true then HeldPort (order, AwaitingReturn)
 
@@ -593,7 +1280,7 @@ used-slot is fn (
 ) -> BlockPort
   report
     None then HeldPort (order, Malformed)
-    Some entry then check-used ((order, slot), entry)
+    Some entry then checked-entry (order, entry = (slot, 0, written-length order))
 
 progress is fn (
   (order : Order, slot : Int, next : Int),
@@ -626,10 +1313,81 @@ pub port-used is fn (
     Current order then check-index (proposal order, (order, token, index, report))
     otherwise port
 
+# TK-DEC-765. Only an observed advance selects the used entry.
+# Check exact little-endian bytes without truncating malformed fields.
+pub UsedStep is Union
+  NoUsedStep
+  WaitForUsed
+  InvalidUsedIndex
+  ReadUsedEntry : (Int, Int)
+
+index-step is fn (
+  (slot : Int, next : Int, head : Int), bytes : List Int
+) -> UsedStep
+  bytes = (little-half next)
+    true then ReadUsedEntry (used-offset (slot, next, head), 8)
+    false then previous-index (next, bytes)
+
+previous-index is fn (next : Int, bytes : List Int) -> UsedStep
+  bytes = (little-half ((next + 65535) % 65536))
+    true then WaitForUsed
+    false then InvalidUsedIndex
+
+posted-index is fn (
+  (expected : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (token : (Int, Int, Int, Int), offset : Int, bytes : List Int)
+) -> UsedStep
+  expected = token
+    false then NoUsedStep
+    true then located-index (entry, (offset, bytes))
+
+located-index is fn (
+  entry : (Int, Int, Int), (offset : Int, bytes : List Int)
+) -> UsedStep
+  offset = 2
+    false then InvalidUsedIndex
+    true then index-step (entry, bytes)
+
+pub port-used-index is fn (
+  port : BlockPort, sample : ((Int, Int, Int, Int), Int, List Int)
+) -> UsedStep
+  order-at (port, Posted)
+    Current order then posted-index (proposal order, sample)
+    otherwise NoUsedStep
+
+match-entry is fn (
+  (order : Order, expected : (Int, Int)), (offset : Int, bytes : List Int)
+) -> BlockPort
+  fields is (little-word 0) concat (little-word (written-length order))
+  located is (offset, entry-count bytes) = expected
+  checked-entry (order, located and (bytes = fields))
+
+used-entry is fn (
+  (order : Order, expected : (Int, Int)), report : Optional (Int, List Int)
+) -> BlockPort
+  report
+    None then HeldPort (order, Malformed)
+    Some field then match-entry ((order, expected), field)
+
+apply-index is fn (
+  order : Order, (sample : ((Int, Int, Int, Int), Int, List Int), report : Optional (Int, List Int))
+) -> BlockPort
+  posted-index (proposal order, sample)
+    ReadUsedEntry position then used-entry ((order, position), report)
+    InvalidUsedIndex then HeldPort (order, Malformed)
+    otherwise HeldPort (order, AwaitingCompletion)
+
+pub port-used-fields is fn (
+  port : BlockPort, fields : (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int))
+) -> BlockPort
+  order-at (port, Posted)
+    Current order then apply-index (order, fields)
+    otherwise port
+
 # TK-DEC-528. A used entry establishes the count only. A separate
 # owner observation returns the bytes for this exact submission.
 copied is fn (order : Order, bytes : List Int) -> BlockPort
-  expected is (payload (retained order)) + 1
+  expected is written-length order
   (entry-count bytes) = expected
     false then HeldPort (order, Malformed)
     true then HeldPort (order, Returned bytes)
@@ -642,6 +1400,278 @@ reclaimed is fn (order : Order, (token : (Int, Int, Int, Int), bytes : List Int)
 pub port-reclaimed is fn (port : BlockPort, receipt : ((Int, Int, Int, Int), List Int)) -> BlockPort
   order-at (port, Used)
     Current order then reclaimed (order, receipt)
+    otherwise port
+
+# TK-DEC-779. Keep the provider's control and message identities
+# until the last byte is copied. A signal alone proves no progress.
+ring-entry is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int))
+) -> (Int, Int, Int)
+  entry
+
+used-offset is fn ((slot : Int, next : Int, head : Int)) -> Int
+  4 + (slot * 8)
+
+collection-action is fn (
+  (order : Order, step : ReturnStep, message : Int, reply : Int),
+  (domain : Int, table : Int, available : Int, used : Int)
+) -> QueueOperation
+  offset is used-offset (ring-entry (proposal order))
+  step
+    SignalStep then ConfirmSignal
+    CheckBeforeWait then ConfirmConfiguration false
+    CheckBeforeControl then ConfirmConfiguration true
+    ControlStep then ReturnUsed used
+    IndexStep then ReadUsedIndex (used, 2, 2)
+    HeadStep then ReadUsedHead (used, offset, 4)
+    LengthStep then ReadUsedLength (used, offset + 4, 4)
+    ResumeStep then PrepareUsed used
+    TableStep then ReturnTable table
+    AvailableStep then ReturnAvailable available
+    HeaderStep then ReturnHeader message
+    ReplyStep then ReturnReply reply
+    RearmStep then PrepareUsed used
+    CopyStep then CopyReply (reply, written-length order)
+
+tracked-work is fn (
+  (controls : (Int, Int, Int, Int), message : Int, reply : Int),
+  (order : Order, step : ReturnStep, index : Int, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> QueueWork
+  installed? ((order, controls), current)
+    false then NoWork
+    true then collection-work ((order, step, index), (controls, message, reply))
+
+collection-work is fn (
+  (order : Order, step : ReturnStep, index : Int), (controls : (Int, Int, Int, Int), message : Int, reply : Int)
+) -> QueueWork
+  action is collection-action ((order, step, message, reply), controls)
+  completion-key (retained order)
+    None then NoWork
+    Some key then Perform (private-key (proposal order), key, controls, message, reply, index, action)
+
+pending-work is fn (
+  (order : Order, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (step : ReturnStep, index : Int)
+) -> QueueWork
+  return-policy order
+    WholeReturn then NoWork
+    TrackReturn fields then tracked-work (fields, (order, step, index, current))
+
+collecting-work is fn (
+  (order : Order, progress : Progress), current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  progress
+    Collecting cursor then pending-work ((order, current), cursor)
+    otherwise NoWork
+
+installed-collection is fn (
+  port : BlockPort, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port
+    HeldPort data then collecting-work (data, current)
+    otherwise NoWork
+
+pub port-collection is fn (
+  port : BlockPort, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  installation
+    None then NoWork
+    Some current then installed-collection (port, current)
+
+# TK-DEC-782. A later signal wait on the same submission has a
+# different operation number, even though its PCI field is unchanged.
+pub signal-buffers? is fn (
+  controls : (Int, Int, Int, Int), (queue : Int, message : Int, reply : Int, index : Int)
+) -> Boolean
+  ((queue = 0) and (index >= 0)) and (distinct-storage? (controls, (message, reply)))
+
+pending-signal is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  action
+    ConfirmSignal then Some (token, controls, (0, message, reply, index))
+    otherwise absent
+
+pub signal-request is fn (work : QueueWork) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  work
+    NoWork then absent
+    Perform data then pending-signal data
+
+# TK-DEC-787. A recheck receipt also identifies the queue indication
+# held across the check. A successful empty action cannot replace it.
+pending-check is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  action
+    ConfirmConfiguration queue then Some (token, controls, (0, message, reply, index), queue)
+    otherwise absent
+
+pub recheck-request is fn (work : QueueWork) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  work
+    NoWork then absent
+    Perform data then pending-check data
+
+same-check? is fn (
+  expected : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> Boolean
+  receipt
+    None then false
+    Some fields then fields = expected
+
+checked-work? is fn (
+  work : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> Boolean
+  recheck-request work
+    None then false
+    Some expected then same-check? (expected, receipt)
+
+continue-collection is fn (
+  (order : Order, index : Int), (next : ReturnStep, valid : Boolean)
+) -> BlockPort
+  valid
+    false then HeldPort (order, Malformed)
+    true then HeldPort (order, Collecting (next, index + 1))
+
+collection-index is fn ((order : Order, index : Int), bytes : List Int) -> BlockPort
+  index-step (ring-entry (proposal order), bytes)
+    WaitForUsed then continue-collection ((order, index), (ResumeStep, true))
+    ReadUsedEntry position then continue-collection ((order, index), (HeadStep, true))
+    otherwise HeldPort (order, Malformed)
+
+apply-collection is fn (
+  (order : Order, bytes : List Int), (step : ReturnStep, index : Int)
+) -> BlockPort
+  cursor is (order, index)
+  none : List Int is Empty
+  empty is bytes = none
+  step
+    SignalStep then continue-collection (cursor, (ControlStep, empty))
+    CheckBeforeWait then HeldPort (order, Malformed)
+    CheckBeforeControl then HeldPort (order, Malformed)
+    ControlStep then continue-collection (cursor, (IndexStep, empty))
+    IndexStep then collection-index (cursor, bytes)
+    HeadStep then continue-collection (cursor, (LengthStep, bytes = (little-word 0)))
+    LengthStep then continue-collection (cursor, (TableStep, bytes = (little-word (written-length order))))
+    ResumeStep then continue-collection (cursor, (SignalStep, empty))
+    TableStep then continue-collection (cursor, (AvailableStep, empty))
+    AvailableStep then continue-collection (cursor, (HeaderStep, empty))
+    HeaderStep then continue-collection (cursor, (ReplyStep, empty))
+    ReplyStep then continue-collection (cursor, (RearmStep, empty))
+    RearmStep then continue-collection (cursor, (CopyStep, empty))
+    CopyStep then copied (order, bytes)
+
+work-token is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> (Int, Int, Int, Int)
+  token
+
+other-work? is fn (order : Order, observed : QueueWork) -> Boolean
+  observed
+    NoWork then false
+    Perform data then not (same-order? (order, work-token data))
+
+# TK-DEC-783. A configuration indication and a queue indication
+# can share one observation. Keep the queue bit through revalidation.
+ReturnEvidence is Union
+  CompletedAction : (List Int, Boolean)
+  SampledSignal : Optional (Boolean, Boolean)
+  Rechecked : Boolean
+
+signal-step is fn ((queue : Boolean, changed : Boolean)) -> ReturnStep
+  (queue, changed)
+    = (false, false) then SignalStep
+    = (true, false) then ControlStep
+    = (false, true) then CheckBeforeWait
+    otherwise CheckBeforeControl
+
+apply-signal is fn (
+  (order : Order, indications : Optional (Boolean, Boolean)), (step : ReturnStep, index : Int)
+) -> BlockPort
+  indications
+    None then HeldPort (order, Malformed)
+    Some flags then continue-collection ((order, index), (signal-step flags, step = SignalStep))
+
+apply-action is fn ((order : Order, cursor : (ReturnStep, Int)), (bytes : List Int, success : Boolean)) -> BlockPort
+  success
+    false then HeldPort (order, Malformed)
+    true then apply-collection ((order, bytes), cursor)
+
+apply-check is fn (
+  (order : Order, valid : Boolean), (step : ReturnStep, index : Int)
+) -> BlockPort
+  step
+    CheckBeforeWait then continue-collection ((order, index), (SignalStep, valid))
+    CheckBeforeControl then continue-collection ((order, index), (ControlStep, valid))
+    otherwise HeldPort (order, Malformed)
+
+matching-evidence is fn (
+  (order : Order, cursor : (ReturnStep, Int)), evidence : ReturnEvidence
+) -> BlockPort
+  evidence
+    CompletedAction data then apply-action ((order, cursor), data)
+    SampledSignal bits then apply-signal ((order, bits), cursor)
+    Rechecked valid then apply-check ((order, valid), cursor)
+
+match-collection is fn (
+  (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
+) -> BlockPort
+  other-work? (order, observed)
+    true then HeldPort (order, Collecting cursor)
+    false then accept-collection ((order, cursor), (evidence, observed = expected))
+
+accept-collection is fn (
+  (order : Order, cursor : (ReturnStep, Int)), (evidence : ReturnEvidence, matches : Boolean)
+) -> BlockPort
+  matches
+    false then HeldPort (order, Malformed)
+    true then matching-evidence ((order, cursor), evidence)
+
+check-collection is fn (
+  (order : Order, progress : Progress), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
+) -> BlockPort
+  progress
+    Collecting cursor then confirm-collection ((order, cursor), (expected, observed, evidence))
+    otherwise HeldPort (order, progress)
+
+confirm-collection is fn (
+  (order : Order, cursor : (ReturnStep, Int)), (expected : QueueWork, observed : QueueWork, evidence : ReturnEvidence)
+) -> BlockPort
+  expected
+    NoWork then HeldPort (order, Malformed)
+    otherwise match-collection ((order, cursor), (expected, observed, evidence))
+
+pub port-collected is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, bytes : List Int, success : Boolean)
+) -> BlockPort
+  port
+    HeldPort data then check-collection (data, (port-collection (port, installation), observed, CompletedAction (bytes, success)))
+    otherwise port
+
+pub port-rechecked is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean))
+) -> BlockPort
+  port
+    HeldPort data then check-collection (data, (port-collection (port, installation), observed, Rechecked (checked-work? (observed, receipt))))
+    otherwise port
+
+pub port-signalled is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, indications : Optional (Boolean, Boolean))
+) -> BlockPort
+  port
+    HeldPort data then check-collection (data, (port-collection (port, installation), observed, SampledSignal indications))
     otherwise port
 
 completion-key is fn (command : BlockCommand) -> Optional (Int, Int, Int, Int, Int)
@@ -673,12 +1703,60 @@ pub port-identity is fn (port : BlockPort) -> IdentityReply
     ReadyReply reply then serial-result-from-port reply
     otherwise NoIdentityReply
 
+inquiry-owner is fn (
+  (device : Int, generation : Int, sectors : Int, unit : Int, maximum : Int), ticket : Int
+) -> (Int, Int, Int)
+  (device, generation, ticket)
+
+same-inquiry? is fn (
+  (cursor : Cursor, command : BlockCommand, policy : ReturnPolicy), (session : (Int, Int, Int, Int, Int), ticket : Int)
+) -> Boolean
+  command
+    GetIdentity owner then (session = (current-session cursor)) and (owner = (inquiry-owner (session, ticket)))
+    otherwise false
+
+check-inquiry is fn (order : Order, selection : ((Int, Int, Int, Int, Int), Int)) -> Boolean
+  order
+    Reserved fields then same-inquiry? (fields, selection)
+
+identified-session is fn (
+  session : (Int, Int, Int, Int, Int), reply : IdentityReply
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  reply
+    DeviceIdentity fields then Some (session, fields)
+    otherwise absent
+
+inquiry-reply is fn (
+  (order : Order, bytes : List Int), (session : (Int, Int, Int, Int, Int), ticket : Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  check-inquiry (order, (session, ticket))
+    false then absent
+    true then identified-session (session, serial-result-from-port (order, bytes))
+
+checked-inquiry is fn (
+  port : BlockPort, selection : ((Int, Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  reply-at port
+    ReadyReply reply then inquiry-reply (reply, selection)
+    otherwise absent
+
+pub selected-identity-reply is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  selection
+    None then absent
+    Some fields then checked-inquiry (port, fields)
+
 increment is fn (
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
 ) -> BlockPort
   IdlePort (Position (session, budget, completed + 1))
 
-advance is fn ((cursor : Cursor, command : BlockCommand)) -> BlockPort
+advance is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)) -> BlockPort
   cursor
     Position data then increment data
 
@@ -695,6 +1773,74 @@ pub port-consumed is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> Bloc
   reply-at port
     ReadyReply reply then consume (reply, token)
     otherwise port
+
+# TK-DEC-748. Return the successor and the serial together. An
+# unrelated receipt cannot take an outstanding order off the port.
+pub InquiryReturn is Union
+  NoInquiryReply : BlockPort
+  ConsumedInquiry : (BlockPort, ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
+
+return-serial is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  reply : IdentityReply
+) -> InquiryReturn
+  next is increment (session, budget, completed)
+  reply
+    DeviceIdentity fields then ConsumedInquiry (next, (session, budget, fields))
+    otherwise NoInquiryReply next
+
+consume-serial is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy), bytes : List Int) -> InquiryReturn
+  returned is serial-result-from-port (Reserved (cursor, command, policy), bytes)
+  cursor
+    Position data then return-serial (data, returned)
+
+release-inquiry is fn (order : Order, bytes : List Int) -> InquiryReturn
+  order
+    Reserved fields then consume-serial (fields, bytes)
+
+match-return is fn (
+  (order : Order, bytes : List Int), (selection : ((Int, Int, Int, Int, Int), Int), token : (Int, Int, Int, Int))
+) -> InquiryReturn
+  (check-inquiry (order, selection)) and (same-order? (order, token))
+    false then NoInquiryReply (HeldPort (order, Returned bytes))
+    true then release-inquiry (order, bytes)
+
+consume-selected is fn (
+  port : BlockPort, confirmation : (((Int, Int, Int, Int, Int), Int), (Int, Int, Int, Int))
+) -> InquiryReturn
+  reply-at port
+    ReadyReply data then match-return (data, confirmation)
+    otherwise NoInquiryReply port
+
+pub inquiry-return is fn (
+  port : BlockPort, (selection : Optional ((Int, Int, Int, Int, Int), Int), token : (Int, Int, Int, Int))
+) -> InquiryReturn
+  selection
+    None then NoInquiryReply port
+    Some fields then consume-selected (port, (fields, token))
+
+reusable-port is fn (
+  (port : BlockPort, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
+) -> BlockPort
+  port
+
+pub inquiry-port is fn (result : InquiryReturn) -> BlockPort
+  result
+    NoInquiryReply port then port
+    ConsumedInquiry data then reusable-port data
+
+serial-report is fn (
+  (port : BlockPort, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  Some observation
+
+pub inquiry-observation is fn (
+  result : InquiryReturn
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  result
+    NoInquiryReply port then absent
+    ConsumedInquiry data then serial-report data
 
 # TK-DEC-529. Stop admitting work immediately. Preserve the order
 # while its owner handles the request and drains the submission.
@@ -765,6 +1911,7 @@ pub port-stopped is fn (
 # Only a finished reader can return the port after admission.
 ReadRange is Union
   ChosenRange : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  OrderedRange : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 
 pub ReaderResult is Union
   UnrelatedRead
@@ -806,6 +1953,7 @@ reader-port is fn (reader : BlockReader) -> BlockPort
 selected is fn (range : ReadRange) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   range
     ChosenRange fields then Some fields
+    OrderedRange fields then Some fields
 
 read-label is fn (
   (device : Int, lifetime : Int, base : Int, size : Int, unit : Int, maximum : Int),
@@ -816,6 +1964,7 @@ read-label is fn (
 label is fn (range : ReadRange) -> (Int, Int, Int)
   range
     ChosenRange fields then read-label fields
+    OrderedRange fields then read-label fields
 
 matches-region? is fn (
   (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
@@ -870,6 +2019,24 @@ pub selected-reader is fn (
     None then decline port
     Some fields then start-reader (port, fields)
 
+# TK-DEC-780. Set the policy at admission. A new prepared command
+# on the same logical read must still use all completion steps.
+ordered-range is fn (range : ReadRange) -> ReadRange
+  range
+    ChosenRange fields then OrderedRange fields
+    otherwise range
+
+require-collection is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
+  Reader (port, ActiveRead (ordered-range range, prefix))
+
+pub ordered-reader is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockReader
+  reader is selected-reader (port, selection)
+  read-progress reader
+    ActiveRead data then require-collection (reader-port reader, data)
+    otherwise reader
+
 # A filesystem can select a relative range before its backing region
 # is available. The same admission checks apply in either order.
 pub region-reader is fn (
@@ -897,6 +2064,28 @@ pub reader-frame is fn (reader : BlockReader) -> Optional ((Int, Int, Int, Int, 
 
 pub reader-plan is fn (reader : BlockReader) -> Publication
   port-plan (active-port reader)
+
+pub reader-buffers is fn (reader : BlockReader, domain : Int) -> BufferRequest
+  port-buffers (active-port reader, domain)
+
+pub reader-stores is fn (reader : BlockReader, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  port-stores (active-port reader, supply)
+
+pub reader-binding is fn (reader : BlockReader, (supply : BufferSupply, index : Int)) -> DescriptorStores
+  port-binding (active-port reader, (supply, index))
+
+pub reader-available-stores is fn (reader : BlockReader, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  port-available-stores (active-port reader, supply)
+
+pub reader-descriptor is fn (
+  reader : BlockReader, selection : ((Int, Int, Int, Int), Int)
+) -> DirectDescriptor
+  port-descriptor (active-port reader, selection)
+
+pub reader-publication is fn (
+  reader : BlockReader, token : (Int, Int, Int, Int)
+) -> Optional (Int, (Int, List Int, Int, List Int))
+  port-publication (active-port reader, token)
 
 owned-answer is fn (range : ReadRange, (answer : ReaderResult, current : (Int, Int, Int))) -> ReaderResult
   (label range) = current
@@ -934,6 +2123,7 @@ pub reader-consumed is fn (reader : BlockReader, current : (Int, Int, Int)) -> B
 pub ReaderEvent is Union
   PublishedRead : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
   ObservedRead : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int))
+  ObservedFields : (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int))
   ReclaimedRead : ((Int, Int, Int, Int), List Int)
 
 pub reader-posted is fn (
@@ -946,6 +2136,17 @@ pub reader-used is fn (
 ) -> ReaderEvent
   ObservedRead report
 
+# TK-DEC-766. Keep the two control observations on the current port.
+pub reader-used-index is fn (
+  reader : BlockReader, sample : ((Int, Int, Int, Int), Int, List Int)
+) -> UsedStep
+  port-used-index (active-port reader, sample)
+
+pub reader-used-fields is fn (
+  sample : ((Int, Int, Int, Int), Int, List Int), entry : Optional (Int, List Int)
+) -> ReaderEvent
+  ObservedFields (sample, entry)
+
 pub reader-reclaimed is fn (receipt : ((Int, Int, Int, Int), List Int)) -> ReaderEvent
   ReclaimedRead receipt
 
@@ -953,6 +2154,7 @@ observe-port is fn (port : BlockPort, event : ReaderEvent) -> BlockPort
   event
     PublishedRead receipt then port-posted (port, receipt)
     ObservedRead report then port-used (port, report)
+    ObservedFields fields then port-used-fields (port, fields)
     ReclaimedRead receipt then port-reclaimed (port, receipt)
 
 request-count is fn ((ticket : Int, offset : Int, count : Int, space : Int)) -> Int
@@ -966,6 +2168,7 @@ requested-size is fn (
 range-size is fn (range : ReadRange) -> Int
   range
     ChosenRange fields then requested-size fields
+    OrderedRange fields then requested-size fields
 
 more is fn ((port : BlockPort, range : ReadRange), gathered : List Int) -> BlockReader
   next is drivers block-read block-piece (selected range, entry-count gathered)
@@ -996,13 +2199,95 @@ waiting-read is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) ->
     Broken then finish-read (port, (range, InvalidTransfer))
     otherwise Reader (port, ActiveRead (range, prefix))
 
+# TK-DEC-775. Construction never delivers bytes. A broken submission
+# ends the entire read even if an earlier transfer filled its prefix.
+begin-range is fn ((port : BlockPort, supply : BufferSupply), (range : ReadRange, prefix : List Int)) -> BlockReader
+  range
+    OrderedRange fields then waiting-read (port-begin-ordered (port, supply), (range, prefix))
+    ChosenRange fields then waiting-read (port-begin (port, supply), (range, prefix))
+
+pub reader-begin is fn (reader : BlockReader, supply : BufferSupply) -> BlockReader
+  read-progress reader
+    ActiveRead data then begin-range ((reader-port reader, supply), data)
+    otherwise reader
+
+pub reader-work is fn (
+  reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port-work (active-port reader, installation)
+
+pub reader-confirm is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, success : Boolean)
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-confirm (reader-port reader, (installation, observed, success)), data)
+    otherwise reader
+
+pub reader-notice is fn (
+  reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  port-notice (active-port reader, installation)
+
+pub reader-resolve is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-resolve (reader-port reader, (installation, observed, bytes, success)), data)
+    otherwise reader
+
 observed-port is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
   reply-at port
     ReadyReply reply then accept-piece (reply, (range, prefix))
     NoReply then waiting-read (port, (range, prefix))
 
-pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReader
+pub reader-collection is fn (
+  reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port-collection (active-port reader, installation)
+
+pub reader-signalled is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, indications : Optional (Boolean, Boolean))
+) -> BlockReader
   read-progress reader
+    ActiveRead data then waiting-read (port-signalled (reader-port reader, (installation, observed, indications)), data)
+    otherwise reader
+
+pub reader-rechecked is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean))
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-rechecked (reader-port reader, (installation, observed, receipt)), data)
+    otherwise reader
+
+pub reader-collected is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, bytes : List Int, success : Boolean)
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then observed-port (port-collected (reader-port reader, (installation, observed, bytes, success)), data)
+    otherwise reader
+
+aggregate-progress is fn ((range : ReadRange, prefix : List Int)) -> ReadProgress
+  range
+    ChosenRange fields then ActiveRead (range, prefix)
+    OrderedRange fields then DeclinedRead
+
+aggregate-read is fn (reader : BlockReader) -> ReadProgress
+  read-progress reader
+    ActiveRead data then aggregate-progress data
+    otherwise DeclinedRead
+
+pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReader
+  aggregate-read reader
     ActiveRead data then observed-port (observe-port (reader-port reader, event), data)
     otherwise reader
 
@@ -1015,19 +2300,37 @@ pub reader-transfer is fn (
    control : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)),
    buffer : ((Int, Int, Int, Int), List Int))
 ) -> BlockReader
+  transfer-read (reader, (publication, ObservedRead control, buffer))
+
+# TK-DEC-767. The control evidence may still be in the original
+# ring representation. Only a control event belongs between these receipts.
+pub reader-ring-transfer is fn (
+  reader : BlockReader,
+  (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
+   control : (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int)),
+   buffer : ((Int, Int, Int, Int), List Int))
+) -> BlockReader
+  transfer-read (reader, (publication, ObservedFields control, buffer))
+
+transfer-read is fn (
+  reader : BlockReader,
+  (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
+   control : ReaderEvent,
+   buffer : ((Int, Int, Int, Int), List Int))
+) -> BlockReader
   receipts is (publication, control, buffer)
-  read-progress reader
+  aggregate-read reader
     ActiveRead data then observed-port (transfer-events (reader-port reader, receipts), data)
     otherwise reader
 
 transfer-events is fn (
   port : BlockPort,
   (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
-   control : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)),
+   control : ReaderEvent,
    buffer : ((Int, Int, Int, Int), List Int))
 ) -> BlockPort
   port-phase port
-    Prepared then port-reclaimed (port-used (port-posted (port, publication), control), buffer)
+    Prepared then port-reclaimed (observe-port (port-posted (port, publication), control), buffer)
     otherwise port
 
 delivered-bytes is fn (
@@ -1046,6 +2349,7 @@ deliver is fn (
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
   range
     ChosenRange fields then delivery (fields, bytes)
+    OrderedRange fields then delivery (fields, bytes)
 
 answer-delivery is fn (
   range : ReadRange, answer : ReaderResult
@@ -1103,6 +2407,7 @@ selected-by? is fn (
 ) -> Boolean
   range
     ChosenRange fields then matches-selection? (fields, selection)
+    OrderedRange fields then matches-selection? (fields, selection)
 
 empty-report is fn (
   waiting : Boolean
@@ -1144,3 +2449,34 @@ pub reader-acknowledged is fn (
   read-progress reader
     FinishedRead data then acknowledge (data, (reader-port reader, selection))
     otherwise NoPort
+
+# TK-DEC-757. Collect the report and its port with one selection.
+# A waiting owner keeps the reader until the next observation.
+pub ReaderHandoff is Union
+  CollectedRead : (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), BlockPort)
+
+pub reader-handoff is fn (
+  reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> ReaderHandoff
+  report is reader-report (reader, selection)
+  CollectedRead (report waiting, report delivered, reader-acknowledged (reader, selection))
+
+collected-report is fn (
+  (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  (waiting is busy, delivered is bytes)
+
+pub handoff-report is fn (
+  result : ReaderHandoff
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  result
+    CollectedRead data then collected-report data
+
+collected-port is fn (
+  (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)
+) -> BlockPort
+  port
+
+pub handoff-port is fn (result : ReaderHandoff) -> BlockPort
+  result
+    CollectedRead data then collected-port data

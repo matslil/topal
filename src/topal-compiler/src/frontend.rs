@@ -14,6 +14,7 @@ use topal_language::modules::{declared_libraries, select_source_modules};
 
 use crate::CompileError;
 use crate::DigestEntry;
+use crate::artifact::ArtifactSource;
 use crate::standard_library::{
     StandardLibrarySlice, source_interface_digest, standard_library_manifest_path,
 };
@@ -55,21 +56,28 @@ struct LoadedAccessLibrary {
     binary: ForeignBinary,
 }
 
+/// Retain the complete link obligations independently of hosted code generation.
+pub(crate) struct CheckedLinkInputs {
+    pub(crate) source: ArtifactSource,
+    pub(crate) static_archives: Vec<StaticArchiveLink>,
+    pub(crate) shared_objects: Vec<SharedObjectLink>,
+    pub(crate) foreign: Vec<CompilerCFunction>,
+}
+
 impl CheckedProgram {
-    pub(crate) fn program(&self) -> &CompilerProgram {
-        &self.program
-    }
-
-    pub(crate) fn static_archives(&self) -> &[StaticArchiveLink] {
-        &self.static_archives
-    }
-
-    pub(crate) fn shared_objects(&self) -> &[SharedObjectLink] {
-        &self.shared_objects
-    }
-
-    pub(crate) fn foreign_dependencies(&self) -> &[DigestEntry] {
-        &self.foreign_dependencies
+    pub(crate) fn into_parts(self) -> (CompilerProgram, CheckedLinkInputs) {
+        let inputs = CheckedLinkInputs {
+            source: ArtifactSource::new(&self.program, &self.foreign_dependencies),
+            static_archives: self.static_archives,
+            shared_objects: self.shared_objects,
+            foreign: self
+                .program
+                .functions
+                .iter()
+                .filter_map(|function| function.foreign.clone())
+                .collect(),
+        };
+        (self.program, inputs)
     }
 }
 

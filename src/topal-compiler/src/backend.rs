@@ -1,8 +1,7 @@
 //! Target-specific lowering boundary.
 
-use topal_language::compiler::CompilerProgram;
-
 use crate::codegen;
+use crate::frontend::{CheckedLinkInputs, CheckedProgram};
 
 /// One complete LLVM module produced by the qualified native backend.
 ///
@@ -19,8 +18,8 @@ impl LlvmModule {
 }
 
 /// Lower a checked program to the compiler's qualified LLVM representation.
-pub(crate) fn lower(program: &CompilerProgram, source_name: &str) -> LlvmModule {
-    LlvmModule {
-        text: codegen::emit_llvm(program, source_name),
-    }
+pub(crate) fn lower(checked: CheckedProgram, source_name: &str) -> (LlvmModule, CheckedLinkInputs) {
+    let (program, inputs) = checked.into_parts();
+    let text = codegen::emit_owned_llvm(program, source_name);
+    (LlvmModule { text }, inputs)
 }

@@ -582,6 +582,56 @@ leave live permission checks, actual copying, concurrent access,
 partial transfers, terminal erasure and a fresh kernel boot open.
 No guest was built or run for these checks.
 
+## Keeping several range descriptions
+
+[TK-DEC-732](design/immutable-file-description.md#tk-vfs-range-files-001)
+keeps live regular file owners together. The
+[comparison](tools/device-tree/test_range_files.py) starts from
+four inherited slots. Opening inode 13 twice gives slot 4 reference
+`(5, 1)` and slot 5 reference `(6, 1)`. The same five bytes,
+mode and link count are visible through both. The
+[collection](kernel/vfs/immutable-file.t) finds each description
+from the [table's reference](kernel/vfs/descriptors.t). Neither
+reference identifies the other open.
+
+A missing backing, changed slot flag, mismatched first reference,
+alias serial, repeated identity or older installation leaves the
+collection unchanged. Both cases passed both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB after renaming a test
+binding shared with the seek fixture. These checks use synthetic
+tables and file views. A serialized process owner must still keep
+the table, descriptions and backing storage together.
+
+[TK-DEC-733](design/immutable-file-description.md#tk-vfs-range-files-001)
+duplicates slot 4 into 6 and closes the original and the alias in
+turn. Replacing slot 5 twice first removes description 6 and then
+replaces one alias of description 5 with another. The next open
+uses description 7. A wrong source, stale serial, changed flag,
+wrong finality, incomplete release or crossed confirmation cannot
+publish the proposed edit.
+
+The interpreter needed a destructured pair. The hosted compiler
+needed a report with an explicit validity field and named intermediate
+results. With those changes all five collection cases and the four
+earlier installation, slot and reuse comparisons passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Mixed providers and process teardown remain separate obligations.
+
+[TK-DEC-734](design/immutable-file-description.md#tk-vfs-range-files-001)
+reads `ab` on slot 4. Slot 6 now asks for offset 2 while slot 5
+still asks for offset 0. A positional read of `de` on slot 6
+preserves both positions. Repeating the original sequential result,
+closing the issuing slot or adding and dropping an alias invalidates
+the saved description. The last case changes only the next serial.
+
+The [read cases](tools/device-tree/test_range_files.py) also cover a
+wrong copy receipt, a decision for a different description or serial,
+an unavailable destination and an absent slot. The interpreter needed
+separate functions for nested selections. The three new cases and
+four earlier request, no-data, incomplete and provider identity
+cases passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. Provider bytes and copy receipts are synthetic.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
@@ -621,6 +671,108 @@ the test and the assigned identity from the table. The first two bytes
 of a five-byte file gave `ab`, a result of 2 and the next
 request at offset 2.
 
+### Confirming a new file description
+
+[TK-DEC-547](design/source-boot-open.md#tk-vfs-open-install-001) ties a
+provisional file to a completed open. The [table owner](kernel/vfs/descriptors.t)
+returns the first live reference through `slots-open-reference` only
+when the descriptor and the full table agree with the proposal. The
+[file owner](kernel/vfs/immutable-file.t) uses `range-installed` to
+retain a candidate with that same acquisition. A failed open leaves
+no new file to read. The caller still owns the original table and
+files until it publishes both results together.
+
+The [hosted comparisons](tools/device-tree/test_range_descriptor.py)
+confirmed description 5, serial 1 in slot 4. Changing just the
+close-on-exec flag or description status preserved that pair but
+invalidated the confirmation. An error, a withheld return, a capacity
+check and a successful duplicate also gave no first reference.
+The installed owner accepted the original pair. It rejected a
+missing reference, a different description and the alias's serial.
+Duplicate and close continue to use their existing transitions.
+
+### Starting a read on the right open description
+
+[TK-DEC-545](design/immutable-file-description.md#tk-vfs-range-provider-001)
+adds `range-provider-request` to the [range owner](kernel/vfs/immutable-file.t).
+The owner checks the live reference while preparing a read. Only
+the initial nonempty window can select a provider. The description
+identity accompanies the view, offset and bounded length.
+
+The [slot reuse comparison](tools/device-tree/test_range_descriptor.py)
+opens the same five-byte file twice. The original slot and its alias
+share one description. Closing slot 4 leaves the alias usable. A new
+open reuses slot 4 with the same view and a different description.
+
+| Read | Reference | Provider | Offset | Length |
+| --- | --- | ---: | ---: | ---: |
+| Original slot 4 before close | (5, 1) | 5 | 0 | 5 |
+| Positional read through slot 5 after close | (5, 2) | 5 | 2 | 3 |
+| Reopened slot 4 | (6, 1) | 6 | 0 | 5 |
+
+Neither the closed reference nor the alias used on the new owner
+produced a provider request. After collecting `ab`, the next window
+still requested three bytes at offset 2. Only the original loader
+can continue. The provider start was absent for the partial, complete
+and failed assemblies, a short destination, zero count and EOF.
+The [two new cases](tools/device-tree/README.md#check-a-root-member-through-a-descriptor)
+and the collection control passed in directory and file interpreter
+modes and on hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+
+### Confirming a piece for the storage provider
+
+[TK-DEC-543](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+lets the [file owner](kernel/vfs/immutable-file.t) report each accepted
+piece and its next request together. Both come from one call to
+`range-call-collect`. Keep the returned call for the next piece or
+copy decision. The [provider](step-4-root-block.md#scheduling-a-file-window)
+receives the report only.
+
+The [descriptor comparison](tools/device-tree/test_range_descriptor.py)
+accepts `ab` at zero and requests three bytes at offset 2. At this
+point there is no application transfer. Accepting `cde` reports that
+piece with no further request. The complete offer is `abcde`.
+Without a copy receipt the target still withholds the byte count.
+
+An absent piece, stale view, wrong offset, empty or overlong piece,
+non-byte value or extra delivery gives neither a storage receipt nor
+a subsequent request. Supplying the expected suffix after failure
+cannot revive the call. Both new comparisons and the earlier incomplete
+and publication controls passed the directory and file interpreters
+and hosted x86-64 at `-O0` and `-O2`.
+
+### Waiting for the storage provider
+
+[TK-DEC-548](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the result of `range-provider-collect` in a proposal. The
+[VFS](kernel/vfs/immutable-file.t) exposes three fields through
+`range-provider-report`. They describe the original window, the piece
+just accepted and any remaining window. Only `range-provider-advance`
+checks the reply and returns the next call for a provider read.
+
+The [comparisons](tools/device-tree/test_range_descriptor.py) ask for
+seven bytes from a five-byte file. After `ab` the original window
+remains (5, 0, 5) and the next request asks for three bytes at offset
+two. A separate positional read has the same final piece `cde` but
+starts at (5, 2, 3). Crossing the two replies withheld delivery,
+even with the exact five-byte copy receipt. The next sequential
+read still started at zero. Matching replies allowed all five bytes
+to be delivered and the following read returned zero.
+
+Changing the description, length, view, offset, bytes or continuation
+also withheld the offer. A failed prefix could not accept later input.
+These cases supply the provider's answer as data.
+
+The first caller reused an existing local name. After correcting that
+binding, both interpreters accepted the single optional report but
+the compiler rejected its classifier. Renaming a private helper
+did not resolve it. The [compiler's product rules](../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+exclude a plain nested three-integer tuple from this boxed layout.
+The three fields now travel together as separate optional values with
+explicit comparisons. The two new cases and three existing provider
+and collection controls passed both interpreter modes and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ### Verification of descriptor reads from a root member
 
 The initial combined case confirmed both interpreter results and
@@ -649,6 +801,177 @@ preservation of the shared position. The fixture represents credentials
 and storage stability by a supplied grant and fixed input. Actual
 permission checks, writable destinations, live copies, erasure and
 publication in a running kernel remain open.
+
+## Seeking in a file supplied on demand
+
+[TK-DEC-551](design/immutable-file-description.md#tk-vfs-range-seek-001)
+uses the size stored at open, even when the file has several links
+or no bytes have been fetched. The [range owner](kernel/vfs/immutable-file.t)
+checks the selected live reference and reuses the dense owner's
+arithmetic and result conversion. The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+handles the signed offset, selector and error numbers. The owner
+requires a separate [data map](#searching-for-data-and-holes) for
+an extent search.
+
+The [three comparisons](tools/device-tree/README.md#check-seeks-on-a-root-member)
+start with description 5 in slots 4 and 5. The file has five bytes.
+
+| Case | Expected observations |
+| --- | --- |
+| Aliases | Seek to two bytes before EOF through 5. Read and confirm `de` through 4. A relative move by −4 through 5 must now return 1. Cancel a read, seek to 2 through 4 and observe a three-byte window. |
+| Bounds | Set the maximum signed position. Moves by +1 and by the minimum signed offset fail and leave that position intact. Reading there returns `EINVAL`. Seeking two bytes beyond EOF returns 7. A read returns zero and a move by −7 reaches zero. |
+| Reference | Close slot 4 and set position 2 through 5. The old serial, a different description, conflicting origins and both extent choices supply no result. A bad selector returns `EINVAL`. The surviving alias still reports 2. |
+
+All three cases passed the directory and file interpreters and the
+hosted x86-64 builds, artifact checks and results at `-O0` and `-O2`.
+All six [existing seek cases](tools/device-tree/test_descriptor_seek.py)
+passed the directory interpreter and both compiler profiles. Both
+groups used the 512 MiB limit, no swap and 60 seconds per invocation.
+The inputs are numbers and byte lists. These comparisons assume a
+serialized owner. They establish no live syscall, storage access or
+atomic publication in a running kernel.
+
+## Searching for data and holes
+
+[TK-DEC-553](design/immutable-file-description.md#tk-vfs-range-extent-001)
+lets the [range owner](kernel/vfs/immutable-file.t) search the
+[logical intervals](step-4-root-block.md#deriving-logical-data-ranges)
+from one open file. It validates every interval while carrying one
+candidate position. The data candidate starts at EOF and can only
+decrease. The hole candidate starts at the supplied offset and
+advances through every interval covering it. The scan depends on the
+number of runs, even when a hole spans many blocks.
+
+The [descriptor cases](tools/device-tree/README.md#check-searches-for-data-and-holes)
+use the five-byte view with intervals [1, 2), [2, 3) and [4, 5).
+Slot 4 finds data at 1 from zero. Slot 5 searches from 1 and finds
+the first hole at 3. A read through 4 now asks for two bytes at 3.
+After cancellation the next data is at 4 and its following hole at 5.
+Both aliases see the final position.
+
+The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+returns the checked report with its decision. There are three cases.
+
+| Reference | Position | Observation |
+| --- | --- | --- |
+| Absent | Absent | No answer from this owner |
+| Live | Absent | Confirmed miss, `ENXIO` and unchanged position |
+| Live | Present | Exact position to publish for this request |
+
+The VFS compares the returned pair, offset, selector, size, position
+and value before committing. A decision from another alias or start
+is rejected even if the resulting position would be the same. The
+adapter owns error numbers. The VFS requires a negative value on
+a miss. A bad map, a missing cache observation and a stale pair
+cannot establish a miss.
+
+Five sparse comparisons and three arithmetic controls passed both
+interpreter modes. Six dense and stream controls passed the directory
+interpreter. All fourteen passed hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2` under 512 MiB with no swap and a
+60-second limit per invocation. The comparisons use named fields.
+The first hosted compiler attempt rejected a nested optional result.
+A later one rejected an anonymous test function that captured the
+name of a field. Direct projections in the caller preserve the
+individual observations. No core language or compiler change was made.
+
+### File size boundaries for sparse seeks
+
+The [boundary callers](tools/device-tree/README.md#check-searches-for-data-and-holes)
+vary the size in the view supplied at open. An empty file has no
+searchable position, including zero. After a successful absolute move
+to 3, data and hole searches from zero must both return `ENXIO`.
+The shared position must remain 3.
+
+For the second file let `M = 2^63 − 1`. Its entire data map is
+[M − 4096, M). A search from zero must find M − 4096. Starting a
+data search inside the run at M − 13 must return that exact offset.
+Searching for a hole at M − 1 must install M. A subsequent data
+search from M must return `ENXIO` and preserve M. These are VFS
+limits. The comparison supplies no ext4 geometry and creates no
+file of this size.
+
+Both boundaries and the five preceding sparse cases passed in 40
+seconds. Each used the directory and file interpreters and hosted
+x86-64 at `-O0` and `-O2`, including both artifact checks. The 512 MiB
+limit and 60 seconds per invocation were unchanged.
+
+## Observing regular file attributes through an alias
+
+[TK-DEC-555](design/immutable-file-description.md#tk-vfs-range-stat-001)
+reuses the [same live reference check](kernel/vfs/immutable-file.t)
+for reads, the five local metadata fields and the full observation.
+In the [hosted cases](tools/device-tree/README.md#check-file-attributes-through-an-alias),
+slots 4 and 5 share description 5. Both report the same inode and
+three times after a seek to byte 3. A position query still gives 3.
+The storage owner is 7 and the encoded filesystem device is
+`0x12345678`. This nonempty file reports zero allocated sectors.
+
+Closing slot 4 disables its old serial while slot 5 still works.
+Final close withholds both. Even a matching pair of owner replies
+for an earlier generation or a separate description cannot describe
+this file. Missing replies, changed identity mappings and an invalid
+user also supply no record. These withheld results do not determine
+an application error.
+
+Three observation cases and two descriptor controls passed both
+interpreters, hosted x86-64 at `-O0` and `-O2` and the artifact checks
+under the 512 MiB wrapper. The first implementation compared two
+optional compound values. The interpreter accepted it and the
+compiler rejected it. Explicitly selecting the present pair and
+comparing identity and view separately works in both.
+
+## Checking a missing slot before stat delivery
+
+[TK-DEC-556](design/boot-stat.md#tk-x64-range-stat-001) sends the
+confirmed reference from the table to the file owner. Only a
+confirmed missing slot gives `EBADF`. The [dispatch case](tools/device-tree/README.md#check-stat-error-ordering)
+closes slot 4, then checks the following results with the same table.
+
+| Input | Result |
+| --- | --- |
+| Closed 4 with no owner and zero capacity | `EBADF` |
+| Closed 4 with a stale serial or a mismatched table limit | Withheld |
+| Register outside the model's unsigned domain | Withheld |
+| All register bits set and no capacity information | `EBADF` |
+| Live alias 5 with high register bits set and 143 writable bytes | `EFAULT`, no bytes |
+| Same alias with 144 writable bytes and matching receipt | Zero and the full record |
+
+Slot 5 retains its close-on-exec flag and status. The second case
+withholds nine incomplete or contradictory combinations, including
+an unrelated description, zero serial, oversized status and directory
+attributes on the regular route. It returns no record even when a
+short capacity could otherwise trigger an application error.
+
+Both cases, the three mounted delivery controls and the complete
+queue comparison passed the directory and file interpreters, hosted
+x86-64 at `-O0` and `-O2` and both artifact checks. The queue
+comparison took 86 seconds with the descriptor decision included.
+The wrapper retained its 512 MiB limit and each tool invocation had
+a 60-second timeout.
+
+## Observing a regular file with an empty name
+
+[TK-DEC-557](design/boot-stat.md#tk-x64-range-stat-at-001) keeps
+the number chosen by the namespace through the table check. In
+the [hosted comparison](tools/device-tree/README.md#check-empty-names-on-a-mounted-file)
+an empty name on slot 4 and a null name on its surviving alias 5
+both select the same 144 bytes with `AT_EMPTY_PATH`. High register
+bits and an extra unknown flag on the admitted null case do not
+change the result. Swapping the two table replies withholds both
+records, even though the underlying file is the same.
+
+A nonempty relative name on the regular slot gives `ENOTDIR`
+without a capacity check. A confirmed missing slot gives `EBADF`
+for either selection. A stale report and contradictory attributes
+on the relative branch yield no record. Absolute names, cwd,
+rejected flags, unreadable names and an empty name without permission
+request no regular slot. Their results stay with the namespace.
+
+The three new cases and two direct descriptor controls passed the
+directory and file interpreters, both hosted x86-64 builds, artifact
+checks and results. Three existing namespace controls passed their
+directory and hosted comparisons. All used the 512 MiB wrapper.
 
 ## Limits
 

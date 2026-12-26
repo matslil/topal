@@ -1423,6 +1423,13 @@ link-tail? is fn (bytes : List Int, tail : List Int) -> Boolean
     false then false
     true then after-link? ((bytes, tail), cut)
 
+valid-link-reply? is fn (
+  follow : Boolean, (original : List Int, replacement : List Int, tail : List Int)
+) -> Boolean
+  text is (not (empty? replacement)) and (valid-name-bytes? replacement)
+  step is (follow or (not (empty? tail))) and (link-tail? (original, tail))
+  text and step
+
 resume-path is fn (
   (view : LinkView, owner : Int, id : Int, required : Boolean, follow : Boolean, left : Int),
   bytes : List Int
@@ -1436,9 +1443,7 @@ resume-link is fn (
   (view : LinkView, owner : Int, id : Int, required : Boolean, follow : Boolean, remaining : Int),
   (original : List Int, replacement : List Int, tail : List Int)
 ) -> LinkedOpen
-  text is (not (empty? replacement)) and (valid-name-bytes? replacement)
-  step is (follow or (not (empty? tail))) and (link-tail? (original, tail))
-  text and step
+  valid-link-reply? (follow, (original, replacement, tail))
     false then unavailable-step ()
     true then resume-path ((view, owner, id, required, follow, remaining - 1), replacement concat tail)
 
@@ -1754,19 +1759,19 @@ pub namespace-prepare-linked-stat is fn (start : LinkedStatRequest, (response : 
 
 pub LinkedStat is Union
   ObservedStat : (StatObservation, Int)
-  DelegatedStat : (Int, List Int, Boolean, Int)
+  DelegatedStat : (LinkView, (Int, List Int, Boolean, Int))
 
-forward-stat is fn ((owner : Int, suffix : List Int), (follow : Boolean, remaining : Int)) -> LinkedStat
-  DelegatedStat (owner, suffix, follow, remaining)
+forward-stat is fn ((owner : Int, suffix : List Int), (view : LinkView, follow : Boolean, remaining : Int)) -> LinkedStat
+  DelegatedStat (view, (owner, suffix, follow, remaining))
 
-observed-stat is fn ((tree : Namespace, follow : Boolean), (found : NameResult, remaining : Int)) -> LinkedStat
+observed-stat is fn ((tree : Namespace, view : LinkView, follow : Boolean), (found : NameResult, remaining : Int)) -> LinkedStat
   found
-    ExternalPath pair then forward-stat (pair, (follow, remaining))
+    ExternalPath pair then forward-stat (pair, (view, follow, remaining))
     otherwise ObservedStat (stat-found (tree, found), remaining)
 
 walk-linked-stat is fn ((tree : Namespace, view : LinkView, base : Optional Int, bytes : List Int, follow : Boolean), budget : Int) -> LinkedStat
   start-linked ((view, (base, bytes)), (follow, budget))
-    ResolvedName data then observed-stat ((tree, follow), data)
+    ResolvedName data then observed-stat ((tree, view, follow), data)
 
 pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> LinkedStat
   plan
@@ -1776,19 +1781,65 @@ pub namespace-finish-linked-stat is fn (plan : LinkedStatPlan, budget : Int) -> 
 stat-result is fn ((outcome : StatObservation, remaining : Int)) -> StatObservation
   outcome
 
+delegated-stat-request is fn ((view : LinkView, request : (Int, List Int, Boolean, Int))) -> (Int, List Int, Boolean, Int)
+  request
+
 delegated-name-stat is fn ((owner : Int, suffix : List Int, follow : Boolean, remaining : Int)) -> StatObservation
   StatLookup (ExternalPath (owner, suffix))
 
 pub namespace-stat-observation is fn (result : LinkedStat) -> StatObservation
   result
     ObservedStat data then stat-result data
-    DelegatedStat data then delegated-name-stat data
+    DelegatedStat data then delegated-name-stat (delegated-stat-request data)
 
 pub namespace-stat-delegation is fn (result : LinkedStat) -> Optional (Int, List Int, Boolean, Int)
   absent : Optional (Int, List Int, Boolean, Int) is None
   result
     ObservedStat data then absent
-    DelegatedStat data then Some data
+    DelegatedStat data then Some (delegated-stat-request data)
+
+# TK-DEC-566. Only the retained view can resolve an absolute target.
+# A relative reply already includes the provider's parent prefix.
+resume-stat-path is fn (
+  (view : LinkView, owner : Int, follow : Boolean, left : Int), bytes : List Int
+) -> LinkedStat
+  base : Optional Int is None
+  relative-name? bytes
+    true then DelegatedStat (view, (owner, bytes, follow, left))
+    false then walk-linked-stat ((view-tree view, view, base, bytes, follow), left)
+
+resume-stat-link is fn (
+  (view : LinkView, replacement : List Int, tail : List Int),
+  (owner : Int, original : List Int, follow : Boolean, remaining : Int)
+) -> LinkedStat
+  live is (owner > 0) and (remaining > 0)
+  live and (valid-link-reply? (follow, (original, replacement, tail)))
+    false then ObservedStat (StatUnavailable, 0)
+    true then resume-stat-path ((view, owner, follow, remaining - 1), replacement concat tail)
+
+checked-stat-restart is fn (
+  (view : LinkView, pending : (Int, List Int, Boolean, Int)),
+  (returned : (Int, List Int, Boolean, Int), replacement : List Int, tail : List Int)
+) -> LinkedStat
+  pending = returned
+    false then ObservedStat (StatUnavailable, 0)
+    true then resume-stat-link ((view, replacement, tail), pending)
+
+resume-stat-delegation is fn (
+  (view : LinkView, pending : (Int, List Int, Boolean, Int)),
+  reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> LinkedStat
+  reply
+    None then ObservedStat (StatUnavailable, 0)
+    Some fields then checked-stat-restart ((view, pending), fields)
+
+pub namespace-resume-stat is fn (
+  pending : LinkedStat,
+  reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> LinkedStat
+  pending
+    ObservedStat data then ObservedStat (StatUnavailable, 0)
+    DelegatedStat data then resume-stat-delegation (data, reply)
 
 stat-link is fn (found : NameResult) -> Optional (Int, List Int, List Int)
   absent : Optional (Int, List Int, List Int) is None
@@ -2189,10 +2240,13 @@ search-next is fn (
     Following pending then skip-suffix pending
     Visiting walk then search-byte ((walk, byte), index)
 
-search-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileSearch
+search-object-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int)) -> FileSearch
   directory
     true then FoundDirectory
     false then FoundFile (id, size, mode)
+
+search-kind is fn ((id : Int, directory : Boolean, size : Int, mode : Int, links : Int)) -> FileSearch
+  search-object-kind (id, directory, size, mode)
 
 search-local is fn (tree : Namespace, result : NameResult) -> FileSearch
   namespace-metadata (tree, result)
@@ -2330,3 +2384,214 @@ pub namespace-search-report is fn (
   request origin
     None then search-report (UnknownSearch, request)
     Some key then search-report (namespace-search-file (view, (search-name key, request budget)), request)
+
+# TK-DEC-568. A mounted file search retains the original name and
+# permission snapshot even when a link returns to the process root.
+pub FileLookup is Union
+  NoFileLookup
+  SearchingFile : (SearchView, (Int, Int, List Int), Int, FileSearch)
+
+start-file-lookup is fn (
+  (view : SearchView, budget : Int), (owner : Int, serial : Int, path : List Int)
+) -> FileLookup
+  ((owner > 0) and (serial > 0)) and (budget >= 0)
+    false then NoFileLookup
+    true then SearchingFile (view, (owner, serial, path), budget, namespace-search-file (view, (path, budget)))
+
+pub namespace-begin-search is fn (
+  view : SearchView, (origin : Optional (Int, Int, List Int), budget : Int)
+) -> FileLookup
+  origin
+    None then NoFileLookup
+    Some key then start-file-lookup ((view, budget), key)
+
+search-query is fn ((owner : Int, path : List Int, left : Int)) -> (Int, List Int, Boolean, Int)
+  (owner, path, true, left)
+
+lookup-delegation is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch)
+) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  result
+    OtherOwner fields then Some (search-query fields)
+    otherwise absent
+
+pub namespace-search-delegation is fn (lookup : FileLookup) -> Optional (Int, List Int, Boolean, Int)
+  absent : Optional (Int, List Int, Boolean, Int) is None
+  lookup
+    NoFileLookup then absent
+    SearchingFile fields then lookup-delegation fields
+
+search-replacement is fn (
+  (view : SearchView, owner : Int, left : Int), bytes : List Int
+) -> FileSearch
+  relative-name? bytes
+    true then OtherOwner (owner, bytes, left)
+    false then namespace-search-file (view, (bytes, left))
+
+search-link-reply is fn (
+  (view : SearchView, owner : Int, path : List Int, left : Int),
+  (returned : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
+) -> FileSearch
+  expected is (owner, path, true, left)
+  matches is (left > 0) and (returned = expected)
+  matches and (valid-link-reply? (true, (path, text, tail)))
+    false then UnknownSearch
+    true then search-replacement ((view, owner, left - 1), text concat tail)
+
+search-link-step is fn (
+  (owner : Int, path : List Int, left : Int),
+  (view : SearchView, reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int))
+) -> FileSearch
+  reply
+    None then UnknownSearch
+    Some fields then search-link-reply ((view, owner, path, left), fields)
+
+resume-file-lookup is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch),
+  reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> FileLookup
+  result
+    OtherOwner fields then SearchingFile (view, origin, budget, search-link-step (fields, (view, reply)))
+    otherwise NoFileLookup
+
+pub namespace-resume-search is fn (
+  lookup : FileLookup, reply : Optional ((Int, List Int, Boolean, Int), List Int, List Int)
+) -> FileLookup
+  lookup
+    NoFileLookup then NoFileLookup
+    SearchingFile fields then resume-file-lookup (fields, reply)
+
+current-search is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch),
+  (expected : (Int, Int, List Int), initial : Int)
+) -> FileSearch
+  (origin = expected) and (budget = initial)
+    true then result
+    false then UnknownSearch
+
+lookup-result is fn (
+  lookup : FileLookup, (origin : (Int, Int, List Int), initial : Int)
+) -> FileSearch
+  lookup
+    NoFileLookup then UnknownSearch
+    SearchingFile fields then current-search (fields, (origin, initial))
+
+pub namespace-end-search is fn (
+  lookup : FileLookup,
+  request : Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+) -> Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+  request origin
+    None then search-report (UnknownSearch, request)
+    Some key then search-report (lookup-result (lookup, (key, request budget)), request)
+
+# TK-DEC-569. A mount's object mapping cannot shadow a local object
+# or another mount point. The owner pins identities across mounts.
+unassigned-object? is fn (
+  (tree : Namespace, current : Int, links : List (Int, List Int, List Int), allowed : List Int, denied : List Int),
+  object : Int
+) -> Boolean
+  namespace-object (tree, Some object)
+    InvalidBase then true
+    otherwise false
+
+mounted-object? is fn (view : SearchView, object : Int) -> Boolean
+  view
+    UnknownView then false
+    SearchHere fields then (object > 0) and (unassigned-object? (fields, object))
+
+pending-search? is fn (result : FileSearch, query : (Int, List Int, Boolean, Int)) -> Boolean
+  result
+    OtherOwner fields then (search-query fields) = query
+    otherwise false
+
+same-search-origin? is fn (origin : (Int, Int, List Int), returned : Optional (Int, Int, List Int)) -> Boolean
+  returned
+    None then false
+    Some key then origin = key
+
+select-search-member is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, pending : FileSearch),
+  (returned : Optional (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, size : Int, mode : Int)
+) -> FileLookup
+  matching is (same-search-origin? (origin, returned)) and (pending-search? (pending, query))
+  metadata is (size >= 0) and ((mode >= 0) and (mode < 4096))
+  matching and (metadata and (mounted-object? (view, object)))
+    false then NoFileLookup
+    true then SearchingFile (view, origin, budget, search-object-kind (object, directory, size, mode))
+
+search-member-reply is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, pending : FileSearch),
+  reply : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+) -> FileLookup
+  reply
+    None then NoFileLookup
+    Some fields then select-search-member ((view, origin, budget, pending), fields)
+
+pub namespace-select-search is fn (
+  lookup : FileLookup,
+  reply : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+) -> FileLookup
+  lookup
+    NoFileLookup then NoFileLookup
+    SearchingFile fields then search-member-reply (fields, reply)
+
+# TK-DEC-603. A mount's suffix and remaining budget can change while
+# the submitted name and starting allowance stay the same.
+search-request is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch)
+) -> Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+  absent : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)) is None
+  result
+    OtherOwner fields then Some (Some origin, budget, search-query fields)
+    otherwise absent
+
+pub namespace-search-request is fn (
+  lookup : FileLookup
+) -> Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+  absent : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)) is None
+  lookup
+    NoFileLookup then absent
+    SearchingFile fields then search-request fields
+
+search-failure is fn (
+  (owner : Int, suffix : List Int, follow : Boolean, left : Int),
+  (missing : Boolean, required : Boolean, exhausted : Boolean)
+) -> FileSearch
+  missing and (not (required or exhausted))
+    true then NameAbsent
+    false then search-obstruction ((missing, required, exhausted), left)
+
+search-obstruction is fn ((missing : Boolean, required : Boolean, exhausted : Boolean), left : Int) -> FileSearch
+  required and (not (missing or exhausted))
+    true then DirectoryRequired
+    false then exhausted-search (exhausted and (not (missing or required)), left)
+
+exhausted-search is fn (exhausted : Boolean, left : Int) -> FileSearch
+  exhausted and (left = 0)
+    true then TooManyLinks
+    false then UnknownSearch
+
+checked-search-failure is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch),
+  report : Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+) -> FileLookup
+  report request
+    None then NoFileLookup
+    Some key then match-search-failure ((view, origin, budget, result, report missing, report not-directory, report exhausted), key)
+
+match-search-failure is fn (
+  (view : SearchView, origin : (Int, Int, List Int), budget : Int, result : FileSearch, missing : Boolean, required : Boolean, exhausted : Boolean),
+  (returned : Optional (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> FileLookup
+  ((same-search-origin? (origin, returned)) and (budget = initial)) and (pending-search? (result, query))
+    false then NoFileLookup
+    true then SearchingFile (view, origin, budget, search-failure (query, (missing, required, exhausted)))
+
+pub namespace-fail-search is fn (
+  lookup : FileLookup,
+  report : Record (request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int)), missing : Boolean, not-directory : Boolean, exhausted : Boolean)
+) -> FileLookup
+  lookup
+    NoFileLookup then NoFileLookup
+    SearchingFile fields then checked-search-failure (fields, report)

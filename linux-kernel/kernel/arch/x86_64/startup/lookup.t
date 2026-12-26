@@ -418,15 +418,29 @@ before-search is fn (admission : ProgramAdmission) -> ProgramTarget
     AdmissionError failure then ProgramStartError failure
     otherwise UnconfirmedTarget
 
+# TK-DEC-570. The owner can retain an admitted request while a
+# filesystem resolves a suffix. Only the original caller may finish.
+pub program-admitted-search is fn (
+  admission : ProgramAdmission, confirmed : Optional (Int, Int, Int, Int, Int, Int)
+) -> Record (origin : Optional (Int, Int, List Int), budget : Int, denied : Int, missing : Int, not-directory : Int, too-long : Int, loop-code : Int, directory : Int)
+  program-search (admission-name admission, confirmed)
+
+pub program-finish-search is fn (
+  (admission : ProgramAdmission, confirmed : Optional (Int, Int, Int, Int, Int, Int)),
+  report : Record (origin : Optional (Int, Int, List Int), selected : Optional (Int, Int, Int), error : Optional Int)
+) -> ProgramTarget
+  admission
+    AdmittedName data then program-target ((CopiedProgramName data, confirmed), report)
+    otherwise before-search admission
+
 pub program-resolve is fn (
   admission : ProgramAdmission,
   (confirmed : Optional (Int, Int, Int, Int, Int, Int), view : Record (rows : List (Int, Int, List Int, Boolean, Boolean, Int, Int), limit : Int, cwd : Optional Int, links : Optional List (Int, List Int, List Int), allowed : List Int, denied : List Int))
 ) -> ProgramTarget
-  current is (admission-name admission, confirmed)
-  request is program-search current
+  request is program-admitted-search (admission, confirmed)
   request origin
     None then before-search admission
-    Some key then program-target (current, vfs namespace namespace-search-report (vfs namespace namespace-search-snapshot view, request))
+    Some key then program-finish-search ((admission, confirmed), vfs namespace namespace-search-report (vfs namespace namespace-search-snapshot view, request))
 
 # A later permission answer cannot replace an earlier failure.
 return-failure is fn (

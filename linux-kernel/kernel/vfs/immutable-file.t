@@ -576,13 +576,16 @@ pub file-seek-slot is fn (state : FileDescription, request : Record (reference :
     None then FileResult (state, NoFileReference)
     Some pair then apply-selected-seek (state, (pair, select-seek request))
 
-pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+seek-report is fn (reply : FileReply) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
   missing : Optional Int is None
-  file-reply transition
+  reply
     FilePosition value then (position is Some value, invalid is false, no-extent is false)
     InvalidFileSeek then (position is missing, invalid is true, no-extent is false)
     NoFileExtent then (position is missing, invalid is false, no-extent is true)
     otherwise (position is missing, invalid is false, no-extent is false)
+
+pub file-seek-outcome is fn (transition : FileTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+  seek-report (file-reply transition)
 
 # TK-VFS-IMMUTABLE-DELIVERY-001. A prepared transition is private to
 # one serialized call. Only file-finish-read returns its committed state.
@@ -1102,21 +1105,20 @@ pub range-reply is fn (result : RangeTransition) -> FileReply
   result
     RangeResult fields then range-result fields
 
-regular-view? is fn (
-  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
-  maximum : Int
+valid-member-view? is fn (
+  (device : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int)
 ) -> Boolean
   partition is ((device > 0) and (media > 0)) and ((base >= 0) and (span > 0))
   member is ((object > 0) and (generation >= 0)) and (links > 0)
-  length is (size >= 0) and (size <= maximum)
-  (partition and member) and (length and ((mode >= 0) and (mode < 4096)))
+  (partition and member) and ((size >= 0) and ((mode >= 0) and (mode < 4096)))
 
 start-range is fn (
   (id : Int, maximum : Int, quantum : Int),
   view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> RangeTransition
   live : List Int is Empty
-  ((id > 0) and (quantum > 0)) and (regular-view? (view, maximum))
+  fits is (valid-member-view? view) and ((range-size view) <= maximum)
+  ((id > 0) and (quantum > 0)) and fits
     false then RangeResult (NoRangeFile, InvalidBacking)
     true then RangeResult (LiveRange (id, view, 0, 2, live append 1, maximum, quantum), FileReference (id, 1))
 
@@ -1234,6 +1236,50 @@ selected-range is fn (
 
 range-reference? is fn ((id : Int, live : List Int), (owner : Int, serial : Int)) -> Boolean
   live-reference? (id, live, owner, serial)
+
+# TK-VFS-RANGE-SEEK-001. A seek changes only the shared position.
+# The owner serializes it with delivery and keeps the original until
+# the adapter confirms the result. The view alone cannot locate holes.
+move-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (origin : Int, delta : Int)
+) -> RangeTransition
+  target is origin + delta
+  seek-fits? (origin, delta, maximum)
+    false then RangeResult (LiveRange (id, view, position, next, live, maximum, quantum), InvalidFileSeek)
+    true then RangeResult (LiveRange (id, view, target, next, live, maximum, quantum), FilePosition target)
+
+seek-range is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  action : FileAction
+) -> RangeTransition
+  row is (id, view, position, next, live, maximum, quantum)
+  action
+    SeekStart delta then move-range (row, (0, delta))
+    SeekCurrent delta then move-range (row, (position, delta))
+    SeekEnd delta then move-range (row, (range-size view, delta))
+    otherwise RangeResult (LiveRange row, NoFileReference)
+
+apply-range-seek is fn (state : RangeDescription, action : FileAction) -> RangeTransition
+  state
+    NoRangeFile then RangeResult (state, NoFileReference)
+    LiveRange fields then seek-range (fields, action)
+
+selected-range-seek is fn (state : RangeDescription, selected : SeekChoice) -> RangeTransition
+  selected
+    Chosen action then apply-range-seek (state, action)
+    otherwise RangeResult (state, NoFileReference)
+
+pub range-seek-slot is fn (
+  state : RangeDescription,
+  request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean)
+) -> RangeTransition
+  range-io-reference (state, request reference)
+    None then RangeResult (state, NoFileReference)
+    Some pair then selected-range-seek (state, select-seek request)
+
+pub range-seek-outcome is fn (transition : RangeTransition) -> Record (position : Optional Int, invalid : Boolean, no-extent : Boolean)
+  seek-report (range-reply transition)
 
 prepare-range is fn (
   state : RangeDescription, request : ((Int, Int), Optional Int, Int, Optional Int)
@@ -1420,39 +1466,768 @@ range-metadata is fn (
 observe-range is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
   reference : (Int, Int)
-) -> Optional (Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Boolean, Int, Int, Int) is None
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   range-reference? ((id, live), reference)
     false then absent
-    true then range-metadata view
+    true then Some (id, view)
 
-selected-metadata is fn (
+selected-view is fn (
   state : RangeDescription, reference : (Int, Int)
-) -> Optional (Int, Boolean, Int, Int, Int)
-  absent : Optional (Int, Boolean, Int, Int, Int) is None
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   state
     NoRangeFile then absent
     LiveRange fields then observe-range (fields, reference)
+
+range-slot-view is fn (
+  state : RangeDescription, selected : Optional (Int, Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  selected
+    None then absent
+    Some reference then selected-view (state, reference)
+
+selected-metadata is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Boolean, Int, Int, Int)
+  range-metadata view
 
 pub range-slot-metadata is fn (
   state : RangeDescription, selected : Optional (Int, Int)
 ) -> Optional (Int, Boolean, Int, Int, Int)
   absent : Optional (Int, Boolean, Int, Int, Int) is None
-  selected
+  range-slot-view (state, selected)
     None then absent
-    Some reference then selected-metadata (state, reference)
+    Some fields then selected-metadata fields
 
 pub range-io-reference is fn (state : RangeDescription, selected : Optional (Int, Int)) -> Optional (Int, Int)
   absent : Optional (Int, Int) is None
-  range-slot-metadata (state, selected)
+  range-slot-view (state, selected)
     None then absent
     Some facts then selected
 
-# TK-DEC-489. Preserve the decoded invocation through every provider
-# piece. The proposed transition stays private until target acceptance.
+# TK-DEC-555. The mount supplies the visible device. The retained
+# storage number belongs to the provider and stays private.
+stat-attributes is fn (
+  (storage : Int, media : Int, base : Int, span : Int, object : Int, generation : Int, size : Int, mode : Int, links : Int),
+  (kind : Int, device : Int, uid : Int, gid : Int, preferred : Int, blocks : Int, times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some ((device, object, (kind * 4096) + mode, links, uid, gid, size, preferred, blocks), times)
+
+stat-ownership is fn (
+  (kind : Int, device : Int, user : Int, group : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (uid : Int, gid : Int, preferred : Int, blocks : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (uid = user) and (gid = group)
+  ids is ((uid >= 0) and (uid < 4294967295)) and ((gid >= 0) and (gid < 4294967295))
+  same and ids
+    false then absent
+    true then stat-attributes (view, (kind, device, uid, gid, preferred, blocks, times))
+
+stat-mount is fn (
+  (owner : Int, expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  stat-matches? ((owner, expected), (id, view))
+    false then absent
+    true then stat-ownership ((8, device, user, group, view, times), storage)
+
+stat-matches? is fn (
+  (owner : Int, expected : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  (owner = id) and (expected = view)
+
+stat-pinned? is fn (
+  pinned : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  pinned
+    None then false
+    Some key then stat-matches? (key, selection)
+
+stat-owner is fn (
+  (pinned : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), mount : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  stat-pinned? (pinned, (id, view))
+    false then absent
+    true then confirmed-stat (mount, (id, view, storage, times))
+
+confirmed-stat is fn (
+  mount : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  observation : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  mount
+    None then absent
+    Some permission then stat-mount (permission, observation)
+
+pub range-slot-stat is fn (
+  (state : RangeDescription, reference : Optional (Int, Int)),
+  (observation : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+   mount : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some facts then stat-owner ((range-slot-view (state, reference), mount), facts)
+
+# TK-DEC-559. The complete delegation replaces the description key
+# for a pathname. Both routes use the same visible IDs and fields.
+same-stat-path? is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int),
+  (mount : Int, expected : List Int, choice : Boolean, budget : Int)
+) -> Boolean
+  valid is (owner > 0) and ((remaining >= 0) and (not (empty? path)))
+  policy is (follow = choice) and (remaining = budget)
+  (valid and policy) and ((owner = mount) and (path = expected))
+
+# TK-DEC-564. The retained search checked the inode-resident text.
+# Only a terminal no-follow selection can expose that link's fields.
+link-path-byte is fn ((valid : Boolean, terminal : Boolean), byte : Int) -> (Boolean, Boolean)
+  (valid and ((byte > 0) and (byte < 256)), not (byte = 47))
+
+stat-link-request? is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int),
+  (length : Int, storage : (Int, Int, Int, Int))
+) -> Boolean
+  name is path fold (true, false) { state, byte } link-path-byte (state, byte)
+  short is (length > 0) and (length < 60)
+  ((not follow) and (name = (true, true))) and (short and (stat-link-storage? storage))
+
+stat-link-storage? is fn ((uid : Int, gid : Int, preferred : Int, blocks : Int)) -> Boolean
+  blocks = 0
+
+stat-path-kind? is fn (
+  (kind : Int, query : (Int, List Int, Boolean, Int)), (length : Int, storage : (Int, Int, Int, Int))
+) -> Boolean
+  kind = 10
+    true then stat-link-request? (query, (length, storage))
+    false then (kind = 8) or (kind = 4)
+
+# TK-DEC-560. The inode and grant must agree on the file type
+# independently of the twelve permission and special bits in the view.
+stat-path-fields is fn (
+  (query : (Int, List Int, Boolean, Int), kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (expected : (Int, List Int, Boolean, Int), required : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (view = allowed) and (same-stat-path? (query, expected))
+  supported is (kind = required) and (stat-path-kind? ((kind, query), (range-size view, storage)))
+  supported and (same and (valid-member-view? view))
+    false then absent
+    true then stat-ownership ((kind, device, user, group, view, times), storage)
+
+stat-path-confirmed is fn (
+  observation : ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some permission then stat-path-fields (observation, permission)
+
+pub range-path-stat is fn (
+  observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some supplied then stat-path-confirmed (supplied, grant)
+
+# TK-DEC-569. The mount supplies a stable VFS identity. The inode
+# number in its storage view is local to that volume.
+pub RangeMember is Union
+  NoRangeMember
+  PinnedMember : ((Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+
+search-member-facts is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean),
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  Some (Some origin, query, object, directory, size, mode)
+
+member-choice is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  search-member-facts ((origin, query, object, directory), view)
+
+pub range-member-choice is fn (
+  member : RangeMember
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int) is None
+  member
+    NoRangeMember then absent
+    PinnedMember fields then member-choice fields
+
+search-member-kind? is fn (
+  (kind : Int, size : Int), (uid : Int, gid : Int, preferred : Int, sectors : Int)
+) -> Boolean
+  (kind = 8) or ((kind = 4) and ((size > 0) and (sectors > 0)))
+
+search-member-path? is fn ((owner : Int, path : List Int, follow : Boolean, remaining : Int), kind : Int) -> Boolean
+  name is path fold (true, false) { state, byte } link-path-byte (state, byte)
+  follow and ((name = (true, true)) or ((kind = 4) and (name = (true, false))))
+
+search-member-match is fn (
+  (query : (Int, List Int, Boolean, Int), kind : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (origin : Optional (Int, Int, List Int), expected : (Int, List Int, Boolean, Int), required : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), object : Int)
+) -> RangeMember
+  request is (same-stat-path? (query, expected)) and (search-member-path? (query, kind))
+  backing is (kind = required) and ((view = allowed) and (valid-member-view? view))
+  valid is (object > 0) and (search-member-kind? ((kind, range-size view), storage))
+  (request and backing) and valid
+    false then NoRangeMember
+    true then search-member-origin (origin, (query, object, kind = 4, view))
+
+search-member-origin is fn (
+  origin : Optional (Int, Int, List Int),
+  (query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RangeMember
+  origin
+    None then NoRangeMember
+    Some key then PinnedMember (key, query, object, directory, view)
+
+search-member-grant is fn (
+  observation : ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+) -> RangeMember
+  grant
+    None then NoRangeMember
+    Some fields then search-member-match (observation, fields)
+
+pub range-pin-member is fn (
+  observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+) -> RangeMember
+  observation
+    None then NoRangeMember
+    Some fields then search-member-grant (fields, grant)
+
+pub range-search-member is fn (
+  observation : Optional ((Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  grant : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int)
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Boolean, Int, Int)
+  range-member-choice (range-pin-member (observation, grant))
+
+# TK-DEC-489. Both application reads and private windows use the
+# same positional range call and provider confirmation.
 pub RangeCall is Union
   PendingRange : (RangeDescription, RangeStage, Optional (Int, Int), Optional Int, Int)
 
+# TK-DEC-571, TK-DEC-607. Only the approved opening and a matching owner report
+# can turn the retained mount selection into a private reference.
+# Keep the selection alongside the live slot through retirement.
+pub RangeMain is Union
+  NoRangeMain
+  HoldingRangeMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), RangeDescription, (Int, Int), RangeMember)
+  ReadingMain : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), RangeDescription, (Int, Int), RangeMember, (Int, Int, Int, Int, Int), RangeCall)
+  RangeMainReleased
+
+hold-range-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), member : RangeMember), opened : RangeTransition
+) -> RangeMain
+  range-acquired opened
+    None then NoRangeMain
+    Some reference then HoldingRangeMain (key, range-state opened, reference, member)
+
+main-origin? is fn (
+  (life : Int, generation : Int, pid : Int, tid : Int, image : Int, length : Int),
+  (origin : (Int, Int, List Int), name : List Int)
+) -> Boolean
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b < 256))
+  same is origin = (life, generation, name)
+  (valid and same) and ((life > 0) and (generation > 0))
+
+main-view? is fn (
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int),
+  (length : Int, permissions : Int)
+) -> Boolean
+  (size = length) and (mode = permissions)
+
+bind-range-main is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, description : Int),
+  (origin : (Int, Int, List Int), number : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int, member : RangeMember)
+) -> RangeMain
+  key is (source, name, object, size, mode, description)
+  matches is (object = number) and (main-view? (view, (size, mode)))
+  (main-origin? (source, (origin, name))) and matches
+    false then NoRangeMain
+    true then hold-range-main ((key, member), start-range ((description, maximum, capacity), view))
+
+confirmed-main? is fn (
+  key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int),
+  confirmed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+) -> Boolean
+  confirmed
+    None then false
+    Some approval then approval = key
+
+confirm-range-main is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  member is PinnedMember (origin, query, object, directory, view)
+  (not directory) and ((query = expected) and (view = allowed))
+    false then NoRangeMain
+    true then bind-range-main (key, (origin, object, view, maximum, capacity, member))
+
+select-range-main is fn (
+  (member : RangeMember, key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  selected is (key, owner query, owner view, owner maximum, owner capacity)
+  confirmed-main? (key, owner confirmed)
+    false then NoRangeMain
+    true then approved-range-main (member, selected)
+
+approved-range-main is fn (
+  member : RangeMember,
+  selected : (((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), (Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> RangeMain
+  member
+    NoRangeMember then NoRangeMain
+    PinnedMember fields then confirm-range-main (fields, selected)
+
+pub range-open-main is fn (
+  (member : RangeMember, approved : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeMain
+  approved
+    None then NoRangeMain
+    Some key then select-range-main ((member, key), owner)
+
+held-range-key is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember)
+) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  Some key
+
+idle-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeMain
+  HoldingRangeMain (key, state, reference, member)
+
+pub range-main-stop is fn (main : RangeMain) -> RangeMain
+  main
+    ReadingMain fields then idle-main fields
+    otherwise main
+
+pub range-main-key is fn (main : RangeMain) -> Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+  range-main-stop main
+    HoldingRangeMain fields then held-range-key fields
+    otherwise absent
+
+release-range-main is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember)
+) -> RangeMain
+  range-reply (range-close (state, reference))
+    FileReleased then RangeMainReleased
+    otherwise HoldingRangeMain (key, state, reference, member)
+
+pub range-release-main is fn (main : RangeMain) -> RangeMain
+  range-main-stop main
+    HoldingRangeMain fields then release-range-main fields
+    otherwise NoRangeMain
+
+# TK-DEC-574. Keep the name from the program table separate from
+# the main file name and the last query sent to the mount.
+pub RangeRetention is Union
+  NoRangeRetention
+  HoldingRangeFile : ((Int, Int, List Int, Int, Int, Int, Int), RangeDescription, (Int, Int), RangeMember)
+  ReadingRetained : ((Int, Int, List Int, Int, Int, Int, Int), RangeDescription, (Int, Int), RangeMember, (Int, Int, Int, Int, Int), RangeCall)
+  RangeRetentionReleased
+
+range-version is fn (
+  (device : Int, media : Int, base : Int, span : Int, inode : Int, generation : Int, size : Int, mode : Int, links : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  (device, media, base, span, inode, generation)
+
+consistent-range? is fn (
+  (object : Int, selected : Int, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  original : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  original
+    None then false
+    Some fields then same-range-version? ((object = selected, description, view), fields)
+
+same-range-version? is fn (
+  (same : Boolean, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (id : Int, before : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  shared is same or ((range-version before) = (range-version view))
+  (description = id) and ((not shared) or (before = view))
+
+retain-range-opened is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), member : RangeMember), opened : RangeTransition
+) -> RangeRetention
+  range-acquired opened
+    None then NoRangeRetention
+    Some reference then HoldingRangeFile (key, range-state opened, reference, member)
+
+retain-range-source is fn (
+  (main : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), primary : RangeMember),
+  (key : (Int, Int, List Int, Int, Int, Int, Int), object : Int, version : Int, selected : Int, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int, member : RangeMember)
+) -> RangeRetention
+  current is (main-ticket? (main, (object, version))) and (not (description = version))
+  same is consistent-range? ((object, selected, version, view), selected-view (state, reference))
+  current and same
+    false then NoRangeRetention
+    true then retain-range-opened ((key, member), start-range ((description, maximum, capacity), view))
+
+retain-range-idle is fn (
+  main : RangeMain,
+  (key : (Int, Int, List Int, Int, Int, Int, Int), object : Int, version : Int, selected : Int, description : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int, member : RangeMember)
+) -> RangeRetention
+  main
+    HoldingRangeMain fields then retain-range-source (fields, (key, object, version, selected, description, view, maximum, capacity, member))
+    otherwise NoRangeRetention
+
+retain-range-choice is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, description : Int),
+  (main : RangeMain, origin : (Int, Int, List Int), number : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int, member : RangeMember)
+) -> RangeRetention
+  key is (object, version, name, selected, size, mode, description)
+  valid is name fold (not (empty? name)) { ok, b } ok and ((b > 0) and (b < 256))
+  source is valid and (origin = (object, version, name))
+  target is (number = selected) and (main-view? (view, (size, mode)))
+  source and target
+    false then NoRangeRetention
+    true then retain-range-idle (main, (key, object, version, selected, description, view, maximum, capacity, member))
+
+retain-range-member is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), number : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (main : RangeMain, key : (Int, Int, List Int, Int, Int, Int, Int), expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  member is PinnedMember (origin, query, number, directory, view)
+  (not directory) and ((query = expected) and (view = allowed))
+    false then NoRangeRetention
+    true then retain-range-choice (key, (main, origin, number, view, maximum, capacity, member))
+
+confirmed-retention? is fn (
+  key : (Int, Int, List Int, Int, Int, Int, Int), confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int)
+) -> Boolean
+  confirmed
+    None then false
+    Some choice then key = choice
+
+retain-range-pin is fn (
+  member : RangeMember,
+  (main : RangeMain, key : (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  member
+    NoRangeMember then NoRangeRetention
+    PinnedMember fields then retain-range-member (fields, (main, key, query, view, maximum, capacity))
+
+retain-range-confirmed is fn (
+  (main : RangeMain, member : RangeMember, key : (Int, Int, List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  confirmed-retention? (key, owner confirmed)
+    false then NoRangeRetention
+    true then retain-range-pin (member, (main, key, owner query, owner view, owner maximum, owner capacity))
+
+pub range-retain is fn (
+  (main : RangeMain, member : RangeMember, approved : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> RangeRetention
+  approved
+    None then NoRangeRetention
+    Some key then retain-range-confirmed ((main, member, key), owner)
+
+retained-range-key is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember)
+) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  Some key
+
+idle-retained is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeRetention
+  HoldingRangeFile (key, state, reference, member)
+
+pub range-retained-stop is fn (hold : RangeRetention) -> RangeRetention
+  hold
+    ReadingRetained fields then idle-retained fields
+    otherwise hold
+
+pub range-retained-key is fn (hold : RangeRetention) -> Optional (Int, Int, List Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+  range-retained-stop hold
+    HoldingRangeFile fields then retained-range-key fields
+    otherwise absent
+
+release-range-retained is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember)
+) -> RangeRetention
+  range-reply (range-close (state, reference))
+    FileReleased then RangeRetentionReleased
+    otherwise HoldingRangeFile (key, state, reference, member)
+
+pub range-release-retained is fn (hold : RangeRetention) -> RangeRetention
+  range-retained-stop hold
+    HoldingRangeFile fields then release-range-retained fields
+    otherwise NoRangeRetention
+
+# TK-DEC-561. Only an observed external directory can select the
+# mount itself. Its inode belongs to the filesystem owner.
+directory-stat-visible is fn (
+  (key : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), storage : (Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int)),
+  (expected : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  same is (expected > 0) and (stat-matches? ((expected, allowed), key))
+  same and (valid-member-view? allowed)
+    false then absent
+    true then stat-ownership ((4, device, user, group, allowed, times), storage)
+
+root-stat-confirmed is fn (
+  (pending : Optional Int, observation : ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), device : Int, user : Int, group : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  pending = (Some owner)
+    false then absent
+    true then directory-stat-visible (observation, (owner, allowed, device, user, group))
+
+root-stat-mount is fn (
+  selection : (Optional Int, ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some permission then root-stat-confirmed (selection, permission)
+
+pub range-root-stat is fn (
+  pending : Optional Int,
+  (observation : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some fields then root-stat-mount ((pending, fields), grant)
+
+# TK-DEC-562. The directory owner has already checked the live
+# pair and listing. The same view still needs a mount confirmation.
+listed-stat-mount is fn (
+  facts : ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some permission then directory-stat-visible (facts, permission)
+
+pub range-directory-stat is fn (
+  observation : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some fields then listed-stat-mount (fields, grant)
+
+# TK-DEC-547. Keep the candidate only after both owners have confirmed
+# the same first reference. Duplicates and closes have their own rules.
+installed-range is fn (transition : RangeTransition, (id : Int, serial : Int)) -> RangeDescription
+  state is range-state transition
+  expected is (id, serial)
+  fresh is (id > 0) and (serial = 1)
+  acquired is same-reference? (expected, range-acquired transition)
+  live is range-io-reference (state, Some expected)
+  (fresh and acquired) and (same-reference? (expected, live))
+    true then state
+    false then NoRangeFile
+
+pub range-installed is fn (transition : RangeTransition, confirmed : Optional (Int, Int)) -> RangeDescription
+  confirmed
+    None then NoRangeFile
+    Some reference then installed-range (transition, reference)
+
+# TK-DEC-732. One entry per installed description. Other providers
+# may hold intervening identities. Closing never lowers the last id.
+pub RangeFiles is Union
+  RangeOwners : (Int, List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int))
+
+pub RangeUpdate is Union
+  UnchangedRanges : RangeFiles
+  ChangedRanges : RangeFiles
+
+pub empty-ranges is fn () -> RangeFiles
+  rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int) is Empty
+  RangeOwners (0, rows)
+
+pub ranges-changed? is fn (update : RangeUpdate) -> Boolean
+  update
+    UnchangedRanges files then false
+    ChangedRanges files then true
+
+pub ranges-result is fn (update : RangeUpdate) -> RangeFiles
+  update
+    UnchangedRanges files then files
+    ChangedRanges files then files
+
+find-range is fn (
+  (prior : RangeDescription, reference : (Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> RangeDescription
+  range-reference? ((id, live), reference)
+    false then prior
+    true then LiveRange (id, view, position, next, live, maximum, quantum)
+
+find-owner is fn (
+  (last : Int, rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)),
+  reference : (Int, Int)
+) -> RangeDescription
+  rows fold NoRangeFile { prior, row } find-range ((prior, reference), row)
+
+range-owner is fn (files : RangeFiles, reference : (Int, Int)) -> RangeDescription
+  files
+    RangeOwners data then find-owner (data, reference)
+
+pub ranges-file is fn (files : RangeFiles, selected : Optional (Int, Int)) -> RangeDescription
+  selected
+    None then NoRangeFile
+    Some reference then range-owner (files, reference)
+
+append-owner is fn (
+  (last : Int, rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> RangeUpdate
+  row is (id, view, position, next, live, maximum, quantum)
+  id > last
+    false then UnchangedRanges (RangeOwners (last, rows))
+    true then ChangedRanges (RangeOwners (id, rows append row))
+
+install-range is fn (files : RangeFiles, state : RangeDescription) -> RangeUpdate
+  state
+    NoRangeFile then UnchangedRanges files
+    LiveRange row then add-owner (files, row)
+
+add-owner is fn (
+  files : RangeFiles, row : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)
+) -> RangeUpdate
+  files
+    RangeOwners data then append-owner (data, row)
+
+pub ranges-install is fn (
+  files : RangeFiles, (transition : RangeTransition, confirmed : Optional (Int, Int))
+) -> RangeUpdate
+  install-range (files, range-installed (transition, confirmed))
+
+# TK-DEC-733. The caller retains the original table while the file
+# owners acquire an alias and then close any displaced references.
+pub RangeEdit is Union
+  NoRangeEdit : RangeFiles
+  EditingRanges : (RangeFiles, RangeFiles, Optional (Int, Int), List (Int, Int, Int, Boolean))
+
+owner-number is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> Int
+  id
+
+keep-range is fn (
+  (last : Int, rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)),
+  (id : Int, replacement : RangeDescription)
+) -> RangeFiles
+  others is rows select { row } not ((owner-number row) = id)
+  replacement
+    NoRangeFile then RangeOwners (last, others)
+    LiveRange row then RangeOwners (last, others append row)
+
+replace-range is fn (files : RangeFiles, (id : Int, replacement : RangeDescription)) -> RangeFiles
+  files
+    RangeOwners data then keep-range (data, (id, replacement))
+
+drop-reference is fn (
+  files : RangeFiles, (fd : Int, id : Int, serial : Int, final : Boolean)
+) -> RangeUpdate
+  pair is (id, serial)
+  closed is range-close (range-owner (files, pair), pair)
+  (fd >= 0) and ((range-released closed) = (Some final))
+    false then UnchangedRanges files
+    true then ChangedRanges (replace-range (files, (id, range-state closed)))
+
+drop-next is fn (prior : RangeUpdate, row : (Int, Int, Int, Boolean)) -> RangeUpdate
+  prior
+    UnchangedRanges files then prior
+    ChangedRanges files then drop-reference (files, row)
+
+prepare-releases is fn (
+  (original : RangeFiles, files : RangeFiles, acquired : Optional (Int, Int)), releases : List (Int, Int, Int, Boolean)
+) -> RangeEdit
+  start is ChangedRanges files
+  done is releases fold start { prior, row } drop-next (prior, row)
+  done
+    UnchangedRanges partial then NoRangeEdit original
+    ChangedRanges updated then EditingRanges (original, updated, acquired, releases)
+
+prepare-copy is fn (
+  (files : RangeFiles, releases : List (Int, Int, Int, Boolean)), (id : Int, serial : Int)
+) -> RangeEdit
+  pair is (id, serial)
+  shared is range-duplicate (range-owner (files, pair), pair)
+  range-acquired shared
+    None then NoRangeEdit files
+    Some reference then prepare-releases ((files, replace-range (files, (id, range-state shared)), Some reference), releases)
+
+prepare-closes is fn (files : RangeFiles, releases : List (Int, Int, Int, Boolean)) -> RangeEdit
+  absent : Optional (Int, Int) is None
+  empty? releases
+    true then NoRangeEdit files
+    false then prepare-releases ((files, files, absent), releases)
+
+pub ranges-prepare is fn (
+  files : RangeFiles, (source : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> RangeEdit
+  source
+    None then prepare-closes (files, releases)
+    Some pair then prepare-copy ((files, releases), pair)
+
+edit-report is fn (
+  (original : RangeFiles, files : RangeFiles, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+  (valid is true, acquired is acquired, releases is releases)
+
+pub ranges-report is fn (edit : RangeEdit) -> Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+  absent : Optional (Int, Int) is None
+  rows : List (Int, Int, Int, Boolean) is Empty
+  edit
+    NoRangeEdit files then (valid is false, acquired is absent, releases is rows)
+    EditingRanges data then edit-report data
+
+match-release is fn (
+  (left : List (Int, Int, Int, Boolean), valid : Boolean), row : (Int, Int, Int, Boolean)
+) -> (List (Int, Int, Int, Boolean), Boolean)
+  left
+    Empty then (left, false)
+    Entry (head, rest) then (rest, valid and (head = row))
+
+all-released? is fn ((left : List (Int, Int, Int, Boolean), valid : Boolean)) -> Boolean
+  valid and (empty? left)
+
+finish-edit is fn (
+  (original : RangeFiles, files : RangeFiles, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean)),
+  confirmation : Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> RangeUpdate
+  matched is (confirmation releases) fold (releases, true) { prior, row } match-release (prior, row)
+  same is same-read-reference? (acquired, confirmation acquired)
+  (confirmation valid) and (same and (all-released? matched))
+    false then UnchangedRanges original
+    true then ChangedRanges files
+
+pub ranges-finish is fn (
+  edit : RangeEdit, confirmation : Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> RangeUpdate
+  edit
+    NoRangeEdit files then UnchangedRanges files
+    EditingRanges data then finish-edit (data, confirmation)
+
+# TK-DEC-489. Preserve the decoded invocation through every provider
+# piece. The proposed transition stays private until target acceptance.
 pub RangeReceipt is Union
   CheckedRange : (RangeDescription, RangeTransition, Optional (Int, Int), Optional Int, Int)
 
@@ -1483,6 +2258,31 @@ call-stage is fn (call : RangeCall) -> RangeStage
 pub range-call-request is fn (call : RangeCall) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   range-request (call-stage call)
 
+# TK-DEC-545. The live reference was checked before ReadingRange.
+# Aliases share the description. A new open of the same view does not.
+provider-window is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  (empty? data) and (amount > 0)
+    false then absent
+    true then Some (id, view, offset, amount)
+
+initial-provider is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  state
+    NoRangeFile then absent
+    LiveRange fields then provider-window (fields, (offset, amount, data))
+
+pub range-provider-request is fn (call : RangeCall) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  call-stage call
+    NoRangeTransfer fields then absent
+    ReadingRange fields then initial-provider fields
+
 pub range-call-transfer is fn (call : RangeCall) -> Optional List Int
   range-transfer (call-stage call)
 
@@ -1497,6 +2297,829 @@ pub range-call-receive is fn (
 ) -> RangeCall
   call
     PendingRange fields then collect-range (fields, incoming)
+
+# TK-DEC-543. Only an accepted addition to the private assembly
+# leaves a ReadingRange. A missing next window alone is ambiguous.
+pub RangeCollection is Union
+  CollectedRange : (RangeCall, Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+
+pub range-call-collect is fn (
+  call : RangeCall, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeCollection
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  updated is range-call-receive (call, incoming)
+  call-stage updated
+    ReadingRange fields then CollectedRange (updated, incoming)
+    NoRangeTransfer fields then CollectedRange (updated, absent)
+
+collected-call is fn (
+  (call : RangeCall, accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> RangeCall
+  call
+
+pub range-collected-call is fn (collection : RangeCollection) -> RangeCall
+  collection
+    CollectedRange fields then collected-call fields
+
+collected-report is fn (
+  (call : RangeCall, accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (accepted, range-call-request call)
+
+pub range-collection-report is fn (
+  collection : RangeCollection
+) -> (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  collection
+    CollectedRange fields then collected-report fields
+
+# TK-DEC-548. Expose the report first. Return the updated call only
+# through the operation that checks the provider's reply.
+pub RangeProposal is Union
+  AwaitingProvider : RangeCollection
+
+provider-origin is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (offset : Int, amount : Int)
+) -> Optional (Int, Int, Int)
+  Some (id, offset, amount)
+
+assembly-origin is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  state
+    NoRangeFile then absent
+    LiveRange fields then provider-origin (fields, (offset, amount))
+
+range-proposal-origin is fn (stage : RangeStage) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  stage
+    NoRangeTransfer fields then absent
+    ReadingRange fields then assembly-origin fields
+
+pub range-provider-collect is fn (
+  call : RangeCall, incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> RangeProposal
+  AwaitingProvider (range-call-collect (call, incoming))
+
+proposal-report is fn (
+  (call : RangeCall, accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int))
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  (range-proposal-origin (call-stage call), accepted, range-call-request call)
+
+collected-proposal is fn (collection : RangeCollection) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  collection
+    CollectedRange fields then proposal-report fields
+
+pub range-provider-report is fn (proposal : RangeProposal) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  proposal
+    AwaitingProvider collection then collected-proposal collection
+
+matches-start? is fn (key : (Int, Int, Int), expected : Optional (Int, Int, Int)) -> Boolean
+  expected
+    None then false
+    Some start then key = start
+
+same-start? is fn (expected : Optional (Int, Int, Int), observed : Optional (Int, Int, Int)) -> Boolean
+  observed
+    None then false
+    Some key then matches-start? (key, expected)
+
+matches-collected? is fn (piece : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)) -> Boolean
+  expected
+    None then false
+    Some original then piece = original
+
+same-collected? is fn (expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), observed : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)) -> Boolean
+  observed
+    None then false
+    Some piece then matches-collected? (piece, expected)
+
+matches-next? is fn (window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) -> Boolean
+  expected
+    None then false
+    Some original then window = original
+
+finished-window? is fn (window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) -> Boolean
+  window
+    None then true
+    Some more then false
+
+same-next? is fn (expected : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), observed : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)) -> Boolean
+  observed
+    None then finished-window? expected
+    Some window then matches-next? (window, expected)
+
+agreed-proposal? is fn (
+  (origin : Optional (Int, Int, Int), accepted : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (key : Optional (Int, Int, Int), received : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), following : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> Boolean
+  same is (same-start? (origin, key)) and (same-collected? (accepted, received))
+  same and (same-next? (remaining, following))
+
+advance-proposal is fn (
+  collection : RangeCollection,
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeCall
+  call is range-collected-call collection
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  agreed-proposal? (collected-proposal collection, confirmed)
+    true then call
+    false then range-call-receive (call, absent)
+
+pub range-provider-advance is fn (
+  proposal : RangeProposal,
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeCall
+  proposal
+    AwaitingProvider collection then advance-proposal (collection, confirmed)
+
+# TK-DEC-572, TK-DEC-575. The caller authorized one positional read.
+# Check space for the actual result before admitting the range call.
+private-window-fits? is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, capacity : Int),
+  (offset : Int, count : Int, limit : Int)
+) -> Boolean
+  bounded is (limit > 0) and (count <= limit)
+  fits is file-advance-fits? (offset, count, maximum)
+  (bounded and fits) and ((file-read-size (range-size view, offset, count, limit)) <= capacity)
+
+private-window-available? is fn (state : RangeDescription, interval : (Int, Int, Int)) -> Boolean
+  state
+    NoRangeFile then false
+    LiveRange fields then private-window-fits? (fields, interval)
+
+private-window-call is fn (
+  (state : RangeDescription, reference : (Int, Int)), (offset : Int, count : Int, limit : Int)
+) -> RangeCall
+  request is (reference is Some reference, offset is Some offset, count is count)
+  range-call (state, (request, Some limit))
+
+main-ticket? is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, id : Int),
+  (number : Int, description : Int)
+) -> Boolean
+  (object = number) and (id = description)
+
+start-main-window is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  (limit : Int, tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeMain
+  interval is (offset, count, limit)
+  (main-ticket? (key, (object, id))) and (private-window-available? (state, interval))
+    false then HoldingRangeMain (key, state, reference, member)
+    true then ReadingMain (key, state, reference, member, (tag, object, id, offset, count), private-window-call ((state, reference), interval))
+
+apply-main-ticket is fn (
+  (main : RangeMain, limit : Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeMain
+  main
+    HoldingRangeMain held then start-main-window (held, (limit, tag, object, id, offset, count))
+    otherwise range-main-stop main
+
+pub range-main-window is fn (
+  main : RangeMain, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> RangeMain
+  ticket
+    None then range-main-stop main
+    Some request then apply-main-ticket ((main, limit), request)
+
+main-read-call is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeCall
+  call
+
+pub range-main-request is fn (main : RangeMain) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  main
+    ReadingMain fields then range-provider-request (main-read-call fields)
+    otherwise absent
+
+missing-window-report is fn (
+  piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  origin : Optional (Int, Int, Int) is None
+  missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  (origin, missing, remaining)
+
+pub range-main-report is fn (
+  main : RangeMain, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  main
+    ReadingMain fields then range-provider-report (range-provider-collect (main-read-call fields, piece))
+    otherwise missing-window-report piece
+
+advance-main-window is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall),
+  (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> RangeMain
+  proposal is range-provider-collect (call, piece)
+  ReadingMain (key, state, reference, member, ticket, range-provider-advance (proposal, confirmation))
+
+pub range-main-advance is fn (
+  (main : RangeMain, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeMain
+  main
+    ReadingMain fields then advance-main-window (fields, (piece, confirmation))
+    otherwise main
+
+empty-window-answer is fn ((state : RangeDescription, reply : FileReply)) -> Optional List Int
+  reply-bytes reply
+
+private-window-bytes is fn (call : RangeCall) -> Optional List Int
+  call-stage call
+    NoRangeTransfer fields then empty-window-answer fields
+    ReadingRange fields then range-offer fields
+
+main-answer is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (ticket is Some ticket, bytes is private-window-bytes call)
+
+pub range-main-answer is fn (main : RangeMain) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  missing : Optional List Int is None
+  main
+    ReadingMain fields then main-answer fields
+    otherwise (ticket is absent, bytes is missing)
+
+# The interpreter reader also needs the entire selection on reply.
+retained-ticket? is fn (
+  (object : Int, version : Int, name : List Int, selected : Int, size : Int, mode : Int, id : Int),
+  (number : Int, description : Int)
+) -> Boolean
+  (selected = number) and (id = description)
+
+start-retained-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  (limit : Int, tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeRetention
+  interval is (offset, count, limit)
+  (retained-ticket? (key, (object, id))) and (private-window-available? (state, interval))
+    false then HoldingRangeFile (key, state, reference, member)
+    true then ReadingRetained (key, state, reference, member, (tag, object, id, offset, count), private-window-call ((state, reference), interval))
+
+apply-retained-ticket is fn (
+  (hold : RangeRetention, limit : Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> RangeRetention
+  hold
+    HoldingRangeFile held then start-retained-window (held, (limit, tag, object, id, offset, count))
+    otherwise range-retained-stop hold
+
+pub range-retained-window is fn (
+  hold : RangeRetention, (limit : Int, ticket : Optional (Int, Int, Int, Int, Int))
+) -> RangeRetention
+  ticket
+    None then range-retained-stop hold
+    Some request then apply-retained-ticket ((hold, limit), request)
+
+retained-read-call is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> RangeCall
+  call
+
+pub range-retained-request is fn (hold : RangeRetention) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  hold
+    ReadingRetained fields then range-provider-request (retained-read-call fields)
+    otherwise absent
+
+pub range-retained-report is fn (
+  hold : RangeRetention, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  hold
+    ReadingRetained fields then range-provider-report (range-provider-collect (retained-read-call fields, piece))
+    otherwise missing-window-report piece
+
+advance-retained-window is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall),
+  (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> RangeRetention
+  proposal is range-provider-collect (call, piece)
+  ReadingRetained (key, state, reference, member, ticket, range-provider-advance (proposal, confirmation))
+
+pub range-retained-advance is fn (
+  (hold : RangeRetention, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RangeRetention
+  hold
+    ReadingRetained fields then advance-retained-window (fields, (piece, confirmation))
+    otherwise hold
+
+retained-answer is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember, ticket : (Int, Int, Int, Int, Int), call : RangeCall)
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (selection is Some key, ticket is Some ticket, bytes is private-window-bytes call)
+
+pub range-retained-answer is fn (hold : RangeRetention) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  missing : Optional List Int is None
+  hold
+    ReadingRetained fields then retained-answer fields
+    otherwise (selection is range-retained-key hold, ticket is absent, bytes is missing)
+
+# TK-DEC-584. Acquire the second description here so the original
+# reference cannot be replaced between selection and dispatch.
+pub ProgramRanges is Union
+  NoProgramRanges
+  PrivateRanges : (RangeMain, RangeRetention)
+
+pub range-program-direct is fn (main : RangeMain) -> ProgramRanges
+  main
+    HoldingRangeMain fields then PrivateRanges (main, NoRangeRetention)
+    otherwise NoProgramRanges
+
+pub range-program-pair is fn (
+  (main : RangeMain, member : RangeMember, approved : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int)
+) -> ProgramRanges
+  held is range-retain ((main, member, approved), owner)
+  held
+    HoldingRangeFile fields then PrivateRanges (main, held)
+    otherwise NoProgramRanges
+
+# TK-DEC-601. Attach from the current answer without a second copy
+# of the main handle. The format owner interprets the ticket and data.
+attachment-ticket? is fn (
+  received : Optional (Int, Int, Int, Int, Int), approved : Optional (Int, Int, Int, Int, Int)
+) -> Boolean
+  received
+    None then false
+    Some ticket then matches-read-ticket? (ticket, approved)
+
+matches-read-ticket? is fn (ticket : (Int, Int, Int, Int, Int), approved : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  approved
+    None then false
+    Some expected then ticket = expected
+
+attachment-bytes? is fn (received : Optional List Int, approved : Optional List Int) -> Boolean
+  received
+    None then false
+    Some bytes then (not (empty? bytes)) and (same-bytes? (bytes, approved))
+
+attachment-answer? is fn (
+  actual : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int),
+  accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> Boolean
+  (attachment-ticket? (actual ticket, accepted ticket)) and (attachment-bytes? (actual bytes, accepted bytes))
+
+attachment-main is fn (
+  (main : RangeMain, held : RangeRetention),
+  accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> RangeMain
+  held
+    NoRangeRetention then completed-main (main, attachment-answer? (range-main-answer main, accepted))
+    otherwise NoRangeMain
+
+completed-main is fn (main : RangeMain, same : Boolean) -> RangeMain
+  same
+    true then range-main-stop main
+    false then NoRangeMain
+
+attached-main is fn (
+  files : ProgramRanges, accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> RangeMain
+  files
+    NoProgramRanges then NoRangeMain
+    PrivateRanges readers then attachment-main (readers, accepted)
+
+pub range-program-attach is fn (
+  (files : ProgramRanges, member : RangeMember, approved : Optional (Int, Int, List Int, Int, Int, Int, Int)),
+  (accepted : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int), owner : Record (confirmed : Optional (Int, Int, List Int, Int, Int, Int, Int), query : (Int, List Int, Boolean, Int), view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), maximum : Int, capacity : Int))
+) -> ProgramRanges
+  range-program-pair ((attached-main (files, accepted), member, approved), owner)
+
+reader-keys is fn (
+  (main : RangeMain, held : RangeRetention)
+) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  (main is range-main-key main, retained is range-retained-key held)
+
+pub range-program-keys is fn (
+  files : ProgramRanges
+) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  files
+    NoProgramRanges then reader-keys (NoRangeMain, NoRangeRetention)
+    PrivateRanges readers then reader-keys readers
+
+stop-readers is fn ((main : RangeMain, held : RangeRetention)) -> ProgramRanges
+  PrivateRanges (range-main-stop main, range-retained-stop held)
+
+pub range-program-stop is fn (files : ProgramRanges) -> ProgramRanges
+  files
+    NoProgramRanges then NoProgramRanges
+    PrivateRanges readers then stop-readers readers
+
+pub ProgramClose is Union
+  ProgramCloseResults : (RangeMain, RangeRetention)
+
+release-readers is fn ((main : RangeMain, held : RangeRetention)) -> ProgramClose
+  ProgramCloseResults (range-release-main main, range-release-retained held)
+
+pub range-program-release is fn (files : ProgramRanges) -> ProgramClose
+  files
+    NoProgramRanges then ProgramCloseResults (NoRangeMain, NoRangeRetention)
+    PrivateRanges readers then release-readers readers
+
+pub range-program-closed-keys is fn (
+  result : ProgramClose
+) -> Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int))
+  result
+    ProgramCloseResults readers then reader-keys readers
+
+reading-main? is fn (main : RangeMain) -> Boolean
+  main
+    ReadingMain fields then true
+    otherwise false
+
+reading-retained? is fn (held : RangeRetention) -> Boolean
+  held
+    ReadingRetained fields then true
+    otherwise false
+
+# TK-DEC-607. A grant must name the actual private description. Keep
+# the last mount query even after the name window has been retired.
+private-view? is fn (
+  expected : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  actual : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  actual
+    None then false
+    Some observed then expected = observed
+
+live-pin is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (id : Int, actual : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RangeMember
+  (not directory) and (private-view? ((id, view), actual))
+    false then NoRangeMember
+    true then PinnedMember (origin, query, object, directory, view)
+
+private-pin is fn (
+  (state : RangeDescription, id : Int), (slot : (Int, Int), member : RangeMember)
+) -> RangeMember
+  member
+    NoRangeMember then NoRangeMember
+    PinnedMember fields then live-pin (fields, (id, selected-view (state, slot)))
+
+main-pin is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  id : Int
+) -> RangeMember
+  private-pin ((state, id), (reference, member))
+
+retained-pin is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  id : Int
+) -> RangeMember
+  private-pin ((state, id), (reference, member))
+
+select-private-pin is fn (main : RangeMember, (held : RangeRetention, id : Int)) -> RangeMember
+  main
+    NoRangeMember then select-retained-pin (held, id)
+    otherwise main
+
+select-retained-pin is fn (held : RangeRetention, id : Int) -> RangeMember
+  held
+    HoldingRangeFile fields then retained-pin (fields, id)
+    otherwise NoRangeMember
+
+idle-private-pin is fn (main : RangeMain, (held : RangeRetention, id : Int)) -> RangeMember
+  main
+    HoldingRangeMain fields then select-private-pin (main-pin (fields, id), (held, id))
+    otherwise NoRangeMember
+
+reader-pin is fn ((main : RangeMain, held : RangeRetention), id : Int) -> RangeMember
+  reading-retained? held
+    true then NoRangeMember
+    false then idle-private-pin (main, (held, id))
+
+provider-binding is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  id : Int
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  Some (Some origin, query, object, id, view)
+
+provider-pin is fn (member : RangeMember, id : Int) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  member
+    NoRangeMember then absent
+    PinnedMember fields then provider-binding (fields, id)
+
+pub range-program-provider is fn (
+  files : ProgramRanges, id : Int
+) -> Optional (Optional (Int, Int, List Int), (Int, List Int, Boolean, Int), Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  files
+    NoProgramRanges then provider-pin (NoRangeMember, id)
+    PrivateRanges readers then provider-pin (reader-pin (readers, id), id)
+
+# TK-DEC-611. Snapshot all the idle readers together, in file order.
+# A pending or completed window still belongs to its consumer.
+append-private-view is fn (
+  (origin : (Int, Int, List Int), query : (Int, List Int, Boolean, Int), object : Int, directory : Boolean, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
+  (expected : Int, id : Int, size : Int, mode : Int, prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  (object = expected) and (main-view? (view, (size, mode)))
+    false then empty
+    true then prior append (object, id, view)
+
+private-reader-view is fn (
+  member : RangeMember,
+  expected : (Int, Int, Int, Int, List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  member
+    NoRangeMember then empty
+    PinnedMember fields then append-private-view (fields, expected)
+
+primary-reader-view is fn (
+  (source : (Int, Int, Int, Int, Int, Int), name : List Int, object : Int, size : Int, mode : Int, id : Int),
+  (state : RangeDescription, reference : (Int, Int), member : RangeMember)
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  private-reader-view (private-pin ((state, id), (reference, member)), (object, id, size, mode, empty))
+
+peer-reader-view is fn (
+  (source : Int, description : Int, name : List Int, object : Int, size : Int, mode : Int, id : Int),
+  (state : RangeDescription, reference : (Int, Int), member : RangeMember, prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  private-reader-view (private-pin ((state, id), (reference, member)), (object, id, size, mode, prior))
+
+additional-view is fn (
+  (key : (Int, Int, List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  peer-reader-view (key, (state, reference, member, prior))
+
+idle-reader-views is fn (
+  (key : ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), state : RangeDescription, reference : (Int, Int), member : RangeMember),
+  held : RangeRetention
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  prior is primary-reader-view (key, (state, reference, member))
+  empty? prior
+    true then prior
+    false then remaining-reader-views (held, prior)
+
+remaining-reader-views is fn (
+  held : RangeRetention, prior : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  held
+    NoRangeRetention then prior
+    HoldingRangeFile fields then additional-view (fields, prior)
+    otherwise empty
+
+reader-views is fn ((main : RangeMain, held : RangeRetention)) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  main
+    HoldingRangeMain fields then idle-reader-views (fields, held)
+    otherwise empty
+
+pub range-program-views is fn (files : ProgramRanges) -> List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  empty : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is Empty
+  files
+    NoProgramRanges then empty
+    PrivateRanges readers then reader-views readers
+
+# TK-DEC-617. Storage may use the keys only together with the complete
+# idle view set. The consumer of a pending window can still ask for its
+# keys separately without retiring that window.
+pub range-program-observation is fn (
+  files : ProgramRanges
+) -> Record (keys : Record (main : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int), retained : Optional (Int, Int, List Int, Int, Int, Int, Int)), views : List (Int, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+  current is range-program-views files
+  empty? current
+    true then (keys is range-program-keys NoProgramRanges, views is current)
+    false then (keys is range-program-keys files, views is current)
+
+select-reader is fn (
+  (main : RangeMain, held : RangeRetention), request : (Int, Optional (Int, Int, Int, Int, Int))
+) -> ProgramRanges
+  # Distinct description identities make the two ticket checks exclusive.
+  (reading-main? main) or (reading-retained? held)
+    true then stop-readers (main, held)
+    false then PrivateRanges (range-main-window (main, request), range-retained-window (held, request))
+
+pub range-program-window is fn (
+  files : ProgramRanges, request : (Int, Optional (Int, Int, Int, Int, Int))
+) -> ProgramRanges
+  files
+    NoProgramRanges then NoProgramRanges
+    PrivateRanges readers then select-reader (readers, request)
+
+# TK-DEC-641. A program image needs the whole piece even at EOF.
+image-interval? is fn (
+  versions : List (Int, Int, Int), (tag : Int, object : Int, id : Int, offset : Int, count : Int)
+) -> Boolean
+  selected is versions fold false { found, (number, description, size) } found or (((object, id) = (number, description)) and (file-advance-fits? (offset, count, size)))
+  selected and ((tag > 0) and (count > 0))
+
+image-read? is fn (versions : List (Int, Int, Int), supplied : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  supplied
+    None then false
+    Some ticket then image-interval? (versions, ticket)
+
+image-versions is fn (files : ProgramRanges) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  views is range-program-views files
+  views fold empty { prior, (object, id, view) } prior append (object, id, range-size view)
+
+pub range-program-image-read is fn (
+  (files : ProgramRanges, limit : Int),
+  request : Record (files : List (Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int))
+) -> ProgramRanges
+  versions is image-versions files
+  (versions = (request files)) and (image-read? (versions, request ticket))
+    false then range-program-stop files
+    true then range-program-window (files, (limit, request ticket))
+
+reader-request is fn ((main : RangeMain, held : RangeRetention)) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  reading-main? main
+    true then range-main-request main
+    false then range-retained-request held
+
+pub range-program-request is fn (files : ProgramRanges) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  files
+    NoProgramRanges then range-main-request NoRangeMain
+    PrivateRanges readers then reader-request readers
+
+reader-report is fn (
+  (main : RangeMain, held : RangeRetention), piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  reading-main? main
+    true then range-main-report (main, piece)
+    false then range-retained-report (held, piece)
+
+pub range-program-report is fn (
+  files : ProgramRanges, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  files
+    NoProgramRanges then missing-window-report piece
+    PrivateRanges readers then reader-report (readers, piece)
+
+advance-reader is fn (
+  (main : RangeMain, held : RangeRetention),
+  (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> ProgramRanges
+  reading-main? main
+    true then PrivateRanges (range-main-advance ((main, piece), confirmation), held)
+    false then PrivateRanges (main, range-retained-advance ((held, piece), confirmation))
+
+pub range-program-advance is fn (
+  (files : ProgramRanges, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmation : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ProgramRanges
+  files
+    NoProgramRanges then NoProgramRanges
+    PrivateRanges readers then advance-reader (readers, (piece, confirmation))
+
+reader-answer is fn ((main : RangeMain, held : RangeRetention)) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  other is range-retained-answer held
+  reading-main? main
+    true then range-main-answer main
+    false then (ticket is other ticket, bytes is other bytes)
+
+pub range-program-answer is fn (files : ProgramRanges) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  files
+    NoProgramRanges then range-main-answer NoRangeMain
+    PrivateRanges readers then reader-answer readers
+
+# TK-DEC-667. Keep the original loader ticket with the VFS operation
+# across provider pieces. Stopping always returns both private references.
+pub ImageRead is Union
+  FailedImageRead : ProgramRanges
+  ReadingImage : (ProgramRanges, List (Int, Int, Int), (Int, Int, Int, Int, Int))
+  ReceivedImage : (ProgramRanges, (Int, Int, Int, Int, Int), List Int)
+
+abort-image is fn (files : ProgramRanges) -> ImageRead
+  FailedImageRead (range-program-stop files)
+
+start-image-read is fn (
+  files : ProgramRanges, (versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int))
+) -> ImageRead
+  range-program-request files
+    None then abort-image files
+    Some request then ReadingImage (files, versions, ticket)
+
+pub image-read-begin is fn (
+  (files : ProgramRanges, limit : Int),
+  request : Record (files : List (Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int))
+) -> ImageRead
+  current is range-program-image-read ((files, limit), request)
+  request ticket
+    None then abort-image current
+    Some ticket then start-image-read (current, (request files, ticket))
+
+reading-files is fn ((files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int))) -> ProgramRanges
+  files
+
+received-files is fn ((files : ProgramRanges, ticket : (Int, Int, Int, Int, Int), bytes : List Int)) -> ProgramRanges
+  files
+
+pub image-read-stop is fn (read : ImageRead) -> ProgramRanges
+  read
+    FailedImageRead files then files
+    ReadingImage fields then range-program-stop (reading-files fields)
+    ReceivedImage fields then received-files fields
+
+active-image-files is fn (read : ImageRead) -> ProgramRanges
+  read
+    ReadingImage fields then reading-files fields
+    otherwise NoProgramRanges
+
+pub image-read-request is fn (read : ImageRead) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  range-program-request (active-image-files read)
+
+pub image-read-report is fn (read : ImageRead, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  range-program-report (active-image-files read, piece)
+
+# A provider starts only once. The existing call, not the initial
+# dispatch, knows whether the confirmed prefix needs another piece.
+remaining-interpreter is fn (held : RangeRetention) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  held
+    ReadingRetained fields then range-call-request (retained-read-call fields)
+    otherwise absent
+
+remaining-reader is fn ((main : RangeMain, held : RangeRetention)) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  main
+    ReadingMain fields then range-call-request (main-read-call fields)
+    otherwise remaining-interpreter held
+
+image-remaining is fn (files : ProgramRanges) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  files
+    NoProgramRanges then absent
+    PrivateRanges readers then remaining-reader readers
+
+pub image-read-remaining is fn (read : ImageRead) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  image-remaining (active-image-files read)
+
+complete-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), bytes : List Int),
+  (tag : Int, object : Int, description : Int, offset : Int, count : Int)
+) -> ImageRead
+  idle is range-program-stop files
+  (versions = (image-versions idle)) and (count = (entry-count bytes))
+    false then FailedImageRead idle
+    true then ReceivedImage (idle, (tag, object, description, offset, count), bytes)
+
+finish-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int)), bytes : Optional List Int
+) -> ImageRead
+  bytes
+    None then abort-image files
+    Some data then complete-image-read ((files, versions, data), ticket)
+
+retain-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int)), answer : Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+) -> ImageRead
+  image-remaining files
+    None then finish-image-read ((files, versions, ticket), answer bytes)
+    Some request then ReadingImage (files, versions, ticket)
+
+advance-image-read is fn (
+  (files : ProgramRanges, versions : List (Int, Int, Int), ticket : (Int, Int, Int, Int, Int)), (piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> ImageRead
+  next is range-program-advance ((files, piece), confirmed)
+  answer is range-program-answer next
+  matches-read-ticket? (ticket, answer ticket)
+    false then abort-image next
+    true then retain-image-read ((next, versions, ticket), answer)
+
+pub image-read-advance is fn (
+  (read : ImageRead, piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)),
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> ImageRead
+  read
+    ReadingImage fields then advance-image-read (fields, (piece, confirmed))
+    otherwise FailedImageRead (image-read-stop read)
+
+received-image-answer is fn (
+  (files : ProgramRanges, ticket : (Int, Int, Int, Int, Int), bytes : List Int)
+) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  (ticket is Some ticket, bytes is Some bytes)
+
+pub image-read-answer is fn (read : ImageRead) -> Record (ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  read
+    FailedImageRead files then range-program-answer NoProgramRanges
+    ReadingImage fields then range-program-answer (reading-files fields)
+    ReceivedImage fields then received-image-answer fields
+
+# TK-DEC-585. Never attach the second file's selection to main bytes.
+interpreter-answer is fn (
+  (main : RangeMain, held : RangeRetention)
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  range-retained-answer held
+
+pub range-program-interpreter is fn (
+  files : ProgramRanges
+) -> Record (selection : Optional (Int, Int, List Int, Int, Int, Int, Int), ticket : Optional (Int, Int, Int, Int, Int), bytes : Optional List Int)
+  files
+    NoProgramRanges then range-retained-answer NoRangeRetention
+    PrivateRanges readers then interpreter-answer readers
 
 confirm-range is fn (
   (state : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int),
@@ -1578,3 +3201,257 @@ pub range-publish is fn (
   accepted is checked-range? (range-outcome pending, checked)
   pending
     CheckedRange fields then publish-call (fields, (accepted, checked value))
+
+# TK-DEC-734. The table selects a live reference. Keep the saved
+# description through transfer, then check it against the current one.
+pub ranges-call is fn (
+  files : RangeFiles,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> RangeCall
+  range-call (ranges-file (files, request reference), (request, capacity))
+
+same-open? is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (owner : Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, fresh : Int, serials : List Int, bound : Int, limit : Int)
+) -> Boolean
+  file is (id = owner) and (view = version)
+  references is (next = fresh) and (live = serials)
+  limits is (maximum = bound) and (quantum = limit)
+  (file and references) and (limits and (position = offset))
+
+matches-open? is fn (
+  saved : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int),
+  current : RangeDescription
+) -> Boolean
+  current
+    NoRangeFile then false
+    LiveRange row then same-open? (saved, row)
+
+same-description? is fn (original : RangeDescription, current : RangeDescription) -> Boolean
+  original
+    NoRangeFile then false
+    LiveRange saved then matches-open? (saved, current)
+
+pub RangeReadResult is Union
+  ReadRanges : (RangeFiles, Optional Int)
+
+read-files is fn ((files : RangeFiles, value : Optional Int)) -> RangeFiles
+  files
+
+read-number is fn ((files : RangeFiles, value : Optional Int)) -> Optional Int
+  value
+
+pub ranges-after-read is fn (result : RangeReadResult) -> RangeFiles
+  result
+    ReadRanges data then read-files data
+
+pub ranges-read-value is fn (result : RangeReadResult) -> Optional Int
+  result
+    ReadRanges data then read-number data
+
+apply-read is fn (
+  (files : RangeFiles, original : RangeDescription, publication : RangePublication),
+  (id : Int, serial : Int)
+) -> RangeReadResult
+  absent : Optional Int is None
+  next is range-published-state publication
+  reference is (id, serial)
+  same is same-description? (original, range-owner (files, reference))
+  live is same-reference? (reference, range-io-reference (next, Some reference))
+  value is range-published-value publication
+  (same and live) and (not (value = absent))
+    false then ReadRanges (files, absent)
+    true then ReadRanges (replace-range (files, (id, next)), value)
+
+publish-read is fn (
+  (files : RangeFiles, publication : RangePublication),
+  (original : RangeDescription, proposed : RangeTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> RangeReadResult
+  reference
+    None then ReadRanges (files, range-published-value publication)
+    Some pair then apply-read ((files, original, publication), pair)
+
+pub ranges-publish-read is fn (
+  (files : RangeFiles, pending : RangeReceipt),
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> RangeReadResult
+  publication is range-publish (pending, checked)
+  pending
+    CheckedRange fields then publish-read ((files, publication), fields)
+
+# TK-VFS-RANGE-EXTENT-001. A missing reference means the owner cannot
+# decide. A live reference without a position means the search missed.
+pub RangeExtent is Union
+  NoRangeExtent : RangeDescription
+  SearchedRange : (RangeDescription, ((Int, Int), Int, Boolean, Int, Optional Int))
+
+# Start the hole candidate at the requested byte and the data candidate
+# at EOF. Touching data intervals extend the same hole search.
+next-hole is fn ((candidate : Int, start : Int, stop : Int)) -> Int
+  (start <= candidate) and (candidate < stop)
+    true then stop
+    false then candidate
+
+later-byte is fn (offset : Int, start : Int) -> Int
+  offset < start
+    true then start
+    false then offset
+
+next-data is fn ((offset : Int, start : Int, stop : Int, candidate : Int)) -> Int
+  offset < stop
+    false then candidate
+    true then smaller (candidate, later-byte (offset, start))
+
+scan-extent is fn (
+  (valid : Boolean, previous : Int, candidate : Int),
+  (offset : Int, hole : Boolean, size : Int, start : Int, stop : Int)
+) -> (Boolean, Int, Int)
+  ordered is (previous <= start) and ((start < stop) and (stop <= size))
+  hole
+    true then (valid and ordered, stop, next-hole (candidate, start, stop))
+    false then (valid and ordered, stop, next-data (offset, start, stop, candidate))
+
+extent-position is fn ((offset : Int, hole : Boolean, size : Int, candidate : Int)) -> Optional Int
+  absent : Optional Int is None
+  (file-extent-present? (offset, size)) and (hole or (candidate < size))
+    true then Some candidate
+    false then absent
+
+finish-search is fn (
+  (state : RangeDescription, reference : (Int, Int), offset : Int, hole : Boolean, size : Int),
+  (valid : Boolean, previous : Int, candidate : Int)
+) -> RangeExtent
+  valid
+    false then NoRangeExtent state
+    true then SearchedRange (state, (reference, offset, hole, size, extent-position (offset, hole, size, candidate)))
+
+initial-candidate is fn ((offset : Int, hole : Boolean, size : Int)) -> Int
+  hole
+    true then offset
+    false then size
+
+search-intervals is fn (
+  (state : RangeDescription, reference : (Int, Int), offset : Int, hole : Boolean),
+  (size : Int, rows : List (Int, Int))
+) -> RangeExtent
+  first is initial-candidate (offset, hole, size)
+  result is rows fold (true, 0, first) { prior, (start, stop) } scan-extent (prior, (offset, hole, size, start, stop))
+  finish-search ((state, reference, offset, hole, size), result)
+
+select-extent is fn (
+  (state : RangeDescription, reference : (Int, Int), action : FileAction),
+  (size : Int, rows : List (Int, Int))
+) -> RangeExtent
+  action
+    SeekData offset then search-intervals ((state, reference, offset, false), (size, rows))
+    SeekHole offset then search-intervals ((state, reference, offset, true), (size, rows))
+    otherwise NoRangeExtent state
+
+match-extent-map is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (reference : (Int, Int), action : FileAction, owner : Int, supplied : (Int, Int, Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int))
+) -> RangeExtent
+  state is LiveRange (id, view, position, next, live, maximum, quantum)
+  same is (owner = id) and (view = supplied)
+  same and (range-reference? ((id, live), reference))
+    false then NoRangeExtent state
+    true then select-extent ((state, reference, action), (range-size view, rows))
+
+live-extent is fn (
+  (state : RangeDescription, reference : (Int, Int), action : FileAction),
+  (owner : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int))
+) -> RangeExtent
+  state
+    NoRangeFile then NoRangeExtent state
+    LiveRange fields then match-extent-map (fields, (reference, action, owner, view, rows))
+
+checked-extent is fn (
+  (state : RangeDescription, reference : (Int, Int), selected : SeekChoice),
+  supplied : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+) -> RangeExtent
+  selected
+    Chosen action then live-extent ((state, reference, action), supplied)
+    otherwise NoRangeExtent state
+
+extent-owner is fn (
+  (state : RangeDescription, reference : Optional (Int, Int), selected : SeekChoice),
+  supplied : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int))
+) -> RangeExtent
+  reference
+    None then NoRangeExtent state
+    Some pair then checked-extent ((state, pair, selected), supplied)
+
+pub range-extent-slot is fn (
+  state : RangeDescription,
+  (request : Record (reference : Optional (Int, Int), offset : Int, start : Boolean, current : Boolean, end : Boolean, data : Boolean, hole : Boolean),
+   supplied : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), List (Int, Int)))
+) -> RangeExtent
+  supplied
+    None then NoRangeExtent state
+    Some ranges then extent-owner ((state, request reference, select-seek request), ranges)
+
+extent-fields is fn (
+  (reference : (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+  (reference is Some reference, offset is offset, hole is hole, size is size, position is position)
+
+extent-report is fn (
+  (state : RangeDescription, result : ((Int, Int), Int, Boolean, Int, Optional Int))
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+  extent-fields result
+
+pub range-extent-report is fn (
+  pending : RangeExtent
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+  absent : Optional (Int, Int) is None
+  missing : Optional Int is None
+  pending
+    NoRangeExtent state then (reference is absent, offset is 0, hole is false, size is 0, position is missing)
+    SearchedRange fields then extent-report fields
+
+withheld-extent is fn (state : RangeDescription) -> RangePublication
+  absent : Optional Int is None
+  PublishedRange (state, absent)
+
+publish-extent is fn (
+  (state : RangeDescription, value : Int),
+  (reference : (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> RangePublication
+  (position = (Some value)) and (value >= 0)
+    true then PublishedRange (range-state (apply-range-seek (state, SeekStart value)), Some value)
+    false then publish-miss (state, (position, value))
+
+publish-miss is fn (state : RangeDescription, (position : Optional Int, value : Int)) -> RangePublication
+  absent : Optional Int is None
+  (position = absent) and (value < 0)
+    true then PublishedRange (state, Some value)
+    false then withheld-extent state
+
+confirm-extent is fn (
+  (state : RangeDescription, result : ((Int, Int), Int, Boolean, Int, Optional Int)),
+  (matches : Boolean, value : Optional Int)
+) -> RangePublication
+  value
+    None then withheld-extent state
+    Some number then publish-matched-extent ((state, result), (matches, number))
+
+publish-matched-extent is fn (
+  (state : RangeDescription, result : ((Int, Int), Int, Boolean, Int, Optional Int)),
+  (matches : Boolean, value : Int)
+) -> RangePublication
+  matches
+    true then publish-extent ((state, value), result)
+    false then withheld-extent state
+
+pub range-extent-publish is fn (
+  pending : RangeExtent,
+  checked : Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int, value : Optional Int)
+) -> RangePublication
+  expected is range-extent-report pending
+  owner is same-read-reference? (expected reference, checked reference)
+  request is ((expected offset) = (checked offset)) and ((expected hole) = (checked hole))
+  answer is ((expected size) = (checked size)) and ((expected position) = (checked position))
+  matches is owner and (request and answer)
+  pending
+    NoRangeExtent state then withheld-extent state
+    SearchedRange fields then confirm-extent (fields, (matches, checked value))

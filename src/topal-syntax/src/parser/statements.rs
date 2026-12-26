@@ -1,7 +1,7 @@
 impl Parser<'_> {
     fn statement(&mut self) -> Option<Statement> {
-        if self.foreach_separator_index().is_some() {
-            return self.foreach_statement();
+        if let Some(separator) = self.foreach_separator_index() {
+            return self.foreach_statement(separator);
         }
         self.ordinary_statement()
     }
@@ -501,15 +501,11 @@ impl Parser<'_> {
     fn foreach_separator_index(&self) -> Option<usize> {
         self.tokens[self.cursor..]
             .iter()
+            .take_while(|token| token.kind != TokenKind::Newline)
             .position(|token| {
                 token.kind == TokenKind::Identifier && self.source.slice(token.span) == "foreach"
             })
             .map(|offset| self.cursor + offset)
-            .filter(|index| {
-                !self.tokens[self.cursor..*index]
-                    .iter()
-                    .any(|token| token.kind == TokenKind::Newline)
-            })
     }
 
     fn indented_body_after_current_line(&self) -> Option<(usize, usize)> {
@@ -524,8 +520,7 @@ impl Parser<'_> {
             .then_some((width, body_start))
     }
 
-    fn foreach_statement(&mut self) -> Option<Statement> {
-        let separator_index = self.foreach_separator_index()?;
+    fn foreach_statement(&mut self, separator_index: usize) -> Option<Statement> {
         let mut source_start = self.cursor;
         let mut result = None;
         let nontrivia = self.tokens[self.cursor..separator_index]

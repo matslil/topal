@@ -1,0 +1,756 @@
+use language (version is v0.1)
+use library board (version is v0.1)
+use library drivers (version is v0.1)
+use library transport (version is v0.1)
+
+# TK-DEC-746. Keep one function and its confirmed queue together.
+# The bus and device providers supply observations, never a ready disk.
+# TK-DEC-751. The binding pairs the negotiated feature words with
+# the domain and buffer labels from the corresponding population.
+# TK-DEC-784. Keep the device words before mapping and ring limits
+# clip them. Different devices can have identical queue budgets.
+pub RootStorage is Union
+  StorageAbsent
+  ActiveStorage : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
+
+# TK-DEC-750. Include the provider domain and buffer labels in the
+# identity checked before scanning and again before publication.
+keep-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), features : (Int, Int), labels : List Int,
+    field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int)),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int))
+) -> RootStorage
+  (entry-count labels) = 4
+    false then StorageAbsent
+    true then ActiveStorage (source, session, budget, (features, labels, field, words))
+
+# TK-DEC-752. Keep the notification field from the same observation
+# that supplied the chosen queue. It is relative to the selected BAR.
+notification-field is fn (
+  (facts : (Int, Int, Int, Int), field : (Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int, Int, Int, Int)
+  field
+
+confirmed-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), report : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  (features : (Int, Int), labels : List Int, words : List (Int, Int), layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)))
+) -> RootStorage
+  layout
+    None then StorageAbsent
+    Some fields then keep-storage ((source, features, labels, notification-field report, words), fields)
+
+accepted-storage is fn (
+  (candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+    acceptance : (Int, Int, Int, Int, Int), labels : List Int, words : List (Int, Int)),
+  layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+) -> RootStorage
+  candidate
+    None then StorageAbsent
+    Some fields then confirmed-storage (fields, (feature-words acceptance, labels, words, layout))
+
+sample-words is fn (
+  (device : Int, lifetime : Int, status : Int, before : Int, after : Int, values : List (Int, Int))
+) -> List (Int, Int)
+  values
+
+# Only pci-confirm on this exact acceptance can produce a ready layout.
+feature-words is fn ((device : Int, lifetime : Int, low : Int, high : Int, status : Int)) -> (Int, Int)
+  (low, high)
+
+pub root-storage is fn (
+  (source : Optional (Int, Int, Int, Int, Int, Int, Int),
+    candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+    offer : (Int, Int, Int, Int, Int, Boolean), acceptance : (Int, Int, Int, Int, Int),
+    sample : (Int, Int, Int, Int, Int, List (Int, Int)), resources : (Int, Int, Int)),
+  (table : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int),
+    available : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int),
+    used : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int),
+    enabled : ((Int, Int, Int, Int, Int, Int), Int), ready : ((Int, Int, Int, Int, Int, Int), Int))
+) -> RootStorage
+  controller is board q35-root root-controller source
+  features is transport virtio-config pci-setup (controller, offer)
+  accepted is transport virtio-config pci-confirm (features, acceptance)
+  limits is transport virtio-config pci-limits (accepted, sample)
+  selected is board q35-root root-queue (controller, candidate)
+  queue is transport virtio-config plan-pci-queue ((limits, selected), resources)
+  first is transport virtio-config queue-installed (queue, table)
+  second is transport virtio-config queue-installed (first, available)
+  populated is transport virtio-config queue-installed (second, used)
+  confirmed is transport virtio-config pci-queue-enabled (populated, enabled)
+  running is transport virtio-config queue-ready (confirmed, ready)
+  labels is transport virtio-config queue-installation populated
+  accepted-storage ((candidate, acceptance, labels, sample-words sample), transport virtio-config active-layout running)
+
+port-layout is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  Some (session, budget)
+
+pub storage-layout is fn (
+  storage : RootStorage
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then port-layout fields
+
+# TK-DEC-747. The ticket owner must retain the successor even when
+# the subsequent inquiry or partition scan fails.
+pub StorageAssignment is Union
+  NoAssignment : (Int, Int, Int, Int)
+  AssignedStorage : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))), (Int, Int, Int, Int, Int), Int, Optional Int)
+
+storage-request is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  need : ((Int, Int, Int, Int), Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  board q35-root root-request ((source, session), need)
+
+reserve-request is fn (
+  (supply : (Int, Int, Int, Int), space : Int, slots : Optional Int),
+  (fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))), request : (Int, Int, Int, Int, Int))
+) -> StorageAssignment
+  assigned is drivers block-tickets reserve-on-device (supply, Some request)
+  assigned receipt
+    None then NoAssignment (assigned remaining)
+    Some receipt then checked-assignment ((assigned remaining, fields, request, space, slots), receipt)
+
+checked-assignment is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    request : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int), receipt : (Int, Int, Int, Int, Int)
+) -> StorageAssignment
+  request = receipt
+    false then NoAssignment remaining
+    true then AssignedStorage (remaining, fields, receipt, space, slots)
+
+assign-storage is fn (
+  fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (supply : (Int, Int, Int, Int), count : Int, space : Int, slots : Optional Int)
+) -> StorageAssignment
+  need is (supply, count, space)
+  storage-request (fields, need)
+    None then NoAssignment supply
+    Some request then reserve-request ((supply, space, slots), (fields, request))
+
+pub reserve-storage is fn (
+  storage : RootStorage, (supply : (Int, Int, Int, Int), count : Int, space : Int)
+) -> StorageAssignment
+  manual : Optional Int is None
+  storage
+    StorageAbsent then NoAssignment supply
+    ActiveStorage fields then assign-storage (fields, (supply, count, space, manual))
+
+# TK-DEC-755. Reserve for the largest admitted table before any
+# identity or disk read. The filesystem owns its separate estimate.
+startup-table-cost is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int), (slots : Int, reads : Int)
+) -> Optional Int
+  absent : Optional Int is None
+  reads < 4
+    true then absent
+    false then drivers gpt discovery-tickets (unit, slots)
+
+reserve-sized is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (supply : (Int, Int, Int, Int), slots : Int, reads : Int, space : Int)
+) -> StorageAssignment
+  fields is (source, session, budget, binding)
+  startup-table-cost (session, (slots, reads))
+    None then NoAssignment supply
+    Some count then assign-storage (fields, (supply, 1 + count + reads, space, Some slots))
+
+pub reserve-startup is fn (
+  storage : RootStorage, (supply : (Int, Int, Int, Int), slots : Int, reads : Int, space : Int)
+) -> StorageAssignment
+  storage
+    StorageAbsent then NoAssignment supply
+    ActiveStorage fields then reserve-sized (fields, (supply, slots, reads, space))
+
+reserved-limit is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
+) -> Optional Int
+  slots
+
+pub storage-limit is fn (assignment : StorageAssignment) -> Optional Int
+  absent : Optional Int is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then reserved-limit data
+
+remaining-supply is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
+) -> (Int, Int, Int, Int)
+  remaining
+
+pub storage-remaining is fn (assignment : StorageAssignment) -> (Int, Int, Int, Int)
+  assignment
+    NoAssignment supply then supply
+    AssignedStorage data then remaining-supply data
+
+reserved-layout is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  port-layout fields
+
+pub assigned-layout is fn (
+  assignment : StorageAssignment
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then reserved-layout data
+
+select-inquiry is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (receipt : (Int, Int, Int, Int, Int), space : Int)
+) -> Optional ((Int, Int, Int, Int, Int), Int)
+  controller is board q35-root root-controller (Some source)
+  # checked-assignment required exact agreement before retaining the receipt.
+  grant is (receipt, Some receipt, space)
+  probe is board q35-root pci-root-probe ((Some source, controller, Some session), grant)
+  board q35-root root-inquiry probe
+
+assigned-inquiry is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
+) -> Optional ((Int, Int, Int, Int, Int), Int)
+  select-inquiry (fields, (receipt, space))
+
+pub storage-inquiry is fn (assignment : StorageAssignment) -> Optional ((Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int), Int) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then assigned-inquiry data
+
+# TK-DEC-748. Check the original session and its queue budget.
+# The board also verifies the ticket, capacity and exact serial.
+identified-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (receipt : (Int, Int, Int, Int, Int), space : Int, observed : (Int, Int, Int, Int, Int),
+    actual : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
+  (session = observed) and (budget = actual)
+    false then absent
+    true then Some (source, session, receipt, space, identity)
+
+confirmed-inquiry is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  identified-storage (fields, (receipt, space, session, budget, identity))
+
+scan-assignment is fn (
+  assignment : StorageAssignment, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then confirmed-inquiry (data, observation)
+
+storage-observation is fn (
+  assignment : StorageAssignment, observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
+  observation
+    None then absent
+    Some fields then scan-assignment (assignment, fields)
+
+# TK-DEC-753. Keep the reservation with the checked identity evidence.
+# The scanner supplies its result, never a separate plan or session.
+pub StorageScan is Union
+  NoScan
+  Scanning : (StorageAssignment, Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)), ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+
+pub begin-scan is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> StorageScan
+  evidence is storage-observation (assignment, observation)
+  plan is board q35-root storage-plan evidence
+  board q35-root live-discovery (plan, storage-current (assignment, storage))
+    None then NoScan
+    Some start then Scanning (assignment, evidence, start)
+
+scan-start is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  Some start
+
+pub scan-request is fn (scan : StorageScan) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  scan
+    NoScan then absent
+    Scanning fields then scan-start fields
+
+# TK-DEC-756. Supply the limit and request to selected-discovery
+# together. A manual assignment has no funded entry limit.
+funded-table is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  storage-limit assignment
+    None then (absent, 0)
+    Some slots then (Some start, slots)
+
+pub scan-table is fn (scan : StorageScan) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  scan
+    NoScan then (absent, 0)
+    Scanning fields then funded-table fields
+
+# TK-DEC-762. Keep the original table selection only while the same
+# confirmed device, queue, features and buffer binding remain current.
+live-table is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  storage : RootStorage
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  storage-current (assignment, storage)
+    None then scan-table NoScan
+    Some session then funded-table (assignment, evidence, start)
+
+pub current-table is fn (scan : StorageScan, storage : RootStorage) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  scan
+    NoScan then scan-table NoScan
+    Scanning fields then live-table (fields, storage)
+
+pub storage-discovery is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  scan-request (begin-scan ((assignment, storage), observation))
+
+table-source is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  storage : RootStorage
+) -> (Optional (Int, Int, Int, Int, Int, Int), Int)
+  plan is board q35-root storage-plan evidence
+  board q35-root root-table-source (plan, storage-current (assignment, storage))
+
+pub scan-source is fn (scan : StorageScan, storage : RootStorage) -> (Optional (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  scan
+    NoScan then (absent, 1)
+    Scanning fields then table-source (fields, storage)
+
+# Check the number of tickets spent against the original disk unit.
+fits-estimate? is fn (
+  (device : Int, lifetime : Int, base : Int, size : Int, unit : Int, maximum : Int),
+  (slots : Int, spent : Int)
+) -> Boolean
+  drivers gpt discovery-tickets (unit, slots)
+    None then false
+    Some allowed then spent <= allowed
+
+within-table? is fn (
+  (disk : (Int, Int, Int, Int, Int, Int), slot : Int, first : Int, stop : Int, space : Int),
+  (slots : Int, next : Int)
+) -> Boolean
+  fits-estimate? (disk, (slots, next - first))
+
+check-spending is fn (
+  (start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), slots : Int),
+  (volume : (Int, Int, Int, Int, Int, Int), next : Int, end : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  within-table? (start, (slots, next))
+    false then absent
+    true then Some (volume, next, end, space)
+
+funded-volume is fn (
+  budget : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int),
+  selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  selection
+    None then selection
+    Some fields then check-spending (budget, fields)
+
+select-volume is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  (storage : RootStorage, result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  plan is board q35-root storage-plan evidence
+  selected is board q35-root root-selection ((plan, storage-current (assignment, storage)), result)
+  storage-limit assignment
+    None then selected
+    Some slots then funded-volume ((start, slots), selected)
+
+pub scan-partition is fn (
+  (scan : StorageScan, storage : RootStorage),
+  result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  scan
+    NoScan then absent
+    Scanning fields then select-volume (fields, (storage, result))
+
+# TK-DEC-749. A current queue with different bounds cannot complete
+# an earlier scan, even if its geometry and disk identity still match.
+same-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  current : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  current = (source, session, budget, binding)
+    false then absent
+    true then Some session
+
+check-storage is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+    receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int), storage : RootStorage
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage current then same-storage (fields, current)
+
+pub storage-current is fn (assignment : StorageAssignment, storage : RootStorage) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then check-storage (data, storage)
+
+# TK-DEC-773. The population records the domain, table, available
+# and used labels in that order. Keep the queue bounds with them.
+installed-labels is fn (
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
+) -> (Int, Int, Int, Int)
+  labels fold (0, 0, 0, 0) { (first, second, third, fourth), label } (second, third, fourth, label)
+
+installed-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  Some (session, budget, installed-labels binding)
+
+current-installation is fn (storage : RootStorage) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then installed-storage fields
+
+pub storage-installation is fn (
+  assignment : StorageAssignment, storage : RootStorage
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then current-installation storage
+
+# TK-DEC-777. Select the relative two-byte PCI field only for
+# queue zero of the same installed session. Keep the token private.
+notice-owner is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
+) -> (Int, Int, Int)
+  (device, lifetime, revision)
+
+current-token? is fn (
+  (device : Int, lifetime : Int, revision : Int, ordinal : Int), owner : (Int, Int, Int)
+) -> Boolean
+  (ordinal > 0) and ((device, lifetime, revision) = owner)
+
+current-domain? is fn ((domain : Int, table : Int, available : Int, used : Int), expected : Int) -> Boolean
+  domain = expected
+
+notice-field is fn (
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
+) -> (Int, Int, Int, Int, Int, Int)
+  field
+
+select-write is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (token : (Int, Int, Int, Int), domain : Int, queue : Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  current is current-token? (token, notice-owner (session, budget))
+  current and ((queue = 0) and (current-domain? (installed-labels binding, domain)))
+    false then absent
+    true then Some (token, domain, source, notice-field binding, queue)
+
+installed-write is fn (
+  storage : RootStorage, request : ((Int, Int, Int, Int), Int, Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then select-write (fields, request)
+
+notification-write is fn (
+  storage : RootStorage, request : Optional ((Int, Int, Int, Int), Int, Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  request
+    None then absent
+    Some fields then installed-write (storage, fields)
+
+pub storage-notification is fn (
+  (assignment : StorageAssignment, storage : RootStorage), request : Optional ((Int, Int, Int, Int), Int, Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then notification-write (storage, request)
+
+same-write? is fn (
+  expected : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int),
+  observed : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+) -> Boolean
+  observed
+    None then false
+    Some actual then expected = actual
+
+pub storage-notified? is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), Int, Int),
+    observed : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int))
+) -> Boolean
+  storage-notification ((assignment, storage), request)
+    None then false
+    Some fields then same-write? (fields, observed)
+
+# TK-DEC-782. A read clears the status. Select once and check that
+# same observation against the live assignment before using either bit.
+interrupt-field? is fn (
+  (gateway : Int, bar : Int, base : Int, size : Int, displacement : Int, width : Int),
+  (access : Int, other : Int, offset : Int, length : Int, delta : Int, span : Int)
+) -> Boolean
+  location is (gateway = access) and ((bar >= 0) and (bar <= 5))
+  fits is (base >= 0) and ((size > 0) and ((base + size) <= 4294967296))
+  separate is (not (bar = other)) or (((base + size) <= offset) or ((offset + length) <= base))
+  (location and fits) and (separate and ((displacement, width) = (0, 1)))
+
+status-request is fn (
+  (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int, Int), status : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some (token, controls, step, source, status)
+
+matching-interrupt? is fn (
+  (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int)),
+  (owner : (Int, Int, Int), current : (Int, Int, Int, Int))
+) -> Boolean
+  matches is (current-token? (token, owner)) and (controls = current)
+  matches and (transport virtio-block signal-buffers? (controls, step))
+
+layout-interrupt is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), source : (Int, Int, Int, Int, Int, Int, Int), field : (Int, Int, Int, Int, Int, Int)),
+  (observed : (Int, Int, Int, Int, Int, Int, Int), notification : (Int, Int, Int, Int, Int, Int), status : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  current is (source = observed) and (field = notification)
+  current and (interrupt-field? (status, field))
+    false then absent
+    true then status-request (request, (source, status))
+
+active-interrupt is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  matching-interrupt? (request, (notice-owner (session, budget), installed-labels binding))
+    false then absent
+    true then layout-interrupt ((request, source, notice-field binding), layout)
+
+selected-interrupt is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))), layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  layout
+    None then absent
+    Some fields then installed-interrupt (storage, (request, fields))
+
+installed-interrupt is fn (
+  storage : RootStorage, (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then active-interrupt (fields, (request, layout))
+
+assigned-interrupt is fn (
+  (storage : RootStorage, request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))),
+  layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  request
+    None then absent
+    Some fields then selected-interrupt ((storage, fields), layout)
+
+pub storage-interrupt is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then assigned-interrupt ((storage, request), layout)
+
+reported-status is fn (
+  expected : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  (observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), bytes : List Int)
+) -> Optional (Boolean, Boolean)
+  absent : Optional (Boolean, Boolean) is None
+  expected = observed
+    false then absent
+    true then transport virtio-pci interrupt-bits bytes
+
+pub storage-indications is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+    observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), bytes : List Int)
+) -> Optional (Boolean, Boolean)
+  absent : Optional (Boolean, Boolean) is None
+  storage-interrupt ((assignment, storage), (request, layout))
+    None then absent
+    Some expected then reported-status (expected, (observed, bytes))
+
+# Retain the original indications for configuration handling.
+pub queue-signal? is fn (indications : Optional (Boolean, Boolean)) -> Boolean
+  indications
+    None then false
+    Some flags then flags = (true, false)
+
+# TK-DEC-788. Derive the check from the assignment and pending work,
+# both before the provider reads and again on return.
+StorageReview is Union
+  NoReview
+  Reviewing : (((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int, Int, Int, Int), List (Int, Int), (Int, Int, Int, Int, Int, Int))
+
+review-owner is fn (
+  (device : Int, lifetime : Int, segment : Int, bus : Int, slot : Int, function : Int, length : Int),
+  (revision : Int, entries : Int, size : Int, count : Int, space : Int)
+) -> (Int, Int, Int, Int, Int)
+  (device, lifetime, length, revision, entries)
+
+review-profile is fn (
+  (device : Int, lifetime : Int, length : Int, revision : Int, entries : Int), (low : Int, high : Int)
+) -> (Int, Int, Int, Int, Int, Int, Int)
+  (device, lifetime, low, high, length, revision, entries)
+
+review-binding is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), source : (Int, Int, Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
+) -> StorageReview
+  Reviewing (request, site, review-profile (review-owner (source, budget), features), words, field)
+
+after-signal? is fn ((queue : Int, message : Int, reply : Int, index : Int)) -> Boolean
+  index > 0
+
+review-target? is fn (
+  (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int), pending : Boolean),
+  (owner : (Int, Int, Int), labels : (Int, Int, Int, Int))
+) -> Boolean
+  (after-signal? step) and (matching-interrupt? ((token, controls, step), (owner, labels)))
+
+review-site is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), observed : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> StorageReview
+  current is review-target? (request, (notice-owner (session, budget), installed-labels binding))
+  current and (source = observed)
+    false then NoReview
+    true then review-binding ((request, (observed, rows), source, budget), binding)
+
+review-request is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)), (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> StorageReview
+  storage
+    StorageAbsent then NoReview
+    ActiveStorage fields then review-site (fields, (request, source, rows))
+
+review-layout is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))
+) -> StorageReview
+  site
+    None then NoReview
+    Some fields then review-request ((storage, request), fields)
+
+assigned-review is fn (
+  (storage : RootStorage, site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))), request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> StorageReview
+  request
+    None then NoReview
+    Some fields then review-layout ((storage, fields), site)
+
+storage-review is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)))
+) -> StorageReview
+  storage-current (assignment, storage)
+    None then NoReview
+    Some session then assigned-review ((storage, site), request)
+
+review-fields is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int, Int, Int, Int)
+  sequence is transport virtio-config running-check (profile, words)
+  transport virtio-pci running-fields (Some site, transport virtio-config running-reads sequence)
+
+pub storage-reads is fn (
+  (assignment : StorageAssignment, storage : RootStorage), (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int, Int, Int) is Empty
+  storage-review ((assignment, storage), (request, site))
+    NoReview then empty
+    Reviewing data then review-fields data
+
+same-notice? is fn (expected : (Int, Int, Int, Int, Int, Int), actual : Optional (Int, Int, Int, Int, Int, Int)) -> Boolean
+  actual
+    None then false
+    Some field then expected = field
+
+checked-notice? is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), field : (Int, Int, Int, Int, Int, Int)), offset : Optional Int
+) -> Boolean
+  offset
+    None then false
+    Some index then same-notice? (field, transport virtio-pci running-notice (Some site, index))
+
+checked-sample? is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  (profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int),
+    owner : (Int, Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  sequence is transport virtio-config running-check (profile, words)
+  sample is transport virtio-pci running-words (rows, reports)
+  offset is transport virtio-config running-index (sequence, sample)
+  (source = owner) and (checked-notice? (((source, rows), field), offset))
+
+reviewed is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int)),
+  (observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), owner : (Int, Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  fields is review-fields (request, site, profile, words, field)
+  complete is (not (empty? fields)) and ((entry-count fields) = (entry-count reports))
+  current is (request = observed) and complete
+  current and (checked-sample? (site, (profile, words, field, owner, reports)))
+    false then absent
+    true then Some request
+
+pub storage-rechecked is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)),
+    report : (((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), (Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  storage-review ((assignment, storage), (request, site))
+    NoReview then absent
+    Reviewing data then reviewed (data, report)

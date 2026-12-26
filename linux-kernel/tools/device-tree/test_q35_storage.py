@@ -1,0 +1,631 @@
+"""TK-X64-Q35-ROOT-001. Board startup from invented provider observations."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
+from test_block_tickets import TICKETS
+from test_crc32 import CHECKSUMS, CRC32
+from test_device_tree import Some, display
+from test_gpt import GPT
+from test_virtio_config import CONFIG
+from test_virtio_message import field
+from test_virtio_pci import LAYOUT, PCI, SETUP, variant
+from test_virtio_pci_root import SEED
+
+
+STORAGE = BOARD.with_name("q35-storage.t")
+SESSION = (7, 3, 25165824, 512, 1024)
+BUDGET = (42, 256, 512, 254, 1025)
+READY = """
+observe is transport virtio-pci block-controller
+report is transport virtio-pci block-queue-source
+configure is board q35-storage root-storage
+resources-of is board q35-storage storage-layout
+source is observe (layout, owner)
+candidate is report (layout, (owner, 1, 0, 1023, 256, 0))
+offer is (7, 3, 3, 4164, 5, false)
+selection is transport virtio-config pci-setup (board q35-root root-controller source, offer)
+choice is transport virtio-config pci-choice selection
+acceptance is (7, 3, 68, 1, 11)
+words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
+sample is (7, 3, 11, 42, 42, words)
+resources is (512, 1025, 9)
+inputs is (source, candidate, offer, acceptance, sample, resources)
+identity is (7, 3, 42, 0, 256, 9)
+table is ((identity, 1, 4096, 16), 31)
+available is ((identity, 2, 518, 2), 32)
+returned is ((identity, 3, 2054, 4), 33)
+key is (7, 3, 42, 0, 256, 1)
+enabled is (key, 11)
+ready is (key, 15)
+receipts is (table, available, returned, enabled, ready)
+storage is configure (inputs, receipts)
+active is resources-of storage
+port is transport virtio-block open-port (active, (0, 0))
+prior is drivers block-read block-read (Some (7, 2, 0, 512, 512, 512), (55, 0, 512, 512))
+stale-read is transport virtio-block reserve-read (port, drivers block-read block-request prior)
+frame is transport virtio-block port-frame
+reserve is board q35-storage reserve-storage
+remaining is board q35-storage storage-remaining
+inquiry is board q35-storage storage-inquiry
+reserved is board q35-storage assigned-layout
+supply is (7, 3, 55, 90)
+"""
+FOLLOWING = """
+next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 74, 82, 90))
+"""
+OBSERVATIONS = READY + "assigned is reserve (storage, (supply, 19, 1024))\n" + FOLLOWING
+DISK = (7, 3, 0, 12 * 1024**3, 512, 1024)
+IDENTITY_START = field("name", b"topal-root" + bytes(10)) + """
+issue is transport virtio-block selected-identity
+post is transport virtio-block port-posted
+used is transport virtio-block port-used
+copy is transport virtio-block port-reclaimed
+consume is transport virtio-block inquiry-return
+observe-id is transport virtio-block inquiry-observation
+successor is transport virtio-block inquiry-port
+scan is board q35-storage storage-discovery
+fresh is transport virtio-block open-port (reserved assigned, (0, 0))
+selected is inquiry assigned
+order is issue (fresh, selected)
+tag is (7, 3, 42, 1)
+"""
+IDENTITY_POST = IDENTITY_START + """
+posted is post (order, (tag, (0, 1, 0), (0, 512, 20)))
+"""
+IDENTITY_RETURN = """
+reclaimed is copy (seen, (tag, name append 0))
+result is consume (reclaimed, (selected, tag))
+answer is observe-id result
+active-assignment is (assigned, storage)
+first is scan (active-assignment, answer)
+"""
+IDENTITY = IDENTITY_POST + "seen is used (posted, (tag, 1, Some (0, 0, 21)))" + IDENTITY_RETURN
+
+NOTIFY = """
+transaction is board q35-storage storage-notification
+confirmed is board q35-storage storage-notified?
+shift is report (layout, (owner, 1, 0, 1022, 256, 0))
+moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
+board-state is (assigned, storage)
+"""
+NOTIFY_BUFFERS = IDENTITY_START + NOTIFY + """
+installation is board q35-storage storage-installation (assigned, storage)
+needs is transport virtio-block port-buffers (order, 9)
+buffers is transport virtio-block buffer-supply (installation, (needs, 34, 35))
+"""
+NOTIFY_STEPS = """
+work is transport virtio-block port-work
+ack is transport virtio-block port-confirm
+steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+published is steps fold started { state, i } ack (state, (installation, work (state, installation), true))
+notice is transport virtio-block port-notice
+resolve is transport virtio-block port-resolve
+request is transport virtio-block notice-request
+no-value : List Int is Empty
+flags is notice (published, installation)
+sending is resolve (published, (installation, flags, no-value append 0 append 0, true))
+send is notice (sending, installation)
+wanted is request send
+write is transaction (board-state, wanted)
+receipt is Some (tag, 9, (7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), 0)
+success is confirmed (board-state, (wanted, receipt))
+posted is resolve (sending, (installation, send, no-value, success))
+"""
+NOTIFIED_POST = NOTIFY_BUFFERS + "started is transport virtio-block port-begin (order, buffers)" + NOTIFY_STEPS
+NOTIFIED_IDENTITY = NOTIFIED_POST + """
+seen is used (posted, (tag, 1, Some (0, 0, 21)))
+""" + IDENTITY_RETURN
+
+INTERRUPT = """
+select-line is transport virtio-pci block-interrupt
+interrupt is board q35-storage storage-interrupt
+indications is board q35-storage storage-indications
+line is select-line (layout, Some (owner, false, 1023))
+controls is (9, 31, 32, 33)
+observed is (tag, controls, (0, 34, 35, 0), (7, 3, 0, 0, 3, 0, 4096), (132, 4, 4096, 4096, 0, 1))
+clear : List Int is Empty
+queue-byte is clear append 1
+"""
+STATUS = ((7, 3, 42, 1), (9, 31, 32, 33), (0, 34, 35, 0),
+          (7, 3, 0, 0, 3, 0, 4096), (132, 4, 4096, 4096, 0, 1))
+FIXED_STATUS = NOTIFY + "tag is (7, 3, 42, 1)\n" + INTERRUPT + """
+pending is Some (tag, controls, (0, 34, 35, 0))
+"""
+ORDERED_POST = (NOTIFY_BUFFERS + "started is transport virtio-block port-begin-ordered (order, buffers)"
+                + NOTIFY_STEPS + INTERRUPT + """
+collecting is transport virtio-block port-collection
+accept is transport virtio-block port-collected
+signal is transport virtio-block signal-request
+call is collecting (posted, installation)
+pending is signal call
+bits is indications (board-state, (pending, line, observed, queue-byte))
+queue-only is board q35-storage queue-signal?
+signalled is accept (posted, (installation, call, no-value, queue-only bits))
+""")
+RUNNING = """
+site-for is transport virtio-pci running-site
+site is site-for (layout, owner)
+plan is board q35-storage storage-reads
+match is board q35-storage storage-rechecked
+controller is (7, 3, 0, 0, 3, 0, 4096)
+joint-key is (tag, controls, (0, 34, 35, 1), true)
+only-key is (tag, controls, (0, 34, 35, 1), false)
+blank : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+common : Function is { offset, width, value } (132, 4, 0, 4096, offset, width, value)
+word : Function is { offset, value } (132, 4, 8192, 4096, offset, 4, value)
+generation is common (21, 1, 42)
+running is common (20, 1, 15)
+opening is blank append running append generation
+queue is opening append (common (18, 2, 1)) append (common (22, 2, 0))
+live is queue append (common (24, 2, 256)) append (common (28, 2, 1))
+enabled-now is live append (common (30, 2, 1023))
+capacity is enabled-now append (word (0, 25165824)) append (word (4, 0))
+disk is capacity append (word (12, 254)) append (word (20, 512))
+snapshot is disk append generation append running
+"""
+RECHECK = ORDERED_POST + RUNNING + """
+status is transport virtio-block port-signalled
+phase is transport virtio-block port-phase
+drain is transport virtio-block port-drain
+both is indications (board-state, (pending, line, observed, clear append 3))
+changed is indications (board-state, (pending, line, observed, clear append 2))
+quiet is indications (board-state, (pending, line, observed, clear append 0))
+missing is indications (board-state, (pending, line, observed, clear))
+joint is status (posted, (installation, call, both))
+only is status (posted, (installation, call, changed))
+restart is status (posted, (installation, call, quiet))
+refreshed is board q35-storage storage-installation board-state
+check-joint is collecting (joint, refreshed)
+check-only is collecting (only, refreshed)
+review is transport virtio-block recheck-request
+recheck is transport virtio-block port-rechecked
+joint-receipt is match (board-state, (review check-joint, site, (joint-key, controller, snapshot)))
+only-receipt is match (board-state, (review check-only, site, (only-key, controller, snapshot)))
+confirmed-joint is recheck (joint, (refreshed, check-joint, joint-receipt))
+confirmed-only is recheck (only, (refreshed, check-only, only-receipt))
+"""
+
+
+def running_reply(values):
+    return f"match (board-state, (Some joint-key, site, (joint-key, controller, {values})))"
+
+
+class Q35Storage(PublishedComparison):
+    show_stages = True
+
+    def compare_storage(self, cases, extra=""):
+        calls, expected = zip(("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
+                              ("checksums crc32 crc32 (0, name-empty)", Some(0)),
+                              ("drivers gpt discovery-tickets (512, 128)", Some(34)),
+                              ("next remaining", (7, 3, 82, 90)),
+                              *cases, strict=True)
+        setup = SETUP + LAYOUT + OBSERVATIONS + "name-empty : List Int is Empty\n" + extra
+        body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
+        # A phase is a bare enum alternative. Render data strings with quotes.
+        values = [value if call.startswith("phase ") else display(value)
+                  for call, value in zip(calls, expected, strict=True)]
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
+                          "(" + ", ".join(values) + ")", check_file=True)
+
+    def test_startup(self):
+        self.compare_storage([
+            ("active", Some((SESSION, BUDGET))),
+            ("frame (transport virtio-block reserve-identity (stale-read, 55))",
+             Some(((7, 3, 55, 0, 0), bytes([8]) + bytes(15), 21))),
+            ("resources-of (configure (smaller, receipts))",
+             Some(((7, 3, 25165824, 512, 512), (42, 256, 512, 254, 513)))),
+            ("resources-of (configure (changed, receipts))", None),
+            ("resources-of (configure (missing, receipts))", None),
+            ("resources-of (configure (unconfirmed, receipts))", None),
+        ], """
+smaller is (source, candidate, offer, acceptance, sample, (512, 513, 9))
+changed is (source, candidate, offer, acceptance, (7, 3, 11, 42, 43, words), resources)
+missing is (observe (layout, stale), candidate, offer, acceptance, sample, resources)
+unconfirmed is (source, candidate, offer, (7, 3, 68, 1, 3), sample, resources)
+""")
+
+    def test_supply(self):
+        self.compare_storage([
+            ("remaining assigned", (7, 3, 74, 90)),
+            ("reserved assigned", Some((SESSION, BUDGET))),
+            ("inquiry assigned", Some((SESSION, 55))),
+            ("remaining minimum", (7, 3, 63, 90)),
+            ("inquiry minimum", Some((SESSION, 55))),
+            ("remaining entire", (7, 3, 90, 90)),
+            ("inquiry entire", Some((SESSION, 55))),
+            ("remaining later", (7, 3, 90, 90)),
+            ("inquiry later", Some((SESSION, 74))),
+            ("remaining exhausted", (7, 3, 90, 90)),
+            ("inquiry exhausted", None),
+            ("reserved exhausted", None),
+        ], """
+minimum is reserve (storage, (supply, 8, 1024))
+entire is reserve (storage, (supply, 35, 1024))
+later is reserve (storage, (remaining assigned, 16, 1024))
+exhausted is reserve (storage, (remaining entire, 8, 1024))
+""")
+
+    def test_sizing(self):
+        self.compare_storage([
+            ("remaining full", (7, 3, 94, 94)),
+            ("inquiry full", Some((SESSION, 55))),
+            ("bound full", Some(128)),
+            ("remaining one-more", (7, 3, 95, 100)),
+            ("bound one-more", Some(129)),
+            ("remaining tiny", (7, 3, 63, 90)),
+            ("bound tiny", Some(4)),
+            ("remaining large", (7, 3, 66, 90)),
+            ("inquiry large", Some(((7, 3, 25165824, 4096, 4096), 55))),
+            ("bound large", Some(128)),
+            ("bound assigned", None),
+        ], """
+fund is board q35-storage reserve-startup
+bound is board q35-storage storage-limit
+full is fund (storage, ((7, 3, 55, 94), 128, 4, 1024))
+one-more is fund (storage, ((7, 3, 55, 100), 129, 4, 1024))
+tiny is fund (storage, (supply, 4, 4, 1024))
+wide is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 4096)
+sample4k is (7, 3, 11, 42, 42, wide)
+disk4k is configure ((source, candidate, offer, acceptance, sample4k, (4096, 4097, 9)), receipts)
+large is fund (disk4k, (supply, 128, 4, 4096))
+""")
+
+    def test_shortage(self):
+        cases = []
+        for state, end, slots, reads, space in [
+                ("storage", 93, 128, 4, 1024), ("storage", 94, 129, 4, 1024),
+                ("storage", 94, 128, 3, 1024), ("storage", 94, 128, 4, 1023),
+                ("storage", 94, 0, 4, 1024), ("storage", 94, 2**32, 4, 1024),
+                ("lost", 94, 128, 4, 1024)]:
+            initial = (7, 3, 55, end)
+            request = f"fund ({state}, ({display(initial)}, {slots}, {reads}, {space}))"
+            cases.extend([(f"remaining ({request})", initial), (f"inquiry ({request})", None),
+                          (f"bound ({request})", None)])
+        self.compare_storage(cases, """
+fund is board q35-storage reserve-startup
+bound is board q35-storage storage-limit
+lost is configure (inputs, (table, available, returned, enabled, enabled))
+""")
+
+    def test_refused(self):
+        cases = []
+        supply = (7, 3, 55, 90)
+        for state, initial, count, space in [
+                ("missing", supply, 19, 1024), ("storage", supply, 7, 1024),
+                ("storage", supply, 36, 1024), ("storage", supply, 8, 1023),
+                ("storage", (7, 4, 55, 90), 19, 1024), ("storage", (8, 3, 55, 90), 19, 1024),
+                ("storage", (7, 3, 0, 90), 19, 1024), ("storage", (7, 3, 90, 55), 8, 1024)]:
+            result = f"reserve ({state}, ({display(initial)}, {count}, {space}))"
+            cases.extend([(f"remaining ({result})", initial), (f"inquiry ({result})", None)])
+        self.compare_storage(cases, """
+missing is configure (inputs, (table, available, returned, enabled, enabled))
+""")
+
+    def test_installation(self):
+        setup = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        self.compare_storage([
+            ("installed", setup),
+            ("current (assigned, lost)", None),
+            ("current (refused, storage)", None),
+            ("current (assigned, different)", None),
+            ("current (assigned, moved)", None),
+            ("current (assigned, replaced)", None),
+            ("current (reserve (replaced, (supply, 19, 1024)), replaced)",
+             Some((SESSION, BUDGET, (9, 31, 32, 38)))),
+            ("stores (order, live)", [(34, 0, 4, 8), (34, 4, 4, 0), (34, 8, 8, 0), (35, 20, 1, 255)]),
+            ("head-stores (order, live)", [(32, 4, 2, 0), (32, 2, 2, 1)]),
+            ("stores (order, stale-supply)", []),
+            ("head-stores (order, stale-supply)", []),
+            ("stores (posted, live)", []),
+            ("head-stores (order, alias)", []),
+        ], IDENTITY_POST + """
+current is board q35-storage storage-installation
+installed is current (assigned, storage)
+lost is configure (inputs, (table, available, returned, enabled, enabled))
+refused is reserve (storage, (supply, 7, 1024))
+different is configure (inputs, (((identity, 1, 4096, 16), 36), available, returned, enabled, ready))
+moved is configure (inputs, (table, ((identity, 2, 518, 2), 37), returned, enabled, ready))
+replaced is configure (inputs, (table, available, ((identity, 3, 2054, 4), 38), enabled, ready))
+needs is transport virtio-block port-buffers (order, 9)
+provide is transport virtio-block buffer-supply
+stores is transport virtio-block port-stores
+head-stores is transport virtio-block port-available-stores
+live is provide (installed, (needs, 34, 35))
+stale-supply is provide (current (assigned, replaced), (needs, 34, 35))
+alias is provide (installed, (needs, 34, 33))
+""")
+
+    def test_notification(self):
+        serial = (7, 3, 55, b"topal-root")
+        key = (7, 3, 42, 1)
+        controller = (7, 3, 0, 0, 3, 0, 4096)
+        target = (132, 4, 12288, 4096, 4092, 2)
+        self.compare_storage([
+            ("request flags", None),
+            ("wanted", Some((key, 9, 0))),
+            ("write", Some((key, 9, controller, target, 0))),
+            ("success", True),
+            ("request (notice (posted, installation))", None),
+            ("answer", Some((SESSION, BUDGET, serial))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("transaction ((assigned, moved), wanted)", None),
+            ("confirmed ((assigned, moved), (wanted, receipt))", False),
+            ("confirmed (board-state, (request flags, receipt))", False),
+            ("transport virtio-block port-drain failed", Some((key, (7, 3, 55, 0, 0)))),
+        ], NOTIFIED_IDENTITY + """
+changed is confirmed ((assigned, moved), (wanted, receipt))
+failed is resolve (sending, (installation, send, no-value, changed))
+""")
+
+    def test_notification_receipt(self):
+        key = (7, 3, 42, 1)
+        controller = (7, 3, 0, 0, 3, 0, 4096)
+        field = (132, 4, 12288, 4096, 4092, 2)
+        cases = []
+        for token in [(8, 3, 42, 1), (7, 4, 42, 1), (7, 3, 41, 1), (7, 3, 42, 0)]:
+            cases.append((f"transaction (board-state, Some ({display(token)}, 9, 0))", None))
+        for part in range(len(field)):
+            altered = list(field)
+            altered[part] += 1
+            observed = display(Some((key, 9, controller, tuple(altered), 0)))
+            cases.append((f"confirmed (board-state, (wanted, {observed}))", False))
+        for token, domain, source, value in [
+                ((7, 3, 42, 2), 9, controller, 0), (key, 10, controller, 0),
+                (key, 9, (7, 3, 0, 0, 6, 0, 4096), 0), (key, 9, controller, 1)]:
+            observed = display(Some((token, domain, source, field, value)))
+            cases.append((f"confirmed (board-state, (wanted, {observed}))", False))
+        self.compare_storage(cases + [
+            ("transaction (board-state, Some (tag, 10, 0))", None),
+            ("transaction (board-state, Some (tag, 9, 1))", None),
+            ("confirmed (board-state, (wanted, missing))", False),
+            ("confirmed ((assigned, moved), (wanted, missing))", False),
+        ], NOTIFY + """
+tag is (7, 3, 42, 1)
+wanted is Some (tag, 9, 0)
+missing is transaction ((assigned, moved), wanted)
+""")
+
+    def test_interrupt(self):
+        self.compare_storage([
+            ("signal (work (started, installation))", None),
+            ("signal (collecting (sending, installation))", None),
+            ("pending", Some(STATUS[:3])),
+            ("interrupt (board-state, (pending, line))", Some(STATUS)),
+            ("bits", Some((True, False))),
+            ("signal (collecting (signalled, installation))", None),
+            ("signal (collecting (resumed, installation))", Some((*STATUS[:2], (0, 34, 35, 4)))),
+            ("indications (board-state, (later, line, observed, queue-byte))", None),
+        ], ORDERED_POST + """
+control is accept (signalled, (installation, collecting (signalled, installation), no-value, true))
+unchanged is accept (control, (installation, collecting (control, installation), no-value append 0 append 0, true))
+resumed is accept (unchanged, (installation, collecting (unchanged, installation), no-value, true))
+later is signal (collecting (resumed, installation))
+""")
+
+    def test_interrupt_assignment(self):
+        cases = []
+        for request in [
+                ((7, 3, 42, 0), STATUS[1], STATUS[2]), ((7, 3, 43, 1), STATUS[1], STATUS[2]),
+                (STATUS[0], (10, 31, 32, 33), STATUS[2]), (STATUS[0], (9, 31, 32, 38), STATUS[2]),
+                (STATUS[0], STATUS[1], (0, 34, 34, 0)), (STATUS[0], STATUS[1], (0, 33, 35, 0)),
+                (STATUS[0], STATUS[1], (0, 34, 35, -1)), (STATUS[0], STATUS[1], (1, 34, 35, 0))]:
+            cases.append((f"interrupt (board-state, ({display(Some(request))}, line))", None))
+        self.compare_storage(cases + [
+            ("interrupt (board-state, (pending, line))", Some(STATUS)),
+            ("interrupt ((assigned, moved), (pending, line))", None),
+            ("interrupt (board-state, (pending, msix))", None),
+            ("interrupt (board-state, (pending, shifted))", None),
+            ("interrupt (board-state, (pending, other))", None),
+            ("interrupt (board-state, (pending, wrong-width))", None),
+            ("interrupt (board-state, (pending, overlap))", None),
+        ], FIXED_STATUS + SEED + """
+msix is select-line (layout, Some (owner, true, 1023))
+shifted is select-line (layout, Some (owner, false, 1022))
+other is select-line (seed-layout, Some (seed, false, 1023))
+wrong-width is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132, 4, 4096, 4096, 0, 2))
+overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132, 4, 12288, 4096, 0, 1))
+""")
+
+    def test_interrupt_receipt(self):
+        cases = []
+        for i, row in enumerate(STATUS):
+            for j, value in enumerate(row):
+                changed = (*row[:j], value + 1, *row[j + 1:])
+                actual = (*STATUS[:i], changed, *STATUS[i + 1:])
+                cases.append((f"indications (board-state, (pending, line, {display(actual)}, queue-byte))", None))
+        self.compare_storage(cases + [
+            ("indications (board-state, (pending, line, observed, clear append 0))", Some((False, False))),
+            ("indications (board-state, (pending, line, observed, queue-byte))", Some((True, False))),
+            ("indications (board-state, (pending, line, observed, clear append 2))", Some((False, True))),
+            ("indications (board-state, (pending, line, observed, clear append 3))", Some((True, True))),
+            ("indications (board-state, (pending, line, observed, clear append 5))", None),
+            ("indications ((assigned, moved), (pending, line, observed, queue-byte))", None),
+            *((f"board q35-storage queue-signal? (indications (board-state, (pending, line, observed, clear append {byte})))",
+               byte == 1) for byte in range(5)),
+        ], FIXED_STATUS)
+
+    def test_running_queue(self):
+        fields = [(132, 4, 0, 4096, offset, width) for offset, width in
+                  [(20, 1), (21, 1), (18, 2), (22, 2), (24, 2), (28, 2), (30, 2)]]
+        device = [(132, 4, 8192, 4096, offset, 4) for offset in (0, 4, 12, 20)]
+        key = Some((*STATUS[:2], (0, 34, 35, 1), True))
+        self.compare_storage([
+            ("plan (board-state, target)", fields + device + fields[1::-1]),
+            ("plan ((assigned, moved), target)", []),
+            ("plan (board-state, (Some joint-key, site-for (layout, stale)))", []),
+            ("plan (board-state, (Some wrong, site))", []),
+            ("plan (board-state, (Some early, site))", []),
+            (running_reply("snapshot"), key),
+            (running_reply("disk"), None),
+            (running_reply("snapshot append running"), None),
+            (running_reply("disk append generation append (common (20, 1, 11))"), None),
+            (running_reply("disk append (common (21, 1, 43)) append running"), None),
+            ("match (board-state, (Some joint-key, site, (only-key, controller, snapshot)))", None),
+            ("match ((assigned, moved), (Some joint-key, site, (joint-key, controller, snapshot)))", None),
+            ("match (board-state, (Some joint-key, site, (joint-key, other, snapshot)))", None),
+        ], FIXED_STATUS + RUNNING + """
+target is (Some joint-key, site)
+other is (7, 3, 0, 0, 4, 0, 4096)
+wrong is (tag, (9, 31, 32, 99), (0, 34, 35, 1), true)
+early is (tag, controls, (0, 34, 35, 0), true)
+""")
+
+    def test_running_reports(self):
+        cases = []
+        for field in [(128, 4, 8192, 4096, 12, 4, 254), (132, 2, 8192, 4096, 12, 4, 254),
+                      (132, 4, 0, 4096, 12, 4, 254), (132, 4, 8192, 4095, 12, 4, 254),
+                      (132, 4, 8192, 4096, 8, 4, 254), (132, 4, 8192, 4096, 12, 2, 254),
+                      (132, 4, 8192, 4096, 12, 4, 255)]:
+            sample = f"capacity append {field} append (word (20, 512)) append generation append running"
+            cases.append((running_reply(sample), None))
+        key = Some((*STATUS[:2], (0, 34, 35, 1), True))
+        self.compare_storage(cases + [
+            (running_reply("shifted"), None),
+            ("match (shared-state, (Some joint-key, shared-site, (joint-key, controller, shifted)))", key),
+            ("match (shared-state, (Some joint-key, site, (joint-key, controller, shifted)))", None),
+        ], FIXED_STATUS + RUNNING + variant("shared", {128: 0}) + """
+shared-site is site-for (shared-layout, owner)
+shared-queue is report (shared-layout, (owner, 1, 0, 1023, 256, 0))
+shared-storage is configure ((source, shared-queue, offer, acceptance, sample, resources), receipts)
+shared-state is (reserve (shared-storage, (supply, 19, 1024)), shared-storage)
+shifted-queue is live append (common (30, 2, 1022))
+shifted-size is shifted-queue append (word (0, 25165824)) append (word (4, 0))
+shifted is shifted-size append (word (12, 254)) append (word (20, 512)) append generation append running
+""")
+
+    def test_interrupt_recheck(self):
+        drain = Some((STATUS[0], (7, 3, 55, 0, 0)))
+        self.compare_storage([
+            ("signal (collecting (restart, installation))", Some((*STATUS[:2], (0, 34, 35, 1)))),
+            ("signal check-only", None),
+            ("signal check-joint", None),
+            ("review call", None),
+            ("joint-receipt", Some((*STATUS[:2], (0, 34, 35, 1), True))),
+            ("only-receipt", Some((*STATUS[:2], (0, 34, 35, 1), False))),
+            ("signal (collecting (confirmed-only, installation))", Some((*STATUS[:2], (0, 34, 35, 2)))),
+            ("signal (collecting (confirmed-joint, installation))", None),
+            ("phase (status (posted, (installation, call, missing)))", "Broken"),
+            ("phase (status (restart, (installation, call, bits)))", "Broken"),
+            ("phase (status (joint, (installation, check-joint, bits)))", "Broken"),
+            ("phase (accept (joint, (refreshed, check-only, no-value, true)))", "Broken"),
+            ("phase (accept (joint, (refreshed, check-joint, queue-byte, true)))", "Broken"),
+            ("phase (accept (joint, (refreshed, check-joint, no-value, true)))", "Broken"),
+            ("phase (recheck (posted, (refreshed, call, joint-receipt)))", "Broken"),
+            ("phase (recheck (joint, (refreshed, check-only, only-receipt)))", "Broken"),
+            ("phase (recheck (joint, (refreshed, check-joint, only-receipt)))", "Broken"),
+            ("phase (recheck (joint, (refreshed, check-joint, old)))", "Broken"),
+            ("phase failed", "Broken"),
+            ("drain failed", drain),
+            ("drain replaced", drain),
+            ("phase altered", "Broken"),
+            ("drain altered", drain),
+            ("phase (transport virtio-block close-port joint)", "Draining"),
+        ], RECHECK + """
+old is Some (tag, controls, (0, 34, 35, 0), true)
+failed is recheck (joint, (refreshed, check-joint, review call))
+lost is board q35-storage storage-installation (assigned, moved)
+replaced is recheck (joint, (lost, check-joint, joint-receipt))
+different is capacity append (word (12, 255)) append (word (20, 512)) append generation append running
+denied is match (board-state, (review check-joint, site, (joint-key, controller, different)))
+altered is recheck (joint, (refreshed, check-joint, denied))
+""")
+
+    def test_interrupt_inquiry(self):
+        serial = (7, 3, 55, b"topal-root")
+        self.compare_storage([
+            ("phase confirmed-joint", "Completing"),
+            ("observe-id (consume (before-copy, (selected, tag)))", None),
+            ("answer", Some((SESSION, BUDGET, serial))),
+            ("phase (successor result)", "Idle"),
+            ("scan (board-state, answer)", Some((DISK, 1, 56, 74, 1024))),
+        ], RECHECK + """
+advance : Function is { state, current, data } transport virtio-block port-collected (state, (current, transport virtio-block port-collection (state, current), data, true))
+visible is advance (confirmed-joint, refreshed, no-value)
+indexed is advance (visible, refreshed, queue-byte append 0)
+zero is no-value append 0 append 0 append 0 append 0
+head is advance (indexed, refreshed, zero)
+count is advance (head, refreshed, no-value append 21 append 0 append 0 append 0)
+returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
+before-copy is returns fold count { state, i } advance (state, refreshed, no-value)
+copied is advance (before-copy, refreshed, name append 0)
+result is consume (copied, (selected, tag))
+answer is observe-id result
+""")
+
+    def test_identity(self):
+        serial = (7, 3, 55, b"topal-root")
+        self.compare_storage([
+            ("answer", Some((SESSION, BUDGET, serial))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("observe-id (consume (successor result, (selected, tag)))", None),
+            ("scan ((reserve (storage, (remaining assigned, 8, 1024)), storage), answer)", None),
+            ("scan ((reserve (storage, (supply, 7, 1024)), storage), answer)", None),
+            ("scan (active-assignment, observe-id (consume (seen, (selected, tag))))", None),
+            ("scan (active-assignment, observe-id rejected)", None),
+            ("frame (transport virtio-block reserve-identity (successor rejected, 74))",
+             Some(((7, 3, 74, 0, 0), bytes([8]) + bytes(15), 21))),
+            ("scan (active-assignment, observe-id (consume (wrong, (selected, tag))))", None),
+            ("remaining assigned", (7, 3, 74, 90)),
+        ], IDENTITY + field("seed-name", b"topal-seed" + bytes(10)) + """
+failed is copy (seen, (tag, name append 1))
+rejected is consume (failed, (selected, tag))
+wrong is copy (seen, (tag, seed-name append 0))
+""")
+
+    def test_acknowledgement(self):
+        self.compare_storage([
+            ("observe-id crossed", None),
+            ("observe-id wrong-ticket", None),
+            ("observe-id absent", None),
+            *((f"scan (active-assignment, observe-id (consume (successor {state}, (selected, tag))))",
+               Some((DISK, 1, 56, 74, 1024))) for state in ("crossed", "wrong-ticket", "absent")),
+        ], IDENTITY + """
+crossed is consume (reclaimed, (selected, (7, 3, 42, 2)))
+wrong-ticket is consume (reclaimed, (Some ((7, 3, 25165824, 512, 1024), 56), tag))
+absent is consume (reclaimed, (inquiry (reserve (storage, (supply, 7, 1024))), tag))
+""")
+
+    def test_binding(self):
+        original = f"Some ({display(SESSION)}, {display(BUDGET)}, (7, 3, 55, serial))"
+        cases = [(f"scan (active-assignment, {original})", Some((DISK, 1, 56, 74, 1024)))]
+        for values in (SESSION, BUDGET):
+            for i in range(len(values)):
+                altered = list(values)
+                altered[i] += 1
+                session, budget = (tuple(altered), BUDGET) if values == SESSION else (SESSION, tuple(altered))
+                answer = f"Some ({display(session)}, {display(budget)}, (7, 3, 55, serial))"
+                cases.append((f"scan (active-assignment, {answer})", None))
+        self.compare_storage(cases, IDENTITY + "serial is name select-index (0 .. 10)\n")
+
+    def test_function(self):
+        self.compare_storage([
+            ("resources-of (configure (crossed, receipts))", None),
+            ("resources-of (configure (other, receipts))", None),
+            ("resources-of (configure (shorter, receipts))", None),
+            ("resources-of (configure (outside, receipts))", None),
+        ], SEED + variant("short", {108: 24}) + """
+seed-queue is report (seed-layout, (seed, 1, 0, 0, 256, 0))
+crossed is (source, seed-queue, offer, acceptance, sample, resources)
+other is (seed-source, candidate, offer, acceptance, sample, resources)
+shorter is (observe (short-layout, owner), candidate, offer, acceptance, sample, resources)
+outside is (source, report (layout, (owner, 1, 0, 1024, 256, 0)), offer, acceptance, sample, resources)
+""")
+
+    def test_publication(self):
+        bad = [
+            "available, table, returned, enabled, ready",
+            "table, table, returned, enabled, ready",
+            "table, available, ((identity, 3, 2054, 4), 31), enabled, ready",
+            "table, available, (((7, 3, 42, 0, 256, 8), 3, 2054, 4), 33), enabled, ready",
+            "table, available, returned, ready, ready",
+            "table, available, returned, enabled, enabled",
+            "table, available, returned, enabled, ((7, 3, 43, 0, 256, 1), 15)",
+        ]
+        self.compare_storage([(f"resources-of (configure (inputs, ({row})))", None) for row in bad])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -14,6 +14,7 @@ START = f"""
 begin is drivers gpt discover
 ask is drivers gpt discovery-request
 phase is drivers gpt discovery-phase
+handoff is drivers gpt discovery-handoff
 region is {display(DISK)}
 disk is Some region
 """
@@ -42,6 +43,17 @@ class GptDiscovery(GptComparison):
         body = PAD + START + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, CHECKSUMS + DRIVERS, [CRC32, GPT],
                           "(" + ", ".join(answers) + ")", check_file=True)
+
+    def test_budget(self):
+        cases = []
+        for unit in (512, 1024, 2048, 4096):
+            per_page = unit // 128
+            for entries in (1, per_page, per_page + 1, 128, 129, 2**32 - 1):
+                whole, tail = divmod(entries, per_page)
+                cases.append((f"cost ({unit}, {entries})", display(Some(2 + whole + bool(tail)))))
+        for unit, entries in [(0, 128), (256, 1), (768, 2), (8192, 1), (512, 0), (512, 2**32)]:
+            cases.append((f"cost ({unit}, {entries})", "None"))
+        self.compare_scan(cases, "cost is drivers gpt discovery-tickets\n")
 
     def test_start(self):
         large = (7, 3, 0, SIZE, 4096, 4096)
@@ -88,6 +100,8 @@ grant is (1, 128, 61, 65, 512)
             ("ask next", display(plan(64, 2560, 128, 512))),
             ("select (next, (disk, 1))", "None"),
             ("phase done", "PartitionReady"),
+            ("handoff (done, (disk, 1))",
+             display(Some(((DISK, 1, (7, 3, 1024, 7168)), (61, 65, 65, 512))))),
             ("ask done", "None"),
             ("select (done, (disk, 1))", display(Some((DISK, 1, (7, 3, 1024, 7168))))),
             ("select (done, (disk, 3))", "None"),
@@ -95,6 +109,58 @@ grant is (1, 128, 61, 65, 512)
             ("phase (receive (done, failure))", "PartitionReady"),
             ("phase (cancel done)", "PartitionReady"),
         ], setup + PAGES + f"replaced is Some (7, 4, 0, {SIZE}, 512, 512)\n")
+
+    def test_selected_requests(self):
+        setup = (self.scan() + self.bind("page", TWO_PAGES[:512])
+                 + self.bind("tail", TWO_PAGES[512:]) + PAGES)
+        changed_disk = (DISK[0], DISK[1] + 1, *DISK[2:])
+        variants = [
+            (changed_disk, 1, 61, 65, 512), (DISK, 2, 61, 65, 512),
+            (DISK, 1, 60, 65, 512), (DISK, 1, 61, 66, 512), (DISK, 1, 61, 65, 1024),
+        ]
+        self.compare_scan([
+            ("checked (first, original)", display(plan(61, 0, 512))),
+            ("checked (second, original)", display(plan(62, 512, 512))),
+            ("checked (pending, original)", display(plan(63, 2048, 512))),
+            ("checked (next, original)", display(plan(64, 2560, 128, 512))),
+            ("checked (receive (next, waiting), original)", display(plan(64, 2560, 128, 512))),
+            ("checked (next, (absent, 128))", "None"),
+            ("checked (next, (selected, 129))", "None"),
+            ("checked (receive (next, failure), original)", "None"),
+            ("checked (cancel next, original)", "None"),
+            ("checked (done, original)", "None"),
+        ] + [(f"checked (next, ({display(Some(value))}, 128))", "None")
+             for value in variants], setup + """
+checked is drivers gpt selected-discovery-request
+selected is Some (region, 1, 61, 65, 512)
+original is (selected, 128)
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+""")
+
+    def test_handoff(self):
+        primary = header(start=4, count=5, checksum=crc32(TWO_PAGES))
+        setup = (self.bind("protective", mbr()) + self.bind("primary", primary)
+                 + self.bind("page", TWO_PAGES[:512]) + self.bind("tail", TWO_PAGES[512:]))
+        partition = (DISK, 1, (7, 3, 1024, 7168))
+        expected = display(Some((partition, (61, 65, 77, 2048))))
+        self.compare_scan([
+            ("phase (start (absent, 128))", "RefusedScan"),
+            ("ask first", display(plan(61, 0, 512, 2048))),
+            ("ask next", display(plan(64, 2560, 128, 2048))),
+            ("handoff (next, (disk, 1))", "None"),
+            ("handoff (cancel next, (disk, 1))", "None"),
+            ("handoff (receive (next, failure), (disk, 1))", "None"),
+            ("handoff (done, (disk, 1))", expected),
+            ("handoff (resumed, (disk, 1))", expected),
+            ("handoff (receive (done, last), (disk, 1))", expected),
+            ("handoff (done, (disk, 3))", "None"),
+            ("handoff (done, (other, 1))", "None"),
+        ], setup + f"""
+start is drivers gpt selected-discovery
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+first is start (Some (region, 1, 61, 77, 2048), 128)
+other is Some (7, 3, 0, {SIZE}, 512, 1024)
+""" + SCAN + PAGES + "resumed is receive (receive (next, waiting), last)\n")
 
     def test_grant(self):
         self.compare_scan([
@@ -130,6 +196,8 @@ grant is (1, 128, 61, 65, 512)
             ("ask second", display(Some((large, (62, 4096, 4096, 4096))))),
             ("ask pending", display(Some((large, (63, 16384, 640, 4096))))),
             ("phase done", "PartitionReady"),
+            ("handoff (done, (source, 1))",
+             display(Some(((large, 1, (7, 3, 8192, 57344)), (61, 64, 64, 4096))))),
             ("select (done, (source, 1))", display(Some((large, 1, (7, 3, 8192, 57344))))),
             ("select (done, (disk, 1))", "None"),
         ], setup + f"""
@@ -149,6 +217,7 @@ done is receive (pending, (waiting is false, delivered is Some (large, 63, 16384
         self.compare_scan([
             ("phase next", "ReadingTable"),
             ("phase done", "InvalidTable"),
+            ("handoff (done, (disk, 1))", "None"),
             ("select (done, (disk, 1))", "None"),
             ("phase (receive (second, record))", "InvalidTable"),
             ("phase (receive (first, wrong))", "InvalidTable"),

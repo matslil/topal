@@ -59,3 +59,56 @@ pub encode-auxv is fn (pairs : List (Int, Int)) -> Optional List Int
   terminated? checked
     false then absent
     true then Some (pairs fold empty { result, (tag, value) } append-word (append-word (result, tag), value))
+
+# TK-DEC-591. Both endpoints are whole word boundaries. Encode only
+# the slots selected by this page, including any null slots.
+slot-index is fn ((quotient : Int, remainder : Int)) -> Int
+  quotient
+
+# The hosted List concatenation copies its left operand. Build the
+# suffix first so each concatenation copies just one encoded word.
+encode-slots is fn (selected : List Int) -> List Int
+  empty : List Int is Empty
+  reversed is selected fold empty { result, value } result prepend value
+  reversed fold empty { result, value } (append-word (empty, value)) concat result
+
+word-slice is fn (
+  (start : Int, words : List Int), (low : Int, high : Int)
+) -> Optional (Int, List Int)
+  missing : Optional (Int, List Int) is None
+  first is slot-index ((low - start) /% 8)
+  stop is slot-index ((high - start) /% 8)
+  selected is words select-index (first .. stop)
+  valid is selected fold true { ok, value } ok and (word? value)
+  valid
+    false then missing
+    true then Some (low, encode-slots selected)
+
+later is fn (left : Int, right : Int) -> Int
+  left > right
+    true then left
+    false then right
+
+earlier is fn (left : Int, right : Int) -> Int
+  left < right
+    true then left
+    false then right
+
+page-words is fn (
+  (start : Int, words : List Int), (end : Int, base : Int)
+) -> Optional (Int, List Int)
+  empty : List Int is Empty
+  low is later (start, base)
+  high is earlier (end, base + 4096)
+  low < high
+    false then Some (base, empty)
+    true then word-slice ((start, words), (low, high))
+
+pub stack-word-page is fn ((start : Int, words : List Int), base : Int) -> Optional (Int, List Int)
+  missing : Optional (Int, List Int) is None
+  end is start + ((entry-count words) * 8)
+  vector is ((start > 0) and ((start % 16) = 0)) and ((end > start) and (end <= 18446744073709551616))
+  page is (word? base) and ((base % 4096) = 0)
+  vector and page
+    false then missing
+    true then page-words ((start, words), (end, base))

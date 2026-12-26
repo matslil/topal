@@ -385,6 +385,34 @@ leave live permissions, physical transfer, fault handling, concurrency
 and cleanup open. The [private diagnostic](step-4-status.md#diagnostic-handoff)
 remains paused.
 
+## Reading the ordinary vector across launches
+
+The [ordinary launch cases](tools/device-tree/README.md#read-the-ordinary-vector-across-launches)
+use the [confirmed process](step-4-runtime-environments.md#publishing-the-saved-vector-with-the-executable)
+and the same four inherited descriptions as the earlier 304-byte
+profile. The input begins with a synthetic approved entry and a
+delegated `self/auxv` name. The descriptor, access, snapshot and
+read decisions run through the four kernel modules. The caller
+supplies the identity and access observations.
+
+At generation 8, descriptor 4 referred to description 5, serial 1.
+One 400-byte request offered all 384 bytes in two pieces of 256
+and 128. Confirming just the first piece returned no count. Retrying
+from the retained position returned both pieces and a count of 384.
+The next read returned zero.
+
+The other case confirmed a read of 201 bytes before a second launch.
+Descriptor 4 retained the same reference at generation 9 and delivered
+the remaining 183 bytes of the earlier vector. A new open rejected
+the old generation's vector. With the new vector it returned
+descriptor 5 for description 6, serial 1.
+
+Both cases and the earlier open error control passed with directory
+and file interpretation and hosted builds, manifests and outputs at
+`-O0` and `-O2` under 512 MiB with swap disabled. The two cases check
+17 results, including the complete byte sequences. The test leaves
+live access, process scheduling and application copy unverified.
+
 ## Compiling the shared read count
 
 [TK-DEC-399 and 400](design/immutable-file-description.md#tk-vfs-read-count-001)

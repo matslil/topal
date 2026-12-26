@@ -159,6 +159,18 @@ mod tests {
     }
 
     #[test]
+    fn elf_page_tickets_keep_both_carries_before_comparing_the_stop() {
+        // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-LINUX-ELF-TICKET-RANGE-001
+        const LOADS: &str = include_str!("../../../linux-kernel/kernel/policy/elf-loads.t");
+        let fit = emit_systems_word_predicate_component(LOADS, "page-tickets-fit?", 4).unwrap();
+        check_predicate(&fit, LOADS);
+        assert_eq!(fit.allocation.maximum_operand_bits, 66);
+        assert_eq!(fit.allocation.source_evaluation_bytes, 640);
+        assert_eq!(fit.allocation.bridge_bytes, 96);
+        assert_eq!(fit.allocation.maximum_bytes, 768);
+    }
+
+    #[test]
     fn block_transfer_preserves_the_segment_product_and_both_byte_bounds() {
         // TOPAL-SYSTEMS-NUMERIC-RUNTIME-001, TK-VIRTIO-CONFIG-001
         const CONFIG: &str = include_str!("../../../linux-kernel/kernel/transport/virtio-config.t");

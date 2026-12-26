@@ -1210,7 +1210,7 @@ impl Session {
                         cursor,
                         bindings: Box::new(generator_scope.bindings),
                         scope_state: Box::new(GeneratorScopeState {
-                            functions: *generator_scope.functions,
+                            functions: generator_scope.functions,
                             declared_names: generator_scope.declared_names,
                             local_function_names: generator_scope.local_function_names,
                             enum_types: generator_scope.enum_types,

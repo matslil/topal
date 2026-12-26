@@ -1126,7 +1126,7 @@ impl Analyzer {
 
     fn analyze_modular_construction(
         &mut self,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
         operand: &Expression,
         span: Span,
         environment: &BTreeMap<String, BindingFacts>,
@@ -1184,7 +1184,7 @@ impl Analyzer {
 
     fn analyze_modular_reduction(
         &mut self,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
         operand: &Expression,
         span: Span,
         environment: &BTreeMap<String, BindingFacts>,

@@ -1,3 +1,27 @@
+// TOPAL-COMPILER-FUNCTION-AGGREGATE-CAPTURE-001. Earlier arguments can
+// supply captures to later operands of the same call. Keep the enclosing
+// environment borrowed until a nonempty capture group needs a private map.
+fn call_argument_values<T>(
+    arguments: &[T],
+    environment: &BTreeMap<String, LlValue>,
+    mut emit: impl FnMut(&T, &BTreeMap<String, LlValue>) -> LlValue,
+) -> Vec<LlValue> {
+    let mut bindings = std::borrow::Cow::Borrowed(environment);
+    let mut values = Vec::with_capacity(arguments.len());
+    for (index, argument) in arguments.iter().enumerate() {
+        let value = emit(argument, &bindings);
+        if index + 1 < arguments.len() {
+            visit_function_captures(&value, &mut |captures| {
+                if !captures.is_empty() {
+                    bindings.to_mut().extend(captures.iter().cloned());
+                }
+            });
+        }
+        values.push(value);
+    }
+    values
+}
+
 impl Generator<'_> {
     fn emit_call_argument_values(
         &mut self,
@@ -5,15 +29,9 @@ impl Generator<'_> {
         body: &mut FunctionBody,
         environment: &BTreeMap<String, LlValue>,
     ) -> Vec<LlValue> {
-        let mut argument_environment = environment.clone();
-        arguments
-            .iter()
-            .map(|argument| {
-                let value = self.emit_expression(argument, body, &argument_environment);
-                extend_function_capture_environment(&mut argument_environment, &value);
-                value
-            })
-            .collect()
+        call_argument_values(arguments, environment, |argument, bindings| {
+            self.emit_expression(argument, body, bindings)
+        })
     }
     fn emit_tail_step(&mut self, function: &CompilerFunction) {
         let types = function

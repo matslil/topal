@@ -212,6 +212,125 @@ pub boot-prepare-mounted-stat is fn ((failure : Optional Int, attributes : Optio
     None then mount-failure failure
     Some data then mount-selection ((failure, writable), data)
 
+# TK-DEC-556. Only a table-confirmed absence can precede the
+# destination check with EBADF. A stale serial gives no decision.
+range-absent is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+) -> StatPreparation
+  clear is (absent-pair? (source owner)) and (absent-pair? (source reference))
+  (source missing) and clear
+    true then StatFailure (-9)
+    false then NoStatRecord
+
+absent-pair? is fn (value : Optional (Int, Int)) -> Boolean
+  value
+    None then true
+    Some pair then false
+
+range-owner? is fn ((owner : Int, status : Int), (id : Int, serial : Int)) -> Boolean
+  ((owner = id) and (id > 0)) and ((serial > 0) and (unsigned-narrow? status))
+
+range-reference? is fn (owner : (Int, Int), reference : Optional (Int, Int)) -> Boolean
+  reference
+    None then false
+    Some pair then range-owner? (owner, pair)
+
+range-source? is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+) -> Boolean
+  source owner
+    None then false
+    Some owner then (not (source missing)) and (range-reference? (owner, source reference))
+
+slot-stat-type? is fn (
+  (device : Int, inode : Int, mode : Int, links : Int, uid : Int, gid : Int, size : Int, preferred : Int, blocks : Int),
+  kind : Int
+) -> Boolean
+  (mode >= kind) and (mode < (kind + 4096))
+
+slot-stat-candidate is fn (
+  (live : Boolean, kind : Int, writable : Optional Int),
+  (fields : (Int, Int, Int, Int, Int, Int, Int, Int, Int), times : (Int, Int, Int, Int, Int, Int))
+) -> StatPreparation
+  live and (slot-stat-type? (fields, kind))
+    false then NoStatRecord
+    true then prepare-mounted ((fields, times), writable)
+
+prepare-slot-stat is fn (
+  (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)),
+   attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  (kind : Int, writable : Optional Int)
+) -> StatPreparation
+  attributes
+    None then range-absent source
+    Some observation then slot-stat-candidate ((range-source? source, kind, writable), observation)
+
+pub boot-prepare-range-stat is fn (
+  (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)),
+   attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  writable : Optional Int
+) -> StatPreparation
+  prepare-slot-stat ((source, attributes), (32768, writable))
+
+# TK-DEC-563. The description owner establishes the directory type
+# before the adapter checks the record and destination.
+pub boot-prepare-directory-stat is fn (
+  (source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)),
+   attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  writable : Optional Int
+) -> StatPreparation
+  prepare-slot-stat ((source, attributes), (16384, writable))
+
+# TK-DEC-557. Only an admitted slot reaches the regular owner.
+# A relative child needs a directory even when the file is readable.
+range-slot? is fn (selected : Optional Int, confirmed : Optional Int) -> Boolean
+  selected
+    None then false
+    Some fd then (unsigned-narrow? fd) and (confirmed = (Some fd))
+
+range-base is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+) -> StatPreparation
+  range-source? source
+    true then StatFailure (-20)
+    false then range-absent source
+
+range-relative is fn (
+  source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int)),
+  attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> StatPreparation
+  attributes
+    None then range-base source
+    Some observation then NoStatRecord
+
+range-selected is fn (
+  (direct : Boolean, source : Record (missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))),
+  (attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), writable : Optional Int)
+) -> StatPreparation
+  direct
+    true then boot-prepare-range-stat ((source, attributes), writable)
+    false then range-relative (source, attributes)
+
+pub boot-prepare-range-stat-at is fn (
+  (choice : Record (descriptor : Optional Int, direct : Boolean),
+   source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))),
+  delivery : (Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Optional Int)
+) -> StatPreparation
+  slot is (missing is source missing, owner is source owner, reference is source reference)
+  range-slot? (choice descriptor, source descriptor)
+    false then NoStatRecord
+    true then range-selected ((choice direct, slot), delivery)
+
+pub boot-prepare-directory-stat-at is fn (
+  (choice : Record (descriptor : Optional Int, direct : Boolean),
+   source : Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))),
+  (attributes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), writable : Optional Int)
+) -> StatPreparation
+  slot is (missing is source missing, owner is source owner, reference is source reference)
+  (choice direct) and (range-slot? (choice descriptor, source descriptor))
+    false then NoStatRecord
+    true then boot-prepare-directory-stat ((slot, attributes), writable)
+
 # TK-X64-CONSOLE-STAT-001, LK-X64-STAT-DEVICE-001. ttyS0 is 4:64.
 console-capacity is fn (writable : Optional Int) -> StatPreparation
   fields is (0, 1, 8576, 1, 0, 0, 0, 4096, 0)

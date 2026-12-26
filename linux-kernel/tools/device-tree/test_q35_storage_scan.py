@@ -1,0 +1,271 @@
+"""TK-DEC-749. Advance the same synthetic port from identity through GPT."""
+
+from struct import pack
+import unittest
+from zlib import crc32
+
+from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
+from test_block_tickets import TICKETS
+from test_crc32 import CHECKSUMS, CRC32
+from test_device_tree import Some, display
+from test_gpt import GPT, PAD, GptComparison, header, mbr
+from test_gpt_read import table
+from test_q35_storage import BUDGET, DISK, FOLLOWING, IDENTITY, READY, SESSION, STORAGE
+from test_virtio_config import CONFIG
+from test_virtio_pci import LAYOUT, PCI, SETUP, variant
+
+
+VOLUME = (7, 3, 6144 * 512, 4096 * 512, 512, 1024)
+FUNDED = """
+fund is board q35-storage reserve-startup
+assigned is fund (storage, (supply, 4, 15, 1024))
+"""
+BEGIN = """
+admit is board q35-storage begin-scan
+plan is admit (active-assignment, answer)
+live is board q35-storage storage-current
+current is live (assigned, storage)
+discover is board q35-storage scan-request
+origin is board q35-storage scan-source
+publish is board q35-storage scan-partition
+start-table is drivers gpt selected-discovery
+table-request is board q35-storage scan-table
+ask-table is drivers gpt discovery-request
+advance is drivers gpt discovery-return
+finish is drivers gpt discovery-handoff
+reader is transport virtio-block selected-reader
+transfer is transport virtio-block reader-transfer
+read-frame is transport virtio-block reader-frame
+delivery is transport virtio-block reader-report
+release is transport virtio-block reader-acknowledged
+port1 is successor result
+start is discover plan
+scan1 is start-table (table-request plan)
+"""
+CHANGED = """
+different is (source, candidate, offer, acceptance, sample, (1024, 1025, 9))
+changed is configure (different, receipts)
+lost is configure (inputs, (table, available, returned, enabled, enabled))
+crossed is live (assigned, changed)
+missing is live (assigned, lost)
+"""
+ATTEMPTS = """
+shorter is admit ((reserve (storage, (supply, 8, 1024)), storage), answer)
+refused is admit ((assigned, changed), answer)
+absent is admit (active-assignment, observe-id (consume (seen, (selected, tag))))
+later is admit ((reserve (storage, (remaining assigned, 8, 1024)), storage), answer)
+"""
+REPLACED = """
+different-table is ((identity, 1, 4096, 16), 91)
+different-available is ((identity, 2, 518, 2), 92)
+different-used is ((identity, 3, 2054, 4), 93)
+new-table is configure (inputs, (different-table, available, returned, enabled, ready))
+new-available is configure (inputs, (table, different-available, returned, enabled, ready))
+new-used is configure (inputs, (table, available, different-used, enabled, ready))
+swap-a is ((identity, 1, 4096, 16), 32)
+swap-b is ((identity, 2, 518, 2), 31)
+swapped is configure (inputs, (swap-a, swap-b, returned, enabled, ready))
+other-domain is (source, candidate, offer, acceptance, sample, (512, 1025, 10))
+other-key is (7, 3, 42, 0, 256, 10)
+other-table is ((other-key, 1, 4096, 16), 31)
+other-available is ((other-key, 2, 518, 2), 32)
+other-used is ((other-key, 3, 2054, 4), 33)
+switched is configure (other-domain, (other-table, other-available, other-used, enabled, ready))
+"""
+FEATURES = """
+protected is (source, candidate, (7, 3, 3, 4196, 5, false), (7, 3, 100, 1, 11), sample, resources)
+translated is (source, candidate, (7, 3, 3, 4164, 7, true), (7, 3, 68, 3, 11), sample, resources)
+reduced is (source, candidate, (7, 3, 3, 68, 1, false), acceptance, sample, resources)
+read-only is configure (protected, receipts)
+platform is configure (translated, receipts)
+same is configure (reduced, receipts)
+"""
+CLIPPED = """
+capacity is empty append (0, 25165824) append (4, 0)
+counts : Function is { n } (7, 3, 11, 42, 42, capacity append (12, n) append (20, 512))
+more-segments is configure ((source, candidate, offer, acceptance, counts 255, resources), receipts)
+"""
+MOVED = """
+shift is report (layout, (owner, 1, 0, 1022, 256, 0))
+moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
+"""
+REGIONS = variant("narrow", {124: 4094}) + variant("shared", {124: 2, 128: 0}) + """
+smaller is report (narrow-layout, (owner, 1, 0, 1023, 256, 0))
+resized is configure ((source, smaller, offer, acceptance, sample, resources), receipts)
+low is report (shared-layout, (owner, 1, 0, 0, 256, 0))
+high is report (shared-layout, (owner, 1, 0, 65535, 256, 0))
+left is configure ((source, low, offer, acceptance, sample, resources), receipts)
+right is configure ((source, high, offer, acceptance, sample, resources), receipts)
+shared-assignment is reserve (left, (supply, 19, 1024))
+"""
+
+
+def frame(ticket, sector):
+    return Some(((7, 3, ticket, sector, 1), pack("<IIQ", 0, 0, sector), 513))
+
+
+class Q35StorageScan(GptComparison):
+    def compare_scan(self, cases, extra):
+        controls = [("checksums crc32 crc32 (0, z0)", Some(crc32(bytes(1)))),
+                    ("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
+                    ("next remaining", (7, 3, 82, 90))]
+        calls, expected = zip(*controls, *cases, strict=True)
+        setup = PAD + SETUP + LAYOUT + READY + FUNDED + FOLLOWING + IDENTITY + BEGIN + extra
+        body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
+                          display(expected), check_file=True)
+
+    def test_change(self):
+        self.compare_scan([
+            ("current", Some(SESSION)),
+            ("start", Some((DISK, 1, 56, 74, 1024))),
+            ("resources-of changed", Some((SESSION, (42, 256, 1024, 254, 1025)))),
+            ("crossed", None), ("missing", None),
+            ("scan ((assigned, changed), answer)", None),
+            ("scan ((assigned, lost), answer)", None),
+            ("discover (admit ((assigned, changed), answer))", None),
+            ("discover (admit ((assigned, lost), answer))", None),
+            ("origin (plan, changed)", (None, 1)), ("origin (plan, lost)", (None, 1)),
+            ("board q35-storage current-table (plan, storage)", (Some((DISK, 1, 56, 74, 1024)), 4)),
+            ("board q35-storage current-table (plan, changed)", (None, 0)),
+            ("board q35-storage current-table (plan, lost)", (None, 0)),
+            ("ask-table scan1", Some((DISK, (56, 0, 512, 1024)))),
+            ("read-frame (reader (port1, ask-table scan1))", frame(56, 0)),
+        ], CHANGED)
+
+    def replacement_cases(self, states):
+        cases = []
+        for state in states:
+            cases.extend([
+                (f"resources-of {state}", Some((SESSION, BUDGET))),
+                (f"live (assigned, {state})", None),
+                (f"board q35-storage current-table (plan, {state})", (None, 0)),
+                (f"scan ((assigned, {state}), answer)", None),
+                (f"live (reserve ({state}, (supply, 19, 1024)), {state})", Some(SESSION)),
+            ])
+        return cases
+
+    def test_buffers(self):
+        cases = self.replacement_cases(("new-table", "new-available", "new-used", "swapped", "switched"))
+        self.compare_scan(cases + [("current", Some(SESSION))], REPLACED)
+
+    def test_features(self):
+        cases = self.replacement_cases(("read-only", "platform"))
+        self.compare_scan(cases + [
+            ("live (assigned, same)", Some(SESSION)),
+            ("scan ((assigned, same), answer)", Some((DISK, 1, 56, 74, 1024))),
+        ], FEATURES)
+
+    def test_device_limits(self):
+        cases = self.replacement_cases(("more-segments",))
+        for state in ("limited", "larger"):
+            cases.append((f"resources-of {state}", Some((SESSION, BUDGET))))
+        self.compare_scan(cases + [
+            ("live (original, limited)", Some(SESSION)),
+            ("live (original, larger)", None),
+            ("board q35-storage storage-installation (original, larger)", None),
+            ("live (reserve (larger, (supply, 19, 1024)), larger)", Some(SESSION)),
+            ("resources-of zero", Some(((7, 3, 25165824, 512, 512), (42, 256, 512, 1, 1025)))),
+            ("resources-of one", Some(((7, 3, 25165824, 512, 512), (42, 256, 512, 1, 1025)))),
+            ("live (single, zero)", Some((7, 3, 25165824, 512, 512))),
+            ("live (single, one)", None),
+        ], CLIPPED + """
+zero is configure ((source, candidate, offer, acceptance, counts 0, resources), receipts)
+one is configure ((source, candidate, offer, acceptance, counts 1, resources), receipts)
+single is reserve (zero, (supply, 19, 1024))
+with-size is (7, 3, 3, 70, 1, false)
+chosen is (7, 3, 70, 1, 11)
+sizes : Function is { n } (7, 3, 11, 42, 42, capacity append (8, n) append (12, 254) append (20, 512))
+limited is configure ((source, candidate, with-size, chosen, sizes 2048, resources), receipts)
+larger is configure ((source, candidate, with-size, chosen, sizes 4096, resources), receipts)
+original is reserve (limited, (supply, 19, 1024))
+""")
+
+    def test_notification(self):
+        cases = self.replacement_cases(("moved", "resized", "left"))
+        self.compare_scan(cases + [
+            ("current", Some(SESSION)),
+            ("live (shared-assignment, right)", Some(SESSION)),
+            ("scan ((shared-assignment, right), answer)", Some((DISK, 1, 56, 74, 1024))),
+        ], MOVED + REGIONS)
+
+    def test_assignment(self):
+        self.compare_scan([
+            ("origin (plan, storage)", (Some(DISK), 1)),
+            ("discover shorter", Some((DISK, 1, 56, 63, 1024))),
+            ("discover refused", None), ("origin (refused, storage)", (None, 1)),
+            ("discover absent", None), ("origin (absent, storage)", (None, 1)),
+            ("discover later", None), ("origin (later, storage)", (None, 1)),
+            ("remaining assigned", (7, 3, 74, 90)),
+        ], CHANGED + ATTEMPTS)
+
+    def test_limit(self):
+        primary = header(count=5)
+        self.compare_scan([
+            ("table-request plan", (Some((DISK, 1, 56, 74, 1024)), 4)),
+            ("table-request shorter", (None, 0)),
+            ("table-request refused", (None, 0)),
+            ("board q35-storage current-table (shorter, storage)", (None, 0)),
+            ("board q35-storage current-table (refused, storage)", (None, 0)),
+            ("ask-table (start-table (table-request shorter))", None),
+            ("ask-table after-mbr", Some((DISK, (57, 512, 512, 1024)))),
+            ("ask-table too-many", None),
+            ("finish (too-many, origin (plan, storage))", None),
+            ("ask-table fits", Some((DISK, (58, 1024, 512, 1024)))),
+        ], CHANGED + ATTEMPTS + self.bind("protective", mbr()) + self.bind("primary", primary) + f"""
+region is {display(DISK)}
+mbr-result is (waiting is false, delivered is Some (region, 56, 0, 512, protective))
+header-result is (waiting is false, delivered is Some (region, 57, 512, 512, primary))
+after-mbr is advance (scan1, mbr-result)
+too-many is advance (after-mbr, header-result)
+wide-plan is admit ((fund (storage, (supply, 5, 14, 1024)), storage), answer)
+wide-scan is start-table (table-request wide-plan)
+fits is advance (advance (wide-scan, mbr-result), header-result)
+""")
+
+    def records(self):
+        entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
+        primary = header(count=4, checksum=crc32(entries))
+        text = ""
+        for i, data in enumerate((mbr(), primary, entries), 2):
+            text += self.bind(f"sector{i}", data) + f"""
+request{i} is ask-table scan{i-1}
+read{i} is reader (port{i-1}, request{i})
+token{i} is (7, 3, 42, {i})
+post{i} is (token{i}, ({i-1}, {i}, 0), (0, 512, 512))
+used{i} is (token{i}, {i}, Some ({i-1}, 0, 513))
+done{i} is transfer (read{i}, (post{i}, used{i}, (token{i}, sector{i} append 0)))
+scan{i} is advance (scan{i-1}, delivery (done{i}, request{i}))
+port{i} is release (done{i}, request{i})
+"""
+        return text + """
+handed is finish (scan4, origin (plan, storage))
+partition is publish ((plan, storage), handed)
+"""
+
+    def test_partition(self):
+        overrun = display(Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 60, 74, 1024))))
+        self.compare_scan([
+            ("read-frame read2", frame(56, 0)), ("read-frame read3", frame(57, 1)),
+            ("read-frame read4", frame(58, 2)),
+            ("handed", Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 59, 74, 1024)))),
+            ("partition", Some((VOLUME, 59, 74, 1024))),
+            (f"publish ((plan, storage), {overrun})", None),
+            (f"publish ((larger, storage), {overrun})", Some((VOLUME, 60, 74, 1024))),
+            ("publish ((larger, storage), handed)", Some((VOLUME, 59, 74, 1024))),
+            ("finish (scan3, origin (plan, storage))", None),
+            ("finish (scan4, origin (plan, changed))", None),
+            ("publish ((plan, storage), finish (scan3, origin (plan, storage)))", None),
+            ("publish ((plan, same), handed)", Some((VOLUME, 59, 74, 1024))),
+            *((f"publish ((plan, {state}), handed)", None)
+              for state in ("changed", "lost", "new-table", "switched", "read-only", "platform", "moved", "more-segments")),
+            *((f"publish (({attempt}, storage), handed)", None)
+              for attempt in ("shorter", "refused", "absent", "later")),
+        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED + ATTEMPTS + CLIPPED + """
+larger is admit ((fund (storage, (supply, 5, 14, 1024)), storage), answer)
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()

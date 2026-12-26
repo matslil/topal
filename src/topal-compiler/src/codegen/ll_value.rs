@@ -27,7 +27,7 @@ enum LlValue {
     Int(String),
     Modular {
         value: String,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
     },
     Rational(String),
     Comparison(String),
@@ -52,8 +52,14 @@ enum LlValue {
     },
     Sum {
         tag: String,
-        payloads: Vec<Option<Box<Self>>>,
+        // A cloned binding shares every alternative until a capture must
+        // be attached to a particular copy. The LLVM slots stay unchanged.
+        payloads: std::rc::Rc<[Option<Box<Self>>]>,
         sum: CompilerSumType,
+        // One complete immutable machine value, including a packed
+        // branch result or aggregate phi. A field join can never reuse
+        // an operand from a single predecessor.
+        original: Option<String>,
     },
     Range {
         value: String,
@@ -190,7 +196,7 @@ fn attach_function_capture(
                 .iter()
                 .position(|alternative| alternative.name == *name)
                 .expect("checked capture path names a Sum alternative");
-            let payload = payloads[index]
+            let payload = std::rc::Rc::make_mut(payloads)[index]
                 .as_deref_mut()
                 .expect("checked capture path names a payload-bearing Sum alternative");
             attach_function_capture(payload, rest, storage_name, capture_value);
@@ -243,18 +249,22 @@ fn extend_function_capture_environment(
     environment: &mut BTreeMap<String, LlValue>,
     value: &LlValue,
 ) {
+    visit_function_captures(value, &mut |captures| {
+        environment.extend(captures.iter().cloned());
+    });
+}
+
+fn visit_function_captures(value: &LlValue, visit: &mut impl FnMut(&[(String, LlValue)])) {
     match value {
-        LlValue::Function { captures, .. } => {
-            environment.extend(captures.iter().cloned());
-        }
+        LlValue::Function { captures, .. } => visit(captures),
         LlValue::Tuple(fields) => {
             for field in fields {
-                extend_function_capture_environment(environment, field);
+                visit_function_captures(field, visit);
             }
         }
         LlValue::Record { fields, .. } => {
             for (_, field) in fields {
-                extend_function_capture_environment(environment, field);
+                visit_function_captures(field, visit);
             }
         }
         LlValue::List {
@@ -264,7 +274,7 @@ fn extend_function_capture_environment(
             function_captures, ..
         } => {
             for captures in function_captures {
-                environment.extend(captures.iter().cloned());
+                visit(captures);
             }
         }
         LlValue::Optional {
@@ -272,12 +282,10 @@ fn extend_function_capture_environment(
         }
         | LlValue::Result {
             function_captures, ..
-        } => {
-            environment.extend(function_captures.iter().cloned());
-        }
+        } => visit(function_captures),
         LlValue::Sum { payloads, .. } => {
             for payload in payloads.iter().flatten() {
-                extend_function_capture_environment(environment, payload);
+                visit_function_captures(payload, visit);
             }
         }
         _ => {}
@@ -487,7 +495,9 @@ impl LlValue {
     }
 
     fn kernel_region_pointer(&self) -> &str {
-        let Self::KernelRegion(value) = self else { unreachable!("checked systems region") };
+        let Self::KernelRegion(value) = self else {
+            unreachable!("checked systems region")
+        };
         value
     }
 
@@ -636,6 +646,7 @@ fn zero_machine_value(value_type: &CompilerType) -> LlValue {
         },
         CompilerType::Sum(sum) => LlValue::Sum {
             tag: "0".into(),
+            original: None,
             payloads: sum
                 .alternatives
                 .iter()
@@ -769,8 +780,21 @@ fn numeric_domain(value_type: &CompilerType) -> &'static str {
     }
 }
 
+// A single projection can repeat the entire type of a large aggregate.
+// Retain the operands and original position until we know which ones to print.
+struct FieldProjection {
+    before_line: usize,
+    value: usize,
+    ty: std::rc::Rc<str>,
+    aggregate: Box<str>,
+    index: usize,
+    location: usize,
+}
+
 struct FunctionBody {
     lines: Vec<String>,
+    projections: Vec<FieldProjection>,
+    projection_types: BTreeSet<std::rc::Rc<str>>,
     next_value: usize,
     next_label: usize,
     current_block: String,
@@ -781,6 +805,8 @@ impl FunctionBody {
     fn new(subprogram: usize) -> Self {
         Self {
             lines: vec!["entry:".into()],
+            projections: Vec::new(),
+            projection_types: BTreeSet::new(),
             next_value: 0,
             next_label: 0,
             current_block: "entry".into(),
@@ -800,8 +826,107 @@ impl FunctionBody {
         value
     }
 
+    fn project_field(
+        &mut self,
+        ty: &str,
+        aggregate: &str,
+        index: usize,
+        span: Span,
+        debug: &mut DebugInfo,
+    ) -> String {
+        let ty = if let Some(shared) = self.projection_types.get(ty) {
+            shared.clone()
+        } else {
+            let shared = std::rc::Rc::<str>::from(ty);
+            self.projection_types.insert(shared.clone());
+            shared
+        };
+        // Reserve both numbers even when the hosted body will omit the read.
+        self.projections.push(FieldProjection {
+            before_line: self.lines.len(),
+            value: self.next_value,
+            ty,
+            aggregate: aggregate.into(),
+            index,
+            location: debug.location(span, self.subprogram),
+        });
+        self.reserve_value()
+    }
+
+    const VALUE_PREFIX: &str = "%v";
+
+    // TOPAL-COMPILER-DEBUG-001. A debug shadow may store an existing SSA
+    // product only when all its fields (including Record order) still come
+    // from that one operand. Never reuse a predecessor for a field-wise join.
+    fn debug_product<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
+        match (value, ty) {
+            (LlValue::Tuple(fields), CompilerType::Tuple(types)) if fields.len() == types.len() => {
+                let operands = fields
+                    .iter()
+                    .zip(types)
+                    .map(|(field, ty)| self.debug_field(field, ty));
+                self.projection_source(ty, operands)
+            }
+            (LlValue::Record { fields, order }, CompilerType::Record(types))
+                if fields.len() == types.len() && order.len() == types.len() =>
+            {
+                let operands = fields
+                    .iter()
+                    .zip(types)
+                    .map(|((name, field), (label, ty))| {
+                        if name != label {
+                            return None;
+                        }
+                        self.debug_field(field, ty)
+                    });
+                self.projection_source(ty, operands.chain(order.iter().map(|s| Some(s.as_str()))))
+            }
+            _ => None,
+        }
+    }
+
+    fn debug_field<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
+        match (value, ty) {
+            (LlValue::Boolean(v), CompilerType::Boolean)
+            | (LlValue::Int(v), CompilerType::Int | CompilerType::Nat)
+            | (LlValue::Enum { value: v, .. }, CompilerType::Enum(_))
+            | (LlValue::List { value: v, .. }, CompilerType::List(_))
+            | (LlValue::Optional { value: v, .. }, CompilerType::Optional(_)) => Some(v),
+            (LlValue::Sum { original, .. }, CompilerType::Sum(_)) => original.as_deref(),
+            _ => self.debug_product(value, ty),
+        }
+    }
+
+    fn projection_source<'a>(
+        &'a self,
+        ty: &CompilerType,
+        operands: impl Iterator<Item = Option<&'a str>>,
+    ) -> Option<&'a str> {
+        let mut source: Option<&FieldProjection> = None;
+        for (index, operand) in operands.enumerate() {
+            let id = operand?
+                .strip_prefix(Self::VALUE_PREFIX)?
+                .parse::<usize>()
+                .ok()?;
+            let offset = self
+                .projections
+                .binary_search_by_key(&id, |p| p.value)
+                .ok()?;
+            let field = &self.projections[offset];
+            if field.index != index
+                || source
+                    .is_some_and(|first| first.aggregate != field.aggregate || first.ty != field.ty)
+            {
+                return None;
+            }
+            source = Some(field);
+        }
+        let field = source?;
+        (field.ty.as_ref() == llvm_value_type(ty)).then_some(&field.aggregate)
+    }
+
     fn reserve_value(&mut self) -> String {
-        let value = format!("%v{}", self.next_value);
+        let value = format!("{}{}", Self::VALUE_PREFIX, self.next_value);
         self.next_value += 1;
         value
     }
@@ -907,12 +1032,82 @@ impl FunctionBody {
     }
 
     fn render(&self) -> String {
-        self.lines.join("\n")
+        self.render_fields(|_| true)
+    }
+
+    fn render_fields(&self, keep: impl Fn(usize) -> bool) -> String {
+        if self.projections.is_empty() {
+            return self.lines.join("\n");
+        }
+        let mut output = String::new();
+        let mut next = 0;
+        for field in &self.projections {
+            if !keep(field.value) {
+                continue;
+            }
+            for line in &self.lines[next..field.before_line] {
+                output.push_str(line);
+                output.push('\n');
+            }
+            next = field.before_line;
+            writeln!(
+                output,
+                "  {}{} = extractvalue {} {}, {}, !dbg !{}",
+                Self::VALUE_PREFIX,
+                field.value,
+                field.ty,
+                field.aggregate,
+                field.index,
+                field.location,
+            )
+            .expect("writing to a string");
+        }
+        for line in &self.lines[next..] {
+            output.push_str(line);
+            output.push('\n');
+        }
+        output.pop();
+        output
+    }
+
+    fn render_hosted(&self) -> String {
+        if self.projections.is_empty() {
+            return self.render();
+        }
+        // TOPAL-COMPILER-O0-001, TOPAL-COMPILER-DEBUG-001. Keep every
+        // other instruction, including debug records and forward PHI uses.
+        // Only reserve_value names these operands. Extra matches in other
+        // text can retain a projection but cannot cause one to be dropped.
+        let mut used = vec![false; self.next_value];
+        for line in &self.lines {
+            Self::mark_values(line, &mut used);
+        }
+        // A projected field is always defined after the aggregate it
+        // projects from. One reverse pass therefore retains every ancestor.
+        for field in self.projections.iter().rev() {
+            if used[field.value] {
+                Self::mark_values(&field.ty, &mut used);
+                Self::mark_values(&field.aggregate, &mut used);
+            }
+        }
+        self.render_fields(|value| used[value])
+    }
+
+    fn mark_values(line: &str, used: &mut [bool]) {
+        for suffix in line.split(Self::VALUE_PREFIX).skip(1) {
+            let digits = suffix.bytes().take_while(u8::is_ascii_digit).count();
+            if let Ok(value) = suffix[..digits].parse::<usize>()
+                && let Some(slot) = used.get_mut(value)
+            {
+                *slot = true;
+            }
+        }
     }
 }
 
 struct DebugInfo {
     nodes: Vec<String>,
+    hosted_locations: Option<BTreeMap<(usize, usize), usize>>,
     file: usize,
     compile_unit: usize,
     empty: usize,

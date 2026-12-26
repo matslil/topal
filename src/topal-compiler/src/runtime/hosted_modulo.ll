@@ -37,3 +37,25 @@ general:
   %exact = call ptr @topal.runtime.int.modulo(ptr %left, ptr %right)
   ret ptr %exact
 }
+
+; Direct /% has the same positive operand domain. Both results of
+; unsigned division fit in a word and return as canonical Int values.
+define internal ptr @topal.hosted.int.quotient.modulo(ptr %left, ptr %right) nounwind noinline {
+entry:
+  %a = call i64 @topal.hosted.positive.word(ptr %left)
+  %b = call i64 @topal.hosted.positive.word(ptr %right)
+  %positive.a = icmp ne i64 %a, 0
+  %positive.b = icmp ne i64 %b, 0
+  %both = and i1 %positive.a, %positive.b
+  br i1 %both, label %small, label %general
+small:
+  %q = udiv i64 %a, %b
+  %r = urem i64 %a, %b
+  %quotient = call ptr @topal.runtime.int.from.u64(i64 %q)
+  %remainder = call ptr @topal.runtime.int.from.u64(i64 %r)
+  %pair = call ptr @topal.runtime.int.divmod.pair(ptr %quotient, ptr %remainder)
+  ret ptr %pair
+general:
+  %exact = call ptr @topal.runtime.int.quotient.modulo(ptr %left, ptr %right)
+  ret ptr %exact
+}

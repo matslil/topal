@@ -684,7 +684,7 @@ impl Session {
     ) -> Result<Value, Diagnostic> {
         let mut qualified = Box::new(self.clone());
         qualified.bindings = namespace.bindings.clone();
-        *qualified.functions = namespace.functions.clone();
+        qualified.functions = Rc::clone(&namespace.functions);
         *qualified.generators = namespace.generators.clone();
         if remainder.is_empty() {
             return qualified.resolve_identifier(source, member, trace);
@@ -743,8 +743,7 @@ impl Session {
         let mut invocation = Box::new(self.clone());
         invocation.root_namespace = Some(self.effective_root_namespace());
         invocation.bindings.remove(alias);
-        invocation
-            .functions
+        Rc::make_mut(&mut invocation.functions)
             .insert(alias.to_owned(), function.candidates.clone());
         trace.record(TraceEvent {
             event: "function.value.called",
@@ -897,7 +896,7 @@ impl Session {
         let module = function.metadata.module.as_deref();
         let mut function_scope = Box::new(Self {
             bindings: function.bindings.clone(),
-            functions: Box::new(module.map_or(&*self.functions, |m| &m.functions).clone()),
+            functions: Rc::clone(module.map_or(&self.functions, |m| &m.functions)),
             generators: self.generators.clone(),
             root_namespace: Some(self.effective_root_namespace()),
             defining_context: function_defining_context(&function),

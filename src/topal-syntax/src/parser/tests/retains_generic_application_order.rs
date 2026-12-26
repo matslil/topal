@@ -677,6 +677,51 @@ fn parses_multi_input_generator_declaration() {
 }
 
 #[test]
+fn keeps_ordinary_declarations_separate_from_a_late_foreach() {
+    // TOPAL-SYN-INDENT-001, TOPAL-GENERATOR-FOREACH-RESULT-001.
+    // A distant separator belongs only to its own statement, even
+    // after a multiline string and comments containing the same word.
+    use std::fmt::Write as _;
+    let mut text = String::new();
+    for i in 0..1800 {
+        writeln!(
+            text,
+            "read-{i} is fn (item : Int) -> Int\n  size is item + 1\n  size"
+        )
+        .unwrap();
+    }
+    text.push_str("label is mark\"one\nforeach\"mark # foreach\n");
+    text.push_str("answer is generated foreach { value }\n  _ is value\nanswer");
+    let source = SourceText::new(&text).unwrap();
+    let tokens = lex(&source);
+    let parsed = parse(&source, &tokens);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    assert_eq!(parsed.statements.len(), 1803);
+    for (i, statement) in parsed.statements[..1800].iter().enumerate() {
+        let Statement::Function { name, body, .. } = statement else {
+            panic!("expected function {i}");
+        };
+        assert_eq!(source.slice(*name), format!("read-{i}"));
+        assert_eq!(body.len(), 2);
+    }
+    let [
+        Statement::Binding { .. },
+        Statement::Foreach {
+            result: Some((name, None)),
+            source: generator,
+            ..
+        },
+        Statement::Expression(last),
+    ] = &parsed.statements[1800..]
+    else {
+        panic!("expected binding, traversal and final expression");
+    };
+    assert_eq!(source.slice(*name), "answer");
+    assert_eq!(source.slice(generator.span()), "generated");
+    assert_eq!(source.slice(last.span()), "answer");
+}
+
+#[test]
 fn parses_foreach_result_binding() {
     let source =
         SourceText::new("result is generated foreach { value }\n  _ is value + 1").unwrap();

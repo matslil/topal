@@ -1,0 +1,252 @@
+"""TK-VIRTIO-PCI-001. Invented, ordered PCI configuration observations."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_block_read import TRANSPORT, VIRTIO
+from test_device_tree import Some, display
+
+
+PCI = VIRTIO.with_name("virtio-pci.t")
+OWNER = (7, 3, 0, 0, 3, 0)
+SETUP = f"""
+begin is transport virtio-pci block-start
+ask is transport virtio-pci pci-offset
+receive is transport virtio-pci pci-receive
+caps is transport virtio-pci pci-capabilities
+owner is {display(OWNER)}
+initial is begin owner
+"""
+HEADER = [(0, 0x10421AF4), (4, 0x100000), (12, 0x800000), (52, 0x98)]
+# A non-vendor entry, a configuration gateway, and four regions.
+CHAIN = [
+    (0x98, 0x18411), (0x84, 0x05147009),
+    (0x70, 0x02146009), (0x74, 4), (0x78, 12288), (0x7C, 4096), (0x80, 4),
+    (0x60, 0x04105009), (0x64, 4), (0x68, 8192), (0x6C, 4096),
+    (0x50, 0x03104009), (0x54, 4), (0x58, 4096), (0x5C, 4096),
+    (0x40, 0x01100009), (0x44, 4), (0x48, 0), (0x4C, 4096),
+]
+ROWS = [(132, 5, 0, 0, 0, 0), (112, 2, 4, 12288, 4096, 4),
+        (96, 4, 4, 8192, 4096, 0), (80, 3, 4, 4096, 4096, 0),
+        (64, 1, 4, 0, 4096, 0)]
+
+
+def walk(label, words, start="initial", source="owner"):
+    lines = []
+    for i, (offset, word) in enumerate(words):
+        name = label if i + 1 == len(words) else f"{label}-step{i}"
+        lines.append(f"{name} is receive ({start}, ({source}, {offset}, {word}))\n")
+        start = name
+    return "".join(lines)
+
+
+LAYOUT = walk("complete", HEADER + CHAIN) + """
+bind is transport virtio-pci block-layout
+regions is transport virtio-pci layout-regions
+notify is transport virtio-pci queue-notification
+empty : List (Int, Int) is Empty
+bars is empty append (4, 16384)
+layout is bind (complete, (owner, bars))
+stale is (7, 4, 0, 0, 3, 0)
+"""
+
+
+def variant(label, changes):
+    words = [(offset, changes.get(offset, word)) for offset, word in CHAIN]
+    return walk(label, HEADER + words) + f"{label}-layout is bind ({label}, (owner, bars))\n"
+
+
+class VirtioPCI(PublishedComparison):
+    show_stages = True
+
+    def compare_pci(self, cases, extra=""):
+        calls, expected = zip(*cases, strict=True)
+        body = SETUP + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, TRANSPORT, [PCI], display(expected), check_file=True)
+
+    def test_walk(self):
+        self.compare_pci([
+            ("ask initial", Some(0)), ("ask header", Some(152)),
+            ("ask gateway", Some(112)), ("caps gateway", None),
+            ("ask length", Some(128)), ("caps length", None),
+            ("ask complete", None), ("caps complete", Some(ROWS)),
+            ("caps (receive (complete, (owner, 64, 0)))", None),
+        ], walk("header", HEADER) + walk("gateway", CHAIN[:2], "header")
+           + walk("length", CHAIN[2:6], "gateway") + walk("complete", CHAIN[6:], "length"))
+
+    def test_owner(self):
+        wrong = [(8, 3, 0, 0, 3, 0), (7, 4, 0, 0, 3, 0), (7, 3, 1, 0, 3, 0),
+                 (7, 3, 0, 1, 3, 0), (7, 3, 0, 0, 6, 0), (7, 3, 0, 0, 3, 1)]
+        invalid = [(0, 3, 0, 0, 3, 0), (7, 0, 0, 0, 3, 0), (7, 3, 65536, 0, 3, 0),
+                   (7, 3, 0, 256, 3, 0), (7, 3, 0, 0, 32, 0), (7, 3, 0, 0, 3, -1)]
+        self.compare_pci([
+            *((f"ask (begin {display(key)})", None) for key in invalid),
+            *((f"ask (receive (header, ({display(key)}, 152, 99345)))", None) for key in wrong),
+            ("ask (receive (header, (owner, 152, 99345)))", Some(132)),
+            ("ask (receive (header, (owner, 132, 99345)))", None),
+            ("ask (receive (header, (owner, 152, 4294967296)))", None),
+            ("ask (receive (header, (owner, 152, -1)))", None),
+        ], walk("header", HEADER))
+
+    def test_headers(self):
+        bad = [[(0, 0x10441AF4)], [(0, 0x10011AF4)], [(0, 0x1042FFFF)],
+               HEADER[:1] + [(4, 0)], HEADER[:2] + [(12, 1 << 16)],
+               *(HEADER[:3] + [(52, value)] for value in (0, 60, 65, 255))]
+        self.refusals(bad)
+
+    def test_links(self):
+        bad = [
+            [(64, 0x4001)], [(64, 0x5001), (80, 0x4001)],
+            [(64, 0x4811)], [(64, 0x050F0009)], [(64, 0x02100009)],
+            [(64, 0x01100009), (68, 4), (72, 0), (76, 8), (80, 0)],
+            [(64, 0x05145009)], [(64, 0x0514F409), (244, 0x01100009)],
+            [(64, 0x80105009), (80, 0x01104C09), (84, 4), (88, 0), (92, 0)],
+        ]
+        self.refusals([HEADER[:3] + [(52, 64)] + tail for tail in bad])
+
+    def refusals(self, samples):
+        setup, cases = "", []
+        for i, words in enumerate(samples):
+            label = f"case{i}"
+            setup += walk(label, words)
+            cases.extend([(f"ask {label}", None), (f"caps {label}", None)])
+        self.compare_pci(cases, setup)
+
+    def test_extensions(self):
+        words = HEADER[:3] + [
+            (52, 64), (64, 0xEE105009), (80, 0x01106009), (84, 6),
+            (96, 0x01180009), (100, 0x12340002), (104, 0), (108, 56),
+        ]
+        self.compare_pci([
+            ("caps extended", Some([(96, 1, 2, 0, 56, 0)])),
+            ("ask extended", None),
+        ], walk("extended", words))
+
+    def test_regions(self):
+        self.compare_pci([
+            ("regions (layout, owner)", Some(ROWS)),
+            ("regions (layout, stale)", None),
+            ("regions (bind (complete, (stale, bars)), owner)", None),
+            ("regions (bind (complete, (owner, empty)), owner)", None),
+            ("regions (bind (complete, (owner, bars append (4, 16384))), owner)", None),
+            ("regions (bind (complete, (owner, empty append (4, 16383))), owner)", None),
+            ("regions (bind (complete, (owner, bars append (6, 4096))), owner)", None),
+            ("regions (bind (complete, (owner, bars append (1, 0))), owner)", None),
+            ("regions (bind (complete, (owner, bars append (1, 18446744073709551616))), owner)", None),
+        ], LAYOUT)
+
+    def test_notification(self):
+        self.compare_pci([
+            ("notify (layout, (owner, 0, 0))", Some((132, 4, 12288, 4096, 0, 2))),
+            ("notify (layout, (owner, 0, 1023))", Some((132, 4, 12288, 4096, 4092, 2))),
+            ("notify (layout, (owner, 0, 1024))", None),
+            ("notify (layout, (owner, 1, 0))", None),
+            ("notify (layout, (stale, 0, 0))", None),
+            ("notify (shared-layout, (owner, 0, 65535))", Some((132, 4, 12288, 2, 0, 2))),
+            ("notify (shared-layout, (owner, 0, 65536))", None),
+            ("notify (shared-layout, (owner, 0, -1))", None),
+            ("notify (wide-layout, (owner, 0, 65535))", None),
+        ], LAYOUT + variant("shared", {124: 2, 128: 0}) + variant("wide", {128: 1 << 31}))
+
+    def test_running_fields(self):
+        common = [(1, 20, 1), (1, 21, 1), (1, 18, 2), (1, 22, 2),
+                  (1, 24, 2), (1, 28, 2), (1, 30, 2)]
+        reads = common + [(4, i, 4) for i in [0, 4, 8, 12, 20]] + common[1::-1]
+        fields = [(132, 4, 0 if kind == 1 else 8192, 4096, offset, width)
+                  for kind, offset, width in reads]
+        setup = LAYOUT + variant("short", {108: 23}) + variant("shared", {128: 0}) + """
+location is transport virtio-pci running-site
+map-fields is transport virtio-pci running-fields
+notice is transport virtio-pci running-notice
+site is location (layout, owner)
+old is location (layout, stale)
+shared-site is location (shared-layout, owner)
+start : List (Int, Int, Int) is Empty
+""" + "reads is start" + "".join(f" append {row}" for row in reads) + "\n"
+        cases = [
+            ("site", Some(((*OWNER, 4096), ROWS))),
+            ("old", None),
+            ("map-fields (site, reads)", fields),
+            ("map-fields (old, reads)", []),
+            ("map-fields (location (short-layout, owner), reads)", []),
+            ("notice (old, 0)", None),
+            ("notice (site, 1023)", Some((132, 4, 12288, 4096, 4092, 2))),
+            ("notice (site, 1024)", None),
+            ("notice (shared-site, 65535)", Some((132, 4, 12288, 4096, 0, 2))),
+            ("notice (shared-site, 65536)", None),
+        ]
+        for invalid in [(1, 20, 2), (1, 24, 1), (1, 26, 2), (1, 32, 4), (4, 20, 1),
+                        (4, -4, 4), (4, 16, 4), (2, 0, 2), (3, 0, 1), (5, 0, 4), (0, 0, 4)]:
+            cases.append((f"map-fields (site, start append (1, 20, 1) append {invalid})", []))
+        self.compare_pci(cases, setup)
+
+    def test_interrupt_field(self):
+        source = (*OWNER, 4096)
+        notify = (132, 4, 12288, 4096, 4092, 2)
+        self.compare_pci([
+            ("interrupt (layout, line)", Some((source, notify, (132, 4, 4096, 4096, 0, 1)))),
+            ("interrupt (odd-layout, line)", Some((source, notify, (132, 4, 4097, 1, 0, 1)))),
+            ("interrupt (layout, absent)", None),
+            ("interrupt (layout, Some (owner, true, 1023))", None),
+            ("interrupt (layout, Some (stale, false, 1023))", None),
+            ("interrupt (layout, Some (owner, false, 1024))", None),
+            ("interrupt (short-layout, line)", None),
+            ("interrupt (outside-layout, line)", None),
+        ], LAYOUT + variant("odd", {88: 4097, 92: 1}) + variant("short", {92: 0})
+           + variant("outside", {88: 16384, 92: 1}) + """
+interrupt is transport virtio-pci block-interrupt
+absent : Optional ((Int, Int, Int, Int, Int, Int), Boolean, Int) is None
+line is Some (owner, false, 1023)
+""")
+
+    def test_interrupt_bits(self):
+        self.compare_pci([
+            ("bits (empty append 0)", Some((False, False))),
+            ("bits (empty append 1)", Some((True, False))),
+            ("bits (empty append 2)", Some((False, True))),
+            ("bits (empty append 3)", Some((True, True))),
+            ("bits empty", None), ("bits (empty append 1 append 0)", None),
+            *((f"bits (empty append ({value}))", None) for value in [-1, 4, 5, 255, 257]),
+        ], """
+bits is transport virtio-pci interrupt-bits
+empty : List Int is Empty
+""")
+
+    def test_bad_regions(self):
+        setup = LAYOUT
+        cases = []
+        for i, changes in enumerate([
+            {76: 55}, {72: 2, 76: 56}, {124: 1}, {120: 12289, 124: 2},
+            {128: 1}, {128: 6}, {92: 0}, {108: 7}, {104: 8194, 108: 8},
+            {104: 4096}, {132: 0x06147009}, {100: 6},
+        ]):
+            setup += variant(f"bad{i}", changes)
+            cases.append((f"regions (bad{i}-layout, owner)", None))
+        self.compare_pci(cases, setup)
+
+    def test_preference(self):
+        extra = [(164, 0x01109809), (168, 2), (172, 0), (176, 56)]
+        first = [(164, 1, 2, 0, 56, 0), *ROWS[:-1]]
+        self.compare_pci([
+            ("regions (bind (two, (owner, available)), owner)", Some(first)),
+            ("regions (bind (two, (owner, bars)), owner)", Some(ROWS)),
+            ("regions (bind (two, (owner, small)), owner)", Some(ROWS)),
+        ], LAYOUT + walk("two", HEADER[:3] + [(52, 164)] + extra + CHAIN) + """
+available is bars append (2, 56)
+small is bars append (2, 55)
+""")
+
+    def test_gateway_limit(self):
+        at_end = [*ROWS]
+        at_end[2] = (96, 4, 4, 2**32 - 8, 8, 0)
+        self.compare_pci([
+            ("regions (bind (last, (owner, large)), owner)", Some(at_end)),
+            ("regions (bind (past, (owner, large)), owner)", None),
+        ], LAYOUT + variant("last", {104: 2**32 - 8, 108: 8})
+           + variant("past", {104: 2**32 - 8, 108: 12}) + """
+large is empty append (4, 8589934592)
+""")
+
+
+if __name__ == "__main__":
+    unittest.main()
