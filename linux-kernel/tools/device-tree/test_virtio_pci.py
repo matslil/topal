@@ -5,7 +5,7 @@ import unittest
 from published_directory import PublishedComparison
 from test_block_read import TRANSPORT, VIRTIO
 from test_device_tree import Some, display
-from test_virtio_activation import ACTIVATION
+from test_virtio_activation import ACTIVATION, KEY, REFERENCES
 from test_virtio_negotiation import REPORTS, SURVEY, prefixes
 
 
@@ -45,6 +45,8 @@ q0 : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, I
 """ + prefixes(DISCOVERY, "q")
 ENABLING = [(CONTROLLER, step, (132, 4, 0, 4096, delta, width), write, value)
             for step, delta, width, write, value in ACTIVATION]
+PUBLICATIONS = [(CONTROLLER, reference, (132, 4, 0, 4096, delta, 8))
+                for reference, delta in zip(REFERENCES, (32, 40, 48), strict=True)]
 
 
 def selected_site(name, rows=ROWS):
@@ -223,6 +225,62 @@ read : Optional Int is None
         wrong = (*DISCOVERY[3][:-1], 1)
         cases.append((f"decode (site, q3 append {display(wrong)} append {display(DISCOVERY[4])})",
                       SURVEY[:3] + [invalid, SURVEY[4]]))
+        self.compare_pci(cases, setup)
+
+    def test_reference_fields(self):
+        setup = selected_site("site") + selected_site("missing", ROWS[1:]) + """
+project is transport virtio-pci reference-field
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+"""
+        cases = [("project (site, absent)", None)]
+        for i, reference in enumerate(REFERENCES):
+            cases.append((f"project (site, Some {reference})", Some(PUBLICATIONS[i])))
+        for name, gate, bar, base, size in [
+                ("tight", 236, 5, 4, 56), ("short", 132, 4, 0, 55),
+                ("crossed", 132, 4, 2**32 - 52, 56), ("unaligned", 132, 4, 2, 56),
+                ("bad-bar", 132, 6, 0, 56), ("late", 240, 4, 0, 56),
+                ("odd", 133, 4, 0, 56)]:
+            rows = [(gate, 5, 0, 0, 0, 0), *ROWS[1:-1], (64, 1, bar, base, size, 0)]
+            setup += selected_site(name, rows)
+            expected = Some((CONTROLLER, REFERENCES[2], (236, 5, 4, 56, 48, 8))) if name == "tight" else None
+            cases.append((f"project ({name}, Some {REFERENCES[2]})", expected))
+        cases.append((f"project (missing, Some {REFERENCES[0]})", None))
+        for i, value in [(0, 8), (1, 4), (2, 256), (3, 1), (4, 0), (5, 0)]:
+            key = list(KEY)
+            key[i] = value
+            cases.append((f"project (site, Some {(tuple(key), 1, 31, 0)})", None))
+        for role, label, offset in [(0, 31, 0), (4, 31, 0), (1, 0, 0), (2, 32, 128), (3, 33, 148)]:
+            cases.append((f"project (site, Some {(KEY, role, label, offset)})", None))
+        self.compare_pci(cases, setup)
+
+    def test_reference_reports(self):
+        setup = selected_site("site") + f"""
+project is transport virtio-pci reference-field
+published? is transport virtio-pci reference-published?
+pending is project (site, Some {REFERENCES[1]})
+none-ready : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+absent is project (site, none-ready)
+"""
+        cases = [
+            ("published? (pending, (pending, true))", True),
+            ("published? (pending, (pending, false))", False),
+            ("published? (absent, (absent, true))", False),
+            ("published? (pending, (absent, true))", False),
+            ("published? (absent, (pending, true))", False),
+            (f"published? (pending, (Some {PUBLICATIONS[0]}, true))", False),
+            (f"published? (pending, (Some {PUBLICATIONS[2]}, true))", False),
+        ]
+        owner, reference, field = PUBLICATIONS[1]
+        for group, values in enumerate((owner, reference[0], reference[1:], field)):
+            for i in range(len(values)):
+                altered = list(values)
+                altered[i] += 1
+                groups = [owner, reference[0], reference[1:], field]
+                groups[group] = tuple(altered)
+                report = (groups[0], (groups[1], *groups[2]), groups[3])
+                cases.append((f"published? (pending, (Some {report}, true))", False))
+        half = (owner, reference, (*field[:-1], 4))
+        cases.append((f"published? (pending, (Some {half}, true))", False))
         self.compare_pci(cases, setup)
 
     def test_activation_fields(self):

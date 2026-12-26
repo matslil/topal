@@ -358,6 +358,16 @@ the three references before enabling the queue. The provider owns
 placement and alignment. Revisit these sizes for another queue
 format or transport.
 
+[VIRTIO 1.2 sections 4.1.4.3 and 4.1.4.9](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+place three 64-bit fields at common offsets 32, 40 and 48.
+`queue_desc` refers to descriptors, `queue_driver` to the available
+ring and `queue_device` to the used ring. The configuration access
+window supports aligned transfers of one, two or four bytes.
+The [provider contract](../../../spec/systems-profile.md#topal-systems-dma-publish-001--device-register-dma-references)
+keeps any required low-to-high decomposition private. The
+[block driver](../../design/root-block.md#tk-virtio-pci-001)
+requires confirmation of one complete logical reference at a time.
+
 ## LK-DRIVER-BLOCK-006 — Direct descriptors
 
 Reviewed for the modern split queue on the Linux 7.2.9 Q35 baseline.

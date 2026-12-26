@@ -250,6 +250,9 @@ now use the same calculation and receipt checks as queue activation.
 The [preparation check](step-4-root-block.md#checking-a-prepared-buffer)
 requires a fresh label and confirmation of clearing and device
 ownership before proposing any queue reference.
+The [reference fields](step-4-root-block.md#locating-the-three-queue-references)
+retain each label with the controller and complete PCI field.
+A partial access cannot confirm the logical publication.
 The [block activation checks](step-4-root-block.md#confirming-block-queue-activation)
 derive enablement and readiness from individual reports. The owner
 must preserve all three buffers through any failed readback.

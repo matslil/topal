@@ -641,6 +641,64 @@ pub feature-field is fn (
     None then absent
     Some fields then feature-target ((source, common-location (rows, region-of (rows, 1))), fields)
 
+# TK-DEC-808. A logical reference is distinct from a register value.
+# The provider alone resolves the buffer and any narrower accesses.
+reference-owner? is fn (
+  (device : Int, lifetime : Int, segment : Int, bus : Int, slot : Int, function : Int, length : Int),
+  (owner : Int, epoch : Int, revision : Int, index : Int, entries : Int, domain : Int)
+) -> Boolean
+  current is ((device, lifetime) = (owner, epoch)) and ((device > 0) and (lifetime > 0))
+  generation is (revision >= 0) and (revision <= 255)
+  queue is (index = 0) and ((entries >= 4) and (entries <= 32768))
+  (current and generation) and (queue and (domain > 0))
+
+reference-location? is fn ((gate : Int, bar : Int, base : Int, length : Int)) -> Boolean
+  gateway is ((gate >= 64) and (gate <= 236)) and ((gate % 4) = 0)
+  region is (base >= 0) and ((base + length) <= 4294967296)
+  common is supported? (1, base, length, 0)
+  (gateway and region) and (common and ((bar >= 0) and (bar <= 5)))
+
+reference-target is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), reference : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), delta : Int),
+  (gate : Int, bar : Int, base : Int, length : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some (source, reference, (gate, bar, base, length, delta, 8))
+
+project-reference is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  (key : (Int, Int, Int, Int, Int, Int), role : Int, label : Int, offset : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  location is common-location (rows, region-of (rows, 1))
+  valid is (reference-owner? (source, key)) and (reference-location? location)
+  part is ((role >= 1) and (role <= 3)) and ((label > 0) and (offset = 0))
+  valid and part
+    false then absent
+    true then reference-target ((source, (key, role, label, offset), 24 + (8 * role)), location)
+
+pub reference-field is fn (
+  site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), prepared : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  prepared
+    None then absent
+    Some reference then project-reference (site, reference)
+
+reported-reference? is fn (
+  expected : ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)), received : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  received
+    None then false
+    Some report then expected = report
+
+pub reference-published? is fn (
+  pending : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  (received : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)), complete : Boolean)
+) -> Boolean
+  pending
+    None then false
+    Some expected then complete and (reported-reference? (expected, received))
+
 # TK-DEC-804. The activation policy checks the precise read sequence.
 # Both directions here use one common region and just two legal writes.
 activation-access? is fn ((step : Int, delta : Int, width : Int, write : Boolean, value : Int)) -> Boolean

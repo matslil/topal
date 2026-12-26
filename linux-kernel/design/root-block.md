@@ -202,6 +202,16 @@ only of zero to the common queue selector. Preserve every observation
 position, including a failure. Never treat a missing or rejected row
 as evidence that the controller supplied a shorter valid sequence.
 
+TK-DEC-808 projects a [prepared part](#tk-virtio-config-001) onto
+one [common field](../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
+on the same device lifetime. Retain the controller, queue key,
+role, label, buffer offset and complete relative field. A successful
+report must match the pending proposal exactly. The provider owns
+the representation and any required width decomposition. An
+individual access, ordinary integer store or empty report cannot
+confirm a reference. This block path uses three separate buffers.
+The pinned entropy path retains its single control buffer layout.
+
 TK-DEC-804 resolves [block activation](#tk-virtio-config-001) in the
 same common region. Allow byte reads of status and generation and
 two-byte reads of selector, size and enable state. The two possible

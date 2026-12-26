@@ -517,6 +517,9 @@ step 19 carries an output. A block word needs all four bytes.
 For [activation](../../step-4-root-block.md#locating-activation-fields)
 check the two permitted writes in both directions. Change each
 controller and field component independently.
+For [queue references](../../step-4-root-block.md#locating-the-three-queue-references)
+check the last eight bytes of a minimum common region. Require
+the exact device, buffer label, domain, role and complete field.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci.py -f -v \
@@ -524,6 +527,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCI.test_interrupt_field VirtioPCI.test_interrupt_bits VirtioPCI.test_running_fields \
   VirtioPCI.test_feature_fields VirtioPCI.test_feature_reports \
   VirtioPCI.test_survey_fields VirtioPCI.test_survey_reports \
+  VirtioPCI.test_reference_fields VirtioPCI.test_reference_reports \
   VirtioPCI.test_activation_fields VirtioPCI.test_activation_reports \
   VirtioPCI.test_preference VirtioPCI.test_gateway_limit
 ```

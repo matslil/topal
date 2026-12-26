@@ -258,6 +258,32 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Locating the three queue references
+
+TK-DEC-808 binds each [prepared part](#checking-a-prepared-buffer)
+to a logical eight-byte field in the [PCI common region](kernel/transport/virtio-pci.t).
+
+| Buffer role | Example label | Buffer offset | Common displacement |
+| --- | ---: | ---: | ---: |
+| Descriptor table | 31 | 0 | 32 |
+| Available ring | 32 | 0 | 40 |
+| Used ring | 33 | 0 | 48 |
+
+The [comparisons](tools/device-tree/test_virtio_pci.py) check
+a 56-byte region starting at BAR displacement four. The used-ring
+field fits exactly. Shortening the region by one byte prevents
+publication. A four-byte report cannot complete any reference.
+Changing any of the 22 controller, reference and field components
+of the available-ring report independently breaks the match.
+
+High-risk self-review covered the gateway, relative bounds, buffer
+offset and full-operation confirmation. The driver receives no
+device-visible addresses. An x86-64 configuration window and an
+arm64 mapped provider must preserve the same logical operation.
+Actual provider ordering, mappings and device effects remain open.
+Topal lint and all 21 PCI cases passed under 512 MiB in both
+interpreters and hosted x86-64 at `-O0` and `-O2`.
+
 ## Checking a prepared buffer
 
 TK-DEC-807 separates preparation from publication in
