@@ -333,6 +333,23 @@ authority. The partition start and size come from the partition owner,
 never from a guessed offset in the image. Other boards supply their own
 selection and transports. The byte reader is independent of both.
 
+TK-DEC-724 assigns one [reserved prefix](#tk-block-tickets-001)
+to identification, partition discovery and read-only root preparation.
+Require an exact receipt for the device, lifetime, first ticket, split
+and supply end. Use the split as the exclusive end of the assignment.
+Before selecting identity check the PCI location, session capacity,
+space for a logical block and 1024 bytes, and the minimum eight tickets
+for identity, three GPT records and four ext4 records. Larger tables
+and additional groups must still pass their own budget checks.
+
+Bind the identity command and reclaimed reply to the full negotiated
+session and the first ticket. A changed transfer limit alone prevents
+use of an earlier reply. Missing or crossed selections leave an idle
+port idle and never displace an outstanding order. Require the exact
+serial before offering slot one to the [partition scanner](#tk-gpt-discovery-001).
+It starts at the next ticket with the same assignment end and capacity.
+The owner serializes the reservation and retires it even on failure.
+
 The live owners must still discover and bind devices, validate partition
 tables and queue limits, assign fresh tickets, transfer and reclaim
 buffers, handle reset and cancellation, and discard private bytes on

@@ -454,6 +454,34 @@ pub reserve-identity is fn (port : BlockPort, ticket : Int) -> BlockPort
     IdlePort cursor then queue-identity (cursor, ticket)
     otherwise port
 
+# TK-DEC-724. The identity request must belong to this session,
+# including its negotiated transfer geometry.
+cursor-session is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+) -> (Int, Int, Int, Int, Int)
+  session
+
+current-session is fn (cursor : Cursor) -> (Int, Int, Int, Int, Int)
+  cursor
+    Position data then cursor-session data
+
+selected-inquiry is fn (port : BlockPort, (session : (Int, Int, Int, Int, Int), ticket : Int)) -> BlockPort
+  port
+    IdlePort cursor then match-inquiry (cursor, (session, ticket))
+    otherwise port
+
+match-inquiry is fn (cursor : Cursor, (session : (Int, Int, Int, Int, Int), ticket : Int)) -> BlockPort
+  session = (current-session cursor)
+    false then IdlePort cursor
+    true then queue-identity (cursor, ticket)
+
+pub selected-identity is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int), Int)
+) -> BlockPort
+  selection
+    None then port
+    Some fields then selected-inquiry (port, fields)
+
 held is fn ((cursor : Cursor, command : BlockCommand)) -> BlockCommand
   command
 
@@ -672,6 +700,54 @@ pub port-identity is fn (port : BlockPort) -> IdentityReply
   reply-at port
     ReadyReply reply then serial-result-from-port reply
     otherwise NoIdentityReply
+
+inquiry-owner is fn (
+  (device : Int, generation : Int, sectors : Int, unit : Int, maximum : Int), ticket : Int
+) -> (Int, Int, Int)
+  (device, generation, ticket)
+
+same-inquiry? is fn (
+  (cursor : Cursor, command : BlockCommand), (session : (Int, Int, Int, Int, Int), ticket : Int)
+) -> Boolean
+  command
+    GetIdentity owner then (session = (current-session cursor)) and (owner = (inquiry-owner (session, ticket)))
+    otherwise false
+
+check-inquiry is fn (order : Order, selection : ((Int, Int, Int, Int, Int), Int)) -> Boolean
+  order
+    Reserved fields then same-inquiry? (fields, selection)
+
+identified-session is fn (
+  session : (Int, Int, Int, Int, Int), reply : IdentityReply
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  reply
+    DeviceIdentity fields then Some (session, fields)
+    otherwise absent
+
+inquiry-reply is fn (
+  (order : Order, bytes : List Int), (session : (Int, Int, Int, Int, Int), ticket : Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  check-inquiry (order, (session, ticket))
+    false then absent
+    true then identified-session (session, serial-result-from-port (order, bytes))
+
+checked-inquiry is fn (
+  port : BlockPort, selection : ((Int, Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  reply-at port
+    ReadyReply reply then inquiry-reply (reply, selection)
+    otherwise absent
+
+pub selected-identity-reply is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  selection
+    None then absent
+    Some fields then checked-inquiry (port, fields)
 
 increment is fn (
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)

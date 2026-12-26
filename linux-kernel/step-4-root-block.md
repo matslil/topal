@@ -330,6 +330,29 @@ and no intermediate step can start a second command. The [checks](tools/device-t
 establish the source decisions on invented values. Actual device
 ownership, ordered access to buffers, mounting and boot remain open.
 
+## Assigning the Q35 identity and table reads
+
+[TK-DEC-724](design/root-block.md#tk-x64-q35-root-001) starts from
+one reserved prefix on device 7, generation 3. The [board](kernel/arch/x86_64/board/q35-root.t)
+checks the exact driver receipt for `[55, 74)` from supply `[55, 90)`.
+The supply advances to 74 immediately. On the [synthetic queue](tools/device-tree/test_q35_root_plan.py),
+the [transport](kernel/transport/virtio-block.t) selects identity with
+ticket 55 and keeps the five session fields with the reclaimed serial.
+Only the matching board observation offers slot one and `[56, 74)`
+with 1024 bytes of space to the table reader.
+
+The tests change each receipt field and each session field individually.
+They also check an off-by-one ticket shortage, the seed slot, a stale
+identity ticket, a different serial and reuse of a reply across different
+transfer limits. Missing selection preserves an idle port. An identity
+request cannot replace an already posted command.
+
+The three assignment cases and five existing queue and board
+regressions passed both interpreters and hosted x86-64 at `-O0`
+and `-O2` under 512 MiB. The hosted caller selects the block
+range dependency explicitly. Without that reference the first
+compiler run stopped at the partition validator.
+
 ## Returning the remaining tickets with a partition
 
 [TK-DEC-723](design/root-block.md#tk-gpt-discovery-001) keeps the

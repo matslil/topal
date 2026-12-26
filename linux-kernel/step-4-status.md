@@ -200,6 +200,9 @@ ext4 geometry. The [logical reader](step-4-root-block.md#completing-a-logical-re
 accepts one ext4 request and schedules both transfers. A short
 final completion or cancellation withholds the whole record.
 Live queue ownership and device I/O remain open.
+The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
+now spends the first ticket of a checked device reservation and keeps
+the whole session with the serial through the board decision.
 Both saved Linux boots report ext4 at `/dev/vda1`. A [primary GPT scan](step-4-root-block.md#discovering-the-root-partition)
 now derives the partition location from supplied blocks. Both 512-byte
 and 4096-byte logical blocks led to the same synthetic byte range.

@@ -134,6 +134,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 See [results and limits](../../step-4-root-block.md). No disk image,
 block device, lab runner, VM or guest program is needed.
 
+## Check the Q35 root assignment
+
+Review the [ticket supply](../../kernel/drivers/block-tickets.t),
+[board](../../kernel/arch/x86_64/board/q35-root.t), [queue](../../kernel/transport/virtio-block.t)
+and [invented inputs](test_q35_root_plan.py) before running the
+[hosted comparison](published_directory.py). Expect identity ticket
+55 and [table tickets](../../step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
+starting at 56. Confirm that a changed transfer limit invalidates the
+identity even when the device, generation, ticket and name match.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_root_plan.py -f -v \
+  Q35RootPlan.test_identity Q35RootPlan.test_assignment Q35RootPlan.test_session
+```
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),
