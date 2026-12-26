@@ -2240,6 +2240,36 @@ and the [grouped child listing](tools/device-tree/test_ext4_group_listing.py)
 passed both interpreters and hosted x86-64 at `-O0` and `-O2`.
 These are synthetic observations before VFS confirmation.
 
+## Delivering a scanned mount stat record
+
+[TK-DEC-712](design/root-block.md#tk-ext4-root-stat-001)
+uses the [namespace](kernel/vfs/namespace.t) to distinguish
+`/usr` from `/usr/busybox`. The latter delegates the suffix to
+mount 8 and cannot use the root observation. The former lets
+the [VFS owner](kernel/vfs/immutable-file.t) match the whole
+view and both owner IDs. A changed group ID withholds the
+record. The device exposed to the caller is `0x12345678`.
+
+The [comparison](tools/device-tree/test_ext4_group_mount_stat.py)
+packs an independent [LP64 record](knowledge/x86_64/abi-and-entry.md#lk-x64-stat-layout-001--native-stat-records)
+and checks every byte from the [x86-64 encoder](kernel/arch/x86_64/vfs/stat.t).
+The negative access time and high owner bits survive. A
+143-byte destination gives `-EFAULT` and no bytes. A receipt
+with a changed final reserved byte confirms neither output
+nor success.
+
+The second case starts at `/disk/shell`. The group scan,
+directory lookup, allocation bitmap and inode 141 yield the
+absolute link `/usr`. The [resumed lookup](design/boot-stat.md#tk-vfs-stat-restart-001)
+ends at mount 8 without a suffix. Both mounts use the same
+synthetic volume. The second scan requires its own permission
+even for the same root inode. Neither the filesystem nor VFS
+accepts the old mount's grant.
+
+Both cases passed in both interpreter modes and hosted x86-64
+at `-O0` and `-O2`. These checks use synthetic sectors and copy
+receipts. Live media and application memory remain unverified.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

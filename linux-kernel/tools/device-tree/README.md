@@ -1219,6 +1219,13 @@ permission and directory metadata code.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_root_load.Ext4RootLoad.test_root_stat test_ext4_root_load.Ext4RootLoad.test_root_stat_flags test_ext4_root_load.Ext4RootLoad.test_root_stat_time test_ext4_group_listing.Ext4GroupListing.test_child
 ```
 
+Check [the scanned mount stat record](../../step-4-root-block.md#delivering-a-scanned-mount-stat-record)
+directly and through an absolute link.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_mount_stat.py -f -v Ext4GroupMountStat.test_delivery Ext4GroupMountStat.test_terminal_link
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

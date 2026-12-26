@@ -2291,6 +2291,18 @@ This is a terminal mount selection. It needs no name, read
 ticket or directory cookies, even when enumeration is
 unsupported. A partial or failed scan supplies no attributes.
 
+TK-DEC-712 checks a terminal scan through the
+[namespace](boot-stat.md#tk-vfs-stat-link-001),
+[mount owner](immutable-file-description.md#tk-vfs-root-stat-001)
+and [x86-64 delivery](boot-stat.md#tk-x64-stat-delivery-001).
+Use the selected mount and the owner's visible device. Do not
+consume a root observation for a delegated child. Match the
+complete view and ownership before preparing any bytes. Require
+capacity and confirmation for the full record, including reserved
+bytes. When a [resumed lookup](boot-stat.md#tk-vfs-stat-restart-001)
+ends at the mount itself, require a new grant even if both mount
+names refer to the same volume and inode.
+
 ## TK-EXT4-LISTING-STAT-001
 
 TK-DEC-562 keeps the selected mount and checked directory inode
