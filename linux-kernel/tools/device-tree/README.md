@@ -1040,6 +1040,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path.Ext4DirectoryPath.test_descend test_ext4_follow.Ext4Follow.test_child test_ext4_stat_follow.Ext4StatFollow.test_target test_ext4_open.Ext4Open.test_stat
 ```
 
+Check [a delegated open in a grouped root](../../step-4-root-block.md#opening-a-file-at-the-grouped-root).
+Compare the root view, exact request, directory and member grants
+and ticket exclusions. A free inode must not report a miss.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_grouped_open Ext4Groups.test_grouped_open_grant Ext4Groups.test_grouped_open_miss Ext4Groups.test_grouped_open_free
+```
+
+Verify the local root and miss rules as well as a grouped search
+without a delegation, a listing and an external file read.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path.Ext4DirectoryPath.test_root test_ext4_miss.Ext4Miss.test_binding test_ext4_groups.Ext4Groups.test_component test_ext4_groups.Ext4Groups.test_walk test_ext4_groups.Ext4Groups.test_index_member
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

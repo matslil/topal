@@ -2294,6 +2294,24 @@ unsupported search as a miss. Use the [directory protocol](#tk-ext4-open-dir-001
 to return an open directory. Return an absolute target to the
 [namespace owner](#tk-ext4-open-restart-001) for a new walk.
 
+TK-DEC-698 permits a delegated open to start at a
+[fully scanned root](#tk-ext4-groups-001). Derive the root
+view from the scanned region and the checked root record that
+started the scan. Use the same inode number, generation, size,
+permissions and link count as the allocated root. Decline an
+incomplete scan. Apply TK-DEC-504 to the entire request and that
+view before selecting a block.
+
+Keep the query with the scan through directory reads, member
+allocation and the inode slot. A hit can return only the original
+open request after checking the matching name and target. Apply
+the separate [member decision](#tk-ext4-open-001) before opening
+the file. An independent search carries no delegation. A miss
+requires a complete search and the original proposal under the
+[ordinary miss rules](#tk-ext4-miss-001). No allocation failure
+or incomplete read establishes absence. This entry point adds
+neither grouped child traversal nor permission to follow a link.
+
 ## TK-EXT4-MISS-001
 
 TK-DEC-506 distinguishes a missing component during an

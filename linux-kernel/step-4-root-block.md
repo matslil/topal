@@ -1752,6 +1752,46 @@ and [stat on two opens](tools/device-tree/test_ext4_open.py).
 These tests exercise synthetic blocks and grants. They do not
 establish stability or permission on a live mount.
 
+## Opening a file at the grouped root
+
+[TK-DEC-698](design/root-block.md#tk-ext4-path-001) takes the
+root view from the completed scan. The region and checked inode 2
+supply the same nine fields as the original allocated root.
+`grouped-root-open` and `open-root` use the same request and
+root-grant comparison before choosing a component. The grouped
+walk keeps the query with the scan through both inode reads.
+The member decision still needs a separate matching grant.
+
+The [delegated cases](tools/device-tree/test_ext4_groups.py)
+use mount owner 7, proposed description 1, the suffix `shell`
+and a link budget of three. Tickets 17 and 18 check the root
+bitmap and directory block. Neither the hit nor the inode bitmap
+on ticket 19 supplies a completed open request. The slot on
+ticket 20 selects inode 141 and exposes the original request.
+A different description and the root's own view both fail as
+file grants. The resulting open refuses ticket 20 for its data
+bitmap and selects block 43 on ticket 21.
+
+An incomplete scan has no root view. A stale generation, changed
+follow choice, extra slash and missing grant all fail to start.
+A completed miss for `other` permits `-2` only with the original
+proposal. A clear inode bit supplies no backing or missing-name
+error.
+
+All four delegated open cases passed both interpreter entry
+points and hosted x86-64 at `-O0` and `-O2`, including builds,
+artifact checks and results under 512 MiB with 60 seconds per
+invocation. These tests use synthetic requests and storage.
+They do not qualify a live permission decision or mount.
+
+The five regressions passed all four modes. The
+[ordinary component](tools/device-tree/test_ext4_groups.py)
+reached the same inode with no open or stat delegation. The
+two-block listing and external file read still worked. The
+[local root](tools/device-tree/test_ext4_path.py) and
+[miss binding](tools/device-tree/test_ext4_miss.py) cases
+retained their request and ticket checks.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

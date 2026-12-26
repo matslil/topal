@@ -577,9 +577,10 @@ found? is filesystems ext4 member-found?
 result is filesystems ext4 search-result
 """)
 
-    def component(self, cases, extra="", *, stop=21, **options):
+    def component(self, cases, extra="", *, stop=21, route="", **options):
         data = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
-        self.search(cases, self.bind("object", data) + f"""
+        source = self.bind("object", data) + route
+        self.search(cases, source + f"""
 load is filesystems ext4 component-load
 query is filesystems ext4 component-request
 accept is filesystems ext4 component-return
@@ -595,7 +596,7 @@ mask is (waiting is false, delivered is Some (facts, 17, 25600, 1024, bitmap))
 block is (waiting is false, delivered is Some (facts, 18, 102400, 1024, page))
 allocation is (waiting is false, delivered is Some (facts, 19, 45056, 8, target-map))
 receipt is (waiting is false, delivered is Some (facts, 20, 49152, 256, object))
-initial is load (walk, (17, {stop}, 1024))
+initial is load ({"delegated" if route else "walk"}, (17, {stop}, 1024))
 mapped is accept (initial, mask)
 searched is accept (mapped, block)
 selected is accept (searched, allocation)
@@ -618,6 +619,7 @@ complete is accept (selected, receipt)
             ("phase complete", "ComponentReady"),
             ("query complete", "None"),
             ("info (target complete)", display(Some((b"shell", 141, 8, meta)))),
+            ("filesystems ext4 component-delegation complete", "None"),
             ("filesystems ext4 component-stat-request complete", "None"),
             ("failed? (miss complete)", "true"),
             ("phase (accept (complete, failure))", "ComponentReady"),
@@ -1272,6 +1274,94 @@ parent is advance-node (mapped, (waiting is false, delivered is Some (facts, 22,
 self-reference is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, self-run)))
 accepted is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, valid)))
 """, size=2048, sectors=6, blocks=(150, 151))
+
+    def delegated_open(self, cases, extra="", **options):
+        # TK-DEC-698. Use the same search, bitmap and slot as a plain
+        # component load, starting from an independent root decision.
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        route = f"""
+start-open is filesystems ext4 grouped-root-open
+root-view is filesystems ext4 grouped-root-view
+retained is filesystems ext4 component-delegation
+opening is filesystems ext4 component-open
+backing is filesystems ext4 open-backing
+root-id is {display(root)}
+verified is {display(view)}
+intent is (7, Some name, 1, false, false, true, 3)
+permit is Some (intent, root-id)
+delegated is start-open (done, (Some intent, permit))
+"""
+        self.component(cases, extra, route=route, **options)
+
+    def test_grouped_open(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        request = (7, Some(b"shell"), 1, False, False, True, 3)
+        self.delegated_open([
+            ("query initial", plan(17, 25)),
+            ("retained searched", "None"),
+            ("retained selected", "None"),
+            ("retained complete", display(Some(request))),
+            ("filesystems ext4 component-stat-request complete", "None"),
+            ("backing picked", display(Some((1, view, view)))),
+            ("backing (opening (complete, Some (other, verified)))", "None"),
+            ("backing (opening (complete, permit))", "None"),
+            ("ask-data (read-file ((picked, call), (20, 23, 1024)))", "None"),
+            ("ask-data (read-file ((picked, call), (21, 23, 1024)))", plan(21, 43)),
+        ], """
+picked is opening (complete, Some (intent, verified))
+other is (7, Some name, 2, false, false, true, 3)
+read-file is filesystems ext4 open-file-load
+ask-data is filesystems ext4 file-load-request
+call is Some (1, verified, 0, 2)
+""")
+
+    def test_grouped_open_grant(self):
+        root = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+        old = (*root[:5], GENERATION + 1, *root[6:])
+        self.delegated_open([
+            ("root-view done", display(Some(root))),
+            ("root-view next", "None"),
+            ("filesystems ext4 root-view entry", display(Some(root))),
+            ("failed? (start-open (next, (Some intent, permit)))", "true"),
+            ("failed? (start-open (done, (Some intent, stale)))", "true"),
+            ("failed? (start-open (done, (Some intent, crossed)))", "true"),
+            ("failed? (start-open (done, (Some intent, spelling)))", "true"),
+            ("failed? (start-open (done, (Some intent, absent)))", "true"),
+            ("failed? delegated", "false"),
+        ], f"""
+stale is Some (intent, {display(old)})
+crossed is Some ((7, Some name, 1, false, false, false, 3), root-id)
+spelling is Some ((7, Some (name append 47), 1, false, false, true, 3), root-id)
+absent : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+""")
+
+    def test_grouped_open_miss(self):
+        intent = (7, Some(b"other"), 1, False, False, True, 3)
+        self.delegated_open([
+            ("phase complete", "ComponentMissing"),
+            ("filesystems ext4 missed-open (miss complete)", display(Some(intent))),
+            ("retained complete", "None"),
+            ("early lookup-error", "None"),
+            ("crossed lookup-error", "None"),
+            ("confirmed lookup-error", "Some -2"),
+        ], """
+report is filesystems ext4 open-miss
+early is report (miss mapped, (Some intent, Some 1, -2))
+crossed is report (miss complete, (Some intent, Some 2, -2))
+confirmed is report (miss complete, (Some intent, Some 1, -2))
+""", name=b"other", stop=19)
+
+    def test_grouped_open_free(self):
+        self.delegated_open([
+            ("phase searched", "ReadingComponentMap"),
+            ("phase complete", "ComponentUnavailable"),
+            ("retained complete", "None"),
+            ("backing (opening (complete, Some (intent, verified)))", "None"),
+            ("error lookup-error", "None"),
+        ], """
+error is filesystems ext4 open-miss (miss complete, (Some intent, Some 1, -2))
+""", occupied=False)
 
 
 if __name__ == "__main__":

@@ -302,8 +302,10 @@ checks each index node and data block against the descriptor for
 its physical group. With [the selected member](step-4-root-block.md#keeping-the-selected-member-with-the-inode)
 retained by the target, the local index binding comparison now
 passes both interpreter modes and both hosted profiles.
-Grouped searches are independent. Delegated root searches and
-private program admission still use local allocation.
+A [delegated open at the grouped root](step-4-root-block.md#opening-a-file-at-the-grouped-root)
+now retains the request through the inode bitmap and slot reads.
+Grouped metadata requests, child traversal and private program
+admission still require work.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
