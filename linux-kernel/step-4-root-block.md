@@ -429,6 +429,42 @@ is unknown. Both compiled comparisons remain open. Leave this
 combined workload paused. The earlier preparation assignment and
 single-open cases passed all four modes with the shared fixture.
 
+## Reading the file with the remaining lookup tickets
+
+[TK-DEC-731](design/root-block.md#tk-ext4-root-session-001)
+keeps the [completed opening](kernel/filesystems/ext4.t) and
+its remaining tickets in one value. The [first read cases](tools/device-tree/test_ext4_root_session.py)
+use a single directory lookup and a provider request for description
+1, offset 1 and length 3. The mounted owner assigns `[17, 23)` and
+keeps `[23, 25)`. The lookup uses 17–20. The separate file grant
+covers inode 141, a five-byte regular file. A grant for inode 2 or
+a request for description 2 cannot start its read.
+
+| Ticket | Partition byte offset | Bytes | Selection |
+| ---: | ---: | ---: | --- |
+| 21 | 44032 | 1024 | Group two block bitmap at block 43 |
+| 22 | 153600 | 1024 | File block 150 |
+
+With an exclusive end of 22, the bitmap fits but the data block
+does not. Ticket 22 belongs to the mount's successor. With an end
+of 23 the expected slice of `abcde` is `bcd`. The extra text after
+the file in the invented block must stay private. Collection
+requires the matching description and range.
+
+The first grant comparison passed both interpreters but stopped
+at `tree-begin` in the first hosted build. The member loader covers
+both direct and external extent maps. The comparison now includes
+the [tree module](kernel/filesystems/ext4-tree.t) explicitly and
+checks its refusal of an incomplete tree independently.
+
+With that dependency, all three cases passed the directory and
+single-file interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. The offer contained only `bcd`. A receipt for
+description 2 failed and the matching receipt completed the
+window. These cases use a synthetic provider request and receipt.
+Live descriptor installation, application copy and media access
+remain unverified.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)

@@ -2,11 +2,15 @@
 
 import unittest
 
+from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import REGION
+from test_ext4_blocks import marked
+from test_ext4_descriptor import SEED
 from test_ext4_integrity import sealed
 from test_ext4_root_load import request
 from test_ext4_root_prepare import MEMBER, OPEN, ROOT, START, THREE, PreparedFixture
+from test_ext4_tree import TREE
 
 
 SESSION = """
@@ -250,6 +254,83 @@ b0 is reader second-issue
             ("backing (opening (b4, file-grant))", display(Some((1, MEMBER, MEMBER)))),
             ("budget (successor second-issue, live)", EMPTY),
         ], setup, fields={"header": sealed(THREE)})
+
+
+class Ext4FirstRead(PreparedFixture):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
+
+    def compare_read(self, cases, setup):
+        # The same entry checks both a direct leaf and an external tree.
+        control = ("filesystems ext4-tree tree-request empty-tree", "None")
+        self.compare_headers([control, *cases], setup + """
+no-ranges : List (Int, Int) is Empty
+empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+""", fields={"header": sealed(THREE)})
+
+    def opened(self, end):
+        used = marked({150, *range(186, 193)}, first=129)
+        setup = (self.member_records(25, file_crc=crc32c(used, SEED)) + SESSION
+                 + self.bind("used", used) + f"""
+opening-issue is issue ((session, volume, 17, {end}), authorization)
+a0 is reader opening-issue
+""" + deliveries("a", 17))
+        return setup + f"""
+select-file is filesystems ext4 component-file
+selected-open is filesystems ext4 component-file-open
+schedule is filesystems ext4 component-file-load
+handoff is filesystems ext4 index-load-file
+ask-file is filesystems ext4 file-load-request
+deliver is filesystems ext4 file-load-return
+offered is filesystems ext4 file-load-piece
+state is filesystems ext4 file-load-phase
+selected is select-file (a4, file-grant)
+version is {display(MEMBER)}
+call is Some (1, version, 1, 3)
+ready is handoff (schedule (selected, call))
+file-map is used concat (ones9 select-index (8 .. 1024))
+reply is (waiting is false, delivered is Some (facts, 21, 44032, 1024, file-map))
+"""
+
+    def test_file_grant(self):
+        self.compare_read([
+            ("backing (selected-open (select-file (a3, file-grant)))", "None"),
+            ("backing (selected-open (select-file (a4, permit)))", "None"),
+            ("backing (selected-open selected)", display(Some((1, MEMBER, MEMBER)))),
+            ("state (handoff (schedule (selected, Some (2, version, 1, 3))))", "FileLoadUnavailable"),
+            ("state (handoff (schedule (selected, Some (1, root-id, 1, 3))))", "FileLoadUnavailable"),
+            ("state (handoff (schedule (selected, Some (1, version, 4, 2))))", "FileLoadUnavailable"),
+            ("ask-file ready", request(21, 44032, 1024)),
+        ], self.opened(23))
+
+    def test_file_bound(self):
+        self.compare_read([
+            ("ask-file ready", request(21, 44032, 1024)),
+            ("budget (successor opening-issue, live)", "Some (22, 25, 1024)"),
+            ("state stopped", "FileLoadUnavailable"),
+            ("ask-file stopped", "None"),
+            ("offered stopped", "None"),
+        ], self.opened(22) + "stopped is deliver (ready, reply)\n")
+
+    def test_data(self):
+        self.compare_read([
+            ("budget (successor opening-issue, live)", "Some (23, 25, 1024)"),
+            ("ask-file ready", request(21, 44032, 1024)),
+            ("ask-file located", request(22, 153600, 1024)),
+            ("offered located", "None"),
+            ("offered complete", display(Some((MEMBER, 1, b"bcd")))),
+            ("state (after (take-piece (complete, wrong)))", "FileLoadUnavailable"),
+            ("state (after (take-piece (complete, exact)))", "FileLoadComplete"),
+        ], self.opened(23) + self.bind("bytes-read", b"abcdeTAIL") + """
+take-piece is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+payload is bytes-read concat (pad9 select-index (9 .. 1024))
+located is deliver (ready, reply)
+complete is deliver (located, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+wrong is (Some (2, 1, 3), offered complete, no-window)
+exact is (Some (1, 1, 3), offered complete, no-window)
+""")
 
 
 if __name__ == "__main__":

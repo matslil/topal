@@ -6418,6 +6418,53 @@ pub component-open is fn (
   target is component-target load
   member-open (target, (target-delegation target, grant))
 
+# TK-DEC-731. Keep the unspent part of this lookup's range beside
+# its regular file. Only a granted file can start a provider read.
+pub ComponentFile is Union
+  NoComponentFile
+  OpenedComponent : (MemberOpen, (Int, Int, Int))
+
+file-with-tail is fn (
+  opening : MemberOpen, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
+) -> ComponentFile
+  opening
+    MemberFile fields then OpenedComponent (opening, remaining)
+    otherwise NoComponentFile
+
+completed-file is fn ((walk : RootWalk, action : ComponentAction), opening : MemberOpen) -> ComponentFile
+  action
+    LoadedComponent fields then file-with-tail (opening, fields)
+    otherwise NoComponentFile
+
+pub component-file is fn (
+  load : ComponentLoad,
+  grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> ComponentFile
+  load
+    TrackedComponent data then completed-file (data, component-open (load, grant))
+    otherwise NoComponentFile
+
+retained-opening is fn ((opening : MemberOpen, remaining : (Int, Int, Int))) -> MemberOpen
+  opening
+
+pub component-file-open is fn (file : ComponentFile) -> MemberOpen
+  file
+    NoComponentFile then NoMemberOpen
+    OpenedComponent data then retained-opening data
+
+first-member-load is fn (
+  (opening : MemberOpen, remaining : (Int, Int, Int)),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> IndexLoad
+  open-member-load ((opening, request), remaining)
+
+pub component-file-load is fn (
+  file : ComponentFile, request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> IndexLoad
+  file
+    NoComponentFile then EndIndex NoFileLoad
+    OpenedComponent data then first-member-load (data, request)
+
 next-component-load is fn (
   next : RootWalk, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
 ) -> ComponentLoad

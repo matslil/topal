@@ -134,7 +134,7 @@ authorization is (Some intent, permit)
 class PreparedFixture(HeaderComparison):
     show_stages = True
 
-    def records(self, *, single=False, block_crc=0, inode_crc=0):
+    def records(self, *, single=False, block_crc=0, inode_crc=0, file_crc=0):
         desc = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
         item = inode(mapping=leaf((0, 1, 25 if single else 100)), size=1024, sectors=2)
         setup = (self.bind("desc", desc) + self.bind("bits", BITS)
@@ -142,10 +142,11 @@ class PreparedFixture(HeaderComparison):
         if single:
             return setup
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32, block_crc=block_crc)
-        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32, bitmap_crc=inode_crc)
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
+                         bitmap_crc=inode_crc, block_crc=file_crc)
         return setup + self.bind("one", one) + self.bind("two", two) + ROWS
 
-    def member_records(self, stop):
+    def member_records(self, stop, *, file_crc=0):
         # The directory data belongs to group 1 and the file to group 2.
         used = marked({65, 66, 100}, first=65)
         occupied = marked({13, 64})
@@ -153,7 +154,8 @@ class PreparedFixture(HeaderComparison):
                            + record(141, b"hello", 1, 988))
         target = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
         return (START.format(stop=stop)
-                + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED))
+                + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED),
+                               file_crc=file_crc)
                 + self.bind("name", b"hello") + OPEN + ONES + self.bind("bitmap-prefix", used)
                 + self.bind("allocated", occupied) + self.bind("object", target)
                 + DirectoryComparison.bind_block(self, "page", page) + f"""

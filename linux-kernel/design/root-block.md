@@ -784,6 +784,23 @@ and permission for an open, even when both searches resolve the same
 inode. Never let a reader borrow the next ticket outside its assigned
 prefix. A miss or exhausted read authority cannot grant file access.
 
+TK-DEC-731 keeps the unused part of a successful lookup's prefix
+with the [regular file opening](#tk-ext4-open-load-001). Derive
+the opening and interval from the same completed component. Require
+the file decision before reporting backing to the VFS. Preserve
+the exact description proposal, observed and granted views and
+the original index or leaf map source.
+
+After confirming the description, the owner can start its first
+provider window without supplying any additional tickets. Pass the
+retained cursor, end and capacity to the member loader. The mount's
+successor is never a source of tickets for this window. A successful
+open with an empty interval still has a backing. Stored bytes still
+require separate allocation and data reads. Retire this handoff after
+use and carry any further windows through the existing collection
+protocol. Replay prevention and ownership of the description remain
+with the serialized caller.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

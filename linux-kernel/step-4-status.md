@@ -229,6 +229,9 @@ Both interpreters confirmed [stat and open](step-4-root-block.md#sharing-the-roo
 on one scan with independent permission checks and tickets.
 Signal 15 interrupted the combined comparison before the first
 confirmed build. The cause and both compiled answers remain unknown.
+The [initial file read](step-4-root-block.md#reading-the-file-with-the-remaining-lookup-tickets)
+uses only the remaining tickets from its own open. A provider window
+still requires the description and file version.
 Serialization and mount stability remain the responsibility of the owner.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled

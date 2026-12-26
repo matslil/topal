@@ -226,6 +226,18 @@ Leave `Ext4RootSession.test_stat_then_open` paused. The combined
 case passed both interpreters before the bounded runner reported
 signal 15 for its direct child. Neither compiled build was confirmed.
 
+The [first file window](../../step-4-root-block.md#reading-the-file-with-the-remaining-lookup-tickets)
+uses a single regular file open and the same four modules plus the
+[extent tree](../../kernel/filesystems/ext4-tree.t). The caller
+supplies the provider range. The reader obtains its own remaining
+tickets from the completed lookup. Check the first selected bitmap,
+the boundary after its delivery and the exact bytes offered.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
+  Ext4FirstRead.test_file_grant Ext4FirstRead.test_file_bound Ext4FirstRead.test_data
+```
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),
