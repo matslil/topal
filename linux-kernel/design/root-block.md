@@ -1842,6 +1842,29 @@ against those numbers. Reject a hit on any visited directory
 before requesting its bitmap. A failed traversal supplies no
 lookup or missing-name result.
 
+## TK-EXT4-DIRECTORY-INDEX-001
+
+TK-DEC-713 validates a [direct index root](../knowledge/common/kernel-design.md#lk-core-ext4-019--indexed-directory-search)
+on a stable checksummed volume. Require one exact block of
+octets, the current and parent inode numbers from the traversal,
+the two dot entries with their exact spans and directory or
+unknown hints, eight bytes of index information, depth zero
+and no extra flags. Accept plain name formats 0 through 2.
+Require zero reserved words. Check the inode-seeded CRC over
+the active prefix and zeroed tail, excluding unused slots.
+
+Require the exact table capacity and a positive count equal
+to the number of blocks after the root. Bound the count before
+reading any slot. Accept a permutation of all logical blocks
+from one through that count. Reject reserved address bits,
+aliases and gaps. After the implicit zero boundary require
+increasing unsigned bounds, permitting equal odd continuation
+bounds. A complete map allows checking every leaf in logical
+order without trusting the index to skip a block. This check
+alone supplies no names, lookup result or listing positions.
+Indirect nodes, hash routing and indexed iteration are separate
+obligations.
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)

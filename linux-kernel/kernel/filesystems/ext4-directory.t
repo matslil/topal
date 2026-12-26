@@ -280,6 +280,79 @@ pub first-entries is fn (
     false then absent
     true then anchored (first-block (context, (inodes, bytes)), (2, 2))
 
+# TK-DEC-713. An index root has two dot records, an embedded
+# table and a separate checksum tail. It is never a plain leaf.
+index-anchor? is fn (
+  (bytes : List Int, number : Int, span : Int), (start : Int, width : Int)
+) -> Boolean
+  kind is little (bytes, start + 7, 1)
+  directory is (kind = 0) or (kind = 2)
+  identity is ((little (bytes, start, 4)) = number) and ((little (bytes, start + 4, 2)) = span)
+  name is ((little (bytes, start + 6, 1)) = width) and ((little (bytes, start + 8, 1)) = 46)
+  dots is (width = 1) or ((little (bytes, start + 9, 1)) = 46)
+  (identity and directory) and (name and dots)
+
+index-header? is fn (
+  (bytes : List Int, size : Int, inodes : Int), (current : Int, parent : Int)
+) -> Boolean
+  here is (current >= 2) and (current <= inodes)
+  above is (parent >= 2) and (parent <= inodes)
+  first is index-anchor? ((bytes, current, 12), (0, 1))
+  second is index-anchor? ((bytes, parent, size - 12), (12, 2))
+  reserved is ((little (bytes, 24, 4)) = 0) and ((little (bytes, size - 8, 4)) = 0)
+  format is ((little (bytes, 28, 1)) <= 2) and ((little (bytes, 29, 3)) = 8)
+  ((here and above) and (first and second)) and (reserved and format)
+
+# Each logical leaf must appear once. The first slot has no
+# stored boundary. Later equal odd boundaries continue a range.
+index-child is fn (
+  (prior : Int, seen : List Int, valid : Boolean), (bytes : List Int, offset : Int, count : Int)
+) -> (Int, List Int, Boolean)
+  bound is little (bytes, offset, 4)
+  block is little (bytes, offset + 4, 4)
+  continuation is (bound = prior) and ((bound % 2) = 1)
+  ordered is (bound > prior) or continuation
+  fresh is ((block > 0) and (block <= count)) and (not (seen contains-entry block))
+  (bound, seen append block, valid and (ordered and fresh))
+
+index-valid? is fn ((prior : Int, seen : List Int, valid : Boolean)) -> Boolean
+  valid
+
+index-children? is fn (bytes : List Int, count : Int) -> Boolean
+  first is little (bytes, 36, 4)
+  empty : List Int is Empty
+  initial is (0, empty append first, (first > 0) and (first <= count))
+  offsets is collect (40 iterate ({ p } p + 8) take-while ({ p } p < (32 + (8 * count))))
+  index-valid? (offsets fold initial { state, p } index-child (state, (bytes, p, count)))
+
+index-checksum? is fn ((bytes : List Int, size : Int, seed : Int), count : Int) -> Boolean
+  prefix is bytes select-index (0 .. (32 + (8 * count)))
+  none : List Int is Empty
+  word is none append 0 append 0 append 0 append 0
+  checksums crc32c crc32c (seed, prefix concat word concat word)
+    None then false
+    Some residue then residue = (little (bytes, size - 4, 4))
+
+index-table? is fn (
+  (size : Int, length : Int, seed : Int), bytes : List Int
+) -> Boolean
+  limit is little (bytes, 32, 2)
+  count is little (bytes, 34, 2)
+  exact is ((limit * 8) + 40) = size
+  covers is ((count + 1) * size) = length
+  (exact and covers) and ((count > 0) and (count <= limit))
+    false then false
+    true then (index-checksum? ((bytes, size, seed), count)) and (index-children? (bytes, count))
+
+pub direct-index? is fn (
+  (size : Int, length : Int, seed : Int, inodes : Int), (pair : (Int, Int), bytes : List Int)
+) -> Boolean
+  block is (valid-size? size) and ((entry-count bytes) = size)
+  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  (block and octets) and ((inodes >= 2) and (inodes < 4294967296))
+    false then false
+    true then (index-header? ((bytes, size, inodes), pair)) and (index-table? ((size, length, seed), bytes))
+
 # TK-DEC-476. Keep active starts until the next live entry or EOF
 # supplies the continuation. Even an unused slot moves the position.
 start-slot is fn (

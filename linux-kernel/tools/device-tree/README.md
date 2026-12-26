@@ -1226,6 +1226,13 @@ directly and through an absolute link.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_mount_stat.py -f -v Ext4GroupMountStat.test_delivery Ext4GroupMountStat.test_terminal_link
 ```
 
+Check [direct directory index roots](../../step-4-root-block.md#checking-a-direct-directory-index)
+with independent checksum and coverage examples.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory_index.py -f -v Ext4DirectoryIndex.test_checksum Ext4DirectoryIndex.test_large Ext4DirectoryIndex.test_bounds Ext4DirectoryIndex.test_anchors Ext4DirectoryIndex.test_format Ext4DirectoryIndex.test_table Ext4DirectoryIndex.test_order Ext4DirectoryIndex.test_capacity
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

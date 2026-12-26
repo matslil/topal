@@ -460,6 +460,39 @@ the requested entry. Linux can return a hit earlier. Keep this
 difference explicit. Recheck both predicates and the checksum and
 fallback paths when updating the baseline.
 
+## LK-CORE-EXT4-019 — Indexed directory search
+
+Reviewed for Linux 7.2.9 on ext4 with file types, directory
+indexing, metadata checksums and ordinary byte names. The
+[index flag](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L493-L498)
+and the [feature](#lk-core-ext4-012--lookup-and-iteration)
+distinguish an indexed inode from a plain one. The
+[on-disk layout](https://docs.kernel.org/filesystems/ext4/directory.html)
+puts both dot entries at the start of logical block zero.
+The parent record extends to the end of the block. The index
+information starts at byte 24 inside that space.
+
+The [root shape and checksum](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L414-L486)
+are distinct from a [leaf](#lk-core-ext4-007--linear-directory-blocks).
+With eight bytes of root information, the table starts at
+byte 32. The first eight-byte slot holds capacity, count and
+the first child. Both numbers include that slot. For a block
+of size B, [capacity](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L577-L586)
+is (B − 40) / 8. Start CRC-32C with the directory inode seed.
+Cover the prefix ending just past the used slots, then the
+last eight bytes with only the checksum word zeroed. Omit
+unused slots. The child numbers are [logical blocks](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L537-L545)
+in this directory. Depth zero points directly to leaves.
+
+Linux [uses a name hash](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L795-L904)
+to choose a range. Later slots give lower bounds. The low bit
+permits [continuation across leaves](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L975-L1017)
+when names share a hash. This internal routing does not supply
+a Linux directory cookie. The [Topal index check](../../design/root-block.md#tk-ext4-directory-index-001)
+requires complete coverage before walking leaves for one name.
+Recheck flags, depth, range selection, continuation and checksum
+coverage on a baseline change.
+
 ## LK-CORE-EXT4-013 — Short symbolic links
 
 Reviewed for Linux 7.2.9. The mode identifies a symbolic link. Its

@@ -2270,6 +2270,33 @@ Both cases passed in both interpreter modes and hosted x86-64
 at `-O0` and `-O2`. These checks use synthetic sectors and copy
 receipts. Live media and application memory remain unverified.
 
+## Checking a direct directory index
+
+[TK-DEC-713](design/root-block.md#tk-ext4-directory-index-001)
+checks logical block zero before an indexed search can use
+the remaining blocks. The [format review](knowledge/common/kernel-design.md#lk-core-ext4-019--indexed-directory-search)
+used the pinned 7.2.9 source. The local archive digest agreed
+with the [baseline](baseline.md#lk-baseline-001--pinned-upstream-release).
+The [decoder](kernel/filesystems/ext4-directory.t) checks the
+active prefix and the separate index tail. The owner supplies
+the directory's inode seed, length and two traversal identities.
+
+Eight [invented comparisons](tools/device-tree/test_ext4_directory_index.py)
+passed both interpreter modes and hosted x86-64 at `-O0` and
+`-O2`. A 1024-byte root accepted 123 leaves in reverse logical
+order. A 4096-byte child root accepted equal odd continuation
+bounds. Changing inactive bytes preserved the result. Changing
+an active boundary, the seed or the stored checksum failed.
+Malformed dot records, invalid counts, indirect nodes, missing,
+duplicate or out-of-range references and decreasing boundaries
+also failed. Non-octets in inactive space failed independently
+of the checksum.
+
+This is a structural check. It cannot answer a name lookup,
+prove the hash placement of names or publish directory cookies.
+The uniqueness check compares each pointer against earlier
+pointers and has quadratic cost in the active table size.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
