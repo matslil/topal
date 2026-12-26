@@ -273,6 +273,20 @@ prior is Some (intent, {display((*ROOT[:5], GENERATION - 1, *ROOT[6:]))})
 resumed is accept (accept (next, waiting), last)
 """, fields={"header": sealed(THREE)})
 
+    def test_selected_open(self):
+        setup = (START.format(stop=21) + self.records() + self.bind("name", b"hello") + OPEN)
+        self.compare_headers([
+            ("query (lookup ((next, assigned), authorization))", "None"),
+            ("query (lookup ((done, changed), authorization))", "None"),
+            ("query (lookup ((done, assigned), (Some intent, wrong)))", "None"),
+            ("query (lookup ((done, assigned), authorization))", request(17, 25600, 1024)),
+        ], setup + """
+lookup is filesystems ext4 selected-root-open
+assigned is Some (facts, 11, 21, 1024)
+changed is Some (facts, 11, 22, 1024)
+wrong is Some ((7, Some name, 2, false, false, true, 3), root-id)
+""", fields={"header": sealed(THREE)})
+
     def test_exhausted(self):
         self.compare_headers([
             ("phase done", "DirectoryPrepared"),

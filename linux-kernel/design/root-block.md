@@ -727,6 +727,14 @@ same sector for several different descriptor slices. Each still
 requires its own ticket, completion and acknowledgement. These checks
 rely on the owner keeping the disk stable throughout all of those reads.
 
+TK-DEC-727 starts a [delegated open](#tk-ext4-open-001) directly
+from the confirmed board assignment. Check the full selection under
+TK-DEC-726 before admitting the root walk. The component reader
+receives only the unspent tickets held by the preparation. Neither
+the current assignment nor permission to search the directory grants
+access to the file. Require the exact request and a separate decision
+for the verified file version after its inode has been read.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

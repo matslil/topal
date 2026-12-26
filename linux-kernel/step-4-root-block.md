@@ -353,6 +353,41 @@ and `-O2` under 512 MiB. The hosted caller selects the block
 range dependency explicitly. Without that reference the first
 compiler run stopped at the partition validator.
 
+## Looking up a file on the original queue
+
+[TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)
+continues the [directory sequence](#from-q35-identity-to-the-prepared-directory).
+The [owner](tools/device-tree/test_q35_root_load.py) supplies
+the current board selection, an exact request for `hello` and
+permission to search from the version of inode 2 on that partition.
+The [open path](kernel/filesystems/ext4.t) retains the remaining
+part of the assignment. In the [selection checks](tools/device-tree/test_ext4_root_prepare.py),
+changing the exclusive end alone invalidates the search. A changed
+slot proposal or incomplete preparation likewise selects no read.
+
+| Queue submissions | Ticket | Disk sectors | Data |
+| --- | ---: | --- | --- |
+| 12 and 13 | 65 | 6194–6195 | Group one block bitmap |
+| 14 and 15 | 66 | 6344–6345 | Directory data at block 100 |
+| 16 | 67 | 6232 | Group two inode bitmap |
+| 17 | 68 | 6240 | Inode 141 |
+
+Each split request uses one ticket across both sectors. The final
+inode must supply the verified file identity before a separate file
+decision can bind it. File contents, descriptor publication and live
+media access require further evidence.
+
+The selection case and four existing open comparisons passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+For the combined `Q35RootLoad.test_file` case, the directory and
+single-file interpreters confirmed all six additional frames, the
+retained request, refusal of the directory grant for the file, the
+accepted file identity and an idle final port. The last confirmed
+stage was the single-file interpreter result. The bounded runner
+reported `direct child terminated by signal 15` before confirmation
+of the first compiled build. The cause is unknown. Both compiled
+comparisons remain open. Leave this workload paused.
+
 ## From Q35 identity to the prepared directory
 
 [TK-DEC-726](design/root-block.md#tk-ext4-root-prepare-001)

@@ -175,6 +175,22 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35RootLoad.test_recovery Q35RootLoad.test_directory
 ```
 
+The [selected open](../../step-4-root-block.md#looking-up-a-file-on-the-original-queue)
+requires the original assignment and exact directory permission.
+Compare the selection and previous opening behavior separately.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_prepare.py -f -v \
+  Ext4RootPreparation.test_selected_open Ext4RootPreparation.test_handoff \
+  Ext4RootPreparation.test_exhausted Ext4RootPreparation.test_single_handoff Ext4RootPreparation.test_open
+```
+
+Leave the combined `Q35RootLoad.test_file` comparison paused. The
+last confirmed stage was the single-file interpreter result. The
+runner reported signal 15 for its direct child. Both hosted builds
+and executable comparisons remain unverified. Keep this gap separate
+from the successful directory and selection cases above.
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

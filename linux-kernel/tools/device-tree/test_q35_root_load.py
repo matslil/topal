@@ -6,10 +6,13 @@ from zlib import crc32
 from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
 from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
-from test_crc32c import CRC
+from test_crc32c import CRC, crc32c
 from test_device_tree import Some, display
 from test_ext4 import DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, header_bytes
 from test_ext4_allocation import BITS, BITMAP_CRC
+from test_ext4_blocks import ONES, marked
+from test_ext4_descriptor import SEED
+from test_ext4_directory import record, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
@@ -145,11 +148,11 @@ selected is publish (active, result)
             ("view (release-groups (state6, selected))", "None"),
         ], self.primary({96: 0x246}))
 
-    def metadata(self):
+    def metadata(self, *, block_crc=0, inode_crc=0):
         # All three descriptor slices refer to one immutable sector.
         rows = (descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
-                + descriptor(1, bitmap=25, allocation=26, start=27, width=32)
-                + descriptor(2, bitmap=43, allocation=44, start=45, width=32))
+                + descriptor(1, bitmap=25, allocation=26, start=27, width=32, block_crc=block_crc)
+                + descriptor(2, bitmap=43, allocation=44, start=45, width=32, bitmap_crc=inode_crc))
         item = inode(mapping=leaf((0, 1, 100)), size=1024, sectors=2)
         text = (self.primary() + self.bind("rows", rows.ljust(512, b"\0"))
                 + self.bind("allocated", BITS.ljust(512, b"\0"))
@@ -183,6 +186,63 @@ port{i} is ack (done{i}, request{i})
         ], self.metadata() + """
 changed is publish ((bound, Some (7, 4, 25165824, 512, 512)), result)
 """)
+
+    def test_file(self):
+        prefix = marked({65, 66, 100}, first=65)
+        occupied = marked({13, 64})
+        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(141, b"hello", 1, 988))
+        item = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
+        root = (*PARTITION[:4], 2, GENERATION, 1024, 0o755, 2)
+        version = (*PARTITION[:4], 141, GENERATION, 5, 0o755, 2)
+        intent = (7, Some(b"hello"), 1, False, False, True, 3)
+        text = self.metadata(block_crc=crc32c(prefix, SEED), inode_crc=crc32c(occupied, SEED))
+        text += (ONES + self.bind("prefix", prefix) + self.bind("page", page)
+                 + self.bind("members", occupied.ljust(512, b"\0"))
+                 + self.bind("target", item.ljust(512, b"\0")))
+        text += f"""
+lookup is filesystems ext4 selected-root-open
+query is filesystems ext4 component-request
+accept is filesystems ext4 component-return
+retained is filesystems ext4 component-delegation
+opening is filesystems ext4 component-open
+backing is filesystems ext4 open-backing
+mask is prefix concat (ones9 select-index (8 .. 1024))
+filename : List Int is {display(b"hello")}
+intent is (7, Some filename, 1, false, false, true, 3)
+permit is Some (intent, {display(root)})
+file-grant is Some (intent, {display(version)})
+component11 is lookup ((state11, selected), (Some intent, permit))
+"""
+        # Two split block reads, then the member bitmap and inode slice.
+        for i, payloads in [(12, ["mask select-index (0 .. 512)", "mask select-index (512 .. 1024)"]),
+                            (14, ["page select-index (0 .. 512)", "page select-index (512 .. 1024)"]),
+                            (16, ["members"]), (17, ["target"])]:
+            text += f"""
+request{i} is query component{i-1}
+reader{i} is reader (port{i-1}, request{i})
+"""
+            for j, payload in enumerate(payloads, i):
+                if j != i:
+                    text += f"reader{j} is done{j-1}\n"
+                text += f"done{j} is transfer (reader{j}, receipts ({j}, {payload}))\n"
+            text += f"""
+component{j} is accept (component{i-1}, report (done{j}, request{i}))
+port{j} is ack (done{j}, request{i})
+"""
+        self.compare_root([
+            ("inspect-frame reader12", expected(6194, ticket=65)),
+            ("inspect-frame reader13", expected(6195, ticket=65)),
+            ("inspect-frame reader14", expected(6344, ticket=66)),
+            ("inspect-frame reader15", expected(6345, ticket=66)),
+            ("inspect-frame reader16", expected(6232, ticket=67)),
+            ("inspect-frame reader17", expected(6240, ticket=68)),
+            ("retained component16", "None"),
+            ("retained component17", display(Some(intent))),
+            ("backing (opening (component17, permit))", "None"),
+            ("backing (opening (component17, file-grant))", display(Some((1, version, version)))),
+            ("phase port17", "Idle"),
+        ], text)
 
 
 if __name__ == "__main__":

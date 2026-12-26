@@ -217,6 +217,10 @@ if the table leaves fewer than four tickets.
 The [complete synthetic sequence](step-4-root-block.md#from-q35-identity-to-the-prepared-directory)
 reaches inode 2 and all three group descriptors on that queue,
 then verifies the original assignment again at release.
+Both interpreters followed [the same queue to a file](step-4-root-block.md#looking-up-a-file-on-the-original-queue).
+The bounded runner reported signal 15 for its direct child before
+confirming a compiled build. The cause and both compiled answers
+remain unknown.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled
 GPT reads and both ext4 transfers. Only the second transfer supplied

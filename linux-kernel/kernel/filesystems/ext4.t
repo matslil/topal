@@ -5133,15 +5133,28 @@ preparation-budget is fn (
 ) -> (Int, Int, Int)
   grant
 
+start-prepared is fn (state : RootPreparation, walk : RootWalk) -> ComponentLoad
+  state
+    PreparedDirectory data then component-load (walk, preparation-budget data)
+    otherwise UnusableComponent
+
 pub prepared-root-open is fn (
   (state : RootPreparation, source : Optional (Int, Int, Int, Int, Int, Int)),
   (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
    permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> ComponentLoad
   selected is prepared-groups (state, source)
-  state
-    PreparedDirectory data then component-load (grouped-root-open (selected, (request, permission)), preparation-budget data)
-    otherwise UnusableComponent
+  start-prepared (state, grouped-root-open (selected, (request, permission)))
+
+# TK-DEC-727. The board path also confirms the original ticket
+# assignment before granting the component reader any of its tail.
+pub selected-root-open is fn (
+  (state : RootPreparation, selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> ComponentLoad
+  selected is selected-root-groups (state, selection)
+  start-prepared (state, grouped-root-open (selected, (request, permission)))
 
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.
