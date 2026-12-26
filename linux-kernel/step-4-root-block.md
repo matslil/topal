@@ -250,6 +250,27 @@ preserves the transport interface. All four scan cases passed
 both interpreters and hosted x86-64 at `-O0` and `-O2` under
 512 MiB. The tests use invented observations.
 
+## Retaining the PCI notification field
+
+[TK-DEC-752](design/root-block.md#tk-virtio-pci-001) keeps the
+notification field from the [selected PCI queue](kernel/transport/virtio-pci.t)
+with the [board assignment](kernel/arch/x86_64/board/q35-storage.t).
+The [queue case](tools/device-tree/test_virtio_pci_root.py) expects
+gateway 132, BAR 4 and a two-byte field at displacement 4092
+in a 4096-byte region starting at 12288.
+
+The [scan cases](tools/device-tree/test_q35_storage_scan.py)
+move the field back four bytes or shorten the region by two bytes.
+Both replacements still fit and accept fresh assignments. Both
+prevent a scan on the original assignment. Moving the field after
+the final read also prevents publication. With a zero multiplier,
+offsets 0 and 65535 give the same field and the scan can proceed.
+
+All five scan cases, eight storage cases and eleven PCI root cases
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. All three changed Topal modules passed lint.
+No PCI transaction or device notification was issued.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

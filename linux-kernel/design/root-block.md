@@ -173,6 +173,15 @@ original selection. Plan only against stable limits on that device
 and lifetime. Keep the existing separate enable and ready readbacks.
 The provider must keep the layout stable throughout that lifetime.
 
+TK-DEC-752 keeps the checked notification field in the same queue
+report as the controller and geometry. Retain the gateway position,
+BAR number, region start and length, displacement and field width
+in the [board assignment](#tk-x64-q35-root-001). Recheck the whole
+field before starting or publishing a scan. A zero multiplier can
+give the same field for different queue notification offsets. Compare
+the effective field in that case. Its presence does not authorize
+a register operation.
+
 ## TK-VIRTIO-CONFIG-001
 
 TK-DEC-522 selects the read protocol from a modern PCI block

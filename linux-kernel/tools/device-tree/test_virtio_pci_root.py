@@ -210,7 +210,7 @@ failed is copy (seen, (tag, name append 1))
         root = json.loads(MANIFEST.read_bytes())["devices"]["root_disk"]
         self.assertEqual((root["queues"], root["queue_size"]), (1, 256))
         self.compare_root([
-            ("path", Some(((7, 3, 0, 0, 3, 0, 4096), (1, 0, 256, 0)))),
+            ("path", Some(((7, 3, 0, 0, 3, 0, 4096), ((1, 0, 256, 0), (132, 4, 12288, 4096, 4092, 2))))),
             ("selected", Some((7, 3, 0, 256, 0))),
             ("budget queue", Some((256, 254, 512, 1024))),
             ("active enabled", None),

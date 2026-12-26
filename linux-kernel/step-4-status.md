@@ -239,6 +239,7 @@ publishing the partition and its remaining tickets.
 Even with unchanged limits, [replacing queue buffers](step-4-root-block.md#rejecting-replacement-buffers)
 or the translation domain invalidates the old assignment.
 The [accepted features](step-4-root-block.md#retaining-negotiated-features)
+and [notification field](step-4-root-block.md#retaining-the-pci-notification-field)
 must also match at scan entry and publication.
 These observations are synthetic. Live PCI access remains open.
 

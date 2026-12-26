@@ -10,9 +10,9 @@ from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
 from test_gpt import GPT, PAD, GptComparison, header, mbr
 from test_gpt_read import table
-from test_q35_storage import DISK, IDENTITY, OBSERVATIONS, SESSION, STORAGE
+from test_q35_storage import BUDGET, DISK, IDENTITY, OBSERVATIONS, SESSION, STORAGE
 from test_virtio_config import CONFIG
-from test_virtio_pci import LAYOUT, PCI, SETUP
+from test_virtio_pci import LAYOUT, PCI, SETUP, variant
 
 
 VOLUME = (7, 3, 6144 * 512, 4096 * 512, 512, 1024)
@@ -69,6 +69,19 @@ read-only is configure (protected, receipts)
 platform is configure (translated, receipts)
 same is configure (reduced, receipts)
 """
+MOVED = """
+shift is report (layout, (owner, 1, 0, 1022, 256, 0))
+moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
+"""
+REGIONS = variant("narrow", {124: 4094}) + variant("shared", {124: 2, 128: 0}) + """
+smaller is report (narrow-layout, (owner, 1, 0, 1023, 256, 0))
+resized is configure ((source, smaller, offer, acceptance, sample, resources), receipts)
+low is report (shared-layout, (owner, 1, 0, 0, 256, 0))
+high is report (shared-layout, (owner, 1, 0, 65535, 256, 0))
+left is configure ((source, low, offer, acceptance, sample, resources), receipts)
+right is configure ((source, high, offer, acceptance, sample, resources), receipts)
+shared-assignment is reserve (left, (supply, 19, 1024))
+"""
 
 
 def frame(ticket, sector):
@@ -100,29 +113,35 @@ class Q35StorageScan(GptComparison):
             ("read-frame (reader (port1, ask-table scan1))", frame(56, 0)),
         ], CHANGED)
 
-    def test_buffers(self):
+    def replacement_cases(self, states):
         cases = []
-        for state in ("new-table", "new-available", "new-used", "swapped", "switched"):
+        for state in states:
             cases.extend([
-                (f"resources-of {state}", Some((SESSION, (42, 256, 512, 254, 1025)))),
-                (f"live (assigned, {state})", None),
-                (f"scan ((assigned, {state}), answer)", None),
-            ])
-        self.compare_scan(cases + [("current", Some(SESSION))], REPLACED)
-
-    def test_features(self):
-        cases = []
-        for state in ("read-only", "platform"):
-            cases.extend([
-                (f"resources-of {state}", Some((SESSION, (42, 256, 512, 254, 1025)))),
+                (f"resources-of {state}", Some((SESSION, BUDGET))),
                 (f"live (assigned, {state})", None),
                 (f"scan ((assigned, {state}), answer)", None),
                 (f"live (reserve ({state}, (supply, 19, 1024)), {state})", Some(SESSION)),
             ])
+        return cases
+
+    def test_buffers(self):
+        cases = self.replacement_cases(("new-table", "new-available", "new-used", "swapped", "switched"))
+        self.compare_scan(cases + [("current", Some(SESSION))], REPLACED)
+
+    def test_features(self):
+        cases = self.replacement_cases(("read-only", "platform"))
         self.compare_scan(cases + [
             ("live (assigned, same)", Some(SESSION)),
             ("scan ((assigned, same), answer)", Some((DISK, 1, 56, 74, 1024))),
         ], FEATURES)
+
+    def test_notification(self):
+        cases = self.replacement_cases(("moved", "resized", "left"))
+        self.compare_scan(cases + [
+            ("current", Some(SESSION)),
+            ("live (shared-assignment, right)", Some(SESSION)),
+            ("scan ((shared-assignment, right), answer)", Some((DISK, 1, 56, 74, 1024))),
+        ], MOVED + REGIONS)
 
     def records(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
@@ -159,7 +178,8 @@ partition is publish ((plan, current), handed)
             ("publish ((plan, live (assigned, read-only)), handed)", None),
             ("publish ((plan, live (assigned, platform)), handed)", None),
             ("publish ((plan, live (assigned, same)), handed)", Some((VOLUME, 59, 74, 1024))),
-        ], self.records() + CHANGED + REPLACED + FEATURES)
+            ("publish ((plan, live (assigned, moved)), handed)", None),
+        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED)
 
 
 if __name__ == "__main__":

@@ -46,19 +46,22 @@ current-root? is fn (
     None then false
     Some fields then fields = selected
 
+manifest-queue? is fn ((facts : (Int, Int, Int, Int), field : (Int, Int, Int, Int, Int, Int))) -> Boolean
+  facts = (1, 0, 256, 0)
+
 check-root-queue is fn (
   (device : Int, generation : Int, length : Int),
-  (source : (Int, Int, Int, Int, Int, Int, Int), facts : (Int, Int, Int, Int))
+  (source : (Int, Int, Int, Int, Int, Int, Int), report : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   current is current-root? (source, (device, generation, length))
-  current and (facts = (1, 0, 256, 0))
+  current and (manifest-queue? report)
     false then absent
     true then Some (device, generation, 0, 256, 0)
 
 selected-queue is fn (
   selected : (Int, Int, Int),
-  candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   candidate
@@ -67,7 +70,7 @@ selected-queue is fn (
 
 pub root-queue is fn (
   controller : Optional (Int, Int, Int),
-  candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   controller

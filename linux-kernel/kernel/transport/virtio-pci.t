@@ -375,20 +375,22 @@ pub block-controller is fn (
     Some rows then controller (owner, rows)
 
 # TK-DEC-742. Keep the configuration extent and the queue observation
-# together. The board decides which queue geometry to accept.
+# together. TK-DEC-752 also retains the checked relative notification
+# field with the geometry. The board decides which geometry to accept.
 queue-source is fn (
-  source : Optional (Int, Int, Int, Int, Int, Int, Int), facts : (Int, Int, Int, Int)
-) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  source : Optional (Int, Int, Int, Int, Int, Int, Int),
+  report : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
   source
     None then absent
-    Some fields then Some (fields, facts)
+    Some fields then Some (fields, report)
 
 pub block-queue-source is fn (
   layout : BlockLayout,
   (owner : (Int, Int, Int, Int, Int, Int), count : Int, index : Int, offset : Int, entries : Int, enabled : Int)
-) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
   queue-notification (layout, (owner, index, offset))
     None then absent
-    Some field then queue-source (block-controller (layout, owner), (count, index, entries, enabled))
+    Some field then queue-source (block-controller (layout, owner), ((count, index, entries, enabled), field))
