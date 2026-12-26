@@ -260,6 +260,23 @@ one for a reported zero count, as Linux does. An absent byte limit
 leaves the provider and protocol bounds in force. A negotiated
 zero byte limit cannot carry a read.
 
+TK-DEC-799 continues the [feature exchange](../step-4-root-block.md#checking-the-feature-exchange)
+at operation 16. In the single-queue profile require status 11,
+read the initial generation and require one queue. Select zero and
+read it back before checking the depth, disabled state and 16-bit
+notification offset. Read the device words in negotiated order.
+Finish with generation and status. The only output is a two-byte
+zero to the queue selector. Match each report to the next ordinal,
+region, displacement, width and direction. An incomplete sequence
+can request one operation and cannot yield a sample.
+
+On a generation change discard the sample and signal the need for
+fresh observations. Extra reports invalidate the attempt. A stable
+result supplies generation, depth, notification offset and the
+original words together. It still needs geometry, PCI and board
+checks before requesting storage. Only the provider can serialize
+the selector and establish that the reports are fresh.
+
 TK-DEC-785 checks a [running queue](../knowledge/common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session)
 without repeating negotiation or enabling it again. Derive the
 read sequence from the selected features, region length and original

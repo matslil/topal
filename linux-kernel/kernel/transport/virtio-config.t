@@ -380,6 +380,125 @@ pub config-changed? is fn (limits : BlockLimits) -> Boolean
     ChangedConfig then true
     otherwise false
 
+# TK-DEC-799. Continue the feature ordinals with a fresh sample.
+# The only write selects queue zero. Status, generation and all
+# negotiated device words are observations from this attempt.
+pub QueueSurvey is Union
+  InvalidSurvey
+  ChangedSurvey
+  Survey : (Int, List (Int, Int, Int, Boolean), List (Int, Int), List (Int, Int))
+
+survey-start is fn (offsets : List Int) -> QueueSurvey
+  empty : List (Int, Int, Int, Boolean) is Empty
+  values : List (Int, Int) is Empty
+  before is empty append (1, 20, 1, false) append (1, 21, 1, false)
+  selector is before append (1, 18, 2, false) append (1, 22, 2, true) append (1, 22, 2, false)
+  queue is selector append (1, 24, 2, false) append (1, 28, 2, false) append (1, 30, 2, false)
+  device is offsets fold queue { fields, offset } fields append (4, offset, 4, false)
+  all-fields is device append (1, 21, 1, false) append (1, 20, 1, false)
+  Survey (16, all-fields, values, values)
+
+survey-common? is fn (offset : Int, value : Int) -> Boolean
+  offset
+    = 20 then value = 11
+    = 21 then (value >= 0) and (value < 256)
+    = 18 then value = 1
+    = 22 then value = 0
+    = 24 then (value >= 4) and (power? (value, 32768))
+    = 28 then value = 0
+    = 30 then (value >= 0) and (value < 65536)
+    otherwise false
+
+retain-common is fn (
+  (step : Int, rest : List (Int, Int, Int, Boolean), common : List (Int, Int), words : List (Int, Int)),
+  (offset : Int, value : Int)
+) -> QueueSurvey
+  previous is field (common, (21, value))
+  (offset = 21) and (not (previous = value))
+    true then ChangedSurvey
+    false then Survey (step + 1, rest, common append (offset, value), words)
+
+survey-value is fn (
+  (step : Int, rest : List (Int, Int, Int, Boolean), common : List (Int, Int), words : List (Int, Int)),
+  (kind : Int, offset : Int, value : Int)
+) -> QueueSurvey
+  kind = 4
+    true then Survey (step + 1, rest, common, words append (offset, value))
+    false then retain-common ((step, rest, common, words), (offset, value))
+
+survey-report is fn (
+  (step : Int, expected : (Int, Int, Int, Boolean), rest : List (Int, Int, Int, Boolean), common : List (Int, Int), words : List (Int, Int)),
+  (ordinal : Int, kind : Int, offset : Int, width : Int, write : Boolean, value : Int)
+) -> QueueSurvey
+  matches is (step = ordinal) and (expected = (kind, offset, width, write))
+  valid is (word? value) and ((kind = 4) or (survey-common? (offset, value)))
+  matches and valid
+    false then InvalidSurvey
+    true then survey-value ((step, rest, common, words), (kind, offset, value))
+
+survey-next is fn (
+  (step : Int, pending : List (Int, Int, Int, Boolean), common : List (Int, Int), words : List (Int, Int)),
+  report : (Int, Int, Int, Int, Boolean, Int)
+) -> QueueSurvey
+  pending
+    Empty then InvalidSurvey
+    Entry (first, rest) then survey-report ((step, first, rest, common, words), report)
+
+survey-advance is fn (
+  state : QueueSurvey, report : (Int, Int, Int, Int, Boolean, Int)
+) -> QueueSurvey
+  state
+    Survey data then survey-next (data, report)
+    otherwise InvalidSurvey
+
+survey-reports is fn (
+  offsets : List Int, reports : List (Int, Int, Int, Int, Boolean, Int)
+) -> QueueSurvey
+  (entry-count reports) <= (10 + (entry-count offsets))
+    false then InvalidSurvey
+    true then reports fold (survey-start offsets) { state, row } survey-advance (state, row)
+
+pub queue-survey is fn (
+  setup : BlockSetup, reports : List (Int, Int, Int, Int, Boolean, Int)
+) -> QueueSurvey
+  pci-config-offsets setup
+    None then InvalidSurvey
+    Some offsets then survey-reports (offsets, reports)
+
+pending-survey is fn (
+  (step : Int, pending : List (Int, Int, Int, Boolean), common : List (Int, Int), words : List (Int, Int))
+) -> Optional (Int, (Int, Int, Int, Boolean))
+  absent : Optional (Int, (Int, Int, Int, Boolean)) is None
+  pending
+    Empty then absent
+    Entry (first, rest) then Some (step, first)
+
+pub survey-operation is fn (state : QueueSurvey) -> Optional (Int, (Int, Int, Int, Boolean))
+  absent : Optional (Int, (Int, Int, Int, Boolean)) is None
+  state
+    Survey data then pending-survey data
+    otherwise absent
+
+# Successful observations still require the geometry and board checks.
+survey-fields is fn (
+  (step : Int, pending : List (Int, Int, Int, Boolean), common : List (Int, Int), words : List (Int, Int))
+) -> Optional (Int, Int, Int, List (Int, Int))
+  absent : Optional (Int, Int, Int, List (Int, Int)) is None
+  empty? pending
+    true then Some (field (common, (21, -1)), field (common, (24, -1)), field (common, (30, -1)), words)
+    false then absent
+
+pub survey-result is fn (state : QueueSurvey) -> Optional (Int, Int, Int, List (Int, Int))
+  absent : Optional (Int, Int, Int, List (Int, Int)) is None
+  state
+    Survey data then survey-fields data
+    otherwise absent
+
+pub survey-changed? is fn (state : QueueSurvey) -> Boolean
+  state
+    ChangedSurvey then true
+    otherwise false
+
 # TK-DEC-785. Recheck the running single queue without reusing
 # startup observations. Keep the original words before clipping.
 pub RunningCheck is Union

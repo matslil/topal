@@ -709,10 +709,14 @@ review the [fixed reports](test_virtio_negotiation.py), the
 [configuration source](../../kernel/transport/virtio-config.t) and
 the [hosted runner](published_directory.py). Check all 15 requests.
 Only the separate final status read can release the selected pair.
+Continue with [queue discovery](../../step-4-root-block.md#discovering-the-disabled-queue).
+Check the selector write and read separately, require the exact
+negotiated fields and distinguish changed generation from refusal.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_negotiation.py -f -v \
-  VirtioNegotiation.test_prefixes VirtioNegotiation.test_reports VirtioNegotiation.test_platform
+  VirtioNegotiation.test_prefixes VirtioNegotiation.test_reports VirtioNegotiation.test_platform \
+  VirtioNegotiation.test_survey VirtioNegotiation.test_survey_failures VirtioNegotiation.test_survey_offsets
 ```
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

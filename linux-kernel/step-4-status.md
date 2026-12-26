@@ -236,6 +236,9 @@ retains the selected controller and PCI region through each report.
 The [ordered Q35 startup](step-4-root-block.md#from-ordered-features-to-partition-discovery)
 now derives both feature records and carries the resulting session
 through identity to the first partition ticket.
+The [initial survey](step-4-root-block.md#discovering-the-disabled-queue)
+selects queue zero and samples the negotiated configuration under
+one generation. A change discards the entire sample.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

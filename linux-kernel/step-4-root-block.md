@@ -215,6 +215,30 @@ and [whole-block count](../src/topal-compiler/src/systems_word_count.rs)
 also passed their isolated LLVM checks with the new source under
 1455 MiB. Those checks do not lower the exchange itself.
 
+## Discovering the disabled queue
+
+TK-DEC-799 starts [queue discovery](kernel/transport/virtio-config.t)
+only after feature acceptance. The [Q35 example](tools/device-tree/test_virtio_negotiation.py)
+selects queue zero at operation 19 and reads the selector back at
+20. The next three reads give depth 256, disabled state and
+notification offset 1023. The four negotiated words include both
+capacity halves, the segment count and the block size. The final
+generation matches 42 and status 11 closes the sample at operation
+29. With only capacity the sequence ends at 27. Adding a segment
+size to all four words moves the final read to 30.
+
+The tests check the next request at every prefix and withhold the
+result until the end. Generation 43 at the second observation
+discards the sample and signals a change. Wrong ordinals, widths,
+regions, direction or status invalidate the attempt. High-risk
+self-review covered selection order, the single permitted write,
+generation changes and the negotiated extent. Topal lint, six
+negotiation tests and 19 configuration cases passed under 512 MiB
+in both interpreters and hosted x86-64 at `-O0` and `-O2`. The two
+isolated transfer calculations also passed their LLVM and allocation
+checks with the complete configuration source under 1455 MiB. The
+survey itself has only hosted evidence from synthetic inputs.
+
 ## From ordered features to partition discovery
 
 TK-DEC-798 connects the [feature fields](#locating-the-feature-fields)

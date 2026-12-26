@@ -280,6 +280,15 @@ The [Topal running check](../../design/root-block.md#tk-virtio-config-001)
 requires the original generation, the exact device words and status
 15 on both sides as a conservative continuation policy.
 
+During [initial discovery](../../design/root-block.md#tk-virtio-config-001)
+the queue is still disabled. [VIRTIO 1.2 sections 4.1.4.3 and
+4.1.5.1.3](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+describe queue selection and configuration. Select queue zero before
+reading its size, enable state and notification offset. Reading back
+the selector and checking status 11 on both sides are additional
+checks in this profile. A generation change requires fresh observations
+of all negotiated device fields, including both capacity halves.
+
 | Offset in device configuration | Little-endian value | Feature bit |
 | ---: | --- | ---: |
 | 0, 4 | Low and high halves of capacity in 512-byte sectors | Always |

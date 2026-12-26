@@ -34,6 +34,29 @@ def prefixes(rows, name="r"):
                    for i, row in enumerate(rows))
 
 
+# TK-DEC-799. Common and device configuration have different regions.
+WORDS = [(0, 25165824), (4, 0), (12, 254), (20, 512)]
+SURVEY = [
+    (16, 1, 20, 1, False, 11), (17, 1, 21, 1, False, 42),
+    (18, 1, 18, 2, False, 1), (19, 1, 22, 2, True, 0),
+    (20, 1, 22, 2, False, 0), (21, 1, 24, 2, False, 256),
+    (22, 1, 28, 2, False, 0), (23, 1, 30, 2, False, 1023),
+    *((i, 4, offset, 4, False, value) for i, (offset, value) in enumerate(WORDS, 24)),
+    (28, 1, 21, 1, False, 42), (29, 1, 20, 1, False, 11),
+]
+DISCOVER = """
+select is transport virtio-config pci-setup
+confirm is transport virtio-config pci-confirm
+inspect is transport virtio-config queue-survey
+next-field is transport virtio-config survey-operation
+observations is transport virtio-config survey-result
+changed? is transport virtio-config survey-changed?
+proposed is select (controller, (7, 3, 3, 4164, 5, false))
+accepted is confirm (proposed, (7, 3, 68, 1, 11))
+s0 : List (Int, Int, Int, Int, Boolean, Int) is Empty
+""" + prefixes(SURVEY, "s")
+
+
 class VirtioNegotiation(PublishedComparison):
     show_stages = True
 
@@ -42,6 +65,51 @@ class VirtioNegotiation(PublishedComparison):
         setup = SETUP + prefixes(REPORTS) + extra
         body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, TRANSPORT, [CONFIG], display(expected), check_file=True)
+
+    def test_survey(self):
+        cases = []
+        for i, (step, kind, delta, width, write, _) in enumerate(SURVEY):
+            state = f"(inspect (accepted, s{i}))"
+            cases.extend([(f"next-field {state}", Some((step, (kind, delta, width, write)))),
+                          (f"observations {state}", None)])
+        self.compare_exchange(cases + [
+            ("next-field (inspect (accepted, s14))", None),
+            ("observations (inspect (accepted, s14))", Some((42, 256, 1023, WORDS))),
+            ("changed? (inspect (accepted, s14))", False),
+            ("next-field (inspect (proposed, s0))", None),
+            ("observations (inspect (accepted, extra))", None),
+        ], DISCOVER + "extra is s14 append (30, 1, 20, 1, false, 11)\n")
+
+    def test_survey_failures(self):
+        cases = []
+        for step, field, bad in [
+                (16, 5, 15), (17, 5, 256), (18, 5, 2), (19, 4, False), (19, 5, 1),
+                (20, 0, 19), (20, 4, True), (20, 5, 1), (21, 5, 2), (21, 5, 255),
+                (21, 5, 65536), (22, 5, 1), (23, 5, 65536), (24, 5, -1), (25, 5, 2**32),
+                (26, 2, 8), (27, 1, 1), (27, 3, 1), (28, 5, 43), (29, 5, 75)]:
+            row = list(SURVEY[step - 16])
+            row[field] = bad
+            state = f"(inspect (accepted, s{step - 16} append {display(tuple(row))}))"
+            cases.extend([(f"next-field {state}", None), (f"observations {state}", None),
+                          (f"changed? {state}", step == 28)])
+        self.compare_exchange(cases, DISCOVER)
+
+    def test_survey_offsets(self):
+        self.compare_exchange([
+            ("next-field (inspect (short, s0))", None),
+            ("observations (inspect (plain, minimal))", Some((42, 256, 1023, WORDS[:2]))),
+            ("observations (inspect (accepted, minimal))", None),
+            ("observations (inspect (full, complete))",
+             Some((42, 256, 1023, WORDS[:2] + [(8, 4096)] + WORDS[2:]))),
+            ("next-field (inspect (full, s11))", None),
+        ], DISCOVER + """
+short is confirm (select (Some (7, 3, 23), (7, 3, 3, 68, 1, false)), (7, 3, 68, 1, 11))
+plain is confirm (select (Some (7, 3, 8), (7, 3, 3, 0, 1, false)), (7, 3, 0, 1, 11))
+full is confirm (select (controller, (7, 3, 3, 70, 1, false)), (7, 3, 70, 1, 11))
+minimal is s10 append (26, 1, 21, 1, false, 42) append (27, 1, 20, 1, false, 11)
+limits is s10 append (26, 4, 8, 4, false, 4096) append (27, 4, 12, 4, false, 254)
+complete is limits append (28, 4, 20, 4, false, 512) append (29, 1, 21, 1, false, 42) append (30, 1, 20, 1, false, 11)
+""")
 
     def test_prefixes(self):
         cases = []
