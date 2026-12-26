@@ -623,6 +623,13 @@ Only a funded scan on that queue returns the original table selection
 and entry limit for [GPT](#tk-gpt-discovery-001). A fresh observation
 can withdraw the selection. It cannot replace the original grant.
 
+TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
+through the Q35 inquiry, table and root metadata reads. Bind the
+identity result to its own submission before using the returned
+port. Preserve that port through each [read](#tk-virtio-reader-001).
+The descriptor table starts again at zero for each chain. Both
+ring positions continue across the handoffs.
+
 Keep the partition and unused interval together across the board
 boundary. [Root preparation](#tk-ext4-root-prepare-001) takes both
 from this selection and checks its own minimum budget. Never supply

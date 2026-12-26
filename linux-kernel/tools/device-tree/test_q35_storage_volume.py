@@ -1,5 +1,6 @@
-"""TK-DEC-758/759. One synthetic Q35 queue through GPT and ext4 inode 2."""
+"""TK-DEC-758/759/768. One synthetic Q35 queue through GPT and ext4 inode 2."""
 
+from struct import pack
 import unittest
 from zlib import crc32
 
@@ -17,11 +18,12 @@ from test_ext4_integrity import sealed
 from test_ext4_root_prepare import CLEAN
 from test_gpt import GPT, PAD, GptComparison, header, mbr
 from test_gpt_read import table
-from test_q35_storage import DISK, IDENTITY, READY, STORAGE
+from test_q35_storage import DISK, IDENTITY_POST, IDENTITY_RETURN, READY, STORAGE
 from test_q35_storage_scan import BEGIN, CHANGED, VOLUME, frame
 from test_virtio_config import CONFIG
 from test_virtio_message import expected as frame_bytes
 from test_virtio_pci import LAYOUT, PCI, SETUP
+from test_virtio_port import available, descriptor as ring_descriptor
 
 
 MODULES = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
@@ -30,20 +32,30 @@ fund is board q35-storage reserve-startup
 assigned is fund (storage, ((7, 3, 55, 100), 128, 4, 1024))
 following is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 94, 100, 100))
 """
-# The fixture supplies only the submission number and invented bytes.
-# Request keys, port progress, slot checks and tickets belong to Topal.
+IDENTITY_FIELDS = IDENTITY_POST + f"""
+id-index : List Int is {display(pack("<H", 1))}
+id-cell : List Int is {display(pack("<II", 0, 21))}
+seen is transport virtio-block port-used-fields (posted, ((tag, 2, id-index), Some (4, id-cell)))
+""" + IDENTITY_RETURN
+# All 39 synthetic submissions fit below the first slot wrap. The
+# fixture supplies the ring bytes independently of the driver's plan.
 PAGES = """
+submit is transport virtio-block reader-ring-transfer
+writes is transport virtio-block reader-publication
 sector-reply is fn (
   ordinal : Int, bytes : List Int
-) -> (((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)), ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)), ((Int, Int, Int, Int), List Int))
+) -> (((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)), (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int)), ((Int, Int, Int, Int), List Int))
   key is (7, 3, 42, ordinal)
   slot is ordinal - 1
   posted is (key, (slot, ordinal, 0), (0, 512, 512))
-  seen is (key, ordinal, Some (slot, 0, 513))
+  blank : List Int is Empty
+  index is blank append ordinal append 0
+  cell is blank append 0 append 0 append 0 append 0 append 1 append 2 append 0 append 0
+  seen is ((key, 2, index), Some (4 + (slot * 8), cell))
   (posted, seen, (key, bytes append 0))
 
 take-page : Function is { attempt, collected } (drivers gpt discovery-return (attempt, transport virtio-block handoff-report collected), transport virtio-block handoff-port collected)
-perform : Function is { open, request, replies } transport virtio-block reader-handoff (transport virtio-block reader-transfer (transport virtio-block selected-reader (open, request), replies), request)
+perform : Function is { open, request, replies } transport virtio-block reader-handoff (transport virtio-block reader-ring-transfer (transport virtio-block selected-reader (open, request), replies), request)
 table-of : Function is { (attempt, open) } attempt
 port-of : Function is { (attempt, open) } open
 request-on : Function is { attempt, owner, present } drivers gpt selected-discovery-request (attempt, board q35-storage current-table (owner, present))
@@ -55,12 +67,12 @@ before-last is middle fold after-first { (attempt, open), i } take-page (attempt
 last-key is request-on (table-of before-last, plan, storage)
 last-read is reader (port-of before-last, last-key)
 collect-read is transport virtio-block reader-handoff
-last-return is collect-read (transfer (last-read, sector-reply (35, last-page)), last-key)
+last-return is collect-read (submit (last-read, sector-reply (35, last-page)), last-key)
 finished is take-page (table-of before-last, last-return)
 handed is finish (table-of finished, origin (plan, storage))
 partition is publish ((plan, storage), handed)
 """
-ROOT = """
+ROOT = f"""
 prepare is filesystems ext4 prepare-selected-root
 ask-root is filesystems ext4 selected-root-request
 receive-root is filesystems ext4 root-preparation-return
@@ -74,7 +86,9 @@ state35 is prepare partition
 port35 is port-of finished
 primary-token is (7, 3, 42, 36)
 primary-post is (primary-token, (35, 36, 0), (1, 512, 512))
-primary-used is (primary-token, 36, Some (35, 0, 1025))
+primary-index : List Int is {display(pack("<H", 36))}
+primary-cell : List Int is {display(pack("<II", 0, 1025))}
+primary-used is ((primary-token, 2, primary-index), Some (284, primary-cell))
 primary-reply is (primary-post, primary-used, (primary-token, superblock append 0))
 """
 
@@ -83,7 +97,7 @@ class Q35StorageVolume(GptComparison):
     def records(self):
         data = table(128, (1, 21, 6144, 10239), (2, 22, 256, 6143), (128, 23, 10240, 10240))
         primary = header(count=128, checksum=crc32(data))
-        return (PAD + SETUP + LAYOUT + READY + RESERVE + IDENTITY + BEGIN + CHANGED
+        return (PAD + SETUP + LAYOUT + READY + RESERVE + IDENTITY_FIELDS + BEGIN + CHANGED
                 + self.bind("protective", mbr()) + self.bind("primary", primary)
                 + self.bind("initial-page", data[:512]) + self.bind("last-page", data[-512:])
                 + PAGES)
@@ -94,6 +108,7 @@ class Q35StorageVolume(GptComparison):
             ("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
             ("remaining assigned", (7, 3, 94, 100)),
             ("following remaining", (7, 3, 100, 100)),
+            ("transport virtio-block port-publication (order, tag)", Some((3, available(0)))),
             ("table-request plan", (Some((DISK, 1, 56, 94, 1024)), 128)),
             ("ask-table (table-of after-first)", Some((DISK, (59, 1536, 512, 1024)))),
             ("request-on (table-of after-first, plan, changed)", None),
@@ -101,6 +116,7 @@ class Q35StorageVolume(GptComparison):
             ("read-frame (reader (port-of before-last, request-on (table-of before-last, plan, lost)))", None),
             ("finish (table-of before-last, origin (plan, storage))", None),
             ("read-frame last-read", frame(89, 33)),
+            ("writes (last-read, (7, 3, 42, 35))", Some((3, available(34)))),
             ("handed", Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 90, 94, 1024)))),
             ("partition", Some((VOLUME, 90, 94, 1024))),
             ("ask-table (table-of damaged)", None),
@@ -111,7 +127,7 @@ class Q35StorageVolume(GptComparison):
         # A second immutable case with an empty last page. The root
         # entry is unchanged, but slot 128 no longer matches the CRC.
         bad = """
-zero-return is collect-read (transfer (last-read, sector-reply (35, z9)), last-key)
+zero-return is collect-read (submit (last-read, sector-reply (35, z9)), last-key)
 damaged is take-page (table-of before-last, zero-return)
 rejected is finish (table-of damaged, origin (plan, storage))
 """
@@ -135,9 +151,20 @@ rejected is finish (table-of damaged, origin (plan, storage))
             setup += f"""
 query{i} is ask-root (state{i-1}, publish ((plan, storage), handed))
 read{i} is reader (port{i-1}, query{i})
-return{i} is collect-read (transfer (read{i}, {reply}), query{i})
+return{i} is collect-read (submit (read{i}, {reply}), query{i})
 state{i} is receive-root (state{i-1}, note return{i})
 port{i} is channel return{i}
+"""
+        # Correct inode and index, but the entry comes from slot 37.
+        setup += f"""
+inode-token is (7, 3, 42, 39)
+inode-index : List Int is {display(pack("<H", 39))}
+inode-cell : List Int is {display(pack("<II", 0, 513))}
+inode-post is (inode-token, (38, 39, 0), (0, 512, 512))
+stale-used is ((inode-token, 2, inode-index), Some (300, inode-cell))
+stale-inode is submit (read39, (inode-post, stale-used, (inode-token, inode-block append 0)))
+bad-return is collect-read (stale-inode, query39)
+bad-state is receive-root (state38, note bad-return)
 """
         root = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
         cases = [
@@ -148,14 +175,25 @@ port{i} is channel return{i}
             ("choice", display(Some((7, 3, 68, 1)))), ("frame stale-read", "None"),
             ("following remaining", display((7, 3, 100, 100))),
             ("query36", display(Some((VOLUME, (90, 1024, 1024, 1024))))),
+            ("writes (read36, primary-token)", display(Some((4, available(35))))),
+            ("transport virtio-block reader-descriptor (read36, (primary-token, 2))",
+             ring_descriptor("Reply", 2, 512, 512, 3, 3)),
+            ("transport virtio-block reader-descriptor (read36, (primary-token, 3))",
+             ring_descriptor("Reply", 3, 1024, 1, 2, 0)),
             ("read-frame read36", frame_bytes(6146, 2, ticket=90)),
             ("read-frame read37", frame_bytes(6148, ticket=91)),
             ("read-frame read38", frame_bytes(6152, ticket=92)),
             ("read-frame read39", frame_bytes(6160, ticket=93)),
+            ("writes (read39, (7, 3, 42, 39))", display(Some((3, available(38))))),
             ("ask-root (state36, publish ((plan, lost), handed))", "None"),
             ("ask-root (state38, publish ((plan, changed), handed))", "None"),
             ("phase-root state39", "DirectoryPrepared"), ("ask-root (state39, partition)", "None"),
             ("port-state port39", "Idle"),
+            ("port-state (channel bad-return)", "Broken"),
+            ("phase-root bad-state", "PreparationFailed"),
+            ("root-view (release-groups (bad-state, partition))", "None"),
+            ("transport virtio-block port-drain (channel bad-return)",
+             display(Some(((7, 3, 42, 39), (7, 3, 93, 6160, 1))))),
             ("root-view (release-groups (state39, partition))", display(Some(root))),
             ("root-view (release-groups (state39, publish ((plan, lost), handed)))", "None"),
             (f"root-view (release-groups (state39, Some ({display(VOLUME)}, 90, 95, 1024)))", "None"),

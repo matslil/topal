@@ -433,6 +433,40 @@ or changing the end to 95 withholds the result. Both interpreters and
 hosted x86-64 at `-O0` and `-O2` passed under 512 MiB. This checks
 synthetic metadata only. It stops before reading directory entries.
 
+## Using ring fields from identity to inode 2
+
+[TK-DEC-768](design/root-block.md#tk-x64-q35-root-001) exercises
+all 39 submissions in the [volume comparison](tools/device-tree/test_q35_storage_volume.py)
+with [used ring bytes](#checking-the-used-ring-bytes). The identity
+reply uses the first entry. The port then passes through 34 GPT
+reads and four ext4 reads. These selected offsets are in bytes
+relative to their respective rings.
+
+| Submission | Request | Descriptors | Available head offset | Used entry offset | Writable bytes |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 1 | Identity | 3 | 4 | 4 | 21 |
+| 35 | Last GPT page | 3 | 72 | 276 | 513 |
+| 36 | Superblock | 4 | 74 | 284 | 1025 |
+| 39 | Inode 2 | 3 | 80 | 308 | 513 |
+
+The superblock needs two 512-byte data descriptors and one status
+byte. For the final read, supplying the correct index and inode
+with the previous slot at offset 300 breaks the port. The filesystem
+receives no directory and the owner retains submission 39, ticket 93
+and sector 6160 for recovery. The successful path returns an idle
+port and releases the root only for the original assignment.
+
+The first root fixture imported two descriptor helpers under the same
+name. Naming the ring helper separately resolved the setup error.
+The [port](tools/device-tree/test_virtio_port.py) and
+[reader](tools/device-tree/test_virtio_reader.py) suites each passed
+all 23 cases. The reader status case checks two replies in separate
+workspaces. Both volume cases and the [identity, acknowledgement
+and binding controls](tools/device-tree/test_q35_storage.py) also
+passed. All 51 cases used both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. The checks use invented ring fields
+and sectors. Live buffer binding, ordering and I/O remain unverified.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

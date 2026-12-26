@@ -586,6 +586,9 @@ inode constructors. The case builds its own table and uses no disk.
 Check tickets 90 through 93, refusal to read after a readiness or
 resource change, the idle final port and refusal to release the root
 after readiness or the assignment changes.
+Follow the [ring fields](../../step-4-root-block.md#using-ring-fields-from-identity-to-inode-2)
+across all 39 submissions. Check the final entry at offset 308 and
+the retained drain key if the same bytes arrive at offset 300.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_root

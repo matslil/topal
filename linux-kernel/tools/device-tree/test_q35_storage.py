@@ -57,7 +57,7 @@ next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3,
 """
 OBSERVATIONS = READY + "assigned is reserve (storage, (supply, 19, 1024))\n" + FOLLOWING
 DISK = (7, 3, 0, 12 * 1024**3, 512, 1024)
-IDENTITY = field("name", b"topal-root" + bytes(10)) + """
+IDENTITY_POST = field("name", b"topal-root" + bytes(10)) + """
 issue is transport virtio-block selected-identity
 post is transport virtio-block port-posted
 used is transport virtio-block port-used
@@ -71,13 +71,15 @@ selected is inquiry assigned
 order is issue (fresh, selected)
 tag is (7, 3, 42, 1)
 posted is post (order, (tag, (0, 1, 0), (0, 512, 20)))
-seen is used (posted, (tag, 1, Some (0, 0, 21)))
+"""
+IDENTITY_RETURN = """
 reclaimed is copy (seen, (tag, name append 0))
 result is consume (reclaimed, (selected, tag))
 answer is observe-id result
 active-assignment is (assigned, storage)
 first is scan (active-assignment, answer)
 """
+IDENTITY = IDENTITY_POST + "seen is used (posted, (tag, 1, Some (0, 0, 21)))" + IDENTITY_RETURN
 
 
 class Q35Storage(PublishedComparison):
