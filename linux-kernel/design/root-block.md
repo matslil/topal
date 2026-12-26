@@ -387,6 +387,15 @@ even when the previous command also requested identity. The owner
 must use the actual current installation, serialize access and
 prove disjoint CPU-owned memory for every operation.
 
+TK-DEC-772 uses the same chain selection for descriptor bytes and
+provider operations. Select the table, header or reply by label.
+Give the provider the table offset, target offset, eight-byte
+reference width and complete span. Follow each binding with
+the length, flags and successor. Only after constructing every
+descriptor may the provider apply the two available-ring stores.
+The source selectors are repeatable observations. The owner must
+track completion and enforce the ordering and visibility rules.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before

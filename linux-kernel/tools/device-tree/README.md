@@ -410,6 +410,8 @@ compare a high sector with its packed header. Vary one label, queue
 bound or command at a time and require an empty list on mismatch.
 For [direct descriptors](../../step-4-root-block.md#encoding-direct-block-descriptors),
 compare the field bytes with the independent little-endian packing.
+Match each [binding](../../step-4-root-block.md#binding-a-direct-descriptor)
+to the full target span and check the three integer stores after it.
 Inspect only the selected ends of the largest chain. The synthetic
 caller needs no addresses, device access or large payload allocation.
 Check the [two available writes](../../step-4-root-block.md#encoding-the-available-ring)
@@ -423,7 +425,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPort.test_open VirtioPort.test_budget VirtioPort.test_geometry \
   VirtioPort.test_reservation VirtioPort.test_wrap VirtioPort.test_publication \
   VirtioPort.test_buffers VirtioPort.test_buffer_stores VirtioPort.test_buffer_supply VirtioPort.test_buffer_sector \
-  VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
+  VirtioPort.test_bindings VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
   VirtioPort.test_ring_update VirtioPort.test_available \
   VirtioPort.test_used_index VirtioPort.test_used_entry \
   VirtioPort.test_receipt VirtioPort.test_observation VirtioPort.test_invalid_completion \

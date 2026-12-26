@@ -132,6 +132,14 @@ def stores(sector, count, message=34, reply=35):
                     (message, 8, 8, sector), (reply, length, 1, 255)])
 
 
+def binding(slot, target, offset, length, flags, following, table=31):
+    base = 16 * slot
+    reference = (table, base, target, offset, 8, length)
+    fields = [(table, base + 8, 4, length), (table, base + 12, 2, flags),
+              (table, base + 14, 2, following)]
+    return "StoreDescriptor " + display((reference, fields))
+
+
 class VirtioPort(PublishedComparison):
     show_stages = True
 
@@ -279,6 +287,31 @@ high is send (opened, Some (7, 3, 11, {sector * 512}, 512))
 supplied is supply (Some (large, geometry, controls), (needs (high, 9), 34, 35))
 """)
 
+    def test_bindings(self):
+        self.compare_port([
+            ("bind (inquiry, (inquiry-buffers, 0))", binding(0, 34, 0, 16, 1, 1)),
+            ("bind (inquiry, (inquiry-buffers, 1))", binding(1, 35, 0, 20, 3, 2)),
+            ("bind (inquiry, (inquiry-buffers, 2))", binding(2, 35, 20, 1, 2, 0)),
+            ("bind (first, (live, 0))", binding(0, 34, 0, 16, 1, 1)),
+            ("bind (first, (live, 1))", binding(1, 35, 0, 4096, 3, 2)),
+            ("bind (first, (live, 2))", binding(2, 35, 4096, 4096, 3, 3)),
+            ("bind (first, (live, 3))", binding(3, 35, 8192, 512, 3, 4)),
+            ("bind (first, (live, 4))", binding(4, 35, 8704, 1, 2, 0)),
+            ("bind (first, (live, 5))", "NoStores"),
+            ("bind (first, (live, -1))", "NoStores"),
+            ("bind (first, (inquiry-buffers, 0))", "NoStores"),
+            ("bind (posted, (live, 1))", "NoStores"),
+            ("bind (first, (alias, 1))", "NoStores"),
+            ("offer-head (first, live)", display([(32, 4, 2, 0), (32, 2, 2, 1)])),
+            ("offer-head (posted, live)", "Empty"),
+            ("offer-head (first, alias)", "Empty"),
+            ("phase first", "Prepared"),
+        ], POST + SUPPLY + """
+bind is transport virtio-block port-binding
+offer-head is transport virtio-block port-available-stores
+alias is supply (installed, (needs (first, 9), 34, 33))
+""")
+
     def test_descriptors(self):
         header = descriptor("Header", 0, 0, 16, 1, 1)
         self.compare_port([
@@ -310,12 +343,17 @@ supplied is supply (Some (large, geometry, controls), (needs (high, 9), 34, 35))
             ("part (deep, (tag, 32766))", descriptor("Reply", 32766, last - 512, 512, 3, 32767)),
             ("part (deep, (tag, 32767))", descriptor("Reply", 32767, last, 1, 2, 0)),
             ("part (deep, (tag, 32768))", "NoDescriptor"),
+            ("bind (deep, (storage-deep, 32767))", binding(32767, 35, last, 1, 2, 0)),
+            ("bind (deep, (storage-deep, 32768))", "NoStores"),
         ], POST + f"""
 part is transport virtio-block port-descriptor
 wide-layout is Some ((7, 3, 25165824, 512, {maximum}), (0, 4, {maximum}, 1, {maximum + 1}))
 wide is send (open (wide-layout, (0, 0)), Some (7, 3, 12, 0, {maximum}))
 deep-layout is Some ((7, 3, 25165824, 512, {last}), (0, 32768, 512, 32766, {last + 1}))
 deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
+bind is transport virtio-block port-binding
+deep-controls is Some ((7, 3, 25165824, 512, {last}), (0, 32768, 512, 32766, {last + 1}), (9, 31, 32, 33))
+storage-deep is transport virtio-block buffer-supply (deep-controls, (transport virtio-block port-buffers (deep, 9), 34, 35))
 """)
 
     def test_reader_descriptors(self):
@@ -329,6 +367,12 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
             ("stores (halfway, original)", "Empty"),
             ("stores (halfway, replacement)", stores(2049, 1, 36, 37)),
             ("stores (finished, replacement)", "Empty"),
+            ("bind (halfway, (original, 0))", "NoStores"),
+            ("bind (halfway, (replacement, 1))", binding(1, 37, 0, 512, 3, 2)),
+            ("bind (halfway, (replacement, 2))", binding(2, 37, 512, 1, 2, 0)),
+            ("offer-head (halfway, original)", "Empty"),
+            ("offer-head (halfway, replacement)", display([(32, 6, 2, 0), (32, 2, 2, 2)])),
+            ("offer-head (finished, replacement)", "Empty"),
             ("writes (reading, tag)", display(Some((3, available(0))))),
             ("writes (halfway, tag)", "None"),
             ("writes (halfway, later)", display(Some((3, available(1))))),
@@ -346,6 +390,8 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
 part is transport virtio-block reader-descriptor
 needs is transport virtio-block reader-buffers
 stores is transport virtio-block reader-stores
+bind is transport virtio-block reader-binding
+offer-head is transport virtio-block reader-available-stores
 supply is transport virtio-block buffer-supply
 writes is transport virtio-block reader-publication
 begin is transport virtio-block selected-reader

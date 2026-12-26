@@ -1508,6 +1508,30 @@ the publication control passed both interpreters and hosted x86-64
 at `-O0` and `-O2` under 512 MiB. Driver lint passed. Live reference
 binding and publication remain unverified.
 
+## Binding a direct descriptor
+
+[TK-DEC-772](design/root-block.md#tk-virtio-port-001) takes a
+[checked receipt](#checking-the-buffer-receipt) and one index.
+The private reference request names the table label and offset,
+target label and offset, width and span. For the last 512 data
+bytes of the 17-sector request the result is
+`(31, 48, 35, 8192, 8, 512)`. At table offsets 56, 60 and 62
+store the length 512, flags 3 and successor 4. The next reference
+is `(31, 64, 35, 8704, 8, 1)` for the status byte. No integer store
+overlaps the eight-byte reference field.
+
+The [comparisons](tools/device-tree/test_virtio_port.py) check
+every entry for identity and the 17-sector read. Entry 32767 ends
+at byte 524287 of a full table. Entry 32768 is absent. After the
+first transfer of a split read the new reply has label 37 and the
+head store moves from offset four to six on buffer 32. The index
+store at offset two follows it. A stale supply returns no stores.
+
+All six binding, descriptor, reader and available-ring cases
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. Lint passed. Live binding, device visibility and
+publication remain unverified.
+
 ## Encoding the available ring
 
 [TK-DEC-764](design/root-block.md#tk-virtio-port-001) returns the

@@ -732,32 +732,42 @@ little-half is fn (value : Int) -> List Int
 descriptor-fields is fn ((length : Int, flags : Int, next : Int)) -> List Int
   (little-word length) concat (little-half flags) concat (little-half next)
 
-data-descriptor is fn ((index : Int, segment : Int, length : Int)) -> DirectDescriptor
+# TK-DEC-772. Use one selection of offset, target span, flags and
+# successor for both the encoded bytes and the provider operations.
+data-descriptor is fn ((index : Int, segment : Int, length : Int)) -> (Int, Int, Int, Int, Int)
   offset is (index - 1) * segment
-  fields is descriptor-fields (length, 3, index + 1)
-  ReplyDescriptor (16 * index, offset, length, fields)
+  (16 * index, offset, length, 3, index + 1)
 
-reply-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> DirectDescriptor
+reply-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> (Int, Int, Int, Int, Int)
   index <= full
     true then data-descriptor (index, segment, segment)
     false then final-descriptor ((full, segment, last), index)
 
-final-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> DirectDescriptor
+final-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> (Int, Int, Int, Int, Int)
   index = (full + 1)
     true then data-descriptor (index, segment, last)
-    false then ReplyDescriptor (16 * index, (full * segment) + last, 1, descriptor-fields (1, 2, 0))
+    false then (16 * index, (full * segment) + last, 1, 2, 0)
 
-chain-entry is fn ((full : Int, segment : Int, last : Int), index : Int) -> DirectDescriptor
+chain-entry is fn ((full : Int, segment : Int, last : Int), index : Int) -> (Int, Int, Int, Int, Int)
   index = 0
-    true then HeaderDescriptor (0, 0, 16, descriptor-fields (16, 1, 1))
+    true then (0, 0, 16, 1, 1)
     false then reply-descriptor ((full, segment, last), index)
+
+encoded-entry is fn ((base : Int, offset : Int, length : Int, flags : Int, next : Int)) -> DirectDescriptor
+  fields is descriptor-fields (length, flags, next)
+  base = 0
+    true then HeaderDescriptor (base, offset, length, fields)
+    false then ReplyDescriptor (base, offset, length, fields)
+
+in-chain? is fn (shape : (Int, Int, Int), index : Int) -> Boolean
+  (index >= 0) and (index <= (status-index shape))
 
 choose-descriptor is fn (
   (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
   (expected : (Int, Int, Int, Int), index : Int)
 ) -> DirectDescriptor
-  (expected = token) and ((index >= 0) and (index <= (status-index shape)))
-    true then chain-entry (shape, index)
+  (expected = token) and (in-chain? (shape, index))
+    true then encoded-entry (chain-entry (shape, index))
     false then NoDescriptor
 
 status-index is fn ((full : Int, segment : Int, last : Int)) -> Int
@@ -770,10 +780,67 @@ pub port-descriptor is fn (
     NoPublication then NoDescriptor
     PublishChain fields then choose-descriptor (fields, selection)
 
+# The first tuple requests a private eight-byte reference and names
+# the full target length. Only the three following fields are integers.
+pub DescriptorStores is Union
+  NoStores
+  StoreDescriptor : ((Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int))
+
+bind-entry is fn (
+  (table : Int, message : Int, reply : Int), (base : Int, offset : Int, length : Int, flags : Int, next : Int)
+) -> DescriptorStores
+  empty : List (Int, Int, Int, Int) is Empty
+  size is empty append (table, base + 8, 4, length)
+  stores is size append (table, base + 12, 2, flags) append (table, base + 14, 2, next)
+  base = 0
+    true then StoreDescriptor ((table, base, message, offset, 8, length), stores)
+    false then StoreDescriptor ((table, base, reply, offset, 8, length), stores)
+
+bind-part is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (table : Int, message : Int, reply : Int, index : Int)
+) -> DescriptorStores
+  in-chain? (shape, index)
+    false then NoStores
+    true then bind-entry ((table, message, reply), chain-entry (shape, index))
+
+bound-entry is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int), index : Int
+) -> DescriptorStores
+  bind-part (proposal order, (table, message, reply, index))
+
+pub port-binding is fn (port : BlockPort, (supply : BufferSupply, index : Int)) -> DescriptorStores
+  construction-at (port, supply)
+    NoConstruction then NoStores
+    Construct data then bound-entry (data, index)
+
 # TK-DEC-764. The head and the index are separate 16-bit stores.
 # The provider must order the descriptor and head before the index.
+available-slot is fn (slot : Int) -> Int
+  4 + (slot * 2)
+
 available-fields is fn ((slot : Int, next : Int, head : Int)) -> (Int, List Int, Int, List Int)
-  (4 + (slot * 2), little-half head, 2, little-half next)
+  (available-slot slot, little-half head, 2, little-half next)
+
+slot-stores is fn (available : Int, (slot : Int, next : Int, head : Int)) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  empty append (available, available-slot slot, 2, head) append (available, 2, 2, next)
+
+chain-stores is fn (
+  available : Int, (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int))
+) -> List (Int, Int, Int, Int)
+  slot-stores (available, entry)
+
+available-stores is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int)
+) -> List (Int, Int, Int, Int)
+  chain-stores (available, proposal order)
+
+pub port-available-stores is fn (port : BlockPort, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  construction-at (port, supply)
+    NoConstruction then empty
+    Construct data then available-stores data
 
 pub ring-update is fn (completed : Int, size : Int) -> Optional (Int, List Int, Int, List Int)
   absent : Optional (Int, List Int, Int, List Int) is None
@@ -1343,6 +1410,12 @@ pub reader-buffers is fn (reader : BlockReader, domain : Int) -> BufferRequest
 
 pub reader-stores is fn (reader : BlockReader, supply : BufferSupply) -> List (Int, Int, Int, Int)
   port-stores (active-port reader, supply)
+
+pub reader-binding is fn (reader : BlockReader, (supply : BufferSupply, index : Int)) -> DescriptorStores
+  port-binding (active-port reader, (supply, index))
+
+pub reader-available-stores is fn (reader : BlockReader, supply : BufferSupply) -> List (Int, Int, Int, Int)
+  port-available-stores (active-port reader, supply)
 
 pub reader-descriptor is fn (
   reader : BlockReader, selection : ((Int, Int, Int, Int), Int)
