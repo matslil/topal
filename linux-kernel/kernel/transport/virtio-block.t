@@ -625,6 +625,34 @@ pub port-descriptor is fn (
     NoPublication then NoDescriptor
     PublishChain fields then choose-descriptor (fields, selection)
 
+# TK-DEC-764. The head and the index are separate 16-bit stores.
+# The provider must order the descriptor and head before the index.
+available-fields is fn ((slot : Int, next : Int, head : Int)) -> (Int, List Int, Int, List Int)
+  (4 + (slot * 2), little-half head, 2, little-half next)
+
+pub ring-update is fn (completed : Int, size : Int) -> Optional (Int, List Int, Int, List Int)
+  absent : Optional (Int, List Int, Int, List Int) is None
+  ring-position (completed, size)
+    None then absent
+    Some position then Some (available-fields (available-entry position))
+
+publish-fields is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  expected : (Int, Int, Int, Int)
+) -> Optional (Int, (Int, List Int, Int, List Int))
+  absent : Optional (Int, (Int, List Int, Int, List Int)) is None
+  token = expected
+    true then Some ((status-index shape) + 1, available-fields entry)
+    false then absent
+
+pub port-publication is fn (
+  port : BlockPort, token : (Int, Int, Int, Int)
+) -> Optional (Int, (Int, List Int, Int, List Int))
+  absent : Optional (Int, (Int, List Int, Int, List Int)) is None
+  port-plan port
+    NoPublication then absent
+    PublishChain fields then publish-fields (fields, token)
+
 posted? is fn (
   (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
   (observed : (Int, Int, Int, Int), actual : (Int, Int, Int), split : (Int, Int, Int))
@@ -1098,6 +1126,11 @@ pub reader-descriptor is fn (
   reader : BlockReader, selection : ((Int, Int, Int, Int), Int)
 ) -> DirectDescriptor
   port-descriptor (active-port reader, selection)
+
+pub reader-publication is fn (
+  reader : BlockReader, token : (Int, Int, Int, Int)
+) -> Optional (Int, (Int, List Int, Int, List Int))
+  port-publication (active-port reader, token)
 
 owned-answer is fn (range : ReadRange, (answer : ReaderResult, current : (Int, Int, Int))) -> ReaderResult
   (label range) = current

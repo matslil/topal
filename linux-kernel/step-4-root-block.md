@@ -1348,6 +1348,24 @@ the publication control passed both interpreters and hosted x86-64
 at `-O0` and `-O2` under 512 MiB. Driver lint passed. Live reference
 binding and publication remain unverified.
 
+## Encoding the available ring
+
+[TK-DEC-764](design/root-block.md#tk-virtio-port-001) returns the
+number of [direct descriptors](#encoding-direct-block-descriptors)
+and both [ring fields](knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
+from one prepared order. The first store writes the chain head
+to the current slot. The second publishes the next index. Each
+field carries its byte offset and two little-endian bytes. The
+owner must keep these writes in order and supply a separate receipt.
+
+The [comparisons](tools/device-tree/test_virtio_port.py) cover 4,
+256 and 32768 entries, including slot and index wrap and an ordinal
+above 2⁶⁴. They also check descriptor counts for identity and data,
+loss of publication after posting and transition to the next slot
+on the second piece of a read. Both new cases and three controls
+passed both interpreters and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. Driver lint passed. The test observes no device writes.
+
 ## Tracking a split queue request
 
 [TK-DEC-526 to 529](design/root-block.md#tk-virtio-port-001)

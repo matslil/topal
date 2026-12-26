@@ -85,6 +85,10 @@ def descriptor(role, slot, offset, length, flags, following):
     return role + "Descriptor " + display((slot * 16, offset, length, fields))
 
 
+def available(completed, depth=256):
+    return (4 + 2 * (completed % depth), pack("<H", 0), 2, pack("<H", (completed + 1) & 0xFFFF))
+
+
 class VirtioPort(PublishedComparison):
     show_stages = True
 
@@ -209,6 +213,10 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
     def test_reader_descriptors(self):
         data = descriptor("Reply", 1, 0, 512, 3, 2)
         self.compare_port([
+            ("writes (reading, tag)", display(Some((3, available(0))))),
+            ("writes (halfway, tag)", "None"),
+            ("writes (halfway, later)", display(Some((3, available(1))))),
+            ("writes (finished, later)", "None"),
             ("part (mismatch, (tag, 1))", "NoDescriptor"),
             ("part (reading, (tag, 1))", data),
             ("part (reading, (later, 1))", "NoDescriptor"),
@@ -220,6 +228,7 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
              "Received " + display(bytes(range(11, 16)))),
         ], POST + SECTORS + """
 part is transport virtio-block reader-descriptor
+writes is transport virtio-block reader-publication
 begin is transport virtio-block selected-reader
 transfer is transport virtio-block reader-transfer
 small is (7, 3, 1048576, 2097152, 512, 512)
@@ -232,6 +241,28 @@ later is (7, 3, 0, 2)
 halfway is transfer (reading, ((tag, slot, shape), (tag, 1, Some (0, 0, 513)), (tag, left append 0)))
 finished is transfer (halfway, ((later, (1, 2, 0), shape), (later, 2, Some (1, 0, 513)), (later, right append 0)))
 """)
+
+    def test_ring_update(self):
+        cases = []
+        for depth in (4, 256, 32768):
+            for count in (0, depth - 1, depth, 65534, 65535, 65536, 2**64 + 258):
+                cases.append((f"update ({count}, {depth})", display(Some(available(count, depth)))))
+        self.compare_port(cases + [
+            ("update (-1, 256)", "None"),
+            ("update (1, 7)", "None"),
+            ("update (1, 65536)", "None"),
+        ], "update is transport virtio-block ring-update\n")
+
+    def test_available(self):
+        self.compare_port([
+            ("writes (port, tag)", "None"),
+            ("writes (inquiry, tag)", display(Some((3, available(0))))),
+            ("writes (first, tag)", display(Some((5, available(0))))),
+            ("writes (first, later)", "None"),
+            ("writes (posted, tag)", "None"),
+            ("writes (close first, tag)", "None"),
+            ("writes (send (free, ask pending), later)", display(Some((5, available(1))))),
+        ], RECLAIM + CLOSE + "writes is transport virtio-block port-publication\n")
 
     def test_receipt(self):
         expected_fields = [(7, 3, 0, 1), (0, 1, 0), (2, 4096, 512)]

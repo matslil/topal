@@ -300,6 +300,25 @@ consecutive entries for one [block message](#lk-driver-block-002--read-and-ident
 and gives the reference field to the provider. This is a Topal
 choice. Recheck the layout before adding indirect or packed chains.
 
+## LK-DRIVER-BLOCK-007 — Split ring fields
+
+Reviewed for the Q35 modern split queue on the Linux 7.2.9 baseline.
+[VIRTIO 1.2 sections 2.7.6, 2.7.8, 2.7.13 and 2.7.14](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+place flags and index in two little-endian 16-bit fields at the
+start of each ring. For slot `s`, the available head occupies two
+bytes at `4 + 2s`. The used entry starts at `4 + 8s` and contains
+two little-endian 32-bit fields, the chain head and written length.
+The [positions](#lk-driver-block-004--associating-split-queue-completions)
+advance independently of the size of each field.
+
+The driver must make the descriptors and available head visible
+before updating the available index. It must order that update
+before checking notification suppression. A completion signal
+alone cannot prove progress. Check the used index before relying
+on the returned entry. [TK-DEC-764](../../design/root-block.md#tk-virtio-port-001)
+keeps the two available writes separate. Revisit these rules for
+packed queues or changes to notification negotiation.
+
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
 Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).

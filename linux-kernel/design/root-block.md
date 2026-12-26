@@ -352,6 +352,14 @@ No address is a source value. These fields authorize no access.
 Reject indices outside the chain and stop selecting fields after
 publication, cancellation or failure.
 
+TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
+only for the prepared token. Use consecutive descriptors starting
+at zero. Write the head to the slot for the current ordinal before
+publishing the incremented index at byte two. Both writes use the
+same saved position as the publication receipt. The provider owns
+visibility, ordering and notification. Calculating the fields alone
+cannot advance the port or satisfy the receipt.
+
 TK-DEC-528 requires a separate return of buffer ownership before
 decoding any copied bytes. Accept exactly the confirmed count for
 the same submission. Route identity and read replies through their
