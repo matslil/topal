@@ -5,7 +5,7 @@ import unittest
 from published_directory import PublishedComparison
 from test_block_read import TRANSPORT, VIRTIO
 from test_device_tree import Some, display
-from test_virtio_negotiation import REPORTS, prefixes
+from test_virtio_negotiation import REPORTS, SURVEY, prefixes
 
 
 PCI = VIRTIO.with_name("virtio-pci.t")
@@ -37,6 +37,17 @@ FEATURES = """
 collect-features is transport virtio-pci feature-sample
 f0 : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
 """ + prefixes(EXCHANGE, "f")
+DISCOVERY = [(CONTROLLER, step, (132, 4, 0 if kind == 1 else 8192, 4096, delta, width), write, value)
+             for step, kind, delta, width, write, value in SURVEY]
+QUEUE_REPORTS = """
+q0 : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
+""" + prefixes(DISCOVERY, "q")
+
+
+def selected_site(name, rows=ROWS):
+    fields = "".join(f" append {row}" for row in rows)
+    return (f"{name}-empty : List (Int, Int, Int, Int, Int, Int) is Empty\n"
+            f"{name} is ({CONTROLLER}, {name}-empty{fields})\n")
 
 
 def walk(label, words, start="initial", source="owner"):
@@ -157,13 +168,10 @@ class VirtioPCI(PublishedComparison):
         ], LAYOUT + variant("shared", {124: 2, 128: 0}) + variant("wide", {128: 1 << 31}))
 
     def test_feature_fields(self):
-        setup = LAYOUT + """
+        setup = selected_site("site") + """
 location is transport virtio-pci feature-field
-site is ((7, 3, 0, 0, 3, 0, 4096), selected)
 read : Optional Int is None
 """
-        selected = "selected-empty : List (Int, Int, Int, Int, Int, Int) is Empty\n"
-        selected += "selected is selected-empty" + "".join(f" append {row}" for row in ROWS) + "\n"
         cases = []
         for owner, step, field, write, value in EXCHANGE:
             output = f"Some {value}" if write else "read"
@@ -175,7 +183,44 @@ read : Optional Int is None
                         "7, 4, 4, Some 1", "7, 21, 1, read", "11, 12, 4, read",
                         "11, 12, 4, Some 4294967296", "11, 16, 4, Some 0"]:
             cases.append((f"location (site, Some ({invalid}))", None))
-        self.compare_pci(cases, selected + setup)
+        self.compare_pci(cases, setup)
+
+    def test_survey_fields(self):
+        setup = selected_site("site") + selected_site("short", [
+            (*row[:4], 23, row[5]) if row[1] == 4 else row for row in ROWS
+        ]) + "project is transport virtio-pci survey-field\n"
+        cases = []
+        for request, (owner, step, field, write, _) in zip(SURVEY, DISCOVERY, strict=True):
+            operation = display((step, request[1:5]))
+            expected = Some((owner, step, field, Some(0) if write else None))
+            cases.append((f"project (site, Some {operation})", expected))
+        for invalid in [(15, 1, 20, 1, False), (31, 1, 21, 1, False), (19, 1, 22, 2, False),
+                        (20, 1, 22, 2, True), (19, 1, 22, 4, True), (19, 1, 28, 2, True),
+                        (19, 4, 22, 2, True), (16, 3, 0, 1, False), (27, 4, 20, 1, False)]:
+            cases.append((f"project (site, Some {display((invalid[0], invalid[1:]))})", None))
+        cases.append(("project (short, Some (27, (4, 20, 4, false)))", None))
+        self.compare_pci(cases, setup)
+
+    def test_survey_reports(self):
+        setup = selected_site("site") + QUEUE_REPORTS + "decode is transport virtio-pci survey-words\n"
+        invalid = (0, 0, 0, 0, False, 0)
+        cases = [("decode (site, q14)", SURVEY)]
+        for _, step, field, write, value in DISCOVERY:
+            # Keep the direction and value but cross the common and block regions.
+            wrong = (*field[:2], 8192 if field[2] == 0 else 0, *field[3:])
+            row = (CONTROLLER, step, wrong, write, value)
+            cases.append((f"decode (site, q0 append {display(row)})", [invalid]))
+        for part in (0, 2):
+            for i in range(len(DISCOVERY[3][part])):
+                row = list(DISCOVERY[3])
+                fields = list(row[part])
+                fields[i] += 1
+                row[part] = tuple(fields)
+                cases.append((f"decode (site, q0 append {display(tuple(row))})", [invalid]))
+        wrong = (*DISCOVERY[3][:-1], 1)
+        cases.append((f"decode (site, q3 append {display(wrong)} append {display(DISCOVERY[4])})",
+                      SURVEY[:3] + [invalid, SURVEY[4]]))
+        self.compare_pci(cases, setup)
 
     def test_feature_reports(self):
         def sample(rows):

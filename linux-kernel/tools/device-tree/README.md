@@ -511,12 +511,16 @@ in order. Common and device offset 20 have different widths.
 Check the [negotiation fields](../../step-4-root-block.md#locating-the-feature-fields)
 against the [fixed exchange](test_virtio_negotiation.py). Require
 each changed function or field to invalidate the corresponding row.
+For [queue discovery](../../step-4-root-block.md#binding-the-initial-queue-fields)
+swap the two regions and check that only the selector write at
+step 19 carries an output. A block word needs all four bytes.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci.py -f -v \
   VirtioPCI.test_regions VirtioPCI.test_notification VirtioPCI.test_bad_regions \
   VirtioPCI.test_interrupt_field VirtioPCI.test_interrupt_bits VirtioPCI.test_running_fields \
   VirtioPCI.test_feature_fields VirtioPCI.test_feature_reports \
+  VirtioPCI.test_survey_fields VirtioPCI.test_survey_reports \
   VirtioPCI.test_preference VirtioPCI.test_gateway_limit
 ```
 

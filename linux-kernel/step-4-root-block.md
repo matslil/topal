@@ -215,6 +215,25 @@ and [whole-block count](../src/topal-compiler/src/systems_word_count.rs)
 also passed their isolated LLVM checks with the new source under
 1455 MiB. Those checks do not lower the exchange itself.
 
+## Binding the initial queue fields
+
+TK-DEC-800 uses the [same PCI regions](kernel/transport/virtio-pci.t)
+for each [discovery request](#discovering-the-disabled-queue) and
+its reply. At displacement 20, bar 4 base 0 supplies a single
+status byte and base 8192 supplies a four-byte block size. At
+displacement 22 the common region accepts one selector write
+of zero at step 19 and a separate read at step 20.
+
+The [comparisons](tools/device-tree/test_virtio_pci.py) check every
+request and the complete 14-report sequence. Swapping the two bases
+at any position fails. Changing any controller or field component
+of the selector write fails. A wrong value in the fourth report
+keeps that position invalid even with a matching fifth report.
+High-risk self-review covered the sole write, read-to-clear exclusion,
+widths and bounds. Lint and 11 PCI cases passed under 512 MiB in
+both interpreters and hosted x86-64 at `-O0` and `-O2`. No physical
+registers were accessed.
+
 ## Discovering the disabled queue
 
 TK-DEC-799 starts [queue discovery](kernel/transport/virtio-config.t)

@@ -473,6 +473,79 @@ pub running-words is fn (
   regions is (gate-position (region-of (rows, 5)), region-of (rows, 1), region-of (rows, 4))
   reports fold empty { result, row } result append (reported-word (regions, row))
 
+# TK-DEC-800. Initial queue selection is the only write. The
+# configuration owner determines the exact sequence of reads.
+survey-access? is fn (step : Int, (kind : Int, delta : Int, width : Int, write : Boolean)) -> Boolean
+  (step = 19) or write
+    true then (step, kind, delta, width, write) = (19, 1, 22, 2, true)
+    false then ((step >= 16) and (step <= 30)) and (running-width? (kind, delta, width))
+
+survey-output is fn (write : Boolean) -> Optional Int
+  read : Optional Int is None
+  write
+    true then Some 0
+    false then read
+
+survey-location is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int), step : Int),
+  (kind : Int, delta : Int, width : Int, write : Boolean)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  empty : List (Int, Int, Int, Int, Int, Int) is Empty
+  gate is gate-position (region-of (rows, 5))
+  append-read ((empty, gate, delta, width), region-of (rows, kind))
+    Empty then absent
+    Entry (field, rest) then Some (source, step, field, survey-output write)
+
+project-survey is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  (step : Int, access : (Int, Int, Int, Boolean))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  survey-access? (step, access)
+    true then survey-location ((source, rows, step), access)
+    false then absent
+
+pub survey-field is fn (
+  site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)),
+  operation : Optional (Int, (Int, Int, Int, Boolean))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  operation
+    None then absent
+    Some request then project-survey (site, request)
+
+# Match both the gateway and the region. Offset 20 alone could be
+# the common status byte or the device's four-byte logical block size.
+survey-value is fn (
+  (rows : List (Int, Int, Int, Int, Int, Int), step : Int, write : Boolean, value : Int),
+  (gate : Int, bar : Int, base : Int, length : Int, delta : Int, width : Int)
+) -> (Int, Int, Int, Int, Boolean, Int)
+  regions is (region-of (rows, 1), region-of (rows, 4))
+  kind is reported-kind (regions, (bar, base, length))
+  current is (gate = (gate-position (region-of (rows, 5)))) and ((delta + width) <= length)
+  allowed is (not write) or (value = 0)
+  (current and allowed) and (survey-access? (step, (kind, delta, width, write)))
+    true then (step, kind, delta, width, write, value)
+    false then (0, 0, 0, 0, false, 0)
+
+survey-row is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  (owner : (Int, Int, Int, Int, Int, Int, Int), step : Int, field : (Int, Int, Int, Int, Int, Int), write : Boolean, value : Int)
+) -> (Int, Int, Int, Int, Boolean, Int)
+  source = owner
+    true then survey-value ((rows, step, write, value), field)
+    false then (0, 0, 0, 0, false, 0)
+
+pub survey-words is fn (
+  site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)),
+  reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> List (Int, Int, Int, Int, Boolean, Int)
+  empty : List (Int, Int, Int, Int, Boolean, Int) is Empty
+  (entry-count reports) <= 15
+    false then empty append (0, 0, 0, 0, false, 0)
+    true then reports fold empty { result, row } result append (survey-row (site, row))
+
 # TK-DEC-797. Use the same common region in both directions. Only
 # the configuration policy knows which operation is due next.
 feature-width? is fn ((delta : Int, width : Int, write : Boolean)) -> Boolean

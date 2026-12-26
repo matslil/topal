@@ -239,6 +239,9 @@ through identity to the first partition ticket.
 The [initial survey](step-4-root-block.md#discovering-the-disabled-queue)
 selects queue zero and samples the negotiated configuration under
 one generation. A change discards the entire sample.
+The [PCI field check](step-4-root-block.md#binding-the-initial-queue-fields)
+distinguishes the selector write from readback and checks the common
+and device regions separately.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

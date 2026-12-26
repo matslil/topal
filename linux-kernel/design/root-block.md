@@ -194,6 +194,14 @@ driver word writes. Preserve invalid reports as a failed exchange,
 never as a shorter prefix. A relative field alone cannot establish
 which operation is due or authorize it.
 
+TK-DEC-800 retains that same site for [queue discovery](#tk-virtio-config-001).
+Resolve common and block fields in their respective selected regions.
+Require the exact controller, gateway, BAR, base, extent, displacement
+and width on return. Operation 19 alone can propose a write, and
+only of zero to the common queue selector. Preserve every observation
+position, including a failure. Never treat a missing or rejected row
+as evidence that the controller supplied a shorter valid sequence.
+
 TK-DEC-742 checks queue discovery against the same PCI layout
 before sizing the transfer. Require a usable notification field
 on the reported queue. Keep the controller and configuration extent
