@@ -527,6 +527,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootCondition.test_features Ext4RootCondition.test_journal Ext4RootCondition.test_special
 ```
 
+For [root preparation](../../step-4-root-block.md#preparing-the-root-across-all-groups),
+review the [synthetic descriptor and inode](test_ext4_inode.py),
+[map](test_ext4_allocation.py) and [extent](test_ext4_extents.py).
+Compare the complete three-group grant with one missing ticket.
+Check the one-group boundary, pending work, cancellation, stale
+reports, overlapping metadata and changed source fields.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_prepare.py -f -v \
+  Ext4RootPreparation.test_start Ext4RootPreparation.test_stop Ext4RootPreparation.test_schedule \
+  Ext4RootPreparation.test_single Ext4RootPreparation.test_source \
+  Ext4RootPreparation.test_metadata_failures Ext4RootPreparation.test_group_failures
+```
+
 ## Check the ext4 root metadata sequence
 
 Review the [root loader](../../kernel/filesystems/ext4.t),

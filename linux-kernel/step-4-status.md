@@ -224,7 +224,10 @@ checks the selected group's bitmap and table locations, the inode
 checksum and the dimensions of inode 2. The [allocation check](step-4-root-block.md#checking-root-allocation)
 requires its bit to be set in the verified inode bitmap before both
 request and delivery. The [root loader](step-4-root-block.md#loading-the-allocated-root)
-schedules these four metadata reads on a pinned partition. The
+schedules these four metadata reads on a pinned partition.
+[Root preparation](step-4-root-block.md#preparing-the-root-across-all-groups)
+also checks the primary condition, reserves tickets for every group
+and rechecks the partition on release. The
 [queue comparison](step-4-root-block.md#following-one-queue-to-inode-2)
 uses the individual decoders through inode 2. A free inode causes
 no fifth transfer. The [ticket comparison](step-4-root-block.md#feeding-queue-reports-to-the-loader)

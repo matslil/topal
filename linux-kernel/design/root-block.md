@@ -640,6 +640,23 @@ quota inode fields in this profile. These checks cover declarations
 only. They establish neither internal inode contents, stable media,
 directory reachability nor permission to mount.
 
+TK-DEC-721 combines that condition, [inode 2](#tk-ext4-root-load-001)
+and the [full group scan](#tk-ext4-groups-001) in one request sequence.
+The owner supplies a partition, tickets `[first, stop)` and reusable
+space. Admit the initial read under the four-record loader rules.
+Before selecting descriptor zero, check the condition on the primary
+and require room for all `3 + groups` tickets. Reuse descriptor zero
+when inode 2 passes. If there is a second group, its descriptor takes
+ticket `first + 4`. Otherwise the directory is already prepared.
+
+Allow only a wait without delivery or a complete matching report at
+each step. An invalid reply, failed read or cancellation stops the
+sequence. Late reports leave terminal results unchanged. The owner
+still retires outstanding I/O. Release a complete scan only on the
+same partition view, including generation, unit and transfer limit.
+Neither a caller-supplied condition nor an independent directory
+observation may start this scan.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

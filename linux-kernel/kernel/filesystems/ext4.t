@@ -1552,6 +1552,173 @@ pub group-scan-return is fn (scan : GroupScan, reply : Optional ((Int, Int, Int,
     InvalidGroups then InvalidGroups
     GroupRows fields then receive-group (fields, reply)
 
+# TK-DEC-721. Keep one partition and ticket interval from the
+# superblock through the last descriptor. Never import a prior load.
+pub RootPreparation is Union
+  NoRootGrant
+  PreparingInode : (RootLoad, (Int, Int, Int))
+  RejectedPrimary : RootCondition
+  PreparingGroups : ((Int, Int, Int, Int, Int, Int), GroupScan)
+  FailedPreparation
+  CancelledPreparation
+  PreparedDirectory : ((Int, Int, Int, Int, Int, Int), GroupScan)
+
+pub PreparationPhase is Enum (PreparationRefused, ReadingRootInode, PrimaryRefused, ReadingGroups, PreparationFailed, PreparationCancelled, DirectoryPrepared)
+
+pub root-preparation-phase is fn (state : RootPreparation) -> PreparationPhase
+  state
+    NoRootGrant then PreparationRefused
+    PreparingInode data then ReadingRootInode
+    RejectedPrimary reason then PrimaryRefused
+    PreparingGroups data then ReadingGroups
+    FailedPreparation then PreparationFailed
+    CancelledPreparation then PreparationCancelled
+    PreparedDirectory data then DirectoryPrepared
+
+prepare-groups is fn (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan) -> RootPreparation
+  groups-ready? scan
+    true then PreparedDirectory (region, scan)
+    false then pending-groups (region, scan)
+
+pending-groups is fn (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan) -> RootPreparation
+  group-scan-read scan
+    None then FailedPreparation
+    Some request then PreparingGroups (region, scan)
+
+prepare-entry is fn (
+  (region : (Int, Int, Int, Int, Int, Int), entry : RootEntry), grant : (Int, Int, Int)
+) -> RootPreparation
+  prepare-groups (region, group-scan (entry, grant))
+
+prepare-load is fn (load : RootLoad, grant : (Int, Int, Int)) -> RootPreparation
+  load
+    RefusedRootLoad then NoRootGrant
+    ReadingRoot data then PreparingInode (load, grant)
+    LoadedRoot data then prepare-entry (data, grant)
+    otherwise FailedPreparation
+
+pub prepare-root is fn (
+  volume : Optional (Int, Int, Int, Int, Int, Int), (first : Int, stop : Int, space : Int)
+) -> RootPreparation
+  prepare-load (root-load (volume, (first, stop, space)), (first + 4, stop, space))
+
+preparing-record is fn (
+  (load : RootLoad, grant : (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  root-load-request load
+
+preparing-row is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  group-scan-read scan
+
+pub root-preparation-request is fn (
+  state : RootPreparation
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  state
+    PreparingInode data then preparing-record data
+    PreparingGroups data then preparing-row data
+    otherwise absent
+
+enough-rows? is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, inode : Int, descriptor : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (start : Int, stop : Int, space : Int)
+) -> Boolean
+  ((start + groups) - 1) <= stop
+
+room-for-scan? is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
+  grant : (Int, Int, Int)
+) -> Boolean
+  enough-rows? (facts, grant)
+
+scan-budget? is fn (primary : Primary, grant : (Int, Int, Int)) -> Boolean
+  primary
+    ChecksummedGeometry info then room-for-scan? (info, grant)
+    otherwise false
+
+prepare-descriptor is fn (
+  (primary : Primary, ticket : Int, space : Int), grant : (Int, Int, Int)
+) -> RootPreparation
+  scan-budget? (primary, grant)
+    false then NoRootGrant
+    true then prepare-load (after-primary (primary, (ticket + 1, space)), grant)
+
+prepare-primary is fn (
+  (primary : Primary, ticket : Int, space : Int),
+  (fields : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), grant : (Int, Int, Int))
+) -> RootPreparation
+  condition is condition-of (primary, fields)
+  condition
+    CleanSuperblock then prepare-descriptor ((primary, ticket, space), grant)
+    otherwise RejectedPrimary condition
+
+prepare-record is fn (
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), ticket : Int, space : Int, fields : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)),
+  grant : (Int, Int, Int)
+) -> RootPreparation
+  record
+    NeedPrimary then prepare-primary ((inspect ((region, ticket), fields), ticket, space), (fields, grant))
+    otherwise prepare-load (read-root-record (record, region, ticket, space, fields), grant)
+
+prepare-inode-return is fn (
+  (load : RootLoad, grant : (Int, Int, Int)),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootPreparation
+  root-update (load, report)
+    KeepRootLoad result then prepare-load (result, grant)
+    DecodeRoot data then prepare-record (data, grant)
+
+wait-for-group is fn (
+  state : RootPreparation, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootPreparation
+  delivered
+    None then state
+    Some fields then FailedPreparation
+
+prepare-group-return is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootPreparation
+  report waiting
+    false then prepare-groups (region, group-scan-return (scan, report delivered))
+    true then wait-for-group (PreparingGroups (region, scan), report delivered)
+
+pub root-preparation-return is fn (
+  state : RootPreparation,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootPreparation
+  state
+    PreparingInode data then prepare-inode-return (data, report)
+    PreparingGroups data then prepare-group-return (data, report)
+    otherwise state
+
+pub cancel-root-preparation is fn (state : RootPreparation) -> RootPreparation
+  state
+    PreparingInode data then CancelledPreparation
+    PreparingGroups data then CancelledPreparation
+    otherwise state
+
+prepared-on is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan), source : (Int, Int, Int, Int, Int, Int)
+) -> GroupScan
+  source = region
+    true then scan
+    false then InvalidGroups
+
+prepared-at is fn (state : RootPreparation, source : (Int, Int, Int, Int, Int, Int)) -> GroupScan
+  state
+    PreparedDirectory data then prepared-on (data, source)
+    otherwise InvalidGroups
+
+pub prepared-groups is fn (
+  state : RootPreparation, source : Optional (Int, Int, Int, Int, Int, Int)
+) -> GroupScan
+  source
+    None then InvalidGroups
+    Some region then prepared-at (state, region)
+
 # TK-DEC-470. This mapping is a candidate for an allocation check.
 # Keep the four read tickets, group dimensions, local metadata ranges,
 # both checksum seeds and the logical and physical addresses together.

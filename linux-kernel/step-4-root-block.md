@@ -54,6 +54,38 @@ All six condition comparisons and four existing checks for verification
 order, layout and both seed sources passed the directory and single-file
 interpreters and hosted x86-64 builds at `-O0` and `-O2` under 512 MiB.
 
+## Preparing the root across all groups
+
+[TK-DEC-721](design/root-block.md#tk-ext4-root-prepare-001)
+starts with a partition and a grant. The [comparison](tools/device-tree/test_ext4_root_prepare.py)
+uses a three-group filesystem with 1024-byte blocks and 32-byte
+descriptors. The loader keeps all offsets relative to the partition.
+
+| Ticket | Byte offset | Count | Record |
+| ---: | ---: | ---: | --- |
+| 11 | 1024 | 1024 | Primary including the recovery decision |
+| 12 | 2048 | 32 | Descriptor zero |
+| 13 | 4096 | 8 | Inode bitmap |
+| 14 | 8448 | 256 | Directory inode 2 |
+| 15 | 2080 | 32 | Descriptor one |
+| 16 | 2112 | 32 | Descriptor two |
+
+With an exclusive end of 16 the primary fits but the whole sequence
+does not. Stop before ticket 12. With end 17, release the root only
+after ticket 16. A separate one-group case needs just tickets 11–14.
+The tests also change each partition field individually on release
+and try a final descriptor with a valid checksum whose bitmap overlaps
+the preceding group's inode table. Both checks protect the handoff
+to the directory reader. A caller still needs a stable partition
+and authority to read it.
+
+The seven preparation cases and the existing root loader, group scan
+and overlap regressions passed both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. The first hosted build of the refusal
+case exposed unsupported equality on an optional six-field tuple.
+The reader now handles absence first and compares the six fields
+on a present source. No compiler change was needed.
+
 ## Loading the allocated root
 
 [TK-DEC-539](design/root-block.md#tk-ext4-root-load-001) puts the
