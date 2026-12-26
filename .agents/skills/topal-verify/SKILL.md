@@ -187,7 +187,9 @@ file. A pre-commit check comes too late to prevent that write.
 From the repository root, use the [text checker](../../../scripts/check_text_files.py)
 with individual, literal paths. Replace the examples with the reviewed files.
 The preview is optional. The staging command always checks the entire batch
-again and writes only the bytes it checked.
+again and writes only the bytes it checked. If the branch predates
+`--stage`, run a reviewed copy of the checker from a trusted revision
+with the current repository root as the working directory.
 
 ```sh
 rtk proxy python3 -B scripts/check_text_files.py --files -- AGENTS.md agents/README.md
@@ -209,6 +211,26 @@ Preserve other people's staged changes and partial edits. Stop if a file
 is refused or a tool would import unchecked content. Separate outputs
 from sources and review the selection again. Never force or rename a
 rejected artifact to get it into Git.
+
+### Before importing history
+
+Fetching can write blobs even without a checkout. Look up commit IDs
+through PR metadata or `rtk git ls-remote` first. Reuse an existing
+text review only for the exact commits it covered. A clean final tree
+can hide an archive added and then deleted.
+
+For unfamiliar history, verify the incoming commits outside the project
+before importing them. Use a disposable repository with its own object
+store. A linked worktree shares the project's objects. Review the source
+and contents. Run the [history check](#before-committing-and-pushing)
+there with a trusted copy of the checker. Cover all new ancestors and
+merge results back to verified history. Import only the reviewed commit
+IDs without extra branches or tags. Recheck any changed tip.
+
+If only a source change is needed, review the plain text patch, apply it
+to working files only and [stage the checked files](#check-for-binary-files).
+
+### Before committing and pushing
 
 As a second check, inspect the index before committing and the PR range
 before pushing. Substitute the actual base for `origin/main` on stacked

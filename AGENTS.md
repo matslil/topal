@@ -184,6 +184,8 @@ Before Git writes any content, review each intended file and
 [stage only checked text](.agents/skills/topal-verify/SKILL.md#check-for-binary-files)
 with `scripts/check_text_files.py --stage --` and explicit file names.
 Do not use direct `git add` or automatic staging. Stop on a refusal.
+Check [incoming history](.agents/skills/topal-verify/SKILL.md#before-importing-history)
+before fetching unfamiliar commits into this repository.
 Retain the index and PR history checks as additional safeguards.
 Deleting a file in a later commit leaves the earlier copy in history.
 Report missing external evidence explicitly. Follow the [kernel artifact
