@@ -210,6 +210,28 @@ name for the GPT request. The corrected two cases and all eight
 interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 The sectors were invented. No disk image was opened.
 
+## Rejecting replacement buffers
+
+[TK-DEC-750](design/root-block.md#tk-x64-q35-root-001) keeps
+the translation domain and three ordered labels from the
+[queue population](kernel/transport/virtio-config.t) in the
+[board assignment](kernel/arch/x86_64/board/q35-storage.t).
+Incomplete and invalid populations yield no labels.
+
+The [comparisons](tools/device-tree/test_q35_storage_scan.py)
+replace each buffer individually, exchange two labels or move
+all three to another domain. Each replacement makes a valid
+queue with unchanged session and budget. None can start the old
+scan. Replacing the table or switching domains after the three
+reads also prevents publication.
+
+All three scan cases, eight [storage cases](tools/device-tree/test_q35_storage.py)
+and two [publication cases](tools/device-tree/test_virtio_pci_root.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. The four changed Topal modules passed lint.
+The synthetic labels do not establish device ownership or address
+translation on a running system.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

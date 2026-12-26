@@ -236,6 +236,8 @@ before offering a scan.
 The [partition scan](step-4-root-block.md#scanning-on-the-returned-port)
 continues on that port and checks the current queue again before
 publishing the partition and its remaining tickets.
+Even with unchanged limits, [replacing queue buffers](step-4-root-block.md#rejecting-replacement-buffers)
+or the translation domain invalidates the old assignment.
 These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35

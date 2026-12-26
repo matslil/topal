@@ -44,6 +44,23 @@ lost is configure (inputs, (table, available, returned, enabled, enabled))
 crossed is live (assigned, changed)
 missing is live (assigned, lost)
 """
+REPLACED = """
+different-table is ((identity, 1, 4096, 16), 91)
+different-available is ((identity, 2, 518, 2), 92)
+different-used is ((identity, 3, 2054, 4), 93)
+new-table is configure (inputs, (different-table, available, returned, enabled, ready))
+new-available is configure (inputs, (table, different-available, returned, enabled, ready))
+new-used is configure (inputs, (table, available, different-used, enabled, ready))
+swap-a is ((identity, 1, 4096, 16), 32)
+swap-b is ((identity, 2, 518, 2), 31)
+swapped is configure (inputs, (swap-a, swap-b, returned, enabled, ready))
+other-domain is (source, candidate, offer, acceptance, sample, (512, 1025, 10))
+other-key is (7, 3, 42, 0, 256, 10)
+other-table is ((other-key, 1, 4096, 16), 31)
+other-available is ((other-key, 2, 518, 2), 32)
+other-used is ((other-key, 3, 2054, 4), 33)
+switched is configure (other-domain, (other-table, other-available, other-used, enabled, ready))
+"""
 
 
 def frame(ticket, sector):
@@ -75,6 +92,16 @@ class Q35StorageScan(GptComparison):
             ("read-frame (reader (port1, ask-table scan1))", frame(56, 0)),
         ], CHANGED)
 
+    def test_buffers(self):
+        cases = []
+        for state in ("new-table", "new-available", "new-used", "swapped", "switched"):
+            cases.extend([
+                (f"resources-of {state}", Some((SESSION, (42, 256, 512, 254, 1025)))),
+                (f"live (assigned, {state})", None),
+                (f"scan ((assigned, {state}), answer)", None),
+            ])
+        self.compare_scan(cases + [("current", Some(SESSION))], REPLACED)
+
     def records(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         primary = header(count=4, checksum=crc32(entries))
@@ -105,7 +132,9 @@ partition is publish ((plan, current), handed)
             ("finish (scan4, origin (plan, crossed))", None),
             ("publish ((plan, crossed), handed)", None),
             ("publish ((plan, missing), handed)", None),
-        ], self.records() + CHANGED)
+            ("publish ((plan, live (assigned, new-table)), handed)", None),
+            ("publish ((plan, live (assigned, switched)), handed)", None),
+        ], self.records() + CHANGED + REPLACED)
 
 
 if __name__ == "__main__":

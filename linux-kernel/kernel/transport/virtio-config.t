@@ -445,6 +445,19 @@ pub queue-installed is fn (
     NoPopulation then NoPopulation
     Installing data then report-part (data, receipt)
 
+# TK-DEC-750. Only complete reports identify a queue installation.
+buffer-labels is fn ((queue : BlockQueue, domain : Int, labels : List Int)) -> List Int
+  empty : List Int is Empty
+  (entry-count labels) = 3
+    false then empty
+    true then (empty append domain) concat labels
+
+pub queue-installation is fn (population : QueuePopulation) -> List Int
+  empty : List Int is Empty
+  population
+    NoPopulation then empty
+    Installing data then buffer-labels data
+
 # TK-DEC-525. Keep enablement and driver readiness separate. Each
 # observation also identifies queue zero and the configuration sample.
 pub QueueConfirmation is Union

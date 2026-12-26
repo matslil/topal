@@ -494,6 +494,14 @@ Continue on the port returned with the identity. Its next submission
 is number two, even though the partition scanner starts a new read.
 Carry the unspent part of the same ticket interval into the partition.
 
+TK-DEC-750 retains the positive translation domain and three
+ordered publication labels with the assignment. Recheck all
+four values at the same boundaries as the queue budget. A new
+domain, a replacement buffer or a role swap invalidates the old
+assignment even with identical limits. The provider must assign
+fresh identities and serialize replacement. The labels convey
+no addresses or ownership.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

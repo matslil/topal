@@ -227,11 +227,14 @@ failed is copy (seen, (tag, name append 1))
             ("needed one", Some((key, 2, 518, 2))),
             ("needed two", Some((key, 3, 2054, 4))),
             ("needed queue", None),
+            ("labels queue", [9, 31, 32, 33]),
+            *((f"labels {state}", []) for state in ("planned", "one", "two", "extra", "reused", "skipped")),
             ("session", Some(SESSION)),
             *((f"active (start (enable ({state}, (key, 11)), (key, 15)))", None)
               for state in ("planned", "one", "two", "extra", "reused", "skipped")),
             ("budget (plan ((limits, selected), (512, 1025, 0)))", None),
         ], QUEUE + """
+labels is transport virtio-config queue-installation
 extra is install (queue, (returned, 34))
 reused is install (two, (returned, 31))
 skipped is install (install (planned, (available, 32)), (table, 31))
