@@ -252,6 +252,18 @@ setup. Queue use waits for driver readiness. The device identifier
 for the block protocol is 2. Without multiqueue the request queue
 has index zero.
 
+[VIRTIO 1.2 sections 3.1 and 4.1.4.3](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+place the device feature selector and data at common offsets 0 and
+4, and the driver selector and data at 8 and 12. Each is a 32-bit
+little-endian field. Selector 0 addresses bits 0 through 31 and
+selector 1 addresses bits 32 through 63. After reset, acknowledge
+the device before claiming the driver. Write the chosen subset
+before setting FEATURES_OK and read status again to confirm it.
+The [Topal exchange](../../design/root-block.md#tk-virtio-config-001)
+also checks intermediate status reads. Its two-word policy supports
+the features listed above. Device reset, failure reporting and
+exclusive access to the selectors belong to the owning provider.
+
 Sections 2.5, 4.1.4 and 5.2.3 through 5.2.5 define the PCI
 configuration generation and block layout. Read the generation
 on both sides of the observations. Even the capacity alone can

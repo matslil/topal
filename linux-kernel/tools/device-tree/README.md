@@ -687,6 +687,17 @@ build, artifact check and result remain unverified.
 
 ## Check virtio configuration and readiness
 
+For [ordered negotiation](../../step-4-root-block.md#checking-the-feature-exchange)
+review the [fixed reports](test_virtio_negotiation.py), the
+[configuration source](../../kernel/transport/virtio-config.t) and
+the [hosted runner](published_directory.py). Check all 15 requests.
+Only the separate final status read can release the selected pair.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_negotiation.py -f -v \
+  VirtioNegotiation.test_prefixes VirtioNegotiation.test_reports VirtioNegotiation.test_platform
+```
+
 Review the [configuration module](../../kernel/transport/virtio-config.t),
 [synthetic observations](test_virtio_config.py) and
 [hosted runner](published_directory.py). Run the batches separately

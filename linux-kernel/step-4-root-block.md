@@ -174,6 +174,28 @@ under 512 MiB. The changed Topal modules passed lint. These
 reports are synthetic. Provider ownership, actual buffer
 initialization, publication and teardown require separate evidence.
 
+## Checking the feature exchange
+
+TK-DEC-796 checks the [15 operations](kernel/transport/virtio-config.t)
+from confirmed reset through feature acceptance. The [examples](tools/device-tree/test_virtio_negotiation.py)
+ask for the next operation after every prefix. At step 9 the second
+device word completes the offer. Words 4164 and 5 yield driver words
+68 and 1. An offer of 7 for the high word requires a provider with
+platform access and yields 3. No partial sequence returns an offer
+and acceptance pair. Repeating the final write instead of reading
+status also fails.
+
+Topal lint, three exchange tests and all 19 configuration regressions
+passed under 512 MiB. Both interpreters and hosted x86-64 at `-O0`
+and `-O2` agreed. High-risk self-review covered ordering, word widths,
+selectors, unsupported features and refusal of stale status. These
+inputs use relative fields. The transport must establish the owner
+before submitting a report. Live transactions remain unverified.
+The [transfer predicate](../src/topal-compiler/src/systems_word_predicate.rs)
+and [whole-block count](../src/topal-compiler/src/systems_word_count.rs)
+also passed their isolated LLVM checks with the new source under
+1455 MiB. Those checks do not lower the exchange itself.
+
 ## Starting the Q35 storage session
 
 [TK-DEC-746](design/root-block.md#tk-x64-q35-root-001) moves

@@ -219,6 +219,25 @@ The owner confirms the exact selection for the same lifetime and
 checks status 11 including feature acceptance. The read-only path
 never issues writes, even on a writable disk.
 
+TK-DEC-796 derives the offer and acceptance from an ordered
+[feature exchange](../knowledge/common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session)
+on one newly reset, exclusively bound function. Start with a
+zero status read. Check separate writes and readbacks of 1 and 3.
+Select and read the two device words in low then high order.
+Use the existing offer policy before proposing any driver word.
+Select and write each driver word, then write status 11 and require
+an independent read of 11. Never infer acceptance from a write.
+
+Match the device, lifetime, ordinal, common displacement, width,
+direction and observed value at each step. A request for a read
+has no output value. A write report must confirm the proposed
+value. An incomplete history yields at most the next operation.
+Invalid histories and reports after completion withhold both the
+operation and the result. The provider owns reset, serialized
+transactions, fresh reports, error reporting and retirement on
+failure. A new attempt requires a new lifetime. These decisions
+do not grant device access or establish queue readiness.
+
 TK-DEC-523 plans only the negotiated 32-bit observations. Require
 room through the last requested field and tolerate extra space.
 Keep the exact offset sequence with the delivered little-endian

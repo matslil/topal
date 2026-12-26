@@ -126,6 +126,142 @@ pub pci-config-offsets is fn (setup : BlockSetup) -> Optional List Int
     NoSetup then absent
     Configuring data then config-offsets data
 
+# TK-DEC-796. One immutable prefix of the common configuration
+# exchange after the provider's reset. No operation accesses a device.
+pub FeatureExchange is Union
+  InvalidExchange
+  Exchange : ((Int, Int, Int), Boolean, Int, Int, Int, Int, Int)
+
+# Common offset, width, write, value. Read values are expectations
+# except for the two device words, which supply the offer.
+feature-action is fn ((step : Int, low : Int, high : Int)) -> (Int, Int, Boolean, Int)
+  step
+    = 1 then (20, 1, false, 0)
+    = 2 then (20, 1, true, 1)
+    = 3 then (20, 1, false, 1)
+    = 4 then (20, 1, true, 3)
+    = 5 then (20, 1, false, 3)
+    = 6 then (0, 4, true, 0)
+    = 7 then (4, 4, false, 0)
+    = 8 then (0, 4, true, 1)
+    = 9 then (4, 4, false, 0)
+    = 10 then (8, 4, true, 0)
+    = 11 then (12, 4, true, low)
+    = 12 then (8, 4, true, 1)
+    = 13 then (12, 4, true, high)
+    = 14 then (20, 1, true, 11)
+    otherwise (20, 1, false, 11)
+
+driver-words is fn (
+  (controller : (Int, Int, Int), platform : Boolean, first : Int, second : Int),
+  (device : Int, lifetime : Int, low : Int, high : Int)
+) -> FeatureExchange
+  Exchange (controller, platform, first, second, low, high, 10)
+
+feature-offer is fn (
+  (device : Int, lifetime : Int, length : Int), (platform : Boolean, first : Int, second : Int)
+) -> FeatureExchange
+  controller is (device, lifetime, length)
+  setup is pci-setup (Some controller, (device, lifetime, 3, first, second, platform))
+  pci-choice setup
+    None then InvalidExchange
+    Some chosen then driver-words ((controller, platform, first, second), chosen)
+
+advance-feature is fn (
+  (controller : (Int, Int, Int), platform : Boolean, first : Int, second : Int, low : Int, high : Int, step : Int),
+  value : Int
+) -> FeatureExchange
+  step
+    = 7 then Exchange (controller, platform, value, 0, 0, 0, 8)
+    = 9 then feature-offer (controller, (platform, first, value))
+    otherwise Exchange (controller, platform, first, second, low, high, step + 1)
+
+feature-match? is fn (
+  (offset : Int, width : Int, write : Boolean, expected : Int),
+  (delta : Int, size : Int, store : Boolean, value : Int)
+) -> Boolean
+  offered is (offset = 4) and (word? value)
+  ((offset, width, write) = (delta, size, store)) and (offered or (value = expected))
+
+check-feature is fn (
+  (controller : (Int, Int, Int), platform : Boolean, first : Int, second : Int, low : Int, high : Int, step : Int),
+  (ordinal : Int, delta : Int, width : Int, write : Boolean, value : Int)
+) -> FeatureExchange
+  expected is feature-action (step, low, high)
+  current is (step <= 15) and (step = ordinal)
+  current and (feature-match? (expected, (delta, width, write, value)))
+    false then InvalidExchange
+    true then advance-feature ((controller, platform, first, second, low, high, step), value)
+
+receive-feature is fn (
+  exchange : FeatureExchange, report : (Int, Int, Int, Boolean, Int)
+) -> FeatureExchange
+  exchange
+    InvalidExchange then InvalidExchange
+    Exchange state then check-feature (state, report)
+
+start-exchange is fn (
+  (device : Int, lifetime : Int, length : Int),
+  (platform : Boolean, reports : List (Int, Int, Int, Boolean, Int))
+) -> FeatureExchange
+  valid is ((device > 0) and (lifetime > 0)) and ((length >= 8) and (length < 4294967296))
+  start is Exchange ((device, lifetime, length), platform, 0, 0, 0, 0, 1)
+  valid and ((entry-count reports) <= 15)
+    false then InvalidExchange
+    true then reports fold start { previous, row } receive-feature (previous, row)
+
+# The transport checks the origin of every report before projection.
+pub feature-exchange is fn (
+  controller : Optional (Int, Int, Int), sample : (Boolean, List (Int, Int, Int, Boolean, Int))
+) -> FeatureExchange
+  controller
+    None then InvalidExchange
+    Some current then start-exchange (current, sample)
+
+feature-request is fn (
+  step : Int, (offset : Int, width : Int, write : Boolean, value : Int)
+) -> Optional (Int, Int, Int, Optional Int)
+  read : Optional Int is None
+  write
+    true then Some (step, offset, width, Some value)
+    false then Some (step, offset, width, read)
+
+pending-feature is fn (
+  (controller : (Int, Int, Int), platform : Boolean, first : Int, second : Int, low : Int, high : Int, step : Int)
+) -> Optional (Int, Int, Int, Optional Int)
+  absent : Optional (Int, Int, Int, Optional Int) is None
+  step <= 15
+    false then absent
+    true then feature-request (step, feature-action (step, low, high))
+
+pub feature-operation is fn (exchange : FeatureExchange) -> Optional (Int, Int, Int, Optional Int)
+  absent : Optional (Int, Int, Int, Optional Int) is None
+  exchange
+    InvalidExchange then absent
+    Exchange state then pending-feature state
+
+feature-pair is fn (
+  (device : Int, lifetime : Int, length : Int),
+  (platform : Boolean, first : Int, second : Int, low : Int, high : Int)
+) -> ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int))
+  ((device, lifetime, 3, first, second, platform), (device, lifetime, low, high, 11))
+
+completed-features is fn (
+  (controller : (Int, Int, Int), platform : Boolean, first : Int, second : Int, low : Int, high : Int, step : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int)) is None
+  step = 16
+    true then Some (feature-pair (controller, (platform, first, second, low, high)))
+    false then absent
+
+pub negotiated-features is fn (
+  exchange : FeatureExchange
+) -> Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int)) is None
+  exchange
+    InvalidExchange then absent
+    Exchange state then completed-features state
+
 # TK-DEC-523. Keep the two feature words, PCI generation and four
 # storage limits with the original device and driver lifetime.
 pub BlockLimits is Union
