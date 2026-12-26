@@ -110,6 +110,33 @@ grant is (1, 128, 61, 65, 512)
             ("phase (cancel done)", "PartitionReady"),
         ], setup + PAGES + f"replaced is Some (7, 4, 0, {SIZE}, 512, 512)\n")
 
+    def test_selected_requests(self):
+        setup = (self.scan() + self.bind("page", TWO_PAGES[:512])
+                 + self.bind("tail", TWO_PAGES[512:]) + PAGES)
+        changed_disk = (DISK[0], DISK[1] + 1, *DISK[2:])
+        variants = [
+            (changed_disk, 1, 61, 65, 512), (DISK, 2, 61, 65, 512),
+            (DISK, 1, 60, 65, 512), (DISK, 1, 61, 66, 512), (DISK, 1, 61, 65, 1024),
+        ]
+        self.compare_scan([
+            ("checked (first, original)", display(plan(61, 0, 512))),
+            ("checked (second, original)", display(plan(62, 512, 512))),
+            ("checked (pending, original)", display(plan(63, 2048, 512))),
+            ("checked (next, original)", display(plan(64, 2560, 128, 512))),
+            ("checked (receive (next, waiting), original)", display(plan(64, 2560, 128, 512))),
+            ("checked (next, (absent, 128))", "None"),
+            ("checked (next, (selected, 129))", "None"),
+            ("checked (receive (next, failure), original)", "None"),
+            ("checked (cancel next, original)", "None"),
+            ("checked (done, original)", "None"),
+        ] + [(f"checked (next, ({display(Some(value))}, 128))", "None")
+             for value in variants], setup + """
+checked is drivers gpt selected-discovery-request
+selected is Some (region, 1, 61, 65, 512)
+original is (selected, 128)
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+""")
+
     def test_handoff(self):
         primary = header(start=4, count=5, checksum=crc32(TWO_PAGES))
         setup = (self.bind("protective", mbr()) + self.bind("primary", primary)

@@ -277,6 +277,8 @@ The [startup reservation](step-4-root-block.md#reserving-startup-tickets)
 adds the identity request and a filesystem allowance to that bound.
 The [saved limit](step-4-root-block.md#preserving-the-filesystem-allowance)
 controls both table admission and the cursor returned to the filesystem.
+The [GPT request check](step-4-root-block.md#checking-a-table-assignment-during-discovery)
+checks the original disk, slot, entry limit and grant before each read.
 The [128-slot comparison](step-4-root-block.md#scanning-128-slots-on-one-queue)
 follows 34 reads on the identity port, including the final checksum.
 The [next four reads](step-4-root-block.md#from-the-final-gpt-page-to-inode-2)

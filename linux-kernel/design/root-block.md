@@ -686,6 +686,15 @@ return for every page, including empty ones. Check the last slot
 and array checksum before releasing any partition. A complete
 table spends 34 read tickets following the identity inquiry.
 
+TK-DEC-761 checks a fresh selection before each read during discovery.
+Pass `selected-discovery-request` the same kind of selection as
+`selected-discovery`. Match the whole disk, slot, entry limit,
+original ticket interval and byte budget. The driver retains the
+current ticket. Only the original assignment can select a pending
+page, including a partial final page. A missing or changed selection
+returns no request and spends no ticket. The owner must still stop
+the attempt on loss of readiness and retire outstanding transfers.
+
 TK-DEC-723 lets a board supply one disk, slot and grant to discovery.
 Keep the original first ticket alongside the advancing cursor. On
 success retain the partition and `(first, next, stop, space)` together.

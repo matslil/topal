@@ -277,12 +277,15 @@ must preserve the starting ticket, next unused ticket, exclusive end
 and byte budget together with the verified location.
 Compare the [reservation estimate](../../step-4-root-block.md#sizing-a-gpt-reservation)
 with exact and partial pages at each supported logical block size.
+For the [current assignment](../../step-4-root-block.md#checking-a-table-assignment-during-discovery),
+vary one field at a time before the final 128-byte request.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_discovery.py -f -v \
   GptDiscovery.test_budget GptDiscovery.test_start GptDiscovery.test_admission GptDiscovery.test_pages \
   GptDiscovery.test_grant GptDiscovery.test_empty_page GptDiscovery.test_logical_block \
-  GptDiscovery.test_invalid GptDiscovery.test_cancel GptDiscovery.test_handoff
+  GptDiscovery.test_invalid GptDiscovery.test_cancel GptDiscovery.test_handoff \
+  GptDiscovery.test_selected_requests
 ```
 
 In the [report tests](test_virtio_reader.py) a different view covers

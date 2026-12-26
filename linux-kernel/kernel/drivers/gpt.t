@@ -584,6 +584,42 @@ pub discovery-request is fn (
     Discovering data then scheduled-read data
     otherwise absent
 
+# TK-DEC-761. A current selection must still describe the entire
+# original grant. Only the discovery state supplies the next ticket.
+assigned-page is fn (
+  (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
+  (selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), slots : Int, first : Int, ticket : Int, stop : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  (limit = slots) and (selected = (region, slot, first, stop, space))
+    false then absent
+    true then plan ((region, slot, limit, tickets, step), (ticket, space))
+
+assigned-read is fn (
+  (scan : Scan, first : Int, ticket : Int, stop : Int, space : Int),
+  (selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), slots : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  scan
+    Reading fields then assigned-page (fields, (selected, slots, first, ticket, stop, space))
+    otherwise absent
+
+current-read is fn (
+  attempt : Discovery, selection : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  attempt
+    Discovering data then assigned-read (data, selection)
+    otherwise absent
+
+pub selected-discovery-request is fn (
+  attempt : Discovery, (selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), limit : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  selection
+    None then absent
+    Some fields then current-read (attempt, (fields, limit))
+
 after-read is fn (scan : Scan, grant : (Int, Int, Int, Int)) -> Discovery
   scan
     Unavailable then UnusableTable

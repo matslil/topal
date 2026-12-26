@@ -350,6 +350,21 @@ an actual fourth read. All seven scan cases and ten storage cases
 passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. The board passed lint.
 
+## Checking a table assignment during discovery
+
+[TK-DEC-761](design/root-block.md#tk-gpt-discovery-001) checks
+the whole assignment before the [GPT driver](kernel/drivers/gpt.t)
+returns the next request. The [comparison](tools/device-tree/test_gpt_discovery.py)
+uses five slots and tickets 61 through 64. The final request is
+128 bytes at offset 2560 with 512 bytes available. It still requires
+the original first ticket of 61. A wait keeps that request unchanged.
+
+Varying generation, slot, entry limit, first ticket, exclusive end
+or byte budget prevents that read. So do withdrawal of the selection,
+failure, cancellation and completion. The selection, page, handoff,
+invalid input and cancellation cases passed both interpreters and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB. Driver lint passed.
+
 ## Scanning 128 slots on one queue
 
 [TK-DEC-758](design/root-block.md#tk-gpt-discovery-001) follows
