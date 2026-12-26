@@ -50,14 +50,23 @@ QUEUE = """
 report is transport virtio-pci block-queue-source
 check is board q35-root root-queue
 plan is transport virtio-config plan-pci-queue
-budget is transport virtio-config queue-budget
-enable is transport virtio-config queue-enabled
+budget is transport virtio-config pci-queue-budget
+needed is transport virtio-config queue-needed
+install is transport virtio-config queue-installed
+enable is transport virtio-config pci-queue-enabled
 start is transport virtio-config queue-ready
 active is transport virtio-config active-session
 path is report (layout, (owner, 1, 0, 1023, 256, 0))
 selected is check (controller, path)
-resources is (512, 1025)
-queue is plan ((limits, selected), resources)
+resources is (512, 1025, 9)
+planned is plan ((limits, selected), resources)
+identity is (7, 3, 42, 0, 256, 9)
+table is (identity, 1, 4096, 16)
+available is (identity, 2, 518, 2)
+returned is (identity, 3, 2054, 4)
+one is install (planned, (table, 31))
+two is install (one, (available, 32))
+queue is install (two, (returned, 33))
 key is (7, 3, 42, 0, 256, 1)
 enabled is enable (queue, (key, 11))
 ready is start (enabled, (key, 15))
@@ -211,6 +220,42 @@ failed is copy (seen, (tag, name append 1))
             ("active (start (enable (queue, (key, 15)), (key, 15)))", None),
         ], QUEUE)
 
+    def test_population(self):
+        key = (7, 3, 42, 0, 256, 9)
+        self.compare_root([
+            ("needed planned", Some((key, 1, 4096, 16))),
+            ("needed one", Some((key, 2, 518, 2))),
+            ("needed two", Some((key, 3, 2054, 4))),
+            ("needed queue", None),
+            ("session", Some(SESSION)),
+            *((f"active (start (enable ({state}, (key, 11)), (key, 15)))", None)
+              for state in ("planned", "one", "two", "extra", "reused", "skipped")),
+            ("budget (plan ((limits, selected), (512, 1025, 0)))", None),
+        ], QUEUE + """
+extra is install (queue, (returned, 34))
+reused is install (two, (returned, 31))
+skipped is install (install (planned, (available, 32)), (table, 31))
+""")
+
+    def test_receipts(self):
+        cases = []
+        key = (7, 3, 42, 0, 256, 9)
+        for i in range(len(key)):
+            crossed = list(key)
+            crossed[i] += 1
+            cases.append((f"budget (install (two, (({display(tuple(crossed))}, 3, 2054, 4), 33)))", None))
+        self.compare_root(cases + [
+            ("budget (install (planned, (table, 0)))", None),
+            ("budget (install (one, (available, 31)))", None),
+            ("budget (install (one, (table, 32)))", None),
+            ("budget (install (two, (returned, 32)))", None),
+            ("budget (install (two, ((identity, 3, 2053, 4), 33)))", None),
+            ("budget (install (two, ((identity, 3, 2054, 2), 33)))", None),
+            ("budget (install (two, ((identity, 2, 2054, 4), 33)))", None),
+            ("budget (install (rejected, (returned, 33)))", None),
+            ("budget queue", Some((256, 254, 512, 1024))),
+        ], QUEUE + "rejected is install (two, (returned, 31))\n")
+
     def test_queue_source(self):
         self.compare_root([
             ("check (controller, report (seed-layout, (seed, 1, 0, 0, 256, 0)))", None),
@@ -231,8 +276,8 @@ failed is copy (seen, (tag, name append 1))
             ("budget (plan ((limits, missing), resources))", None),
             ("budget (plan ((limits, Some (7, 4, 0, 256, 0)), resources))", None),
             ("budget (plan ((changed, selected), resources))", None),
-            ("budget (plan ((limits, selected), (512, 512)))", None),
-            ("budget (plan ((limits, selected), (512, 513)))", Some((256, 254, 512, 512))),
+            ("budget (plan ((limits, selected), (512, 512, 9)))", None),
+            ("budget (plan ((limits, selected), (512, 513, 9)))", Some((256, 254, 512, 512))),
         ], QUEUE + """
 missing is check (controller, report (layout, (owner, 1, 0, 1024, 256, 0)))
 changed is inspect (accepted, (7, 3, 11, 42, 43, words))

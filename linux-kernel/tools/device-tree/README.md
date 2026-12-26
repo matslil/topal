@@ -451,6 +451,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCIRoot.test_queue VirtioPCIRoot.test_queue_source VirtioPCIRoot.test_queue_limits
 ```
 
+Check the [three publication receipts](../../step-4-root-block.md#requiring-the-three-queue-references)
+on invented buffer labels. Missing, crossed, repeated and extra
+receipts must never admit a session. Verify both readbacks on the
+complete sequence.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci_root.py -f -v \
+  VirtioPCIRoot.test_population VirtioPCIRoot.test_receipts
+```
+
 Follow the [inquiry](../../step-4-root-block.md#from-pci-selection-to-partition-discovery)
 from the same PCI function through the ready session. Check that
 the transport reclaims the reply and the board confirms the serial

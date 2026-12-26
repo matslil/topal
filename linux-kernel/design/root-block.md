@@ -220,6 +220,20 @@ ring in that order. Each request specifies the role, exact usable
 bytes and required alignment. A provider can allocate more space
 privately. The plan carries no address or allocation authority.
 
+TK-DEC-745 makes the PCI planner return a population in progress.
+Offer one part at a time. A receipt records successful publication
+for exactly that key, role, byte count and alignment. Keep a distinct
+positive buffer label for each receipt. A missing part withholds
+enablement. An out-of-order, duplicate, mismatched or extra receipt
+invalidates the population. Only the complete sequence can proceed
+to the enable readback. A failure cannot authorize buffer reuse.
+
+These labels distinguish observations in the hosted model. Only
+the [device provider](../../docs/systems-profile.md#devices-and-dma)
+can establish actual disjoint storage, zero initialization, ownership,
+visibility and publication of each opaque reference. It must keep the
+buffers live through use and reclaim them on failure or shutdown.
+
 TK-DEC-525 requires a separate queue enable readback at status 11,
 then confirmation of status 15 before exposing the session to
 [message selection](#tk-virtio-message-001). Recheck device,

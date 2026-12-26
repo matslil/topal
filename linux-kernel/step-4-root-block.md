@@ -109,6 +109,28 @@ with its role, size and alignment alongside the key. Both the
 storage and existing queue cases passed both interpreters and
 hosted x86-64 at `-O0` and `-O2` under 512 MiB. No buffer was allocated.
 
+## Requiring the three queue references
+
+[TK-DEC-745](design/root-block.md#tk-virtio-config-001) changes
+the [PCI planner](kernel/transport/virtio-config.t) to retain
+the pending queue, domain and accepted buffer labels. The
+[root fixture](tools/device-tree/test_virtio_pci_root.py)
+reports labels 31, 32 and 33 for the table, available ring and
+used ring in domain 9. Until all three reports match, even the
+expected enable and ready statuses yield no active session.
+Changing any key field, reporting the wrong size or alignment,
+reusing a label, skipping a role or adding a fourth reference
+invalidates the population. A later receipt cannot repair it.
+
+The initial interpreter rejected a parameter containing a nested
+union classifier. Destructuring the argument exposed each type.
+All 11 PCI root cases, four [configuration cases](tools/device-tree/test_virtio_config.py)
+and three [session cases](tools/device-tree/test_virtio_session.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. The changed Topal modules passed lint. These
+reports are synthetic. Provider ownership, actual buffer
+initialization, publication and teardown require separate evidence.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects
@@ -127,7 +149,7 @@ number one, tickets 56 through 73 and the same table workspace to
 the scanner. A wrong serial, mismatched ticket, device failure or
 unreclaimed response leaves the scanner without a disk.
 
-Both cases passed. The final run covered all 19 new PCI cases and
+Both cases passed. The stage 340 run covered all 19 new PCI cases and
 three [existing session cases](tools/device-tree/test_virtio_session.py)
 in both interpreters and hosted x86-64 at `-O0` and `-O2` under
 512 MiB. The three changed Topal modules passed lint. These

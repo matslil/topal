@@ -218,6 +218,9 @@ requires the same controller, a usable notification field and the
 manifest's single 256-entry queue before planning transfers.
 The [storage planner](step-4-root-block.md#sizing-the-split-queue)
 sizes the three queue buffers independently of the payload limit.
+The [PCI setup](step-4-root-block.md#requiring-the-three-queue-references)
+requires all three publication receipts in order before accepting
+the enable readback. Live buffer ownership remains unverified.
 The [identity inquiry](step-4-root-block.md#from-pci-selection-to-partition-discovery)
 now uses that function and the ready session to select the disk
 for partition discovery after a matching serial reply.

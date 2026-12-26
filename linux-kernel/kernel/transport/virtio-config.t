@@ -329,7 +329,7 @@ pci-queue is fn (
 ) -> BlockQueue
   plan-queue (limits, (device, lifetime, index, entries, enabled, mapping, space))
 
-pub plan-pci-queue is fn (
+selected-plan is fn (
   (limits : BlockLimits, source : Optional (Int, Int, Int, Int, Int)), (mapping : Int, space : Int)
 ) -> BlockQueue
   source
@@ -384,6 +384,67 @@ pub queue-storage is fn (
     PlannedQueue fields then storage-plan (fields, request)
     otherwise absent
 
+# TK-DEC-745. Buffer labels represent successful provider reports
+# in publication order. The provider retains the actual resources.
+pub QueuePopulation is Union
+  NoPopulation
+  Installing : (BlockQueue, Int, List Int)
+
+pub plan-pci-queue is fn (
+  (limits : BlockLimits, source : Optional (Int, Int, Int, Int, Int)), (mapping : Int, space : Int, domain : Int)
+) -> QueuePopulation
+  queue is selected-plan ((limits, source), (mapping, space))
+  empty : List Int is Empty
+  queue-storage (queue, (domain, 1))
+    None then NoPopulation
+    Some first then Installing (queue, domain, empty)
+
+population-budget is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int)
+) -> Optional (Int, Int, Int, Int)
+  queue-budget queue
+
+pub pci-queue-budget is fn (population : QueuePopulation) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  population
+    NoPopulation then absent
+    Installing data then population-budget data
+
+next-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  queue-storage (queue, (domain, (entry-count labels) + 1))
+
+pub queue-needed is fn (population : QueuePopulation) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  population
+    NoPopulation then absent
+    Installing data then next-part data
+
+accept-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int), (matches : Boolean, label : Int)
+) -> QueuePopulation
+  fresh is (label > 0) and (not (labels contains-entry label))
+  matches and fresh
+    false then NoPopulation
+    true then Installing (queue, domain, labels append label)
+
+report-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int),
+  (reported : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), label : Int)
+) -> QueuePopulation
+  data is (queue, domain, labels)
+  next-part data
+    None then NoPopulation
+    Some expected then accept-part (data, (expected = reported, label))
+
+pub queue-installed is fn (
+  population : QueuePopulation, receipt : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)
+) -> QueuePopulation
+  population
+    NoPopulation then NoPopulation
+    Installing data then report-part (data, receipt)
+
 # TK-DEC-525. Keep enablement and driver readiness separate. Each
 # observation also identifies queue zero and the configuration sample.
 pub QueueConfirmation is Union
@@ -414,6 +475,20 @@ pub queue-enabled is fn (
   (status = 11) and (matches-queue? (queue, observed))
     false then NoConfirmation
     true then EnabledQueue queue
+
+confirm-population is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int), observation : ((Int, Int, Int, Int, Int, Int), Int)
+) -> QueueConfirmation
+  (entry-count labels) = 3
+    false then NoConfirmation
+    true then queue-enabled (queue, observation)
+
+pub pci-queue-enabled is fn (
+  population : QueuePopulation, observation : ((Int, Int, Int, Int, Int, Int), Int)
+) -> QueueConfirmation
+  population
+    NoPopulation then NoConfirmation
+    Installing data then confirm-population (data, observation)
 
 check-ready is fn (
   queue : BlockQueue, (observed : (Int, Int, Int, Int, Int, Int), status : Int)
