@@ -471,6 +471,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCIRoot.test_assignment VirtioPCIRoot.test_identified
 ```
 
+## Check Q35 storage startup
+
+Review the [board sequence](../../kernel/arch/x86_64/board/q35-storage.t)
+and [invented observations](test_q35_storage.py). Check that a
+valid layout still accepts identity after refusing a stale read.
+Compare two transfer limits. Confirm that a crossed function,
+inconsistent sample or failed publication withholds the layout.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_startup Q35Storage.test_function Q35Storage.test_publication
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

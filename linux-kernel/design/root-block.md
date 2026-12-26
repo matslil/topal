@@ -455,6 +455,17 @@ table workspace. A queue budget describes the transport buffers
 only. Reclaim the identity reply before offering a scan. Keep the
 whole negotiated session and the assignment end through that handoff.
 
+TK-DEC-746 puts the [storage startup sequence](../kernel/arch/x86_64/board/q35-storage.t)
+in the board source. Accept the PCI function, queue observation,
+feature offer and acceptance, configuration sample, provider limits,
+three publication receipts and two readbacks. Derive the controller
+and apply [configuration and population](#tk-virtio-config-001)
+on one path. A caller cannot supply a ready session or transfer
+budget separately. Keep the original function, session and port
+budget together. A failed stage exposes none of them. These inputs
+describe completed observations. Live transactions still require
+the serialized provider and its ownership protocol.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

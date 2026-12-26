@@ -131,6 +131,28 @@ under 512 MiB. The changed Topal modules passed lint. These
 reports are synthetic. Provider ownership, actual buffer
 initialization, publication and teardown require separate evidence.
 
+## Starting the Q35 storage session
+
+[TK-DEC-746](design/root-block.md#tk-x64-q35-root-001) moves
+the sequence from root controller selection through both readbacks
+into the [board module](kernel/arch/x86_64/board/q35-storage.t).
+The [caller](tools/device-tree/test_q35_storage.py) supplies
+observations and receives one session and budget from the board.
+With 1025 writable bytes the session permits two sectors. With
+513 bytes it permits one. The original function stays with the
+confirmed layout for the subsequent inquiry.
+
+A mismatched function, configuration change, missing notification
+field, wrong domain, duplicate label or incorrect readback yields
+no layout. A read from a previous lifetime cannot occupy the new
+port. The port still accepts an identity request.
+
+The initial comparison expected two modules outside the compiler's
+selected calls. Exercising the stale read and the actual port now
+selects both modules. All three cases passed both interpreters and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB. Inputs remain
+synthetic. No device transaction was performed.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

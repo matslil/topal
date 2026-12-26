@@ -1,0 +1,103 @@
+"""TK-X64-Q35-ROOT-001. Board startup from invented provider observations."""
+
+import unittest
+
+from published_directory import PublishedComparison
+from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
+from test_device_tree import Some, display
+from test_virtio_config import CONFIG
+from test_virtio_pci import LAYOUT, PCI, SETUP, variant
+from test_virtio_pci_root import SEED
+
+
+STORAGE = BOARD.with_name("q35-storage.t")
+SESSION = (7, 3, 25165824, 512, 1024)
+BUDGET = (42, 256, 512, 254, 1025)
+OBSERVATIONS = """
+observe is transport virtio-pci block-controller
+report is transport virtio-pci block-queue-source
+configure is board q35-storage root-storage
+resources-of is board q35-storage storage-layout
+source is observe (layout, owner)
+candidate is report (layout, (owner, 1, 0, 1023, 256, 0))
+offer is (7, 3, 3, 4164, 5, false)
+selection is transport virtio-config pci-setup (board q35-root root-controller source, offer)
+choice is transport virtio-config pci-choice selection
+acceptance is (7, 3, 68, 1, 11)
+words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
+sample is (7, 3, 11, 42, 42, words)
+resources is (512, 1025, 9)
+inputs is (source, candidate, offer, acceptance, sample, resources)
+identity is (7, 3, 42, 0, 256, 9)
+table is ((identity, 1, 4096, 16), 31)
+available is ((identity, 2, 518, 2), 32)
+returned is ((identity, 3, 2054, 4), 33)
+key is (7, 3, 42, 0, 256, 1)
+enabled is (key, 11)
+ready is (key, 15)
+receipts is (table, available, returned, enabled, ready)
+storage is configure (inputs, receipts)
+active is resources-of storage
+port is transport virtio-block open-port (active, (0, 0))
+prior is drivers block-read block-read (Some (7, 2, 0, 512, 512, 512), (55, 0, 512, 512))
+stale-read is transport virtio-block reserve-read (port, drivers block-read block-request prior)
+frame is transport virtio-block port-frame
+"""
+
+
+class Q35Storage(PublishedComparison):
+    show_stages = True
+
+    def compare_storage(self, cases, extra=""):
+        calls, expected = zip(("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
+                              *cases, strict=True)
+        body = SETUP + LAYOUT + OBSERVATIONS + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, BLOCK, VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + DRIVERS + TRANSPORT, modules, display(expected), check_file=True)
+
+    def test_startup(self):
+        self.compare_storage([
+            ("active", Some((SESSION, BUDGET))),
+            ("frame (transport virtio-block reserve-identity (stale-read, 55))",
+             Some(((7, 3, 55, 0, 0), bytes([8]) + bytes(15), 21))),
+            ("resources-of (configure (smaller, receipts))",
+             Some(((7, 3, 25165824, 512, 512), (42, 256, 512, 254, 513)))),
+            ("resources-of (configure (changed, receipts))", None),
+            ("resources-of (configure (missing, receipts))", None),
+            ("resources-of (configure (unconfirmed, receipts))", None),
+        ], """
+smaller is (source, candidate, offer, acceptance, sample, (512, 513, 9))
+changed is (source, candidate, offer, acceptance, (7, 3, 11, 42, 43, words), resources)
+missing is (observe (layout, stale), candidate, offer, acceptance, sample, resources)
+unconfirmed is (source, candidate, offer, (7, 3, 68, 1, 3), sample, resources)
+""")
+
+    def test_function(self):
+        self.compare_storage([
+            ("resources-of (configure (crossed, receipts))", None),
+            ("resources-of (configure (other, receipts))", None),
+            ("resources-of (configure (shorter, receipts))", None),
+            ("resources-of (configure (outside, receipts))", None),
+        ], SEED + variant("short", {108: 24}) + """
+seed-queue is report (seed-layout, (seed, 1, 0, 0, 256, 0))
+crossed is (source, seed-queue, offer, acceptance, sample, resources)
+other is (seed-source, candidate, offer, acceptance, sample, resources)
+shorter is (observe (short-layout, owner), candidate, offer, acceptance, sample, resources)
+outside is (source, report (layout, (owner, 1, 0, 1024, 256, 0)), offer, acceptance, sample, resources)
+""")
+
+    def test_publication(self):
+        bad = [
+            "available, table, returned, enabled, ready",
+            "table, table, returned, enabled, ready",
+            "table, available, ((identity, 3, 2054, 4), 31), enabled, ready",
+            "table, available, (((7, 3, 42, 0, 256, 8), 3, 2054, 4), 33), enabled, ready",
+            "table, available, returned, ready, ready",
+            "table, available, returned, enabled, enabled",
+            "table, available, returned, enabled, ((7, 3, 43, 0, 256, 1), 15)",
+        ]
+        self.compare_storage([(f"resources-of (configure (inputs, ({row})))", None) for row in bad])
+
+
+if __name__ == "__main__":
+    unittest.main()
