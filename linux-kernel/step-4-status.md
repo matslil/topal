@@ -277,6 +277,8 @@ The [startup reservation](step-4-root-block.md#reserving-startup-tickets)
 adds the identity request and a filesystem allowance to that bound.
 The [saved limit](step-4-root-block.md#preserving-the-filesystem-allowance)
 controls both table admission and the cursor returned to the filesystem.
+The [128-slot comparison](step-4-root-block.md#scanning-128-slots-on-one-queue)
+follows 34 reads on the identity port, including the final checksum.
 The [completed scan](step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
 retains the original grant and first unused ticket with that partition.
 The [Q35 handoff](step-4-root-block.md#from-one-reservation-to-the-first-ext4-request)

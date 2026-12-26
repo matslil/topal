@@ -350,6 +350,31 @@ an actual fourth read. All seven scan cases and ten storage cases
 passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. The board passed lint.
 
+## Scanning 128 slots on one queue
+
+[TK-DEC-758](design/root-block.md#tk-gpt-discovery-001) follows
+the [board reservation](kernel/arch/x86_64/board/q35-storage.t)
+from the synthetic PCI function through the complete primary table.
+The [application](tools/device-tree/test_q35_storage_volume.py)
+folds queue observations over the current GPT attempt and returned
+port. The fixture supplies submission numbers and data. Topal
+selects the reads and consumes each report with its port.
+
+Ticket 55 identifies the disk. Tickets 56 and 57 read the protective
+record and header. Entries 1 and 2 occupy the first page. Thirty
+blank pages precede slot 128 on the last page. Submission 35 reads
+sector 33 with ticket 89. Discovery releases partition one and
+tickets `[90, 94)` only after that page. Substituting a blank
+last page leaves the root entry intact but fails the checksum.
+
+The initial fixture reused a PCI binding name. The compiler also
+needed an explicit ticket module selection and rejected captures
+of local function aliases. The final caller checks a further
+reservation against the remaining supply, calls the qualified
+functions directly and uses folds for the repeated pages. Both
+interpreters and hosted x86-64 at `-O0` and `-O2` passed under
+512 MiB. This checks invented sectors, without opening a disk.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

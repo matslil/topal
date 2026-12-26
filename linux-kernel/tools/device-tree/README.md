@@ -541,6 +541,16 @@ keep the same disk but change the ticket range. A shorter valid
 request cannot publish a result for the original range. Restoring
 the original queue cannot revive an attempt refused at entry.
 
+Check a [128-slot primary table](../../step-4-root-block.md#scanning-128-slots-on-one-queue)
+through all 34 reads. Review the [application](test_q35_storage_volume.py)
+and the queue observations it imports. Confirm the final read uses
+ticket 89, the next ticket is 90 and a changed last page prevents
+publication even though the root slot is on the first page.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_table
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

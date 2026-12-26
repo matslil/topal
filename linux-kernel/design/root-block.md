@@ -678,6 +678,14 @@ using the port for the next one. Only the board can turn a completed
 partition into the region used for the [ext4 read](#tk-ext4-primary-001).
 Neither partition offsets nor reader tickets come from queue replies.
 
+TK-DEC-758 exercises the full 128-entry limit on one Q35 queue.
+With a 512-byte logical unit, keep the same returned port through
+the protective record, primary header and 32 entry pages. The
+owner must supply a separate publication, completion and buffer
+return for every page, including empty ones. Check the last slot
+and array checksum before releasing any partition. A complete
+table spends 34 read tickets following the identity inquiry.
+
 TK-DEC-723 lets a board supply one disk, slot and grant to discovery.
 Keep the original first ticket alongside the advancing cursor. On
 success retain the partition and `(first, next, stop, space)` together.
