@@ -1042,6 +1042,81 @@ pub allocated-root is fn (
   inode is allocated-inode ((observation, 2, ticket, space), delivery)
   root-entry (observation, root-directory inode)
 
+# TK-DEC-720. Only the exact checksummed delivery may supply a
+# condition for read-only root preparation. Inspection stays separate.
+pub RootCondition is Enum (UnverifiedSuperblock, UncleanVolume, UnsupportedVolume, InconsistentInternals, CleanSuperblock)
+
+remove-feature is fn (flags : Int, bit : Int) -> Int
+  flags >= bit
+    true then flags - bit
+    false then flags
+
+# Subtract each allowed power of two once, in descending order.
+known-features? is fn (flags : Int, allowed : List Int) -> Boolean
+  rest is allowed fold flags { left, bit } remove-feature (left, bit)
+  rest = 0
+
+root-features? is fn ((compatible : Int, incompatible : Int, readonly : Int)) -> Boolean
+  empty : List Int is Empty
+  compat is empty append 4096 append 32 append 16 append 8 append 4
+  incompat is empty append 8192 append 512 append 128 append 64 append 2
+  ro is empty append 4096 append 1024 append 64 append 32 append 8 append 2 append 1
+  typed is (incompatible % 4) >= 2
+  extents is (incompatible % 128) >= 64
+  supported is (known-features? (compatible, compat)) and (known-features? (incompatible, incompat))
+  (typed and extents) and (supported and (known-features? (readonly, ro)))
+
+internal-inodes? is fn (
+  (first : Int, journal : Int, user : Int, group : Int, project : Int, orphan : Int),
+  (compatible : Int, count : Int)
+) -> Boolean
+  declared is (compatible % 8) >= 4
+  journal-ok is (declared and (journal = 8)) or ((not declared) and (journal = 0))
+  tracked is (compatible % 8192) >= 4096
+  ordinary is (orphan >= first) and (orphan <= count)
+  orphan-ok is (tracked and ordinary) or ((not tracked) and (orphan = 0))
+  quotas is (user = 0) and ((group = 0) and (project = 0))
+  (first <= count) and (quotas and (journal-ok and orphan-ok))
+
+root-internals is fn (bytes : List Int, compatible : Int) -> RootCondition
+  identity is bytes select-index (208 .. 224)
+  local is identity fold true { ok, b } ok and (b = 0)
+  internal is internal-inodes? (member-bounds bytes, (compatible, word (bytes, 0)))
+  (local and ((word (bytes, 228)) = 0)) and internal
+    true then CleanSuperblock
+    false then InconsistentInternals
+
+root-format is fn (bytes : List Int, features : (Int, Int, Int)) -> RootCondition
+  linux is ((word (bytes, 72)) = 0) and ((word (bytes, 76)) = 1)
+  linux and (root-features? features)
+    false then UnsupportedVolume
+    true then root-internals (bytes, word (bytes, 92))
+
+root-state is fn (bytes : List Int) -> RootCondition
+  incompatible is word (bytes, 96)
+  readonly is word (bytes, 100)
+  clean is ((little (bytes, 58, 2)) = 1) and ((word (bytes, 232)) = 0)
+  replay is (incompatible % 8) >= 4
+  orphans is (readonly % 131072) >= 65536
+  clean and (not (replay or orphans))
+    false then UncleanVolume
+    true then root-format (bytes, (word (bytes, 92), incompatible, readonly))
+
+condition-of is fn (
+  primary : Primary, (region : (Int, Int, Int, Int, Int, Int), ticket : Int, offset : Int, count : Int, bytes : List Int)
+) -> RootCondition
+  primary
+    ChecksummedGeometry info then root-state bytes
+    otherwise UnverifiedSuperblock
+
+pub root-condition is fn (
+  source : (Optional (Int, Int, Int, Int, Int, Int), Int),
+  delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootCondition
+  delivery
+    None then UnverifiedSuperblock
+    Some fields then condition-of (primary-geometry (source, delivery), fields)
+
 # TK-DEC-539. The next record retains the checked predecessor.
 # Each step spends one ticket regardless of its transfer count.
 RootRecord is Union

@@ -216,6 +216,9 @@ extents and records. The [checksum check](step-4-root-block.md#primary-checksum-
 retains a metadata seed only when the primary checksum and layout
 agree with the delivered record. The [group descriptor check](step-4-root-block.md#ordinary-group-descriptors)
 uses that seed, the group number and the exact delivered record.
+The [root condition](step-4-root-block.md#checking-the-primary-before-root-preparation)
+checks recovery indicators and the supported read-only profile
+on the same primary delivery. Journal replay remains unimplemented.
 The [inode reader](step-4-root-block.md#selecting-the-root-inode)
 checks the selected group's bitmap and table locations, the inode
 checksum and the dimensions of inode 2. The [allocation check](step-4-root-block.md#checking-root-allocation)

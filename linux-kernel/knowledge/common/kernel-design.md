@@ -515,6 +515,25 @@ header, pointer offsets, continuation boundaries and checksum
 span together on a baseline change. Topal checks complete
 coverage independently of Linux's choice of a candidate leaf.
 
+## LK-CORE-EXT4-021 — Recovery indicators at root selection
+
+Reviewed for Linux 7.2.9. The [superblock](https://docs.kernel.org/filesystems/ext4/super.html)
+stores the filesystem state at byte 58, independently of the three
+feature words at 92, 96 and 100. The [state bits](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1235-L1238)
+include clean unmount, detected errors and orphan recovery. The
+[mount path](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/super.c#L5496-L5519)
+checks for a nonzero orphan list head at 232, the orphan-present
+flag and the journal recovery flag. The [feature definitions](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2156-L2211)
+distinguish an orphan file (compatible 0x1000) from possible work
+in that file (read-only compatible 0x10000). A filesystem with a
+journal can likewise have its recovery bit clear.
+
+Even a [read-only Linux mount](https://docs.kernel.org/admin-guide/ext4.html)
+can replay a journal and write to storage. The [Topal reader](../../design/root-block.md#tk-ext4-root-prepare-001)
+has no replay or repair path. Recheck these indicators, the
+[journal identity fields](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L1422-L1425)
+and the supported feature set together on each baseline change.
+
 ## LK-CORE-EXT4-013 — Short symbolic links
 
 Reviewed for Linux 7.2.9. The mode identifies a symbolic link. Its

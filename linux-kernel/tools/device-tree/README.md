@@ -512,6 +512,21 @@ Both should request the inode bitmap. Only the set bit permits an
 inode read. The free-slot control also supplies the same synthetic
 inode directly to the result check. It should still yield no root.
 
+## Check the ext4 root condition
+
+Review the [synthetic primaries](test_ext4_root_prepare.py), [header
+builder](test_ext4.py), [checksum](test_ext4_integrity.py) and
+[hosted comparison](published_directory.py). The [decision](../../design/root-block.md#tk-ext4-root-prepare-001)
+requires the checksum before trusting even an error flag. Compare
+the declared orphan file with and without the pending-work flag.
+No device or VM is involved.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_prepare.py -f -v \
+  Ext4RootCondition.test_clean Ext4RootCondition.test_recovery Ext4RootCondition.test_untrusted \
+  Ext4RootCondition.test_features Ext4RootCondition.test_journal Ext4RootCondition.test_special
+```
+
 ## Check the ext4 root metadata sequence
 
 Review the [root loader](../../kernel/filesystems/ext4.t),

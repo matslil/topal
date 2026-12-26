@@ -34,6 +34,26 @@ and `-O2` under 512 MiB without swap and 60 seconds per invocation.
 Live serialization and device lifetime management remain with the
 queue owner.
 
+## Checking the primary before root preparation
+
+[TK-DEC-720](design/root-block.md#tk-ext4-root-prepare-001)
+uses the original delivery to distinguish a clean primary from an
+unverified header, recovery work, unsupported features and inconsistent
+internal inode declarations. The [synthetic cases](tools/device-tree/test_ext4_root_prepare.py)
+seal each changed header independently. One negative control changes
+the state after sealing. This must yield `UnverifiedSuperblock`, even
+though those same state bits with a valid checksum yield `UncleanVolume`.
+
+The clean cases include an internal journal, no journal, a declared
+orphan file at the last inode and a minimal feature set. Requests for
+replay, a nonzero high byte of the orphan list, and a pending orphan
+file each stop the reader. A clean result permits only the next
+metadata check. No real volume was classified or repaired.
+
+All six condition comparisons and four existing checks for verification
+order, layout and both seed sources passed the directory and single-file
+interpreters and hosted x86-64 builds at `-O0` and `-O2` under 512 MiB.
+
 ## Loading the allocated root
 
 [TK-DEC-539](design/root-block.md#tk-ext4-root-load-001) puts the

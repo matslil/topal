@@ -612,6 +612,34 @@ load leaves the owner responsible for retiring outstanding I/O. A
 loaded entry is input to block mapping. Mount eligibility and stable
 media require separate evidence.
 
+## TK-EXT4-ROOT-PREPARE-001
+
+TK-DEC-720 checks whether the primary permits further read-only root
+preparation. Keep the [metadata reader](#tk-ext4-root-load-001) available
+for inspection. Derive the condition from the same exact delivery
+that passed identity, geometry and metadata checksum checks. A stale
+or unverified header supplies no trustworthy recovery information.
+
+With that evidence, require state 1, an empty legacy orphan list and
+neither journal recovery nor possible orphan work. Stop on any other
+[state](../knowledge/common/kernel-design.md#lk-core-ext4-021--recovery-indicators-at-root-selection).
+Accept Linux dynamic revision 1 with typed directory entries, extents
+and metadata checksums. Reject bits outside these masks even when
+another read-only implementation could ignore them.
+
+| Word | Allowed mask | Included features |
+| --- | --- | --- |
+| Compatible | `0x103c` | journal, extended attributes, resize inode, directory index, orphan file |
+| Incompatible | `0x22c2` | typed entries, extents, 64-bit descriptors, flexible groups, explicit checksum seed |
+| Read-only compatible | `0x146b` | sparse copies, large and huge files, directory links, extra inode fields, metadata checksums, read-only |
+
+Require zero external journal UUID and device, and journal inode 8
+when declared or zero otherwise. Require an advertised orphan file
+in the ordinary inode interval, or zero when absent. Reject nonzero
+quota inode fields in this profile. These checks cover declarations
+only. They establish neither internal inode contents, stable media,
+directory reachability nor permission to mount.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

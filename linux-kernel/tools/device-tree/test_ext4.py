@@ -70,7 +70,7 @@ def header_bytes(changes):
     # Fixed offsets from the storage layout, independent of the decoder.
     values = bytearray(1024)
     for offset, value in (FIELDS | changes).items():
-        size = {56: 2, 88: 2, 206: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
+        size = {56: 2, 58: 2, 88: 2, 206: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
         values[offset:offset + size] = value.to_bytes(size, "little")
     return bytes(values)
 
@@ -89,7 +89,8 @@ class HeaderComparison(PublishedComparison):
         position = 0
         spans = [(0, 120), (206, 208), (254, 256), (336, 340), (373, 374),
                  (624, 628), (1019, 1024)]
-        for start, stop in ((224, 228), (576, 584), (620, 624), (640, 644)):
+        for start, stop in ((208, 224), (224, 228), (228, 236),
+                            (576, 584), (620, 624), (640, 644)):
             if any(values[start:stop]):
                 spans.append((start, stop))
         for start, stop in sorted(spans):
