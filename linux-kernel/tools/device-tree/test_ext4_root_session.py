@@ -2,14 +2,16 @@
 
 import unittest
 
+from published_directory import VFS_LIBRARY
 from test_crc32c import crc32c
+from test_descriptor_handoff import MODULES
 from test_device_tree import Some, display
 from test_ext4 import REGION
 from test_ext4_blocks import marked
 from test_ext4_descriptor import SEED
 from test_ext4_integrity import sealed
 from test_ext4_root_load import request
-from test_ext4_root_prepare import MEMBER, OPEN, ROOT, START, THREE, PreparedFixture
+from test_ext4_root_prepare import MEMBER, OPEN, ROOT, START, THREE, PreparedFixture, opening_request
 from test_ext4_tree import TREE
 
 
@@ -256,7 +258,7 @@ b0 is reader second-issue
         ], setup, fields={"header": sealed(THREE)})
 
 
-class Ext4FirstRead(PreparedFixture):
+class FirstReadFixture(PreparedFixture):
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
         super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
 
@@ -268,9 +270,9 @@ no-ranges : List (Int, Int) is Empty
 empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
 """, fields={"header": sealed(THREE)})
 
-    def opened(self, end):
+    def opened(self, end, *, opening=OPEN, request_source="call is Some (1, version, 1, 3)"):
         used = marked({150, *range(186, 193)}, first=129)
-        setup = (self.member_records(25, file_crc=crc32c(used, SEED)) + SESSION
+        setup = (self.member_records(25, file_crc=crc32c(used, SEED), opening=opening) + SESSION
                  + self.bind("used", used) + f"""
 opening-issue is issue ((session, volume, 17, {end}), authorization)
 a0 is reader opening-issue
@@ -286,12 +288,23 @@ offered is filesystems ext4 file-load-piece
 state is filesystems ext4 file-load-phase
 selected is select-file (a4, file-grant)
 version is {display(MEMBER)}
-call is Some (1, version, 1, 3)
+{request_source}
 ready is handoff (schedule (selected, call))
 file-map is used concat (ones9 select-index (8 .. 1024))
 reply is (waiting is false, delivered is Some (facts, 21, 44032, 1024, file-map))
 """
 
+    def data_block(self):
+        return self.bind("bytes-read", b"abcdeTAIL") + """
+take-piece is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+payload is bytes-read concat (pad9 select-index (9 .. 1024))
+located is deliver (ready, reply)
+complete is deliver (located, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+"""
+
+
+class Ext4FirstRead(FirstReadFixture):
     def test_file_grant(self):
         self.compare_read([
             ("backing (selected-open (select-file (a3, file-grant)))", "None"),
@@ -321,15 +334,103 @@ reply is (waiting is false, delivered is Some (facts, 21, 44032, 1024, file-map)
             ("offered complete", display(Some((MEMBER, 1, b"bcd")))),
             ("state (after (take-piece (complete, wrong)))", "FileLoadUnavailable"),
             ("state (after (take-piece (complete, exact)))", "FileLoadComplete"),
-        ], self.opened(23) + self.bind("bytes-read", b"abcdeTAIL") + """
-take-piece is filesystems ext4 file-load-collect
-after is filesystems ext4 file-collected-load
-payload is bytes-read concat (pad9 select-index (9 .. 1024))
-located is deliver (ready, reply)
-complete is deliver (located, (waiting is false, delivered is Some (facts, 22, 153600, 1024, payload)))
+        ], self.opened(23) + self.data_block() + """
 no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
 wrong is (Some (2, 1, 3), offered complete, no-window)
 exact is (Some (1, 1, 3), offered complete, no-window)
+""")
+
+
+SLOT = """
+codes is vfs descriptor-arguments descriptor-results ()
+profile is vfs descriptor-arguments descriptor-inheritance ()
+limit is codes limit
+vacant is vfs descriptors slots-empty limit
+pairs : List (Int, Int) is Empty
+streams is pairs append (1, 1) append (2, 1) append (3, 1)
+receipts is vfs descriptor-arguments descriptor-inherited-owners (streams, Some (4, 1))
+inherited is vfs descriptors slots-handoff ((vacant, limit), (profile statuses, receipts))
+original is vfs descriptors slots-after-handoff inherited
+origins is vfs descriptors slots-inherited-descriptions (inherited, limit)
+proposal is vfs descriptors slots-open-path ((original, Some 32768), (true, false))
+proposed is vfs descriptors slots-opening proposal
+description is fn (id : Optional Int) -> Int
+  id
+    None then 0
+    Some number then number
+""" + opening_request("description proposed")
+
+CALL = """
+picked is selected-open selected
+errors is vfs descriptor-arguments link-read-errors ()
+lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
+limits is vfs descriptor-arguments descriptor-read-open proposed
+opened is vfs immutable-file range-open-member (limits, backing picked)
+confirmation is vfs descriptors slots-report (vfs immutable-file range-acquired opened)
+installed is vfs descriptors slots-open-return ((original, proposal, confirmation), (lookup-result, codes))
+committed is vfs descriptors slots-return-state installed
+confirmed is vfs descriptors slots-open-reference (proposal, installed)
+empty-files is vfs immutable-file empty-ranges ()
+added is vfs immutable-file ranges-install (empty-files, (opened, confirmed))
+files is vfs immutable-file ranges-result added
+absent : Optional Int is None
+arguments is vfs descriptor-arguments decode-read (4, 0, 3, absent)
+fd is vfs descriptor-arguments read-descriptor arguments
+reference is vfs descriptors slots-base-reference (committed, fd)
+owner is vfs immutable-file ranges-file (files, reference)
+observed is vfs immutable-file range-io-reference (owner, reference)
+source is vfs descriptors slots-io-source ((committed, limit), (fd, observed))
+operation is vfs descriptor-arguments descriptor-read (arguments, (origins, source))
+command is vfs descriptor-arguments descriptor-read-request operation
+invoke is vfs immutable-file ranges-call
+provider is vfs immutable-file range-provider-request
+planned is invoke (files, (command, Some 3))
+call is provider planned
+"""
+
+EXCHANGE = """
+piece is vfs immutable-file range-provider-collect (planned, offered complete)
+feedback is vfs immutable-file range-provider-report piece
+stored is take-piece (complete, feedback)
+ack is filesystems ext4 file-collection-reply stored
+agreed is vfs immutable-file range-provider-advance (piece, ack)
+transfer is vfs immutable-file range-call-transfer agreed
+confirm is vfs immutable-file range-confirm
+result is vfs immutable-file range-outcome
+decide is vfs descriptor-arguments descriptor-read-return
+publish is vfs immutable-file ranges-publish-read
+value is vfs immutable-file ranges-read-value
+updated is vfs immutable-file ranges-after-read
+"""
+
+
+class Ext4SlotRead(FirstReadFixture):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+        # FirstReadFixture appends the extent tree after the filesystem modules.
+        PreparedFixture.compare_text(self, body, libraries + VFS_LIBRARY, [*modules, TREE, *MODULES],
+                                     answer, check_file=check_file)
+
+    def test_delivery(self):
+        self.compare_read([
+            ("proposed", "Some 5"),
+            ("vfs descriptors slots-return-value installed", "Some 4"),
+            ("reference", "Some (5, 1)"),
+            ("vfs immutable-file ranges-changed? added", "true"),
+            ("call", display(Some((5, MEMBER, 0, 3)))),
+            ("ask-file ready", request(21, 44032, 1024)),
+            ("ask-file located", request(22, 153600, 1024)),
+            ("state (after stored)", "FileLoadComplete"),
+            ("transfer", display(Some(b"abc"))),
+            ("value accepted", "Some 3"),
+            ("provider (invoke (updated accepted, (command, Some 3)))", display(Some((5, MEMBER, 3, 2)))),
+            ("value rejected", "None"),
+            ("provider (invoke (updated rejected, (command, Some 3)))", display(Some((5, MEMBER, 0, 3)))),
+        ], self.opened(23, opening=SLOT, request_source=CALL) + self.data_block() + EXCHANGE
+           + self.bind("copied", b"abc") + self.bind("wrong", b"abd") + """
+exact is confirm (agreed, Some copied)
+other is confirm (agreed, Some wrong)
+accepted is publish ((files, exact), decide (operation, result exact))
+rejected is publish ((files, other), decide (operation, result other))
 """)
 
 

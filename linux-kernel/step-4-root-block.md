@@ -465,6 +465,31 @@ window. These cases use a synthetic provider request and receipt.
 Live descriptor installation, application copy and media access
 remain unverified.
 
+## Reading through the installed slot
+
+[TK-DEC-735](design/root-block.md#tk-ext4-root-session-001) uses the
+[slot table](kernel/vfs/descriptors.t) after four inherited descriptors.
+The [synthetic opening](tools/device-tree/test_ext4_root_session.py)
+passes the table's proposal for description 5 into the lookup of
+`hello`. The [file grant](kernel/filesystems/ext4.t) for inode 141
+and confirmed reference `(5, 1)` install the file in the
+[collection](step-4-source-descriptors.md#keeping-several-range-descriptions).
+
+The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+selects slot 4 for a sequential three-byte read. This supplies the
+provider with description 5, the file version and the interval
+`[0, 3)`. The same two tickets as above supply allocation and data.
+The file reader checks the collection receipt and the VFS checks
+the reader's reply. Only then does the transfer expose `abc`.
+
+A synthetic copy receipt for `abc` returns 3 and the next request
+selects the final two bytes at offset 3. A receipt for `abd`
+withholds the result and leaves the next request at offset 0.
+Both outcomes and the earlier `bcd` regression passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+This checks the next interval only. Renewing the reader, live I/O,
+application copy and native execution remain open.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)

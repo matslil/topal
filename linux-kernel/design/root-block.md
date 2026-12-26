@@ -801,6 +801,16 @@ use and carry any further windows through the existing collection
 protocol. Replay prevention and ownership of the description remain
 with the serialized caller.
 
+TK-DEC-735 connects this first window to the
+[process file collection](immutable-file-description.md#tk-vfs-range-files-001).
+Use the same slot proposal for delegation, the granted member and
+installation. Select the installed reference through the read adapter.
+Only the selected description may supply the provider request.
+Confirm the offered piece in both directions before reporting any
+bytes for delivery. The copy receipt and target decision determine
+the result and shared position independently of storage completion.
+The next provider request still needs its own ticket authority.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

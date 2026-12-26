@@ -194,6 +194,9 @@ acquisition and all releases. Replacing a slot can retire one
 description while adding an alias to another.
 Sequential reads advance all aliases together. Positional reads and
 rejected receipts leave the shared position unchanged.
+The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
+now follows one synthetic ext4 lookup through the descriptor table,
+file collection, storage receipts and x86-64 result.
 
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits

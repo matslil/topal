@@ -238,6 +238,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4FirstRead.test_file_grant Ext4FirstRead.test_file_bound Ext4FirstRead.test_data
 ```
 
+The [installed slot comparison](../../step-4-root-block.md#reading-through-the-installed-slot)
+adds the x86-64 descriptor adapter, table and immutable file owner.
+Check the provider interval from the installed reference, the storage
+exchange and the next read after matching and mismatched copy receipts.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
+  Ext4SlotRead.test_delivery
+```
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

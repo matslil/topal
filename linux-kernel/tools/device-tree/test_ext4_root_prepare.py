@@ -118,17 +118,23 @@ last is (waiting is false, delivered is Some (facts, 16, 2112, 32, two))
 next is accept (directory, first)
 done is accept (next, last)
 """
-OPEN = f"""
+
+
+def opening_request(description=1):
+    return f"""
 start-open is filesystems ext4 prepared-root-open
 query is filesystems ext4 component-request
 advance is filesystems ext4 component-return
 status is filesystems ext4 component-phase
 retained is filesystems ext4 component-delegation
 root-id is {display(ROOT)}
-intent is (7, Some name, 1, false, false, true, 3)
+intent is (7, Some name, {description}, false, false, true, 3)
 permit is Some (intent, root-id)
 authorization is (Some intent, permit)
 """
+
+
+OPEN = opening_request()
 
 
 class PreparedFixture(HeaderComparison):
@@ -146,7 +152,7 @@ class PreparedFixture(HeaderComparison):
                          bitmap_crc=inode_crc, block_crc=file_crc)
         return setup + self.bind("one", one) + self.bind("two", two) + ROWS
 
-    def member_records(self, stop, *, file_crc=0):
+    def member_records(self, stop, *, file_crc=0, opening=OPEN):
         # The directory data belongs to group 1 and the file to group 2.
         used = marked({65, 66, 100}, first=65)
         occupied = marked({13, 64})
@@ -156,7 +162,7 @@ class PreparedFixture(HeaderComparison):
         return (START.format(stop=stop)
                 + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED),
                                file_crc=file_crc)
-                + self.bind("name", b"hello") + OPEN + ONES + self.bind("bitmap-prefix", used)
+                + self.bind("name", b"hello") + opening + ONES + self.bind("bitmap-prefix", used)
                 + self.bind("allocated", occupied) + self.bind("object", target)
                 + DirectoryComparison.bind_block(self, "page", page) + f"""
 opening is filesystems ext4 component-open
