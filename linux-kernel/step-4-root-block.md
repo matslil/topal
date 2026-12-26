@@ -365,6 +365,28 @@ failure, cancellation and completion. The selection, page, handoff,
 invalid input and cancellation cases passed both interpreters and
 hosted x86-64 at `-O0` and `-O2` under 512 MiB. Driver lint passed.
 
+## Rechecking the queue during discovery
+
+[TK-DEC-762](design/root-block.md#tk-x64-q35-root-001) connects
+the [board](kernel/arch/x86_64/board/q35-storage.t) to the
+[GPT request check](#checking-a-table-assignment-during-discovery).
+The board receives the original scan and current storage observation.
+It returns no assignment and a zero limit if readiness is lost or
+the binding changes. The driver accepts neither as authority to read.
+
+The [board cases](tools/device-tree/test_q35_storage_scan.py)
+vary the queue budget, buffer identities, domain, features and
+notification location. A manual reservation without an entry limit
+also supplies no table. The [full table case](tools/device-tree/test_q35_storage_volume.py)
+rechecks all 34 reads. A changed budget after the first page
+withholds the next request. Losing readiness before the last page
+leaves the reader without a frame, even on the previously valid port.
+
+All seven board cases, the full table and the continuation to inode 2
+passed both interpreters and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. Board lint passed. The owner still needs a reliable current
+observation from the device and must handle changes after submission.
+
 ## Scanning 128 slots on one queue
 
 [TK-DEC-758](design/root-block.md#tk-gpt-discovery-001) follows

@@ -46,12 +46,13 @@ take-page : Function is { attempt, collected } (drivers gpt discovery-return (at
 perform : Function is { open, request, replies } transport virtio-block reader-handoff (transport virtio-block reader-transfer (transport virtio-block selected-reader (open, request), replies), request)
 table-of : Function is { (attempt, open) } attempt
 port-of : Function is { (attempt, open) } open
+request-on : Function is { attempt, owner, present } drivers gpt selected-discovery-request (attempt, board q35-storage current-table (owner, present))
 none : List (Int, List Int) is Empty
 prefix is none append (2, protective) append (3, primary) append (4, initial-page)
-after-first is prefix fold (scan1, port1) { (attempt, open), (i, data) } take-page (attempt, perform (open, ask-table attempt, sector-reply (i, data)))
+after-first is prefix fold (scan1, port1) { (attempt, open), (i, data) } take-page (attempt, perform (open, request-on (attempt, plan, storage), sector-reply (i, data)))
 middle is collect (5 iterate ({ i } i + 1) take-while ({ i } i < 35))
-before-last is middle fold after-first { (attempt, open), i } take-page (attempt, perform (open, ask-table attempt, sector-reply (i, z9)))
-last-key is ask-table (table-of before-last)
+before-last is middle fold after-first { (attempt, open), i } take-page (attempt, perform (open, request-on (attempt, plan, storage), sector-reply (i, z9)))
+last-key is request-on (table-of before-last, plan, storage)
 last-read is reader (port-of before-last, last-key)
 collect-read is transport virtio-block reader-handoff
 last-return is collect-read (transfer (last-read, sector-reply (35, last-page)), last-key)
@@ -82,7 +83,7 @@ class Q35StorageVolume(GptComparison):
     def records(self):
         data = table(128, (1, 21, 6144, 10239), (2, 22, 256, 6143), (128, 23, 10240, 10240))
         primary = header(count=128, checksum=crc32(data))
-        return (PAD + SETUP + LAYOUT + READY + RESERVE + IDENTITY + BEGIN
+        return (PAD + SETUP + LAYOUT + READY + RESERVE + IDENTITY + BEGIN + CHANGED
                 + self.bind("protective", mbr()) + self.bind("primary", primary)
                 + self.bind("initial-page", data[:512]) + self.bind("last-page", data[-512:])
                 + PAGES)
@@ -95,6 +96,9 @@ class Q35StorageVolume(GptComparison):
             ("following remaining", (7, 3, 100, 100)),
             ("table-request plan", (Some((DISK, 1, 56, 94, 1024)), 128)),
             ("ask-table (table-of after-first)", Some((DISK, (59, 1536, 512, 1024)))),
+            ("request-on (table-of after-first, plan, changed)", None),
+            ("request-on (table-of before-last, plan, lost)", None),
+            ("read-frame (reader (port-of before-last, request-on (table-of before-last, plan, lost)))", None),
             ("finish (table-of before-last, origin (plan, storage))", None),
             ("read-frame last-read", frame(89, 33)),
             ("handed", Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 90, 94, 1024)))),
@@ -121,7 +125,7 @@ rejected is finish (table-of damaged, origin (plan, storage))
         primary = header_bytes(sealed(SMALL | CLEAN))
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
         item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
-        setup = (self.records() + CHANGED + self.bind("superblock", primary)
+        setup = (self.records() + self.bind("superblock", primary)
                  + self.bind("row-block", row.ljust(512, b"\0"))
                  + self.bind("bitmap-block", BITS.ljust(512, b"\0"))
                  + self.bind("inode-block", bytes(256) + item) + ROOT)

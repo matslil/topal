@@ -553,6 +553,9 @@ through all 34 reads. Review the [application](test_q35_storage_volume.py)
 and the queue observations it imports. Confirm the final read uses
 ticket 89, the next ticket is 90 and a changed last page prevents
 publication even though the root slot is on the first page.
+Check the [current queue](../../step-4-root-block.md#rechecking-the-queue-during-discovery)
+at each read. A changed budget must withhold the next request and
+lost readiness before the final page must withhold its frame.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_table

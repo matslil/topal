@@ -299,6 +299,23 @@ pub scan-table is fn (scan : StorageScan) -> (Optional ((Int, Int, Int, Int, Int
     NoScan then (absent, 0)
     Scanning fields then funded-table fields
 
+# TK-DEC-762. Keep the original table selection only while the same
+# confirmed device, queue, features and buffer binding remain current.
+live-table is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  storage : RootStorage
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  storage-current (assignment, storage)
+    None then scan-table NoScan
+    Some session then funded-table (assignment, evidence, start)
+
+pub current-table is fn (scan : StorageScan, storage : RootStorage) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  scan
+    NoScan then scan-table NoScan
+    Scanning fields then live-table (fields, storage)
+
 pub storage-discovery is fn (
   (assignment : StorageAssignment, storage : RootStorage),
   observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))

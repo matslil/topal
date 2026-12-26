@@ -566,6 +566,14 @@ split. The scanner owns the exact entry count and page calculation.
 Only the serialized owner may supply the actual completed scan for
 this attempt. These values cannot authenticate an invented completion.
 
+TK-DEC-762 rechecks the queue at each earlier read as well. Use
+`current-table` with the original scan and the current storage
+observation. Require the device, queue, budget, negotiated features,
+notification binding and buffer identities saved with the assignment.
+Only a funded scan on that queue returns the original table selection
+and entry limit for [GPT](#tk-gpt-discovery-001). A fresh observation
+can withdraw the selection. It cannot replace the original grant.
+
 Keep the partition and unused interval together across the board
 boundary. [Root preparation](#tk-ext4-root-prepare-001) takes both
 from this selection and checks its own minimum budget. Never supply

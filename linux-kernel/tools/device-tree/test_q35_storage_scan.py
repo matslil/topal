@@ -122,6 +122,9 @@ class Q35StorageScan(GptComparison):
             ("discover (admit ((assigned, changed), answer))", None),
             ("discover (admit ((assigned, lost), answer))", None),
             ("origin (plan, changed)", (None, 1)), ("origin (plan, lost)", (None, 1)),
+            ("board q35-storage current-table (plan, storage)", (Some((DISK, 1, 56, 74, 1024)), 4)),
+            ("board q35-storage current-table (plan, changed)", (None, 0)),
+            ("board q35-storage current-table (plan, lost)", (None, 0)),
             ("ask-table scan1", Some((DISK, (56, 0, 512, 1024)))),
             ("read-frame (reader (port1, ask-table scan1))", frame(56, 0)),
         ], CHANGED)
@@ -132,6 +135,7 @@ class Q35StorageScan(GptComparison):
             cases.extend([
                 (f"resources-of {state}", Some((SESSION, BUDGET))),
                 (f"live (assigned, {state})", None),
+                (f"board q35-storage current-table (plan, {state})", (None, 0)),
                 (f"scan ((assigned, {state}), answer)", None),
                 (f"live (reserve ({state}, (supply, 19, 1024)), {state})", Some(SESSION)),
             ])
@@ -172,6 +176,8 @@ class Q35StorageScan(GptComparison):
             ("table-request plan", (Some((DISK, 1, 56, 74, 1024)), 4)),
             ("table-request shorter", (None, 0)),
             ("table-request refused", (None, 0)),
+            ("board q35-storage current-table (shorter, storage)", (None, 0)),
+            ("board q35-storage current-table (refused, storage)", (None, 0)),
             ("ask-table (start-table (table-request shorter))", None),
             ("ask-table after-mbr", Some((DISK, (57, 512, 512, 1024)))),
             ("ask-table too-many", None),
