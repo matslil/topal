@@ -420,6 +420,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCI.test_links VirtioPCI.test_extensions
 ```
 
+Check the [relative layout](../../step-4-root-block.md#selecting-the-block-register-regions)
+with alternative capabilities, boundary offsets and zero or large
+notification multipliers. Keep the assigned capacities synthetic.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci.py -f -v \
+  VirtioPCI.test_regions VirtioPCI.test_notification VirtioPCI.test_bad_regions \
+  VirtioPCI.test_preference VirtioPCI.test_gateway_limit
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

@@ -143,6 +143,13 @@ cannot establish a BAR assignment. Use the first supported instance
 of each required type. Ignore reserved types and BAR numbers and
 allow extensions beyond the required prefix.
 
+For the [split queue profile](../../design/root-block.md#tk-virtio-config-001),
+the common prefix through the last queue address occupies 56 bytes.
+The notification-data feature stays off. Under [VIRTIO 1.2 section 4.1.4](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+the two-byte notification starts at the reported queue offset times
+the capability multiplier, relative to the selected notification
+region. A zero multiplier shares the same location across queues.
+
 ## LK-DRIVER-BLOCK-001 — Partition reads over modern virtio
 
 Reviewed for Linux 7.2.9 and the [Step 3 devices](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set).

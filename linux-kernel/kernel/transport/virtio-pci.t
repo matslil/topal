@@ -209,3 +209,148 @@ completed-rows is fn (
 pub pci-capabilities is fn (walk : BlockWalk) -> Optional List (Int, Int, Int, Int, Int, Int)
   walk
     Walking data then completed-rows data
+
+# TK-DEC-740. The bus owner supplies supported BAR numbers and
+# capacities only. A relative region is never a mapped address.
+pub BlockLayout is Union
+  NoLayout
+  SelectedLayout : ((Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))
+
+count-bar is fn ((total : Int, index : Int), (bar : Int, length : Int)) -> Int
+  bar = index
+    false then total
+    true then total + 1
+
+valid-bar? is fn ((index : Int, length : Int), bars : List (Int, Int)) -> Boolean
+  count is bars fold 0 { total, row } count-bar ((total, index), row)
+  number is (index >= 0) and (index <= 5)
+  extent is (length > 0) and (length < 18446744073709551616)
+  (number and extent) and (count = 1)
+
+fits-bar? is fn ((index : Int, length : Int), (bar : Int, end : Int)) -> Boolean
+  (index = bar) and (end <= length)
+
+available? is fn (bars : List (Int, Int), (bar : Int, offset : Int, length : Int)) -> Boolean
+  end is offset + length
+  fits is bars fold false { found, row } found or (fits-bar? (row, (bar, end)))
+  fits and (end <= 4294967296)
+
+multiplier? is fn (value : Int) -> Boolean
+  powers is collect (2 iterate ({ n } n * 2) take-while ({ n } n <= 2147483648))
+  (value = 0) or (powers contains-entry value)
+
+supported? is fn ((kind : Int, offset : Int, length : Int, scale : Int)) -> Boolean
+  aligned is (offset % 4) = 0
+  kind
+    = 1 then aligned and (length >= 56)
+    = 2 then (((offset % 2) = 0) and (length >= 2)) and (multiplier? scale)
+    = 3 then length >= 1
+    = 4 then aligned and (length >= 8)
+    otherwise false
+
+compatible? is fn (
+  (position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int),
+  (wanted : Int, index : Int, start : Int, count : Int)
+) -> Boolean
+  separate is ((kind = 5) or (wanted = 5)) or (not (bar = index))
+  clear is outside? ((offset, offset + length), (start, start + count))
+  (not (kind = wanted)) and (separate or clear)
+
+choose-region is fn (
+  (selected : List (Int, Int, Int, Int, Int, Int), bars : List (Int, Int)),
+  (position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int)
+) -> List (Int, Int, Int, Int, Int, Int)
+  usable is (supported? (kind, offset, length, scale)) and (available? (bars, (bar, offset, length)))
+  fits is selected fold true { ok, row } ok and (compatible? (row, (kind, bar, offset, length)))
+  fits and ((kind = 5) or usable)
+    false then selected
+    true then selected append (position, kind, bar, offset, length, scale)
+
+select-layout is fn (
+  (owner : (Int, Int, Int, Int, Int, Int), bars : List (Int, Int)), rows : List (Int, Int, Int, Int, Int, Int)
+) -> BlockLayout
+  empty : List (Int, Int, Int, Int, Int, Int) is Empty
+  selected is rows fold empty { result, row } choose-region ((result, bars), row)
+  count is selected fold 0 { total, row } total + 1
+  count = 5
+    false then NoLayout
+    true then SelectedLayout (owner, selected)
+
+layout-of is fn (
+  (owner : (Int, Int, Int, Int, Int, Int), cursor : Cursor), bars : List (Int, Int)
+) -> BlockLayout
+  cursor
+    Complete rows then select-layout ((owner, bars), rows)
+    otherwise NoLayout
+
+current-layout is fn (
+  (owner : (Int, Int, Int, Int, Int, Int), cursor : Cursor), (source : (Int, Int, Int, Int, Int, Int), bars : List (Int, Int))
+) -> BlockLayout
+  valid is bars fold true { ok, row } ok and (valid-bar? (row, bars))
+  (source = owner) and valid
+    false then NoLayout
+    true then layout-of ((owner, cursor), bars)
+
+pub block-layout is fn (
+  walk : BlockWalk, resources : ((Int, Int, Int, Int, Int, Int), List (Int, Int))
+) -> BlockLayout
+  walk
+    Walking data then current-layout (data, resources)
+
+current-regions is fn (
+  (owner : (Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)), source : (Int, Int, Int, Int, Int, Int)
+) -> Optional List (Int, Int, Int, Int, Int, Int)
+  absent : Optional List (Int, Int, Int, Int, Int, Int) is None
+  source = owner
+    false then absent
+    true then Some rows
+
+pub layout-regions is fn (
+  layout : BlockLayout, owner : (Int, Int, Int, Int, Int, Int)
+) -> Optional List (Int, Int, Int, Int, Int, Int)
+  absent : Optional List (Int, Int, Int, Int, Int, Int) is None
+  layout
+    NoLayout then absent
+    SelectedLayout data then current-regions (data, owner)
+
+region-kind is fn ((position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int)) -> Int
+  kind
+
+region-of is fn (rows : List (Int, Int, Int, Int, Int, Int), kind : Int) -> (Int, Int, Int, Int, Int, Int)
+  none is (0, 0, 0, 0, 0, 0)
+  rows fold none { previous, row } keep-kind ((previous, row), kind)
+
+keep-kind is fn ((previous : (Int, Int, Int, Int, Int, Int), row : (Int, Int, Int, Int, Int, Int)), kind : Int) -> (Int, Int, Int, Int, Int, Int)
+  (region-kind row) = kind
+    false then previous
+    true then row
+
+gate-position is fn ((position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int)) -> Int
+  position
+
+notify-word is fn (
+  (position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int),
+  (gateway : Int, index : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  delta is index * scale
+  (delta + 2) <= length
+    false then absent
+    true then Some (gateway, bar, offset, length, delta, 2)
+
+notification is fn (
+  (owner : (Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)), (source : (Int, Int, Int, Int, Int, Int), queue : Int, index : Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  current is (owner = source) and (queue = 0)
+  current and ((index >= 0) and (index < 65536))
+    false then absent
+    true then notify-word (region-of (rows, 2), (gate-position (region-of (rows, 5)), index))
+
+pub queue-notification is fn (
+  layout : BlockLayout, observation : ((Int, Int, Int, Int, Int, Int), Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  layout
+    NoLayout then absent
+    SelectedLayout data then notification (data, observation)

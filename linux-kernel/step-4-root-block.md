@@ -33,6 +33,24 @@ now supplies one observation per call. All five cases passed the two
 interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 This tests neither live PCI access nor the layout of a running VM.
 
+## Selecting the block register regions
+
+[TK-DEC-740](design/root-block.md#tk-virtio-pci-001) selects four
+register regions on a synthetic 16 KiB BAR. With gateway 132,
+notification base 12288 and multiplier 4, queue zero can use a
+reported offset of 1023. The two-byte field starts at displacement
+4092. An offset of 1024 would start outside the region. A zero
+multiplier permits the same field for every valid offset.
+
+The [comparisons](tools/device-tree/test_virtio_pci.py) check
+alignment, minimum sizes, overlap, missing and duplicate BARs,
+stale observations, capability preference and 32-bit gateway
+limits even when the BAR is larger. All five cases passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+The source needed explicit grouping for Boolean operations and
+a fold to count matching BARs. These are relative bounds checks.
+They do not assign resources, map a BAR or issue a notification.
+
 ## Reserving tickets on one device
 
 [TK-DEC-631](design/root-block.md#tk-block-tickets-001) keeps an

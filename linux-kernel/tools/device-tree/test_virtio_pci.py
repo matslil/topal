@@ -40,6 +40,22 @@ def walk(label, words, start="initial", source="owner"):
     return "".join(lines)
 
 
+LAYOUT = walk("complete", HEADER + CHAIN) + """
+bind is transport virtio-pci block-layout
+regions is transport virtio-pci layout-regions
+notify is transport virtio-pci queue-notification
+empty : List (Int, Int) is Empty
+bars is empty append (4, 16384)
+layout is bind (complete, (owner, bars))
+stale is (7, 4, 0, 0, 3, 0)
+"""
+
+
+def variant(label, changes):
+    words = [(offset, changes.get(offset, word)) for offset, word in CHAIN]
+    return walk(label, HEADER + words) + f"{label}-layout is bind ({label}, (owner, bars))\n"
+
+
 class VirtioPCI(PublishedComparison):
     show_stages = True
 
@@ -105,6 +121,67 @@ class VirtioPCI(PublishedComparison):
             ("caps extended", Some([(96, 1, 2, 0, 56, 0)])),
             ("ask extended", None),
         ], walk("extended", words))
+
+    def test_regions(self):
+        self.compare_pci([
+            ("regions (layout, owner)", Some(ROWS)),
+            ("regions (layout, stale)", None),
+            ("regions (bind (complete, (stale, bars)), owner)", None),
+            ("regions (bind (complete, (owner, empty)), owner)", None),
+            ("regions (bind (complete, (owner, bars append (4, 16384))), owner)", None),
+            ("regions (bind (complete, (owner, empty append (4, 16383))), owner)", None),
+            ("regions (bind (complete, (owner, bars append (6, 4096))), owner)", None),
+            ("regions (bind (complete, (owner, bars append (1, 0))), owner)", None),
+            ("regions (bind (complete, (owner, bars append (1, 18446744073709551616))), owner)", None),
+        ], LAYOUT)
+
+    def test_notification(self):
+        self.compare_pci([
+            ("notify (layout, (owner, 0, 0))", Some((132, 4, 12288, 4096, 0, 2))),
+            ("notify (layout, (owner, 0, 1023))", Some((132, 4, 12288, 4096, 4092, 2))),
+            ("notify (layout, (owner, 0, 1024))", None),
+            ("notify (layout, (owner, 1, 0))", None),
+            ("notify (layout, (stale, 0, 0))", None),
+            ("notify (shared-layout, (owner, 0, 65535))", Some((132, 4, 12288, 2, 0, 2))),
+            ("notify (shared-layout, (owner, 0, 65536))", None),
+            ("notify (shared-layout, (owner, 0, -1))", None),
+            ("notify (wide-layout, (owner, 0, 65535))", None),
+        ], LAYOUT + variant("shared", {124: 2, 128: 0}) + variant("wide", {128: 1 << 31}))
+
+    def test_bad_regions(self):
+        setup = LAYOUT
+        cases = []
+        for i, changes in enumerate([
+            {76: 55}, {72: 2, 76: 56}, {124: 1}, {120: 12289, 124: 2},
+            {128: 1}, {128: 6}, {92: 0}, {108: 7}, {104: 8194, 108: 8},
+            {104: 4096}, {132: 0x06147009}, {100: 6},
+        ]):
+            setup += variant(f"bad{i}", changes)
+            cases.append((f"regions (bad{i}-layout, owner)", None))
+        self.compare_pci(cases, setup)
+
+    def test_preference(self):
+        extra = [(164, 0x01109809), (168, 2), (172, 0), (176, 56)]
+        first = [(164, 1, 2, 0, 56, 0), *ROWS[:-1]]
+        self.compare_pci([
+            ("regions (bind (two, (owner, available)), owner)", Some(first)),
+            ("regions (bind (two, (owner, bars)), owner)", Some(ROWS)),
+            ("regions (bind (two, (owner, small)), owner)", Some(ROWS)),
+        ], LAYOUT + walk("two", HEADER[:3] + [(52, 164)] + extra + CHAIN) + """
+available is bars append (2, 56)
+small is bars append (2, 55)
+""")
+
+    def test_gateway_limit(self):
+        at_end = [*ROWS]
+        at_end[2] = (96, 4, 4, 2**32 - 8, 8, 0)
+        self.compare_pci([
+            ("regions (bind (last, (owner, large)), owner)", Some(at_end)),
+            ("regions (bind (past, (owner, large)), owner)", None),
+        ], LAYOUT + variant("last", {104: 2**32 - 8, 108: 8})
+           + variant("past", {104: 2**32 - 8, 108: 12}) + """
+large is empty append (4, 8589934592)
+""")
 
 
 if __name__ == "__main__":

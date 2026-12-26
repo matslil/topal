@@ -127,6 +127,29 @@ over observations. A provider must own the function, guarantee a
 stable lifetime and serialize the actual transactions. This does
 not change the pinned entropy device discovery protocol.
 
+TK-DEC-740 selects a layout for the configuration gateway profile.
+Bind the bus owner's supported BAR capacities to the exact function
+and lifetime. Reject duplicate or invalid BAR numbers and lengths
+outside the positive unsigned 64-bit range. Keep the first usable
+instance of each of the five types in list order. Require all four
+register regions to fit their BAR and the 32-bit relative gateway
+range. Selected regions on the same BAR must be disjoint.
+
+| Region | Alignment in bytes | Minimum bytes |
+| --- | ---: | ---: |
+| Common through the queue addresses | 4 | 56 |
+| Notification without notification data | 2 | 2 |
+| Interrupt status | 1 | 1 |
+| Block configuration through capacity | 4 | 8 |
+
+Accept a zero notification multiplier or an even power of two.
+For queue zero, require an unsigned 16-bit notification offset.
+Multiply exactly and check the whole two-byte field against the
+selected region. Return only the gateway position, BAR, relative
+extent, displacement and width. A register operation still needs
+the provider and the appropriate queue phase. Recheck the device
+configuration length against negotiated fields before using them.
+
 ## TK-VIRTIO-CONFIG-001
 
 TK-DEC-522 selects the read protocol from a modern PCI block
