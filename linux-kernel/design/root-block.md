@@ -416,6 +416,14 @@ normally. A broken port requires the existing drain protocol even
 after the reader has accepted the error. A late observation cannot
 revive a cancelled operation or change a completed result.
 
+TK-DEC-757 lets the owner collect a report and acknowledge the
+same reader in one call. Use a single selection for both decisions.
+Only a matching terminal read releases a port. A device error,
+broken command or cancellation releases the actual successor with
+its remaining obligations and no delivered bytes. While waiting,
+keep the reader. A caller with another selection gets neither
+data nor the port. The owner still consumes a terminal result once.
+
 TK-DEC-538 allows a serialized owner to hand over observations
 from one transfer together when it already holds all three records.
 Start only with a prepared command. Preserve the separate submission

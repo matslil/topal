@@ -285,10 +285,13 @@ In the [report tests](test_virtio_reader.py) a different view covers
 the same physical bytes. It must receive neither the data nor the
 port. After a match, compare the port returned for each failure
 with the [logical read rules](#check-one-logical-read-across-transfers).
+Repeat those checks through the [combined handoff](../../step-4-root-block.md#collecting-a-report-and-its-port),
+including the original drain key on cancellation.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
-  VirtioReader.test_waiting_report VirtioReader.test_matched_report VirtioReader.test_failed_report
+  VirtioReader.test_waiting_report VirtioReader.test_matched_report VirtioReader.test_failed_report \
+  VirtioReader.test_handoff
 ```
 
 The [combined case](test_virtio_root.py) assigns one interval

@@ -1104,6 +1104,23 @@ cancellation and drain. The [checks](tools/device-tree/README.md#check-partition
 assume one serialized owner. Live ownership, queue I/O, mounting
 and boot still need independent evidence.
 
+## Collecting a report and its port
+
+[TK-DEC-757](design/root-block.md#tk-virtio-reader-001) lets a
+serialized consumer take the [report and acknowledgement](kernel/transport/virtio-block.t)
+from one reader and one selection. The [checks](tools/device-tree/test_virtio_reader.py)
+cross a sector boundary and try a different ticket and a different
+view of the same bytes. Only the exact selection releases the five
+bytes and an idle port. A device error releases an idle port with
+no bytes. A broken port stays broken. Cancellation after publication
+returns the draining port with its original submission and read key.
+
+The directory interpreter rejected a result tuple containing the
+report record and port. A named `ReaderHandoff` preserves both fields
+of the report with the successor. The new comparison, three report
+cases and the combined transfer case passed both interpreters and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ## Completing a logical read
 
 [TK-DEC-530 to 533](design/root-block.md#tk-virtio-reader-001)

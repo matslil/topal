@@ -231,6 +231,33 @@ delayed is transfer (reading, (offer, (first, 0, Some (0, 0, 513)), buffer))
 late is transfer (cancel (delayed, owner), receipts)
 """)
 
+    def test_handoff(self):
+        region = (7, 3, 1048576, 2097152, 512, 512)
+        answer = Some((region, 11, 510, 5, bytes(range(11, 16))))
+        cases = []
+        setup = DONE + CLOSE + REPORT + """
+collect-read is transport virtio-block reader-handoff
+note is transport virtio-block handoff-report
+successor is transport virtio-block handoff-port
+cancelled is cancel (returned, owner)
+broken is advance (posted, used (second, 2, Some (1, 0, 512)))
+failed is advance (returned, copy (second, right append 1))
+view is Some ((7, 3, 1048064, 2097664, 512, 512), (11, 1022, 5, 5))
+"""
+        for i, (state, request, waiting, data, port) in enumerate([
+                ("half", "selection", True, None, "Unavailable"),
+                ("done", "other", False, None, "Unavailable"),
+                ("done", "view", False, None, "Unavailable"),
+                ("done", "selection", False, answer, "Idle"),
+                ("broken", "selection", False, None, "Broken"),
+                ("failed", "selection", False, None, "Idle"),
+                ("cancelled", "other", False, None, "Unavailable"),
+                ("cancelled", "selection", False, None, "Draining")]):
+            setup += f"pair{i} is collect-read ({state}, {request})\nreport{i} is note pair{i}\n"
+            cases.extend([(f"report{i} waiting", display(waiting)), (f"report{i} delivered", display(data)),
+                          (f"phase (successor pair{i})", port)])
+        self.compare_reader(cases + [("drain (successor pair7)", DRAIN)], setup)
+
     def test_waiting_report(self):
         self.compare_reader([
             ("pending waiting", "true"),

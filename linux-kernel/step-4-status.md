@@ -259,6 +259,8 @@ from an invented identity reply through five reads to preliminary
 ext4 geometry. The [logical reader](step-4-root-block.md#completing-a-logical-read)
 accepts one ext4 request and schedules both transfers. A short
 final completion or cancellation withholds the whole record.
+The [combined handoff](step-4-root-block.md#collecting-a-report-and-its-port)
+checks the same selection for the report and the returned port.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

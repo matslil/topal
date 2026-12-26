@@ -1288,3 +1288,34 @@ pub reader-acknowledged is fn (
   read-progress reader
     FinishedRead data then acknowledge (data, (reader-port reader, selection))
     otherwise NoPort
+
+# TK-DEC-757. Collect the report and its port with one selection.
+# A waiting owner keeps the reader until the next observation.
+pub ReaderHandoff is Union
+  CollectedRead : (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), BlockPort)
+
+pub reader-handoff is fn (
+  reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> ReaderHandoff
+  report is reader-report (reader, selection)
+  CollectedRead (report waiting, report delivered, reader-acknowledged (reader, selection))
+
+collected-report is fn (
+  (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  (waiting is busy, delivered is bytes)
+
+pub handoff-report is fn (
+  result : ReaderHandoff
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  result
+    CollectedRead data then collected-report data
+
+collected-port is fn (
+  (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)
+) -> BlockPort
+  port
+
+pub handoff-port is fn (result : ReaderHandoff) -> BlockPort
+  result
+    CollectedRead data then collected-port data
