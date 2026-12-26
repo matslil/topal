@@ -453,6 +453,76 @@ still-open is cancel (right10, (7, 3, 12))
 cancelled is cancel (still-open, owner)
 """)
 
+    def test_ordered_withdrawal(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        cases = []
+        for choice in ["missing", "other", "shifted", "offset", "count", "space"]:
+            cases.extend([(f"step (withdraw (right10, {choice}))", "Completing"),
+                          (f"phase (retire (cancelled, ({choice}, 2)))", "Unavailable")])
+        self.compare_reader(cases + [
+            ("deliver (complete, owner)", display(answer)),
+            ("deliver (withdraw (complete, selection), owner)", display(answer)),
+            ("phase (retire (complete, (selection, 2)))", "Unavailable"),
+            ("phase (retire (right10, (selection, 2)))", "Unavailable"),
+            ("phase (retire (cancelled, (selection, 0)))", "Unavailable"),
+            ("result (cancelled, owner)", "CancelledRead"),
+            ("deliver (late, owner)", "None"),
+            ("phase active", "Draining"),
+            ("drain active", DRAIN),
+            ("cleanup active", "Clean ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                               "(9, 31, 32, 33), 36, 37, false, 2, 0, MaskSignals)"),
+            ("phase (stop (active, (second, true, true, true)))", "Draining"),
+        ], SECOND + CLOSE + REPORT + """
+withdraw is transport virtio-block reader-withdraw
+retire is transport virtio-block reader-retirement
+cleanup is transport virtio-block port-cleanup
+shifted is Some ((7, 3, 1049088, 2097152, 512, 512), (11, 510, 5, 5))
+offset is Some (region, (11, 511, 5, 5))
+count is Some (region, (11, 510, 4, 5))
+space is Some (region, (11, 510, 5, 6))
+unrelated is withdraw (right10, shifted)
+complete is returned (unrelated, (installed, second-copy, right append 0, true))
+cancelled is withdraw (right10, selection)
+late is returned (cancelled, (installed, second-copy, right append 0, true))
+active is retire (late, (selection, 2))
+""")
+
+    def test_ordered_retirement(self):
+        self.compare_reader([
+            ("result (failed, owner)", "FailedRead"),
+            ("phase (retire (failed, (selection, 1)))", "Unavailable"),
+            ("phase (ack (failed, selection))", "Idle"),
+            ("phase (retire (before-build, (selection, 1)))", "Unavailable"),
+            ("drain (ack (before-build, selection))", DRAIN),
+            ("result (after, owner)", "InvalidTransfer"),
+            ("deliver (after, owner)", "None"),
+            ("phase p0", "Broken"),
+            ("drain p0", DRAIN),
+            ("request", "Some ((7, 3, 42, 2), (7, 3, 11, 2049, 1), (9, 31, 32, 33), (0, 36, 37, 0), true, 1)"),
+            ("drain p3", DRAIN),
+            ("phase p9", "Broken"),
+            ("drain p9", DRAIN),
+            ("phase p10", "Stopped"),
+            ("drain p10", "None"),
+        ], SECOND + CLOSE + REPORT + """
+withdraw is transport virtio-block reader-withdraw
+retire is transport virtio-block reader-retirement
+cleanup is transport virtio-block port-cleanup
+done is transport virtio-block port-cleaned
+reset is transport virtio-block port-reset
+failed is returned (right10, (installed, second-copy, right append 1, true))
+before-build is withdraw (half, selection)
+short is returned (right10, (installed, second-copy, right, true))
+after is withdraw (short, selection)
+p0 is retire (after, (selection, 1))
+p1 is done (p0, (cleanup p0, true))
+request is transport virtio-block reset-request (cleanup p1)
+writer is (second, (7, 3, 11, 2049, 1), (9, 31, 32, 33), (0, 36, 37, 0), true, 1)
+check is (second, (7, 3, 11, 2049, 1), (9, 31, 32, 33), (0, 36, 37, 1), true, 1)
+p2 is reset (p1, (cleanup p1, Some (writer, 0)))
+p3 is reset (p2, (cleanup p2, Some (check, 0)))
+""" + "".join(f"p{i+1} is done (p{i}, (cleanup p{i}, true))\n" for i in range(3, 10)))
+
     def test_ordered_admission(self):
         self.compare_reader([
             ("phase (refused (ordered (port, missing)))", "Idle"),

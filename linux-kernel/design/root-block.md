@@ -720,6 +720,21 @@ Discard the prefix on any failure or cancellation. Keep device
 errors distinct from a broken queue. Only a terminal result for
 the matching selection can release the successor.
 
+TK-DEC-792 lets the scheduler withdraw an active read by its
+complete selection. Match the region, ticket, offset, count and
+result allowance before discarding the private prefix. A mismatched
+view with the same ticket leaves the original read unchanged.
+Withdrawal cannot replace an existing terminal result.
+
+On accepting a cancellation or invalid transfer, use that same
+selection to start [ordered retirement](#tk-virtio-port-001) for
+the current submission. Preserve the actual sector key, ordinal
+and buffers even when the ticket spans several transfers. Release
+no cleanup port for a wrong selection, an unfinished read, a normal
+device reply or a submission without tracked buffers. If the owner
+cannot start retirement it retains the reader and its original
+handoff obligations. The owner takes a terminal result once.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.

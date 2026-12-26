@@ -1669,6 +1669,34 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Withdrawing a split read
+
+[TK-DEC-792](design/root-block.md#tk-virtio-reader-001) lets a
+scheduler use the exact region and request to withdraw a read.
+Call `reader-withdraw` with that selection. After accepting a
+terminal failure or cancellation, `reader-retirement` takes the
+same selection and a positive status read allowance. It returns
+only a port with [ordered cleanup](#retiring-an-ordered-submission)
+pending. If unavailable, keep the reader for the original handoff.
+
+The [five-byte comparison](tools/device-tree/test_virtio_reader.py)
+crosses a sector boundary. With ticket 11 unchanged, a different
+region, offset, count or output allowance cannot cancel the
+second copy or release its port. The original owner still receives
+all five bytes after a mismatched withdrawal. An accepted withdrawal
+discards the prefix and a late copy cannot restore it.
+
+On a short second copy, the [reader](kernel/transport/virtio-block.t)
+retains the invalid-transfer result even after withdrawal. The
+teardown uses ordinal two, sector 2049, header 36 and reply 37.
+The first transfer's buffers do not participate. A complete device
+error follows the ordinary handoff and returns an idle port.
+
+Nine reader cases passed in both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. Lint passed. The comparisons use
+synthetic bytes, reset reports and buffer labels. The actual
+scheduler, DMA owner and physical storage remain unverified.
+
 ## Collecting both sectors of a read
 
 [TK-DEC-780](design/root-block.md#tk-virtio-reader-001) keeps

@@ -2584,12 +2584,17 @@ pub reader-delivery is fn (
 
 # TK-DEC-533. Cancellation belongs to the whole selected read.
 # Return its draining port only after the owner accepts the failure.
+cancel-matched is fn (
+  (range : ReadRange, prefix : List Int), (port : BlockPort, matches : Boolean)
+) -> BlockReader
+  matches
+    false then Reader (port, ActiveRead (range, prefix))
+    true then finish-read (close-port port, (range, CancelledRead))
+
 cancel-current is fn (
   (range : ReadRange, prefix : List Int), (port : BlockPort, current : (Int, Int, Int))
 ) -> BlockReader
-  (label range) = current
-    false then Reader (port, ActiveRead (range, prefix))
-    true then finish-read (close-port port, (range, CancelledRead))
+  cancel-matched ((range, prefix), (port, (label range) = current))
 
 pub reader-cancel is fn (reader : BlockReader, current : (Int, Int, Int)) -> BlockReader
   read-progress reader
@@ -2618,6 +2623,21 @@ selected-by? is fn (
   range
     ChosenRange fields then matches-selection? (fields, selection)
     OrderedRange fields then matches-selection? (fields, selection)
+
+# TK-DEC-792. A scheduler retains the entire selection. Even the
+# same ticket in another view cannot cancel the pending read.
+withdraw-range is fn (
+  (range : ReadRange, prefix : List Int),
+  (port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockReader
+  cancel-matched ((range, prefix), (port, selected-by? (range, selection)))
+
+pub reader-withdraw is fn (
+  reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then withdraw-range (data, (reader-port reader, selection))
+    otherwise reader
 
 empty-report is fn (
   waiting : Boolean
@@ -2659,6 +2679,18 @@ pub reader-acknowledged is fn (
   read-progress reader
     FinishedRead data then acknowledge (data, (reader-port reader, selection))
     otherwise NoPort
+
+# Take only an actual cleanup obligation. A normal device reply,
+# including an I/O error, stays on the ordinary handoff path.
+take-cleanup is fn (port : BlockPort) -> BlockPort
+  port-cleanup port
+    NoCleanup then NoPort
+    Clean fields then port
+
+pub reader-retirement is fn (
+  reader : BlockReader, (selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), polls : Int)
+) -> BlockPort
+  take-cleanup (port-retire (reader-acknowledged (reader, selection), polls))
 
 # TK-DEC-757. Collect the report and its port with one selection.
 # A waiting owner keeps the reader until the next observation.

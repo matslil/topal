@@ -340,6 +340,9 @@ reset, drain, owner and retirement confirmations. The
 cannot use the write acknowledgement as a result. The
 [failed inquiry](step-4-root-block.md#stopping-the-q35-inquiry-after-a-change)
 now checks the Q35 reset field through the last buffer release.
+The [split reader](step-4-root-block.md#withdrawing-a-split-read)
+checks the complete selection before withdrawal and returns the
+current sector's cleanup work after failure.
 Live queue ownership, reset and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps
