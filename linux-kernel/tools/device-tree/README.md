@@ -271,10 +271,12 @@ stop before the first entry request. Check that the selected slot
 stays private through the final checksum. The [handoff](../../step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
 must preserve the starting ticket, next unused ticket, exclusive end
 and byte budget together with the verified location.
+Compare the [reservation estimate](../../step-4-root-block.md#sizing-a-gpt-reservation)
+with exact and partial pages at each supported logical block size.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_discovery.py -f -v \
-  GptDiscovery.test_start GptDiscovery.test_admission GptDiscovery.test_pages \
+  GptDiscovery.test_budget GptDiscovery.test_start GptDiscovery.test_admission GptDiscovery.test_pages \
   GptDiscovery.test_grant GptDiscovery.test_empty_page GptDiscovery.test_logical_block \
   GptDiscovery.test_invalid GptDiscovery.test_cancel GptDiscovery.test_handoff
 ```

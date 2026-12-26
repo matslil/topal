@@ -44,6 +44,17 @@ class GptDiscovery(GptComparison):
         self.compare_text(body, CHECKSUMS + DRIVERS, [CRC32, GPT],
                           "(" + ", ".join(answers) + ")", check_file=True)
 
+    def test_budget(self):
+        cases = []
+        for unit in (512, 1024, 2048, 4096):
+            per_page = unit // 128
+            for entries in (1, per_page, per_page + 1, 128, 129, 2**32 - 1):
+                whole, tail = divmod(entries, per_page)
+                cases.append((f"cost ({unit}, {entries})", display(Some(2 + whole + bool(tail)))))
+        for unit, entries in [(0, 128), (256, 1), (768, 2), (8192, 1), (512, 0), (512, 2**32)]:
+            cases.append((f"cost ({unit}, {entries})", "None"))
+        self.compare_scan(cases, "cost is drivers gpt discovery-tickets\n")
+
     def test_start(self):
         large = (7, 3, 0, SIZE, 4096, 4096)
         self.compare_scan([

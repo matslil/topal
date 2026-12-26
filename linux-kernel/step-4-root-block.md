@@ -295,6 +295,25 @@ passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. The board module passed lint. These synthetic checks
 leave live serialization and retirement with the provider.
 
+## Sizing a GPT reservation
+
+[TK-DEC-754](design/root-block.md#tk-gpt-discovery-001) lets the
+[driver](kernel/drivers/gpt.t) estimate discovery tickets from the
+logical block size and entry limit. A 128-slot table needs 34
+tickets at 512 bytes and six at 4096 bytes. Count one protective
+read and one header read in either case. After the header passes,
+the scheduler applies the same rounding to the actual entries left.
+Only completed reads advance the cursor.
+
+The [budget check](tools/device-tree/test_gpt_discovery.py) compares
+30 combinations, including the largest on-disk count, a short
+page and unsupported units. The compiler required an explicit
+nonzero divisor check. The interpreter could not resolve the
+parameter in a nested match. A separate function adds the two
+initial reads. All ten discovery tests passed both interpreters
+and hosted x86-64 at `-O0` and `-O2` under 512 MiB. The budget
+check itself reads no table.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

@@ -611,6 +611,14 @@ cannot cover the protective record, header and at least one entry
 page. Report that shortage before offering work. Asking for the
 current request observes it without spending a ticket.
 
+TK-DEC-754 sizes that interval before the header is available.
+For a supported logical block size and a positive 32-bit entry
+limit, count the protective record, primary header and enough
+logical reads for the entry limit at 128 bytes per slot. Round
+the last page up once. The limit estimates the maximum ticket
+demand. Only the checked header determines the actual number
+of pages and the next unused ticket.
+
 TK-DEC-535 spends one ticket per completed logical read. While the
 reader is waiting, retain the current request. A contradictory report
 or a terminal report without bytes ends the attempt. Pass each

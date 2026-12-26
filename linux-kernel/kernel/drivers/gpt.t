@@ -493,23 +493,44 @@ pub discovery-phase is fn (attempt : Discovery) -> DiscoveryPhase
     FoundPartition result then PartitionReady
     CancelledDiscovery then ScanCancelled
 
+# TK-DEC-754. Round up once, including a partial page.
+array-pages is fn ((count : Int, seen : Int), unit : Int) -> Optional Int
+  absent : Optional Int is None
+  unit = 0
+    true then absent
+    false then Some (1 + (quotient (((remaining-bytes (count, seen)) - 1) /% unit)))
+
+with-headers is fn (count : Optional Int) -> Optional Int
+  absent : Optional Int is None
+  count
+    None then absent
+    Some pages then Some (2 + pages)
+
+pub discovery-tickets is fn (unit : Int, limit : Int) -> Optional Int
+  absent : Optional Int is None
+  (logical-size? unit) and ((limit > 0) and (limit < 4294967296))
+    false then absent
+    true then with-headers (array-pages ((limit, 0), unit))
+
 # TK-DEC-535. A partial final page still needs its own ticket.
 array-fits? is fn (
   (layout : (Int, Int, Int, Int, Int), seen : Int, prior : Int, used : List (Int, List Int, Int, Int)),
-  capacity : Int
+  (left : Int, unit : Int)
 ) -> Boolean
-  within-capacity? (layout, (seen, capacity))
+  within-capacity? (layout, (seen, left, unit))
 
 within-capacity? is fn (
-  (base : Int, count : Int, first : Int, last : Int, expected : Int), (seen : Int, capacity : Int)
+  (base : Int, count : Int, first : Int, last : Int, expected : Int), (seen : Int, left : Int, unit : Int)
 ) -> Boolean
-  (remaining-bytes (count, seen)) <= capacity
+  array-pages ((count, seen), unit)
+    None then false
+    Some pages then pages <= left
 
 enough-reads? is fn (step : Step, (left : Int, unit : Int)) -> Boolean
   step
     Protective then left >= 3
     Primary then left >= 2
-    Entries fields then array-fits? (fields, left * unit)
+    Entries fields then array-fits? (fields, (left, unit))
 
 schedule is fn (
   (region : (Int, Int, Int, Int, Int, Int), slot : Int, limit : Int, tickets : List Int, step : Step),
