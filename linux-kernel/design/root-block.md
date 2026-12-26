@@ -913,6 +913,19 @@ A refusal returns neither. The provider retains the survey, limits
 and full receipts for the separate activation checks. A label list
 alone cannot activate a queue or release storage after failure.
 
+TK-DEC-805 starts [ordered activation](../step-4-root-block.md#activating-the-surveyed-q35-queue)
+on that survey and publication. Retain the survey, provider limits,
+all three receipts and prior observations in the pending state.
+Expose one [PCI operation](#tk-virtio-pci-001) together with the
+generation, mapping limit, writable space, domain and three labels.
+Accept one reply on the same binding and check the full sequence
+through [configuration](#tk-virtio-config-001). Only a pending state
+can advance. A mismatch or extra reply yields neither another request
+nor a session. No separate enable or readiness record enters this path.
+Carry the confirmed installation and original notification field into
+the identity inquiry. The provider must serialize this exchange and
+prevent reuse of earlier states or labels while a reply can arrive.
+
 TK-DEC-747 derives the root ticket request from the retained function
 and session, a serialized [supply](#tk-block-tickets-001), requested
 ticket count and table workspace. Check the same board constraints

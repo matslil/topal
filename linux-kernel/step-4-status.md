@@ -252,6 +252,9 @@ derive enablement and readiness from individual reports. The owner
 must preserve all three buffers through any failed readback.
 The [PCI activation fields](step-4-root-block.md#locating-activation-fields)
 restrict the two writes to the selected controller's common region.
+The [Q35 board](step-4-root-block.md#activating-the-surveyed-q35-queue)
+retains the survey and publication through each reply. In the hosted
+comparison only the final readback makes the identity inquiry possible.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

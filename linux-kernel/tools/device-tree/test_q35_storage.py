@@ -8,10 +8,11 @@ from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
 from test_gpt import GPT
+from test_virtio_activation import BUFFERS
 from test_virtio_config import CONFIG
 from test_virtio_message import field
 from test_virtio_pci import (
-    CONTROLLER, DISCOVERY, EXCHANGE, FEATURES, LAYOUT, PCI, QUEUE_REPORTS, SETUP, variant,
+    CONTROLLER, DISCOVERY, ENABLING, EXCHANGE, FEATURES, LAYOUT, PCI, QUEUE_REPORTS, SETUP, variant,
 )
 from test_virtio_pci_root import SEED
 
@@ -26,12 +27,7 @@ resources-of is board q35-storage storage-layout
 observed is collect-features (layout, (owner, f15))
 confirmed is negotiate (false, observed)
 """
-PUBLICATION = """
-resources is (512, 1025, 9)
-identity is (7, 3, 42, 0, 256, 9)
-table is ((identity, 1, 4096, 16), 31)
-available is ((identity, 2, 518, 2), 32)
-returned is ((identity, 3, 2054, 4), 33)
+PUBLICATION = BUFFERS + """
 key is (7, 3, 42, 0, 256, 1)
 receipts is (table, available, returned, (key, 11), (key, 15))
 """
@@ -71,6 +67,19 @@ one-part is none-yet append table
 two-parts is one-part append available
 all-parts is two-parts append returned
 """
+BINDING = (42, 512, 1025, (9, 31, 32, 33))
+ACTIVATED = (FEATURE_SETUP + QUEUE_REPORTS + BUFFERS + PARTS + """
+inspect is board q35-storage storage-survey
+complete-survey is inspect (confirmed, q14)
+enable is board q35-storage storage-activation
+request is board q35-storage activation-field
+result-of is board q35-storage activated-storage
+advance is board q35-storage activation-received
+step0 is enable (complete-survey, (resources, all-parts))
+""" + "".join(f"step{i+1} is advance (step{i}, {display((BINDING, row))})\n"
+              for i, row in enumerate(ENABLING)) + """
+storage is result-of step18
+""" + RESERVATION)
 READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
@@ -300,6 +309,81 @@ class Q35Storage(PublishedComparison):
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
                           display(expected), check_file=True)
+
+    def test_activation(self):
+        cases = []
+        for i, (owner, step, field, write, value) in enumerate(ENABLING):
+            operation = (owner, step, field, Some(value) if write else None)
+            cases.extend([(f"request step{i}", Some((BINDING, operation))),
+                          (f"resources-of (result-of step{i})", None)])
+        self.compare_negotiation(cases + [
+            ("request step18", None),
+            ("resources-of storage", Some((SESSION, BUDGET))),
+            ("board q35-storage storage-installation (assigned, storage)",
+             Some((SESSION, BUDGET, BINDING[3]))),
+            ("remaining assigned", (7, 3, 74, 90)),
+        ], startup=ACTIVATED)
+
+    def test_activation_identity(self):
+        self.compare_negotiation([
+            ("answer", Some((SESSION, BUDGET, (7, 3, 55, b"topal-root")))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("observe-id (consume (successor result, (selected, tag)))", None),
+        ], IDENTITY, startup=ACTIVATED)
+
+    def refused_activation(self, expressions, setup="", controls=()):
+        cases = list(controls)
+        for i, expression in enumerate(expressions):
+            setup += f"failed{i} is {expression}\nrefused{i} is result-of failed{i}\n"
+            cases.extend([(f"request failed{i}", None), (f"resources-of refused{i}", None),
+                          (f"remaining (reserve (refused{i}, (supply, 19, 1024)))", (7, 3, 55, 90))])
+        self.compare_negotiation(cases, setup, startup=ACTIVATED)
+
+    def test_activation_binding(self):
+        # A late reply must still identify the same revision, mapping
+        # and writable limits, translation domain and three buffers.
+        bad = []
+        for i in range(3):
+            binding = list(BINDING)
+            binding[i] += 1
+            bad.append(tuple(binding))
+        for i in range(4):
+            controls = list(BINDING[3])
+            controls[i] += 10
+            bad.append((*BINDING[:3], tuple(controls)))
+        first = (*ENABLING[0][:3], None)
+        self.refused_activation([
+            f"advance (step17, {display((other, ENABLING[-1]))})" for other in bad
+        ] + [
+            f"advance (replacement, {display((BINDING, ENABLING[0]))})",
+            f"advance (resized, {display((BINDING, ENABLING[0]))})",
+        ], """
+other-parts is two-parts append ((identity, 3, 2054, 4), 41)
+replacement is enable (complete-survey, (resources, other-parts))
+resized is enable (complete-survey, ((512, 1026, 9), all-parts))
+""", [
+            ("request replacement", Some(((42, 512, 1025, (9, 31, 32, 41)), first))),
+            ("request resized", Some(((42, 512, 1026, BINDING[3]), first))),
+        ])
+
+    def test_activation_refusal(self):
+        def reply(state, row):
+            return f"advance ({state}, {display((BINDING, row))})"
+
+        old = (7, 2, *CONTROLLER[2:])
+        reset = reply("step17", (*ENABLING[17][:-1], 79))
+        self.refused_activation([
+            "enable (inspect (confirmed, q13), (resources, all-parts))",
+            "enable (complete-survey, (resources, two-parts))",
+            "enable (complete-survey, (resources, all-parts append returned))",
+            reply("step5", (old, *ENABLING[5][1:])),
+            reply("step6", (CONTROLLER, 37, (132, 4, 8192, 4096, 28, 2), False, 1)),
+            reply("step6", ENABLING[5]), reply("step6", ENABLING[7]),
+            reply("step6", (*ENABLING[6][:-1], 0)),
+            reply("step12", (*ENABLING[12][:-1], 11)),
+            reply("step16", (*ENABLING[16][:-1], 43)),
+            reset, reply(reset, ENABLING[-1]), reply("step18", ENABLING[-1]),
+        ])
 
     def test_survey_buffers(self):
         key = (7, 3, 42, 0, 256, 9)

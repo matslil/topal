@@ -258,6 +258,41 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Activating the surveyed Q35 queue
+
+TK-DEC-805 joins the [board](kernel/arch/x86_64/board/q35-storage.t)
+to the [activation sequence](#confirming-block-queue-activation).
+`storage-activation` takes the completed survey, limits and receipts.
+`activation-field` identifies the next operation and the installation
+that must answer it. Pass one reply to `activation-received` and
+keep its successor. The board rechecks the observations against the
+retained survey and publication. Only `activated-storage` on a
+completed attempt can pass a session to the ticket owner.
+
+The [comparisons](tools/device-tree/test_q35_storage.py) follow
+all 18 requests on generation 42, mapping limit 512, writable
+space 1025 and domain 9 with buffer labels 31, 32 and 33. A new
+installation with label 41 or one extra byte of writable space
+can start its own attempt. Neither can use the original reply.
+A status change on the last read leaves tickets 55 through 89
+available. A subsequent good reply cannot repair the attempt.
+In the successful case ticket 55 identifies `topal-root` and the
+first partition request starts at 56.
+
+The compiler gives integer triples a specialized representation.
+Nesting one in a list element or optional request failed hosted
+compilation. The request keeps generation and the two limits
+as separate fields alongside the four installation labels. The
+board retains the report history internally. No language change
+was needed.
+
+High-risk self-review covered replacement buffers, partial publication,
+reset during readback, failure finality and the ticket handoff.
+Lint and 25 board comparisons passed under 512 MiB in both
+interpreters and hosted x86-64 at `-O0` and `-O2`.
+These are decisions over immutable observations. A live provider must
+serialize replies and preserve the original buffers through recovery.
+
 ## Locating activation fields
 
 TK-DEC-804 uses the [PCI layout](kernel/transport/virtio-pci.t)

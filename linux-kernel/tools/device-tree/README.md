@@ -604,6 +604,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_survey_buffers Q35Storage.test_survey_buffer_failures
 ```
 
+For [ordered board activation](../../step-4-root-block.md#activating-the-surveyed-q35-queue)
+review the [activation replies](test_virtio_activation.py), their
+[PCI fields](test_virtio_pci.py) and the [board caller](test_q35_storage.py).
+Compare the pending field after each reply. Check the original ticket
+supply on refusal and the first partition request after identity.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_activation Q35Storage.test_activation_identity \
+  Q35Storage.test_activation_binding Q35Storage.test_activation_refusal
+```
+
 Review the [board sequence](../../kernel/arch/x86_64/board/q35-storage.t)
 and [invented observations](test_q35_storage.py). Check that a
 valid layout still accepts identity after refusing a stale read.

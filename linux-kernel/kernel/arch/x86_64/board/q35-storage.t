@@ -285,6 +285,125 @@ pub surveyed-storage is fn (
     Surveyed data then activate-survey (data, publication)
     otherwise StorageAbsent
 
+# TK-DEC-805. Bind every activation operation to the surveyed generation,
+# provider limits and the same three buffers used for later requests.
+ActivationAttempt is Union
+  Retained : (StorageSurvey, (Int, Int, Int), List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int))
+
+pub StorageActivation is Union
+  NoActivation
+  AwaitingActivation : (ActivationAttempt, (Int, Int, Int, (Int, Int, Int, Int)), ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int))
+  ActivatedStorage : RootStorage
+
+queue-labels is fn (labels : List Int) -> (Int, Int, Int, Int)
+  labels fold (0, 0, 0, 0) { (first, second, third, fourth), label } (second, third, fourth, label)
+
+activation-generation is fn (
+  (device : Int, lifetime : Int, status : Int, before : Int, after : Int, values : List (Int, Int))
+) -> Int
+  before
+
+activation-binding is fn (
+  (mapping : Int, space : Int, domain : Int), (revision : Int, labels : List Int)
+) -> (Int, Int, Int, (Int, Int, Int, Int))
+  (revision, mapping, space, queue-labels labels)
+
+pending-activation is fn (
+  (attempt : ActivationAttempt, binding : (Int, Int, Int, (Int, Int, Int, Int))),
+  operation : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+) -> StorageActivation
+  operation
+    None then NoActivation
+    Some field then AwaitingActivation (attempt, binding, field)
+
+activation-result is fn (
+  (attempt : ActivationAttempt, binding : (Int, Int, Int, (Int, Int, Int, Int)), operation : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)),
+  storage : RootStorage
+) -> StorageActivation
+  storage
+    StorageAbsent then pending-activation ((attempt, binding), operation)
+    ActiveStorage fields then ActivatedStorage storage
+
+activate-at is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean),
+    acceptance : (Int, Int, Int, Int, Int), queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), sample : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int),
+    reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int))
+) -> StorageActivation
+  state is Surveyed (site, offer, acceptance, queue, sample)
+  attempt is Retained (state, resources, receipts, reports)
+  controller is board q35-root root-controller (Some (site-source site))
+  candidate is negotiated-queue (site, queue)
+  selected is board q35-root root-queue (controller, candidate)
+  population is transport virtio-config pci-population ((controller, offer, acceptance, sample), (selected, resources, receipts))
+  labels is transport virtio-config queue-installation population
+  binding is activation-binding (resources, (activation-generation sample, labels))
+  words is transport virtio-pci activation-words (site, reports)
+  progress is transport virtio-config queue-activation (population, words)
+  operation is transport virtio-pci activation-field (site, transport virtio-config activation-operation progress)
+  layout is transport virtio-config active-layout (transport virtio-config activation-confirmation progress)
+  storage is accepted-storage ((candidate, acceptance, labels, sample-words sample), layout)
+  activation-result ((attempt, binding, operation), storage)
+
+activation-state is fn (
+  state : StorageSurvey,
+  (resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int))
+) -> StorageActivation
+  state
+    Surveyed data then activate-at (data, (resources, receipts, reports))
+    otherwise NoActivation
+
+pub storage-activation is fn (
+  state : StorageSurvey, (resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> StorageActivation
+  empty : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
+  activation-state (state, (resources, receipts, empty))
+
+append-activation is fn (
+  (state : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)),
+  report : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> StorageActivation
+  activation-state (state, (resources, receipts, reports append report))
+
+continue-activation is fn (
+  attempt : ActivationAttempt, report : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> StorageActivation
+  attempt
+    Retained data then append-activation (data, report)
+
+match-activation is fn (
+  (attempt : ActivationAttempt, expected : (Int, Int, Int, (Int, Int, Int, Int)), field : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)),
+  (binding : (Int, Int, Int, (Int, Int, Int, Int)), report : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int))
+) -> StorageActivation
+  binding = expected
+    false then NoActivation
+    true then continue-activation (attempt, report)
+
+pub activation-received is fn (
+  state : StorageActivation, observation : ((Int, Int, Int, (Int, Int, Int, Int)), ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int))
+) -> StorageActivation
+  state
+    AwaitingActivation current then match-activation (current, observation)
+    otherwise NoActivation
+
+activation-request is fn (
+  (attempt : ActivationAttempt, binding : (Int, Int, Int, (Int, Int, Int, Int)), field : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int))
+) -> Optional ((Int, Int, Int, (Int, Int, Int, Int)), ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int))
+  Some (binding, field)
+
+pub activation-field is fn (
+  state : StorageActivation
+) -> Optional ((Int, Int, Int, (Int, Int, Int, Int)), ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int))
+  absent : Optional ((Int, Int, Int, (Int, Int, Int, Int)), ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)) is None
+  state
+    AwaitingActivation current then activation-request current
+    otherwise absent
+
+pub activated-storage is fn (state : StorageActivation) -> RootStorage
+  state
+    ActivatedStorage storage then storage
+    otherwise StorageAbsent
+
 port-layout is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
@@ -633,7 +752,7 @@ pub storage-current is fn (assignment : StorageAssignment, storage : RootStorage
 installed-labels is fn (
   (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
 ) -> (Int, Int, Int, Int)
-  labels fold (0, 0, 0, 0) { (first, second, third, fourth), label } (second, third, fourth, label)
+  queue-labels labels
 
 installed-storage is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
