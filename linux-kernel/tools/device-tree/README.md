@@ -3284,11 +3284,14 @@ Compare two [opens of the same view](../../step-4-source-descriptors.md#keeping-
 Only matching first references can add new descriptions.
 Exercise duplicate, close and replacement with the same collection.
 Check the source and finality of each release before publication.
+Compare read positions on both aliases and the independent open.
+Check stale results after a close and after adding and dropping an alias.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_files.py -f -v \
   RangeFiles.test_install RangeFiles.test_refused RangeFiles.test_copy_close \
-  RangeFiles.test_replacement RangeFiles.test_edit_refusal
+  RangeFiles.test_replacement RangeFiles.test_edit_refusal \
+  RangeFiles.test_read_alias RangeFiles.test_read_stale RangeFiles.test_read_refusal
 ```
 
 ## Check a root member through a descriptor

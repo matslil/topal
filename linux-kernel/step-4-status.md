@@ -192,6 +192,8 @@ selects one description even when two opens name the same inode.
 Duplicates and closes now apply only after the table confirms the
 acquisition and all releases. Replacing a slot can retire one
 description while adding an alias to another.
+Sequential reads advance all aliases together. Positional reads and
+rejected receipts leave the shared position unchanged.
 
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits

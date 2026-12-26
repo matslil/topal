@@ -413,6 +413,22 @@ close. Publish the collection only after matching that confirmation
 to the whole report. Never release a file for a failed or withheld
 operation. The unchanged self-target of `dup2` requires no edit.
 
+TK-DEC-734 starts a [read](#tk-vfs-range-descriptor-001) with
+the current description selected by the decoded reference. Retain
+the original description through the copy receipt and the
+[target decision](#tk-x64-range-read-001). For a selected reference,
+require the same live description at publication, including the
+position, next serial, all live references, file version and limits.
+Check the successor still owns that reference. A mismatched receipt,
+decision or owner withholds the result and preserves the current
+collection. An immediate result without a reference needs no owner.
+
+Publish the signed result with the updated collection. A sequential
+read advances the position for all aliases together. A positional
+read leaves it alone. Neither can change a separate open of the
+same inode. Keep calls serialized through publication. Comparing
+the retained fields cannot distinguish identical states.
+
 ## TK-VFS-RANGE-SEEK-001
 
 TK-DEC-551 applies the [three arithmetic origins](#tk-vfs-immutable-seek-001)

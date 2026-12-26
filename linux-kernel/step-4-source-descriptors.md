@@ -617,6 +617,21 @@ earlier installation, slot and reuse comparisons passed both
 interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 Mixed providers and process teardown remain separate obligations.
 
+[TK-DEC-734](design/immutable-file-description.md#tk-vfs-range-files-001)
+reads `ab` on slot 4. Slot 6 now asks for offset 2 while slot 5
+still asks for offset 0. A positional read of `de` on slot 6
+preserves both positions. Repeating the original sequential result,
+closing the issuing slot or adding and dropping an alias invalidates
+the saved description. The last case changes only the next serial.
+
+The [read cases](tools/device-tree/test_range_files.py) also cover a
+wrong copy receipt, a decision for a different description or serial,
+an unavailable destination and an absent slot. The interpreter needed
+separate functions for nested selections. The three new cases and
+four earlier request, no-data, incomplete and provider identity
+cases passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. Provider bytes and copy receipts are synthetic.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

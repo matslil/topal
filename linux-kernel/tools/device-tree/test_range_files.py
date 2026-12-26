@@ -71,6 +71,42 @@ def edit(label, table, files, plan, source="no-ref"):
 
 SHARE = edit("share", "two-table", "two-files", "copy (two-table, (4, 0, true))", "one-ref")
 DROP = edit("drop", "share-table", "share-files", "release (share-table, 4)")
+READ = EDIT + SHARE + f"""
+words is vfs descriptor-arguments decode-read
+check is vfs descriptors slots-io-source
+route is vfs descriptor-arguments descriptor-read
+command is vfs descriptor-arguments descriptor-read-request
+decide is vfs descriptor-arguments descriptor-read-return
+begin is vfs immutable-file ranges-call
+window is vfs immutable-file range-provider-request
+accept is vfs immutable-file range-call-receive
+confirm is vfs immutable-file range-confirm
+outcome is vfs immutable-file range-outcome
+deliver is vfs immutable-file ranges-publish-read
+current is vfs immutable-file ranges-after-read
+value is vfs immutable-file ranges-read-value
+missing : Optional List Int is None
+head-bytes : List Int is {display(b"ab")}
+tail-bytes : List Int is {display(b"de")}
+alias is ref (share-table, 6)
+first is check ((share-table, limit), (decode 4, observed (lookup (share-files, one-ref), one-ref)))
+second is check ((share-table, limit), (decode 5, observed (lookup (share-files, two-ref), two-ref)))
+third is check ((share-table, limit), (decode 6, observed (lookup (share-files, alias), alias)))
+read is route (words (4, 0, 2, nothing), (initial-owners, first))
+separate is route (words (5, 0, 2, nothing), (initial-owners, second))
+shared is route (words (6, 0, 2, nothing), (initial-owners, third))
+positional is route (words (6, 0, 2, Some 3), (initial-owners, third))
+initial is begin (share-files, (command read, Some 2))
+ready is accept (initial, Some (view, 0, head-bytes))
+copied is confirm (ready, Some head-bytes)
+decision is decide (read, outcome copied)
+delivered is deliver ((share-files, copied), decision)
+moved is current delivered
+"""
+
+
+def provider(owner, start, count=2):
+    return display(Some((owner, VIEW, start, count)))
 
 
 class RangeFiles(PublishedComparison):
@@ -202,6 +238,66 @@ close-plan is release (two-table, 4)
 close-edit is prepare-edit (two-files, (no-ref, drops close-plan))
 withheld is finish ((two-table, close-plan, owners-report final-report), codes)
 kept is updated (publish (partial, drop-receipt))
+""")
+
+    def test_read_alias(self):
+        self.compare_files([
+            ("window initial", provider(5, 0)),
+            ("value delivered", "Some 2"),
+            ("window (begin (moved, (command shared, Some 2)))", provider(5, 2)),
+            ("window (begin (moved, (command separate, Some 2)))", provider(6, 0)),
+            ("window at-tail", provider(5, 3)),
+            ("value returned-tail", "Some 2"),
+            ("window (begin (kept, (command read, Some 2)))", provider(5, 2)),
+            ("window (begin (kept, (command separate, Some 2)))", provider(6, 0)),
+        ], READ + """
+at-tail is begin (moved, (command positional, Some 2))
+tail is confirm (accept (at-tail, Some (view, 3, tail-bytes)), Some tail-bytes)
+returned-tail is deliver ((moved, tail), decide (positional, outcome tail))
+kept is current returned-tail
+""")
+
+    def test_read_stale(self):
+        unshare = edit("undo", "share-table", "share-files", "release (share-table, 6)")
+        self.compare_files([
+            ("value repeated", "None"),
+            ("window (begin (current repeated, (command shared, Some 2)))", provider(5, 2)),
+            ("value closed", "None"),
+            ("window (begin (current closed, (command read, Some 2)))", "None"),
+            ("window (begin (current closed, (command shared, Some 2)))", provider(5, 0)),
+            ("value (deliver ((undo-files, copied), decision))", "None"),
+            ("value (deliver ((undo-files, old), old-decision))", "None"),
+            ("value (deliver ((share-files, old), old-decision))", "None"),
+            ("value (deliver ((two-files, old), old-decision))", "Some 2"),
+        ], READ + DROP + unshare + """
+repeated is deliver ((moved, copied), decision)
+closed is deliver ((drop-files, copied), decision)
+before is begin (two-files, (command read, Some 2))
+old is confirm (accept (before, Some (view, 0, head-bytes)), Some head-bytes)
+old-decision is decide (read, outcome old)
+""")
+
+    def test_read_refusal(self):
+        self.compare_files([
+            ("value wrong", "None"),
+            ("value crossed", "None"),
+            ("value (deliver ((share-files, copied), decide (shared, outcome copied)))", "None"),
+            ("value refused", "Some -14"),
+            ("value (deliver ((share-files, immediate), decide (absent, outcome immediate)))", "Some -9"),
+            ("window (begin (current refused, (command read, Some 2)))", provider(5, 0)),
+            ("window (begin (current wrong, (command shared, Some 2)))", provider(5, 0)),
+            ("window (begin (current crossed, (command separate, Some 2)))", provider(6, 0)),
+        ], READ + """
+bad-copy is confirm (ready, Some tail-bytes)
+wrong is deliver ((share-files, bad-copy), decide (read, outcome bad-copy))
+other is begin (share-files, (command separate, Some 2))
+other-copy is confirm (accept (other, Some (view, 0, head-bytes)), Some head-bytes)
+crossed is deliver ((share-files, copied), decide (separate, outcome other-copy))
+short is confirm (begin (share-files, (command read, Some 1)), missing)
+refused is deliver ((share-files, short), decide (read, outcome short))
+gone is check ((share-table, limit), (decode 7, no-ref))
+absent is route (words (7, 0, 2, nothing), (initial-owners, gone))
+immediate is confirm (begin (share-files, (command absent, nothing)), missing)
 """)
 
 

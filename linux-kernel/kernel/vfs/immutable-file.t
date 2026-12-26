@@ -3202,6 +3202,83 @@ pub range-publish is fn (
   pending
     CheckedRange fields then publish-call (fields, (accepted, checked value))
 
+# TK-DEC-734. The table selects a live reference. Keep the saved
+# description through transfer, then check it against the current one.
+pub ranges-call is fn (
+  files : RangeFiles,
+  (request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int), capacity : Optional Int)
+) -> RangeCall
+  range-call (ranges-file (files, request reference), (request, capacity))
+
+same-open? is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
+  (owner : Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, fresh : Int, serials : List Int, bound : Int, limit : Int)
+) -> Boolean
+  file is (id = owner) and (view = version)
+  references is (next = fresh) and (live = serials)
+  limits is (maximum = bound) and (quantum = limit)
+  (file and references) and (limits and (position = offset))
+
+matches-open? is fn (
+  saved : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int),
+  current : RangeDescription
+) -> Boolean
+  current
+    NoRangeFile then false
+    LiveRange row then same-open? (saved, row)
+
+same-description? is fn (original : RangeDescription, current : RangeDescription) -> Boolean
+  original
+    NoRangeFile then false
+    LiveRange saved then matches-open? (saved, current)
+
+pub RangeReadResult is Union
+  ReadRanges : (RangeFiles, Optional Int)
+
+read-files is fn ((files : RangeFiles, value : Optional Int)) -> RangeFiles
+  files
+
+read-number is fn ((files : RangeFiles, value : Optional Int)) -> Optional Int
+  value
+
+pub ranges-after-read is fn (result : RangeReadResult) -> RangeFiles
+  result
+    ReadRanges data then read-files data
+
+pub ranges-read-value is fn (result : RangeReadResult) -> Optional Int
+  result
+    ReadRanges data then read-number data
+
+apply-read is fn (
+  (files : RangeFiles, original : RangeDescription, publication : RangePublication),
+  (id : Int, serial : Int)
+) -> RangeReadResult
+  absent : Optional Int is None
+  next is range-published-state publication
+  reference is (id, serial)
+  same is same-description? (original, range-owner (files, reference))
+  live is same-reference? (reference, range-io-reference (next, Some reference))
+  value is range-published-value publication
+  (same and live) and (not (value = absent))
+    false then ReadRanges (files, absent)
+    true then ReadRanges (replace-range (files, (id, next)), value)
+
+publish-read is fn (
+  (files : RangeFiles, publication : RangePublication),
+  (original : RangeDescription, proposed : RangeTransition, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> RangeReadResult
+  reference
+    None then ReadRanges (files, range-published-value publication)
+    Some pair then apply-read ((files, original, publication), pair)
+
+pub ranges-publish-read is fn (
+  (files : RangeFiles, pending : RangeReceipt),
+  checked : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int, bytes : Optional List Int, invalid : Boolean, refused : Boolean, untouched : Boolean, value : Optional Int)
+) -> RangeReadResult
+  publication is range-publish (pending, checked)
+  pending
+    CheckedRange fields then publish-read ((files, publication), fields)
+
 # TK-VFS-RANGE-EXTENT-001. A missing reference means the owner cannot
 # decide. A live reference without a position means the search missed.
 pub RangeExtent is Union
