@@ -1,5 +1,6 @@
 use language (version is v0.1)
 use library board (version is v0.1)
+use library drivers (version is v0.1)
 use library transport (version is v0.1)
 
 # TK-DEC-746. Keep one function and its confirmed queue together.
@@ -65,3 +66,95 @@ pub storage-layout is fn (
   storage
     StorageAbsent then absent
     ActiveStorage fields then port-layout fields
+
+# TK-DEC-747. The ticket owner must retain the successor even when
+# the subsequent inquiry or partition scan fails.
+pub StorageAssignment is Union
+  NoAssignment : (Int, Int, Int, Int)
+  AssignedStorage : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)), (Int, Int, Int, Int, Int), Int)
+
+storage-request is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  need : ((Int, Int, Int, Int), Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  board q35-root root-request ((source, session), need)
+
+reserve-request is fn (
+  (supply : (Int, Int, Int, Int), space : Int),
+  (fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)), request : (Int, Int, Int, Int, Int))
+) -> StorageAssignment
+  assigned is drivers block-tickets reserve-on-device (supply, Some request)
+  assigned receipt
+    None then NoAssignment (assigned remaining)
+    Some receipt then checked-assignment ((assigned remaining, fields, request, space), receipt)
+
+checked-assignment is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+    request : (Int, Int, Int, Int, Int), space : Int), receipt : (Int, Int, Int, Int, Int)
+) -> StorageAssignment
+  request = receipt
+    false then NoAssignment remaining
+    true then AssignedStorage (remaining, fields, receipt, space)
+
+assign-storage is fn (
+  fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+  (supply : (Int, Int, Int, Int), count : Int, space : Int)
+) -> StorageAssignment
+  need is (supply, count, space)
+  storage-request (fields, need)
+    None then NoAssignment supply
+    Some request then reserve-request ((supply, space), (fields, request))
+
+pub reserve-storage is fn (
+  storage : RootStorage, (supply : (Int, Int, Int, Int), count : Int, space : Int)
+) -> StorageAssignment
+  storage
+    StorageAbsent then NoAssignment supply
+    ActiveStorage fields then assign-storage (fields, (supply, count, space))
+
+remaining-supply is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+    receipt : (Int, Int, Int, Int, Int), space : Int)
+) -> (Int, Int, Int, Int)
+  remaining
+
+pub storage-remaining is fn (assignment : StorageAssignment) -> (Int, Int, Int, Int)
+  assignment
+    NoAssignment supply then supply
+    AssignedStorage data then remaining-supply data
+
+reserved-layout is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+    receipt : (Int, Int, Int, Int, Int), space : Int)
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  port-layout fields
+
+pub assigned-layout is fn (
+  assignment : StorageAssignment
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then reserved-layout data
+
+select-inquiry is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  (receipt : (Int, Int, Int, Int, Int), space : Int)
+) -> Optional ((Int, Int, Int, Int, Int), Int)
+  controller is board q35-root root-controller (Some source)
+  # checked-assignment required exact agreement before retaining the receipt.
+  grant is (receipt, Some receipt, space)
+  probe is board q35-root pci-root-probe ((Some source, controller, Some session), grant)
+  board q35-root root-inquiry probe
+
+assigned-inquiry is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+    receipt : (Int, Int, Int, Int, Int), space : Int)
+) -> Optional ((Int, Int, Int, Int, Int), Int)
+  select-inquiry (fields, (receipt, space))
+
+pub storage-inquiry is fn (assignment : StorageAssignment) -> Optional ((Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int), Int) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then assigned-inquiry data

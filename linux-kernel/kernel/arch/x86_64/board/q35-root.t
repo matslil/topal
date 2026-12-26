@@ -206,15 +206,21 @@ candidate-identity is fn (
 ) -> (Int, Int, Int, Int, Int, Int)
   (device, generation, ticket, bus, slot, function)
 
+admissible? is fn (
+  (session : (Int, Int, Int, Int, Int), address : (Int, Int, Int), space : Int),
+  (device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> Boolean
+  current is ((device > 0) and (generation > 0)) and (matches-disk? (session, (device, generation)))
+  enough is (first > 0) and (((end - first) >= 8) and (end <= stop))
+  board is (root-address? address) and (session-space? (session, space))
+  (current and enough) and board
+
 admit-probe is fn (
   (session : (Int, Int, Int, Int, Int), address : (Int, Int, Int), space : Int, request : (Int, Int, Int, Int, Int)),
   (device : Int, generation : Int, first : Int, end : Int, stop : Int)
 ) -> RootProbe
-  current is ((device > 0) and (generation > 0)) and (matches-disk? (session, (device, generation)))
-  enough is (first > 0) and (((end - first) >= 8) and (end <= stop))
-  board is (root-address? address) and (session-space? (session, space))
-  assigned is request = (device, generation, first, end, stop)
-  (current and assigned) and (board and enough)
+  receipt is (device, generation, first, end, stop)
+  (request = receipt) and (admissible? ((session, address, space), receipt))
     false then NoRootProbe
     true then ProbeRoot (candidate-identity ((device, generation, first), address), session, end, space)
 
@@ -270,6 +276,29 @@ pub pci-root-probe is fn (
   source
     None then NoRootProbe
     Some fields then probe-controller (fields, (controller, session, grant))
+
+# TK-DEC-747. Check the exact proposed prefix before reserving it.
+prefix-for-root is fn (
+  (device : Int, generation : Int, first : Int, stop : Int), count : Int
+) -> (Int, Int, Int, Int, Int)
+  (device, generation, first, first + count, stop)
+
+pub root-request is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int)),
+  (supply : (Int, Int, Int, Int), count : Int, space : Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  request is prefix-for-root (supply, count)
+  valid is admissible? ((session, pci-address source, space), request)
+  at-root source
+    None then absent
+    Some fields then proposed-root (valid and (assigned-controller? (fields, request)), request)
+
+proposed-root is fn (valid : Boolean, request : (Int, Int, Int, Int, Int)) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  valid
+    false then absent
+    true then Some request
 
 identity-ticket is fn (
   (device : Int, generation : Int, ticket : Int, bus : Int, slot : Int, function : Int)

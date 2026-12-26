@@ -4,6 +4,7 @@ import unittest
 
 from published_directory import PublishedComparison
 from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
+from test_block_tickets import TICKETS
 from test_device_tree import Some, display
 from test_virtio_config import CONFIG
 from test_virtio_pci import LAYOUT, PCI, SETUP, variant
@@ -42,6 +43,13 @@ port is transport virtio-block open-port (active, (0, 0))
 prior is drivers block-read block-read (Some (7, 2, 0, 512, 512, 512), (55, 0, 512, 512))
 stale-read is transport virtio-block reserve-read (port, drivers block-read block-request prior)
 frame is transport virtio-block port-frame
+reserve is board q35-storage reserve-storage
+remaining is board q35-storage storage-remaining
+inquiry is board q35-storage storage-inquiry
+reserved is board q35-storage assigned-layout
+supply is (7, 3, 55, 90)
+assigned is reserve (storage, (supply, 19, 1024))
+next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 74, 82, 90))
 """
 
 
@@ -50,9 +58,10 @@ class Q35Storage(PublishedComparison):
 
     def compare_storage(self, cases, extra=""):
         calls, expected = zip(("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
+                              ("next remaining", (7, 3, 82, 90)),
                               *cases, strict=True)
         body = SETUP + LAYOUT + OBSERVATIONS + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
-        modules = [BOARD, STORAGE, BLOCK, VIRTIO, CONFIG, PCI]
+        modules = [BOARD, STORAGE, BLOCK, TICKETS, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + DRIVERS + TRANSPORT, modules, display(expected), check_file=True)
 
     def test_startup(self):
@@ -70,6 +79,41 @@ smaller is (source, candidate, offer, acceptance, sample, (512, 513, 9))
 changed is (source, candidate, offer, acceptance, (7, 3, 11, 42, 43, words), resources)
 missing is (observe (layout, stale), candidate, offer, acceptance, sample, resources)
 unconfirmed is (source, candidate, offer, (7, 3, 68, 1, 3), sample, resources)
+""")
+
+    def test_supply(self):
+        self.compare_storage([
+            ("remaining assigned", (7, 3, 74, 90)),
+            ("reserved assigned", Some((SESSION, BUDGET))),
+            ("inquiry assigned", Some((SESSION, 55))),
+            ("remaining minimum", (7, 3, 63, 90)),
+            ("inquiry minimum", Some((SESSION, 55))),
+            ("remaining entire", (7, 3, 90, 90)),
+            ("inquiry entire", Some((SESSION, 55))),
+            ("remaining later", (7, 3, 90, 90)),
+            ("inquiry later", Some((SESSION, 74))),
+            ("remaining exhausted", (7, 3, 90, 90)),
+            ("inquiry exhausted", None),
+            ("reserved exhausted", None),
+        ], """
+minimum is reserve (storage, (supply, 8, 1024))
+entire is reserve (storage, (supply, 35, 1024))
+later is reserve (storage, (remaining assigned, 16, 1024))
+exhausted is reserve (storage, (remaining entire, 8, 1024))
+""")
+
+    def test_refused(self):
+        cases = []
+        supply = (7, 3, 55, 90)
+        for state, initial, count, space in [
+                ("missing", supply, 19, 1024), ("storage", supply, 7, 1024),
+                ("storage", supply, 36, 1024), ("storage", supply, 8, 1023),
+                ("storage", (7, 4, 55, 90), 19, 1024), ("storage", (8, 3, 55, 90), 19, 1024),
+                ("storage", (7, 3, 0, 90), 19, 1024), ("storage", (7, 3, 90, 55), 8, 1024)]:
+            result = f"reserve ({state}, ({display(initial)}, {count}, {space}))"
+            cases.extend([(f"remaining ({result})", initial), (f"inquiry ({result})", None)])
+        self.compare_storage(cases, """
+missing is configure (inputs, (table, available, returned, enabled, enabled))
 """)
 
     def test_function(self):

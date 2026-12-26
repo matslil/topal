@@ -466,6 +466,15 @@ budget together. A failed stage exposes none of them. These inputs
 describe completed observations. Live transactions still require
 the serialized provider and its ownership protocol.
 
+TK-DEC-747 derives the root ticket request from the retained function
+and session, a serialized [supply](#tk-block-tickets-001), requested
+ticket count and table workspace. Check the same board constraints
+as inquiry admission before the split. Invalid input leaves the
+supply unchanged. On success retain the exact receipt and original
+storage and advance the supply immediately. Later failures cannot
+return issued tickets to the supply. Derive the inquiry and the
+port layout from the same assignment.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

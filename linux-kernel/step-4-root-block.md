@@ -153,6 +153,25 @@ selects both modules. All three cases passed both interpreters and
 hosted x86-64 at `-O0` and `-O2` under 512 MiB. Inputs remain
 synthetic. No device transaction was performed.
 
+## Reserving the root inquiry
+
+[TK-DEC-747](design/root-block.md#tk-x64-q35-root-001) shares
+the [board checks](kernel/arch/x86_64/board/q35-root.t) between
+the initial ticket proposal and the accepted inquiry. The
+[storage owner](kernel/arch/x86_64/board/q35-storage.t) requests
+19 tickets from the interval `[55, 90)`. The assignment retains
+the original session, queue budget and first ticket 55. The next
+consumer starts at 74. Eight tickets suffice for the minimum
+assignment. Taking the whole supply prevents a second inquiry.
+
+The [comparisons](tools/device-tree/test_q35_storage.py) reject
+stale lifetimes, another device, a failed activation, invalid or
+exhausted supplies and insufficient workspace without advancing
+the cursor. All five storage cases and four existing [board
+cases](tools/device-tree/test_q35_root_plan.py) passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+The live owner still has to serialize access to its supply.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

@@ -484,6 +484,15 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_startup Q35Storage.test_function Q35Storage.test_publication
 ```
 
+Check the [assignment](../../step-4-root-block.md#reserving-the-root-inquiry).
+Use the returned supply for a later reservation. Expect the
+original supply on refusal and no port layout or inquiry.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_supply Q35Storage.test_refused
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),
