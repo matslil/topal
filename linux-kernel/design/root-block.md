@@ -674,6 +674,15 @@ port. Preserve that port through each [read](#tk-virtio-reader-001).
 The descriptor table starts again at zero for each chain. Both
 ring positions continue across the handoffs.
 
+TK-DEC-773 selects the domain and three queue buffer labels in
+population order. Return these with the session and queue bounds
+only while the original assignment matches the current board
+observation. Recheck before using a transfer's [buffer receipt](#tk-virtio-port-001).
+A replacement queue requires a new assignment. The owner must
+serialize selection with use and check each read against its own
+ticket and filesystem grant. Installation identity alone cannot
+authorize a read.
+
 Keep the partition and unused interval together across the board
 boundary. [Root preparation](#tk-ext4-root-prepare-001) takes both
 from this selection and checks its own minimum budget. Never supply

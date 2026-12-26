@@ -467,6 +467,36 @@ passed. All 51 cases used both interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. The checks use invented ring fields
 and sectors. Live buffer binding, ordering and I/O remain unverified.
 
+## Checking the installation through inode 2
+
+[TK-DEC-773](design/root-block.md#tk-x64-q35-root-001) obtains
+the installation from the original assignment and a current board
+observation. The [board comparison](tools/device-tree/test_q35_storage.py)
+selects domain 9, table 31, available ring 32 and used ring 33.
+Replacing any ring or the table withholds the installation. A
+new assignment can select the replacement. Both a missing grant
+and a failed readiness observation withhold the installation.
+
+The [volume comparison](tools/device-tree/test_q35_storage_volume.py)
+follows the same assignment through the 128-slot GPT scan.
+At submission 36, header 104 names sector 6146. Two 512-byte
+descriptors point into reply 105. The status occupies its final
+byte at offset 1024. The proposed head store uses offset 74
+on the available ring. Submission 39 selects header 110, reply
+111, sector 6160, status offset 512 and head offset 80.
+It refuses submission 36's buffers. A different segment budget
+withholds the message, descriptor and available stores.
+
+After giving the stale supply a distinct fixture name, all four
+board cases, both volume cases, 28 port cases and 23 reader cases
+passed. Each used the directory and file interpreters, hosted
+x86-64 at `-O0` and `-O2` and artifact checks under the 512 MiB cap
+with swap disabled. Lint passed for the driver and board.
+
+The owner still has to recheck the installation at use, track
+the live allocations, enforce the transfer order and retire the
+receipt. The comparison makes no device transaction.
+
 ## Checking DMA fields against buffer declarations
 
 [TK-DEC-769](design/root-block.md#tk-virtio-port-001) adds layout

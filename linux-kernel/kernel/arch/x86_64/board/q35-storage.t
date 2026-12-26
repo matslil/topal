@@ -415,3 +415,30 @@ pub storage-current is fn (assignment : StorageAssignment, storage : RootStorage
   assignment
     NoAssignment supply then absent
     AssignedStorage data then check-storage (data, storage)
+
+# TK-DEC-773. The population records the domain, table, available
+# and used labels in that order. Keep the queue bounds with them.
+installed-labels is fn (
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int, Int)
+  labels fold (0, 0, 0, 0) { (first, second, third, fourth), label } (second, third, fourth, label)
+
+installed-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  Some (session, budget, installed-labels binding)
+
+current-installation is fn (storage : RootStorage) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then installed-storage fields
+
+pub storage-installation is fn (
+  assignment : StorageAssignment, storage : RootStorage
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then current-installation storage

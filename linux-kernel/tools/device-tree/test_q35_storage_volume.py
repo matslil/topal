@@ -1,4 +1,4 @@
-"""TK-DEC-758/759/768. One synthetic Q35 queue through GPT and ext4 inode 2."""
+"""TK-DEC-758/759/768/773. One synthetic Q35 queue through GPT and ext4 inode 2."""
 
 from struct import pack
 import unittest
@@ -23,7 +23,7 @@ from test_q35_storage_scan import BEGIN, CHANGED, VOLUME, frame
 from test_virtio_config import CONFIG
 from test_virtio_message import expected as frame_bytes
 from test_virtio_pci import LAYOUT, PCI, SETUP
-from test_virtio_port import available, descriptor as ring_descriptor
+from test_virtio_port import available, binding, descriptor as ring_descriptor, stores
 
 
 MODULES = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
@@ -165,6 +165,17 @@ stale-used is ((inode-token, 2, inode-index), Some (300, inode-cell))
 stale-inode is submit (read39, (inode-post, stale-used, (inode-token, inode-block append 0)))
 bad-return is collect-read (stale-inode, query39)
 bad-state is receive-root (state38, note bad-return)
+installation is board q35-storage storage-installation
+installed is installation (assigned, storage)
+needs is transport virtio-block reader-buffers
+provide is transport virtio-block buffer-supply
+message-stores is transport virtio-block reader-stores
+bind-part is transport virtio-block reader-binding
+offer-head is transport virtio-block reader-available-stores
+initial-buffers is provide (installed, (needs (read36, 9), 104, 105))
+inode-receipt is (needs (read39, 9), 110, 111)
+inode-buffers is provide (installed, inode-receipt)
+changed-buffers is provide (installation (assigned, changed), inode-receipt)
 """
         root = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
         cases = [
@@ -175,6 +186,12 @@ bad-state is receive-root (state38, note bad-return)
             ("choice", display(Some((7, 3, 68, 1)))), ("frame stale-read", "None"),
             ("following remaining", display((7, 3, 100, 100))),
             ("query36", display(Some((VOLUME, (90, 1024, 1024, 1024))))),
+            ("message-stores (read36, initial-buffers)", stores(6146, 2, 104, 105)),
+            ("bind-part (read36, (initial-buffers, 0))", binding(0, 104, 0, 16, 1, 1)),
+            ("bind-part (read36, (initial-buffers, 1))", binding(1, 105, 0, 512, 3, 2)),
+            ("bind-part (read36, (initial-buffers, 2))", binding(2, 105, 512, 512, 3, 3)),
+            ("bind-part (read36, (initial-buffers, 3))", binding(3, 105, 1024, 1, 2, 0)),
+            ("offer-head (read36, initial-buffers)", display([(32, 74, 2, 0), (32, 2, 2, 36)])),
             ("writes (read36, primary-token)", display(Some((4, available(35))))),
             ("transport virtio-block reader-descriptor (read36, (primary-token, 2))",
              ring_descriptor("Reply", 2, 512, 512, 3, 3)),
@@ -184,6 +201,13 @@ bad-state is receive-root (state38, note bad-return)
             ("read-frame read37", frame_bytes(6148, ticket=91)),
             ("read-frame read38", frame_bytes(6152, ticket=92)),
             ("read-frame read39", frame_bytes(6160, ticket=93)),
+            ("message-stores (read39, inode-buffers)", stores(6160, 1, 110, 111)),
+            ("bind-part (read39, (inode-buffers, 2))", binding(2, 111, 512, 1, 2, 0)),
+            ("offer-head (read39, inode-buffers)", display([(32, 80, 2, 0), (32, 2, 2, 39)])),
+            ("bind-part (read39, (initial-buffers, 1))", "NoStores"),
+            ("message-stores (read39, changed-buffers)", "Empty"),
+            ("bind-part (read39, (changed-buffers, 1))", "NoStores"),
+            ("offer-head (read39, changed-buffers)", "Empty"),
             ("writes (read39, (7, 3, 42, 39))", display(Some((3, available(38))))),
             ("ask-root (state36, publish ((plan, lost), handed))", "None"),
             ("ask-root (state38, publish ((plan, changed), handed))", "None"),

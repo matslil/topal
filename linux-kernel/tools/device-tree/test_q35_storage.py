@@ -191,6 +191,40 @@ lost is configure (inputs, (table, available, returned, enabled, enabled))
 missing is configure (inputs, (table, available, returned, enabled, enabled))
 """)
 
+    def test_installation(self):
+        setup = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        self.compare_storage([
+            ("installed", setup),
+            ("current (assigned, lost)", None),
+            ("current (refused, storage)", None),
+            ("current (assigned, different)", None),
+            ("current (assigned, moved)", None),
+            ("current (assigned, replaced)", None),
+            ("current (reserve (replaced, (supply, 19, 1024)), replaced)",
+             Some((SESSION, BUDGET, (9, 31, 32, 38)))),
+            ("stores (order, live)", [(34, 0, 4, 8), (34, 4, 4, 0), (34, 8, 8, 0), (35, 20, 1, 255)]),
+            ("head-stores (order, live)", [(32, 4, 2, 0), (32, 2, 2, 1)]),
+            ("stores (order, stale-supply)", []),
+            ("head-stores (order, stale-supply)", []),
+            ("stores (posted, live)", []),
+            ("head-stores (order, alias)", []),
+        ], IDENTITY_POST + """
+current is board q35-storage storage-installation
+installed is current (assigned, storage)
+lost is configure (inputs, (table, available, returned, enabled, enabled))
+refused is reserve (storage, (supply, 7, 1024))
+different is configure (inputs, (((identity, 1, 4096, 16), 36), available, returned, enabled, ready))
+moved is configure (inputs, (table, ((identity, 2, 518, 2), 37), returned, enabled, ready))
+replaced is configure (inputs, (table, available, ((identity, 3, 2054, 4), 38), enabled, ready))
+needs is transport virtio-block port-buffers (order, 9)
+provide is transport virtio-block buffer-supply
+stores is transport virtio-block port-stores
+head-stores is transport virtio-block port-available-stores
+live is provide (installed, (needs, 34, 35))
+stale-supply is provide (current (assigned, replaced), (needs, 34, 35))
+alias is provide (installed, (needs, 34, 33))
+""")
+
     def test_identity(self):
         serial = (7, 3, 55, b"topal-root")
         self.compare_storage([

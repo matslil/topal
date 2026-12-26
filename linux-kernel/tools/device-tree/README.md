@@ -540,10 +540,13 @@ Check the [identity return](../../step-4-root-block.md#returning-the-identity-an
 Require the matching submission and ticket. Check that the retained
 reply still belongs to the original owner after a crossed receipt.
 Vary the five session fields and five queue limits independently.
+Check the [installation](../../step-4-root-block.md#checking-the-installation-through-inode-2)
+after changing each control label. Require the original assignment
+to fail and a fresh assignment to identify the new installation.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
-  Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding
+  Q35Storage.test_installation Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding
 ```
 
 Check the [partition handoff](test_q35_storage_scan.py) using
@@ -598,6 +601,9 @@ after readiness or the assignment changes.
 Follow the [ring fields](../../step-4-root-block.md#using-ring-fields-from-identity-to-inode-2)
 across all 39 submissions. Check the final entry at offset 308 and
 the retained drain key if the same bytes arrive at offset 300.
+Compare message, descriptor and available stores at submissions 36
+and 39 with their frames. Change the budget before the final
+proposal and check that all three selections are withheld.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_root
