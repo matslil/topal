@@ -309,8 +309,11 @@ can return a regular file's attributes or a confirmed miss. A
 separate private grant allows a direct read of the synthetic
 file. The [private storage owner](step-4-root-block.md#reserving-tickets-after-a-grouped-lookup)
 checks both readers' lookup tickets, preserves the file across
-renewal and uses its retained map for a second read. Grouped
-program search and child traversal still require work.
+renewal and uses its retained map for a second read. A
+[program search at the grouped root](step-4-root-block.md#starting-a-program-search-at-the-grouped-root)
+can receive a namespace delegation and select the checked file
+or report a missing name. Binding the grouped selection to the
+VFS reader and grouped child traversal still require work.
 The local private read regression passed both interpreters.
 Both compiled results remain open after signal 15.
 

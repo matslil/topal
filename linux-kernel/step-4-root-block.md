@@ -1868,6 +1868,48 @@ hosted x86-64 profiles at `-O0` and `-O2`. So did the local
 grouped map identity regressions. These checks supply synthetic
 VFS answers. The test performs no physical reads.
 
+## Starting a program search at the grouped root
+
+[TK-DEC-701](design/root-block.md#tk-ext4-program-search-001)
+connects `grouped-program-search-begin` to the same namespace
+request as `program-search-begin`. Both check the origin,
+spelling, initial allowance and current follow decision. The
+root-specific entry points then start a stat walk. Both keep
+the same `ProgramSearch` through the final reply.
+
+The [grouped program tests](tools/device-tree/test_ext4_group_program.py)
+start with an invented caller and a two-entry namespace.
+A request for `/tmp/shell` reaches mount 7 with the suffix
+`shell` and 40 links remaining. The root needs a separate
+matching grant. An incomplete scan, absent identity, smaller
+initial allowance, wrong view or no-follow delegation cannot
+start the read. Tickets 17 through 20 read the directory bitmap,
+directory, target bitmap and inode slot. After the last reply
+the namespace can observe inode 141. A substituted caller,
+changed spelling, revised allowance or unstable medium cannot
+supply attributes.
+
+For `/tmp/lost` the checked directory returns the original
+request with a missing-name decision. The namespace and startup
+caller report `-2` and supply no permission. A clear inode bit
+and a cancelled search produce no such decision.
+
+An earlier formulation passed a union containing either root
+to a shared function. The directory interpreter rejected that
+call with `E-FUNCTION-ARGUMENT-TYPE`. Both interpreters accepted
+a second formulation returning a nested optional tuple. The
+hosted compiler rejected its result type at `-O0`. The current
+private `ProgramRequest` union carries just the admitted request.
+The root stays with its own entry point.
+
+The four grouped comparisons, [local request and miss](tools/device-tree/test_ext4_program_search.py)
+and plain grouped search passed both interpreter modes and
+hosted x86-64 at `-O0` and `-O2`. A syntax tree comparison
+matched all 97 existing methods after extracting the shared
+[group volume fixture](tools/device-tree/test_ext4_groups.py).
+These tests model the request and supplied replies without
+accessing a filesystem or executing a guest application.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

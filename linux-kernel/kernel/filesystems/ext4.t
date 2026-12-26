@@ -7482,29 +7482,60 @@ search-origin? is fn ((owner : Int, version : Int, path : List Int)) -> Boolean
 search-allowance? is fn ((mount : Int, path : List Int, follow : Boolean, left : Int), initial : Int) -> Boolean
   follow and ((left >= 0) and (left <= initial))
 
-start-program-search is fn (
-  (entry : RootEntry, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int)),
-  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
-) -> ProgramSearch
+# TK-DEC-701. Check the original namespace identity and delegation
+# before asking the selected root for any directory block.
+ProgramRequest is Union
+  NoProgramRequest
+  AdmittedRequest : ((Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+
+program-request is fn (
+  (origin : Optional (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> ProgramRequest
+  origin
+    None then NoProgramRequest
+    Some key then admitted-request (key, initial, query)
+
+admitted-request is fn (
+  (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> ProgramRequest
   (search-origin? origin) and (search-allowance? (query, initial))
-    false then NoProgramSearch
-    true then SearchingProgram (component-load (stat-root (entry, (Some query, grant)), budget), origin, initial, query)
+    false then NoProgramRequest
+    true then AdmittedRequest (origin, initial, query)
 
 requested-search is fn (
+  request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))
+) -> ProgramRequest
+  request
+    None then NoProgramRequest
+    Some fields then program-request fields
+
+start-program-search is fn (
   (entry : RootEntry, grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int)),
-  (origin : Optional (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+  (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
 ) -> ProgramSearch
-  origin
-    None then NoProgramSearch
-    Some key then start-program-search ((entry, key, initial, query), (grant, budget))
+  SearchingProgram (component-load (stat-root (entry, (Some query, grant)), budget), origin, initial, query)
 
 pub program-search-begin is fn (
   (entry : RootEntry, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
   (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
 ) -> ProgramSearch
-  request
-    None then NoProgramSearch
-    Some fields then requested-search ((entry, grant, budget), fields)
+  requested-search request
+    NoProgramRequest then NoProgramSearch
+    AdmittedRequest fields then start-program-search ((entry, grant, budget), fields)
+
+start-grouped-program-search is fn (
+  (scan : GroupScan, grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int)),
+  (origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))
+) -> ProgramSearch
+  SearchingProgram (component-load (grouped-root-stat (scan, (Some query, grant)), budget), origin, initial, query)
+
+pub grouped-program-search-begin is fn (
+  (scan : GroupScan, request : Optional (Optional (Int, Int, List Int), Int, (Int, List Int, Boolean, Int))),
+  (grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)), budget : (Int, Int, Int))
+) -> ProgramSearch
+  requested-search request
+    NoProgramRequest then NoProgramSearch
+    AdmittedRequest fields then start-grouped-program-search ((scan, grant, budget), fields)
 
 program-component is fn (
   (load : ComponentLoad, origin : (Int, Int, List Int), initial : Int, query : (Int, List Int, Boolean, Int))

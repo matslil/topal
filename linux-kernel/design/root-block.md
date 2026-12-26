@@ -1981,6 +1981,22 @@ The owner serializes reads, confirms traversal rights for the current
 caller and keeps the namespace, object mapping and medium pinned.
 Retaining a request does not authenticate a filesystem or a grant.
 
+TK-DEC-701 also accepts a [complete group scan](#tk-ext4-groups-001)
+for the first component. The namespace supplies the same origin,
+initial allowance and exact delegated request as for a local
+root. Choose one root source at entry. Never retry a failed
+grouped request against the local root. The [grouped stat
+walk](#tk-ext4-stat-path-001) checks the root permission before
+the first bitmap request and keeps the query with the group
+descriptors until selection.
+
+Only a checked regular member can proceed to private storage
+through [the original binding](#tk-ext4-program-acquire-001).
+Require an independent provider confirmation, stable media and
+a [fresh interval](#tk-ext4-program-history-001). An incomplete
+lookup, free inode or invalid reply provides neither a binding
+nor a confirmed miss.
+
 ## TK-EXT4-PROGRAM-LINK-001
 
 TK-DEC-605 continues the [program search](#tk-ext4-program-search-001)

@@ -1088,6 +1088,21 @@ grouped map's identity checks after sharing the search history.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_storage_pair.Ext4StoragePair.test_search_tickets test_ext4_renewal.Ext4Renewal.test_searches test_ext4_file_load.Ext4FileLoad.test_series test_ext4_groups.Ext4Groups.test_open_map_identity
 ```
 
+Start [a namespace program search](../../step-4-root-block.md#starting-a-program-search-at-the-grouped-root)
+from a complete group scan. Compare the selected member and
+confirmed miss with an unavailable or cancelled request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_program.py -f -v Ext4GroupProgram.test_request Ext4GroupProgram.test_selection Ext4GroupProgram.test_missing Ext4GroupProgram.test_unavailable
+```
+
+Recheck the original program request and missing-name paths
+and the ordinary grouped name lookup with the shared fixture.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_program_search.Ext4ProgramSearch.test_request test_ext4_program_search.Ext4ProgramSearch.test_missing test_ext4_groups.Ext4Groups.test_search
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

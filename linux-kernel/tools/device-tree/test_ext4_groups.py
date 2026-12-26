@@ -24,8 +24,62 @@ primary is decode (current, Some (facts, 11, 1024, 1024, header))
 """
 
 
-class Ext4Groups(HeaderComparison):
+class GroupVolume(HeaderComparison):
     show_stages = True
+
+    def root(self, row, physical=25, count=1):
+        data = inode(mapping=leaf((0, count, physical)), size=count * 1024, sectors=count * 2)
+        return (self.bind("desc", row) + self.bind("bits", BITS)
+                + self.bind("item", data) + BOUNDS + """
+check is filesystems ext4 group-descriptor
+group is check ((primary, 0, 12, 32), Some (facts, 12, 2048, 32, desc))
+inspect is filesystems ext4 inode-bitmap
+observed is inspect ((group, 13, 8), Some (facts, 13, 4096, 8, bits))
+load-root is filesystems ext4 allocated-root
+entry is load-root ((observed, 14, 256), Some (facts, 14, 8448, 256, item))
+locate is filesystems ext4 root-block
+""")
+
+    def volume(self, cases, extra="", *, changes=None, physical=25, count=1, block_crc=0):
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
+                         block_crc=block_crc, width=32)
+        fields = SMALL | {0: 192, 4: 186, 96: 0x242} | (changes or {})
+        setup = self.root(row, physical, count) + """
+begin is filesystems ext4 group-scan
+ask is filesystems ext4 group-scan-read
+finish is filesystems ext4 group-scan-return
+ready? is filesystems ext4 groups-ready?
+start is begin (entry, (15, 17, 32))
+"""
+        self.compare_headers(cases, setup + extra, fields={"header": sealed(fields)})
+
+    def search(self, cases, extra, *, name=b"shell", occupied=True,
+               middle=(), last_crc=0, last_flags=4):
+        # The plain one-block directory can answer an exact search even
+        # though the directory-index feature rules out linear cookies.
+        prefix = marked({65, 66, 100, *middle}, first=65)
+        bits = marked({13, 64} if occupied else {12, 14, 64})
+        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
+                         block_crc=crc32c(prefix, SEED))
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
+                         bitmap_crc=crc32c(bits, SEED), block_crc=last_crc, flags=last_flags)
+        data = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(11, b"bin", 2) + record(141, b"shell", 1, 976))
+        source = (self.bind("one", one) + self.bind("two", two)
+                  + self.bind("prefix", prefix) + self.bind("target-map", bits)
+                  + DirectoryComparison.bind_block(self, "page", data)
+                  + self.bind("name", name) + self.bind("invalid", b"/"))
+        self.volume(cases, source + ONES + """
+next is finish (start, Some (facts, 15, 2080, 32, one))
+done is finish (next, Some (facts, 16, 2112, 32, two))
+search is filesystems ext4 grouped-root-search
+failed? is filesystems ext4 root-walk-failed?
+walk is search (done, name)
+bitmap is prefix concat (ones9 select-index (8 .. 1024))
+""" + extra, physical=100)
+
+
+class Ext4Groups(GroupVolume):
     with_tree = False
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
@@ -65,19 +119,6 @@ plain is decode (current, Some (facts, 11, 1024, 1024, unchecked))
             "unchecked": GROUPS,
         })
 
-    def root(self, row, physical=25, count=1):
-        data = inode(mapping=leaf((0, count, physical)), size=count * 1024, sectors=count * 2)
-        return (self.bind("desc", row) + self.bind("bits", BITS)
-                + self.bind("item", data) + BOUNDS + """
-check is filesystems ext4 group-descriptor
-group is check ((primary, 0, 12, 32), Some (facts, 12, 2048, 32, desc))
-inspect is filesystems ext4 inode-bitmap
-observed is inspect ((group, 13, 8), Some (facts, 13, 4096, 8, bits))
-load-root is filesystems ext4 allocated-root
-entry is load-root ((observed, 14, 256), Some (facts, 14, 8448, 256, item))
-locate is filesystems ext4 root-block
-""")
-
     def test_local(self):
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
         self.compare_headers([
@@ -85,19 +126,6 @@ locate is filesystems ext4 root-block
             ("filesystems ext4 inode-allocated? (observed, 2)", "Some true"),
             ("locate (entry, 0)", "NoRootBlock"),
         ], self.root(row), fields={"header": sealed(SMALL | {0: 128, 4: 122, 96: 0x242})})
-
-    def volume(self, cases, extra="", *, changes=None, physical=25, count=1, block_crc=0):
-        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC,
-                         block_crc=block_crc, width=32)
-        fields = SMALL | {0: 192, 4: 186, 96: 0x242} | (changes or {})
-        setup = self.root(row, physical, count) + """
-begin is filesystems ext4 group-scan
-ask is filesystems ext4 group-scan-read
-finish is filesystems ext4 group-scan-return
-ready? is filesystems ext4 groups-ready?
-start is begin (entry, (15, 17, 32))
-"""
-        self.compare_headers(cases, setup + extra, fields={"header": sealed(fields)})
 
     def test_scan(self):
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32)
@@ -452,31 +480,6 @@ old is (7, 2, 1048576, 2097152, 512, 512)
             ("request (selected, (22, 256))", "None"),
             ("info target", "None"),
         ], occupied=False)
-
-    def search(self, cases, extra, *, name=b"shell", occupied=True,
-               middle=(), last_crc=0, last_flags=4):
-        # The plain one-block directory can answer an exact search even
-        # though the directory-index feature rules out linear cookies.
-        prefix = marked({65, 66, 100, *middle}, first=65)
-        bits = marked({13, 64} if occupied else {12, 14, 64})
-        one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
-                         block_crc=crc32c(prefix, SEED))
-        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
-                         bitmap_crc=crc32c(bits, SEED), block_crc=last_crc, flags=last_flags)
-        data = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
-                           + record(11, b"bin", 2) + record(141, b"shell", 1, 976))
-        source = (self.bind("one", one) + self.bind("two", two)
-                  + self.bind("prefix", prefix) + self.bind("target-map", bits)
-                  + DirectoryComparison.bind_block(self, "page", data)
-                  + self.bind("name", name) + self.bind("invalid", b"/"))
-        self.volume(cases, source + ONES + """
-next is finish (start, Some (facts, 15, 2080, 32, one))
-done is finish (next, Some (facts, 16, 2112, 32, two))
-search is filesystems ext4 grouped-root-search
-failed? is filesystems ext4 root-walk-failed?
-walk is search (done, name)
-bitmap is prefix concat (ones9 select-index (8 .. 1024))
-""" + extra, physical=100)
 
     def test_search(self):
         self.search([
