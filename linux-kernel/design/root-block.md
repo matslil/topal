@@ -334,6 +334,16 @@ the same submission. Route identity and read replies through their
 Keep the reply until its owner confirms consumption. Advance the
 full count exactly once and only then allow the next request.
 
+TK-DEC-748 consumes the reclaimed identity and returns the successor
+port with the observation. Match the session, inquiry ticket and
+full submission token before advancing. Preserve the port without
+an observation for an unrelated selection, a premature call or a
+wrong token. Consume a matched error once and withhold the serial.
+For success carry the original queue budget, including configuration
+generation, with the session and identity. The [board](#tk-x64-q35-root-001)
+requires that budget and the complete session on the reserved
+inquiry before offering the first partition scan.
+
 TK-DEC-529 closes admission on cancellation, configuration change,
 reset, removal or a broken completion. Discard any undelivered
 payload. While an operation exists retain the private submission

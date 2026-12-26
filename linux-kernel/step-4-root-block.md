@@ -172,6 +172,24 @@ cases](tools/device-tree/test_q35_root_plan.py) passed both
 interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 The live owner still has to serialize access to its supply.
 
+## Returning the identity and port
+
+[TK-DEC-748](design/root-block.md#tk-virtio-port-001) returns
+the [port](kernel/transport/virtio-block.t) with its consumed
+identity. A missing selection, wrong ticket or crossed token
+leaves the reply available. A matching error releases the order
+without offering a disk. After a successful return, a second
+acknowledgement yields no observation.
+
+The [board](kernel/arch/x86_64/board/q35-storage.t) checks the
+session and the queue budget against its assignment. The
+[comparison](tools/device-tree/test_q35_storage.py) changes each
+of those ten fields separately. Only the matching observation
+offers the 12 GiB disk, slot one and tickets 56 through 73.
+All three cases and four existing [port cases](tools/device-tree/test_virtio_port.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. The reports describe synthetic completions.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

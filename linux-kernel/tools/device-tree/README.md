@@ -493,6 +493,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_supply Q35Storage.test_refused
 ```
 
+Check the [identity return](../../step-4-root-block.md#returning-the-identity-and-port).
+Require the matching submission and ticket. Check that the retained
+reply still belongs to the original owner after a crossed receipt.
+Vary the five session fields and five queue limits independently.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

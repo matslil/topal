@@ -158,3 +158,42 @@ pub storage-inquiry is fn (assignment : StorageAssignment) -> Optional ((Int, In
   assignment
     NoAssignment supply then absent
     AssignedStorage data then assigned-inquiry data
+
+# TK-DEC-748. Check the original session and its queue budget.
+# The board also verifies the ticket, capacity and exact serial.
+identified-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  (receipt : (Int, Int, Int, Int, Int), space : Int, observed : (Int, Int, Int, Int, Int),
+    actual : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  controller is board q35-root root-controller (Some source)
+  grant is (receipt, Some receipt, space)
+  probe is board q35-root pci-root-probe ((Some source, controller, Some session), grant)
+  plan is board q35-root root-plan (probe, Some (observed, identity))
+  budget = actual
+    false then absent
+    true then board q35-root root-discovery plan
+
+confirmed-inquiry is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+    receipt : (Int, Int, Int, Int, Int), space : Int),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  identified-storage (fields, (receipt, space, session, budget, identity))
+
+scan-assignment is fn (
+  assignment : StorageAssignment, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then confirmed-inquiry (data, observation)
+
+pub storage-discovery is fn (
+  assignment : StorageAssignment, observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  observation
+    None then absent
+    Some fields then scan-assignment (assignment, fields)

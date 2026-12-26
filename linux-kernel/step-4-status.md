@@ -230,6 +230,9 @@ supply immediately.
 The [identity inquiry](step-4-root-block.md#from-pci-selection-to-partition-discovery)
 now uses that function and the ready session to select the disk
 for partition discovery after a matching serial reply.
+The [consumption check](step-4-root-block.md#returning-the-identity-and-port)
+returns the port with that reply and checks the full queue budget
+before offering a scan.
 These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35

@@ -7,6 +7,7 @@ from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
 from test_block_tickets import TICKETS
 from test_device_tree import Some, display
 from test_virtio_config import CONFIG
+from test_virtio_message import field
 from test_virtio_pci import LAYOUT, PCI, SETUP, variant
 from test_virtio_pci_root import SEED
 
@@ -50,6 +51,27 @@ reserved is board q35-storage assigned-layout
 supply is (7, 3, 55, 90)
 assigned is reserve (storage, (supply, 19, 1024))
 next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 74, 82, 90))
+"""
+DISK = (7, 3, 0, 12 * 1024**3, 512, 1024)
+IDENTITY = field("name", b"topal-root" + bytes(10)) + """
+issue is transport virtio-block selected-identity
+post is transport virtio-block port-posted
+used is transport virtio-block port-used
+copy is transport virtio-block port-reclaimed
+consume is transport virtio-block inquiry-return
+observe-id is transport virtio-block inquiry-observation
+successor is transport virtio-block inquiry-port
+scan is board q35-storage storage-discovery
+fresh is transport virtio-block open-port (reserved assigned, (0, 0))
+selected is inquiry assigned
+order is issue (fresh, selected)
+tag is (7, 3, 42, 1)
+posted is post (order, (tag, (0, 1, 0), (0, 512, 20)))
+seen is used (posted, (tag, 1, Some (0, 0, 21)))
+reclaimed is copy (seen, (tag, name append 0))
+result is consume (reclaimed, (selected, tag))
+answer is observe-id result
+first is scan (assigned, answer)
 """
 
 
@@ -115,6 +137,51 @@ exhausted is reserve (storage, (remaining entire, 8, 1024))
         self.compare_storage(cases, """
 missing is configure (inputs, (table, available, returned, enabled, enabled))
 """)
+
+    def test_identity(self):
+        serial = (7, 3, 55, b"topal-root")
+        self.compare_storage([
+            ("answer", Some((SESSION, BUDGET, serial))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("observe-id (consume (successor result, (selected, tag)))", None),
+            ("scan (reserve (storage, (remaining assigned, 8, 1024)), answer)", None),
+            ("scan (reserve (storage, (supply, 7, 1024)), answer)", None),
+            ("scan (assigned, observe-id (consume (seen, (selected, tag))))", None),
+            ("scan (assigned, observe-id rejected)", None),
+            ("frame (transport virtio-block reserve-identity (successor rejected, 74))",
+             Some(((7, 3, 74, 0, 0), bytes([8]) + bytes(15), 21))),
+            ("scan (assigned, observe-id (consume (wrong, (selected, tag))))", None),
+            ("remaining assigned", (7, 3, 74, 90)),
+        ], IDENTITY + field("seed-name", b"topal-seed" + bytes(10)) + """
+failed is copy (seen, (tag, name append 1))
+rejected is consume (failed, (selected, tag))
+wrong is copy (seen, (tag, seed-name append 0))
+""")
+
+    def test_acknowledgement(self):
+        self.compare_storage([
+            ("observe-id crossed", None),
+            ("observe-id wrong-ticket", None),
+            ("observe-id absent", None),
+            *((f"scan (assigned, observe-id (consume (successor {state}, (selected, tag))))",
+               Some((DISK, 1, 56, 74, 1024))) for state in ("crossed", "wrong-ticket", "absent")),
+        ], IDENTITY + """
+crossed is consume (reclaimed, (selected, (7, 3, 42, 2)))
+wrong-ticket is consume (reclaimed, (Some ((7, 3, 25165824, 512, 1024), 56), tag))
+absent is consume (reclaimed, (inquiry (reserve (storage, (supply, 7, 1024))), tag))
+""")
+
+    def test_binding(self):
+        original = f"Some ({display(SESSION)}, {display(BUDGET)}, (7, 3, 55, serial))"
+        cases = [(f"scan (assigned, {original})", Some((DISK, 1, 56, 74, 1024)))]
+        for values in (SESSION, BUDGET):
+            for i in range(len(values)):
+                altered = list(values)
+                altered[i] += 1
+                session, budget = (tuple(altered), BUDGET) if values == SESSION else (SESSION, tuple(altered))
+                answer = f"Some ({display(session)}, {display(budget)}, (7, 3, 55, serial))"
+                cases.append((f"scan (assigned, {answer})", None))
+        self.compare_storage(cases, IDENTITY + "serial is name select-index (0 .. 10)\n")
 
     def test_function(self):
         self.compare_storage([

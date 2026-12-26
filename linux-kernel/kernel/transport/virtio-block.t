@@ -772,6 +772,74 @@ pub port-consumed is fn (port : BlockPort, token : (Int, Int, Int, Int)) -> Bloc
     ReadyReply reply then consume (reply, token)
     otherwise port
 
+# TK-DEC-748. Return the successor and the serial together. An
+# unrelated receipt cannot take an outstanding order off the port.
+pub InquiryReturn is Union
+  NoInquiryReply : BlockPort
+  ConsumedInquiry : (BlockPort, ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
+
+return-serial is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  reply : IdentityReply
+) -> InquiryReturn
+  next is increment (session, budget, completed)
+  reply
+    DeviceIdentity fields then ConsumedInquiry (next, (session, budget, fields))
+    otherwise NoInquiryReply next
+
+consume-serial is fn ((cursor : Cursor, command : BlockCommand), bytes : List Int) -> InquiryReturn
+  returned is serial-result-from-port (Reserved (cursor, command), bytes)
+  cursor
+    Position data then return-serial (data, returned)
+
+release-inquiry is fn (order : Order, bytes : List Int) -> InquiryReturn
+  order
+    Reserved fields then consume-serial (fields, bytes)
+
+match-return is fn (
+  (order : Order, bytes : List Int), (selection : ((Int, Int, Int, Int, Int), Int), token : (Int, Int, Int, Int))
+) -> InquiryReturn
+  (check-inquiry (order, selection)) and (same-order? (order, token))
+    false then NoInquiryReply (HeldPort (order, Returned bytes))
+    true then release-inquiry (order, bytes)
+
+consume-selected is fn (
+  port : BlockPort, confirmation : (((Int, Int, Int, Int, Int), Int), (Int, Int, Int, Int))
+) -> InquiryReturn
+  reply-at port
+    ReadyReply data then match-return (data, confirmation)
+    otherwise NoInquiryReply port
+
+pub inquiry-return is fn (
+  port : BlockPort, (selection : Optional ((Int, Int, Int, Int, Int), Int), token : (Int, Int, Int, Int))
+) -> InquiryReturn
+  selection
+    None then NoInquiryReply port
+    Some fields then consume-selected (port, (fields, token))
+
+reusable-port is fn (
+  (port : BlockPort, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
+) -> BlockPort
+  port
+
+pub inquiry-port is fn (result : InquiryReturn) -> BlockPort
+  result
+    NoInquiryReply port then port
+    ConsumedInquiry data then reusable-port data
+
+serial-report is fn (
+  (port : BlockPort, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  Some observation
+
+pub inquiry-observation is fn (
+  result : InquiryReturn
+) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
+  result
+    NoInquiryReply port then absent
+    ConsumedInquiry data then serial-report data
+
 # TK-DEC-529. Stop admitting work immediately. Preserve the order
 # while its owner handles the request and drains the submission.
 close-order is fn ((order : Order, progress : Progress)) -> BlockPort
