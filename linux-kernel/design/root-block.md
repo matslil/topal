@@ -769,7 +769,7 @@ file access.
 
 TK-DEC-671 connects an [external tree](#tk-ext4-external-tree-001)
 to a [verified regular file](#tk-ext4-file-001). Keep the direct
-inode-only path separate. Accept only the ordinary local group and
+inode-only path separate. For the ordinary local group, use the
 plain file encodings supported by the existing reader. Derive the
 block width, group boundaries, checksum seed and extent root from
 that member. Reserve both bitmaps, the inode table, all containing
@@ -808,6 +808,32 @@ including the consumed ticket history. The data owner follows
 the existing piece confirmation and cancellation rules. The VFS
 still verifies the final application transfer. This handoff applies
 to a single member. It does not size a program's full set of reads.
+
+TK-DEC-696 extends TK-DEC-671 to regular files selected through a
+[complete group scan](#tk-ext4-groups-001). Keep the selected
+storage layout, file bounds and lookup history together from the
+inode through the last file piece. A local file still uses the
+first group's limit and metadata. A grouped file uses the volume
+limit, the target inode's checksum seed, every scanned reservation
+and the containing directory's runs. An incomplete scan supplies
+no storage layout.
+
+For each external child use its physical block to select the
+allocation bitmap, even when the child, its parent and its data
+lie in different groups. Check the bitmap and node on separate
+fresh tickets. Feed the exact physical block from the verified
+allocation to the [tree reader](#tk-ext4-external-tree-001).
+Retain its exclusions across the whole tree. Check every child,
+including those outside the requested window, before offering
+any bytes or ranges. A missing allocation, bad checksum or
+conflicting reservation invalidates the walk.
+
+A direct interval, [open read](#tk-ext4-open-load-001) and
+[map before reading](#tk-ext4-data-ranges-001) now share this
+selection. Keep their respective receipt and ticket rules. Once
+the map is complete, choose each data bitmap independently from
+the same scanned volume. A completed map alone cannot supply
+data. Private program admission still requires a local origin.
 
 ## TK-EXT4-DIRECTORY-001
 
@@ -1047,8 +1073,9 @@ before any read. Retain the same [complete scan](#tk-ext4-groups-001)
 and check the file bounds and every run before returning a map. No
 ticket is spent. The first stored read must still exclude all lookup
 tickets and verify the allocation bitmap for its physical group.
-Reject an external index on this path. A group-zero decoder cannot
-establish allocation for a child elsewhere on the volume.
+A group-zero decoder cannot establish allocation for a child
+elsewhere on the volume. Route an external index through the
+[scanned reader](#tk-ext4-indexed-file-001) before publishing a map.
 
 ## TK-EXT4-FILE-DEMAND-001
 
@@ -1253,8 +1280,8 @@ After the complete scan, verify every run against the directory
 and volume reservations. A leaf has no pending index request.
 Hand the remaining grant to the file loader unchanged. Stored
 data requires a fresh ticket for its physical group's bitmap
-before a separate ticket for the block. Reject an external tree
-until the index owner can check allocation against the same scan.
+before a separate ticket for the block. An external tree must use
+[the same scan for the index](#tk-ext4-indexed-file-001).
 
 ## TK-EXT4-PROGRAM-LOAD-001
 

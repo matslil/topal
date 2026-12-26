@@ -954,7 +954,8 @@ Check [the grouped file map before reading](../../step-4-root-block.md#preparing
 The first stored read must still request the group's bitmap. Compare
 the sparse and stale cases separately from malformed maps. Each
 case has its own temporary application and stops at the first
-failed stage. The optimized builds remain unverified.
+failed stage. With an external index, expect a pending bitmap
+request and no data ranges until every node has been checked.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -v Ext4Groups.test_open_map Ext4Groups.test_open_map_identity Ext4Groups.test_open_map_hole Ext4Groups.test_open_map_overlap Ext4Groups.test_open_map_index
@@ -996,6 +997,36 @@ the same entry point, including the grant after a collection.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v MemberSchedule.test_leaf MemberSchedule.test_binding MemberSchedule.test_remaining
+```
+
+Check [external extents across groups](../../step-4-root-block.md#following-external-extents-across-groups).
+Use different physical groups for the file and its index. Check the
+exact pending bitmap, exclusive ticket end, free child and metadata
+exclusion. The inode-only reader must still reject an external tree.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_index_member Ext4Groups.test_index_map Ext4Groups.test_index_free Ext4Groups.test_index_reserved Ext4Groups.test_open_map_index Ext4Groups.test_member_read_index
+```
+
+Follow two levels, cross replies and check conflicts in the
+unrequested tail against the whole scan.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_index_nested Ext4Groups.test_index_replies Ext4Groups.test_index_exclusions
+```
+
+Check the local group's index, receipt and open paths with the
+original callers.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v IndexedFile.test_delivery IndexedFile.test_receipts OpenMap.test_map MemberSchedule.test_binding
+```
+
+Verify that the grouped inode leaf still supplies the first
+piece and map without an external node request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file Ext4Groups.test_member_read Ext4Groups.test_open_map
 ```
 
 The [allocation and read cases](test_ext4_blocks.py) reuse the

@@ -297,8 +297,10 @@ and both hosted x86-64 compiler profiles.
 The [first read from a grouped open](step-4-root-block.md#starting-a-grouped-read-from-an-open-file)
 can also start without preparing a separate map. It keeps the
 description and interval through collection.
-Grouped searches are independent. Delegated root searches and
-external extent nodes still use local allocation.
+The [external file reader](step-4-root-block.md#following-external-extents-across-groups)
+checks each index node and data block against the descriptor for
+its physical group. Grouped searches are independent. Delegated
+root searches and private program admission still use local allocation.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
@@ -506,9 +508,9 @@ The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
 checks, user copies, stable media, indexed directories,
-external directory extent nodes, multi-group traversal and external file maps,
-live partition discovery, queue
-operation, full filesystem validation and a live root mount remain open.
+external directory extent nodes, multi-group path traversal, live
+partition discovery, queue operation, full filesystem validation
+and a live root mount remain open.
 
 The [ELF interpreter decision](step-4-elf-interpreter.md) now reads
 the table fields, program entries and selected name from one retained

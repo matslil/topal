@@ -1648,6 +1648,70 @@ runs and hosted `-O0` comparison passed. Its `-O2` build exceeded
 60 seconds. The optimized result and cause remain unknown.
 These cases use synthetic data. They do not verify live storage.
 
+## Following external extents across groups
+
+[TK-DEC-696](design/root-block.md#tk-ext4-indexed-file-001) uses
+the storage layout from the checked inode for both the external
+tree and the final data cursor. The local layout retains its
+group boundary and metadata checks. The complete scan instead
+supplies the volume bound and all group reservations. Both
+include the containing directory's runs. The node checksum uses
+the target inode's seed. No data or map is available until the
+last child passes.
+
+The [grouped file tests](tools/device-tree/test_ext4_groups.py)
+open inode 141 and read four bytes at offset one. Its inode
+points to a leaf in group 2. That leaf names data in group 1.
+Both bitmaps live in group 0. The checks require these requests
+on the same device generation, each for 1,024 bytes.
+
+| Ticket | Block | Purpose |
+| ---: | ---: | --- |
+| 21 | 43 | Check allocation of the external leaf |
+| 22 | 151 | Check the leaf and its checksum |
+| 23 | 25 | Check allocation of the first data block |
+| 24 | 127 | Read the block and offer `bcde` |
+
+The exact receipt completes the request. An otherwise equal receipt
+for a second open fails. Preparing the map with two tickets exposes
+the interval `[0, 5)` only after the leaf and a positive cache
+check. That grant has no data ticket left. With two more tickets
+the first read selects bitmap 25. A free node gets no node request.
+A pointer to the group 2 inode bitmap at block 44 fails before
+any bitmap request.
+
+The direct reader also followed a two-level tree. Its first
+child at block 151 named a leaf at 127. That leaf pointed back
+to group 2 at block 150. The six requests were for blocks
+43, 151, 25, 127, 43 and 150. The final cursor refused tickets
+from both earlier nodes. The inode-only reader refused the tree.
+The indexed reader exposed no data after just the first node.
+
+A reply from another bitmap, a reused ticket, a different inode's
+node checksum and a shifted node reply each failed. One more case
+kept the requested first extent intact and varied the next extent.
+Overlap with the inode bitmap, containing directory or child node
+invalidated the entire file. A disjoint tail allowed the first
+data bitmap request.
+
+All nine grouped index cases passed both interpreter entry points,
+hosted x86-64 builds, artifact checks and result comparisons at
+`-O0` and `-O2` under 512 MiB with 60 seconds per invocation.
+The two earlier [map](#preparing-a-grouped-file-map-before-reading)
+and [read](#starting-a-grouped-read-from-an-open-file) cases for
+a valid external index now expect a pending bitmap request. Both
+still withhold file data. The metadata conflict case keeps the
+refusal check for an invalid index. These are synthetic inputs.
+Live media and grouped private program admission remain open.
+
+Three grouped regressions covering the inode-only cursor, open
+read and prepared map also passed all four modes. The unchanged
+[local reader](tools/device-tree/test_ext4_indexed_file.py) passed
+delivery, crossed receipts and open map checks in all four modes.
+`MemberSchedule.test_binding` passed both interpreters and hosted
+`-O0`. Its `-O2` build again exceeded 60 seconds. The optimized
+result and cause remain unknown.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

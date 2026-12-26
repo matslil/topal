@@ -3271,11 +3271,11 @@ zeros is fn (amount : Int) -> List Int
   indices is collect (0 iterate ({ i } i + 1) take-while ({ i } i < amount))
   indices fold empty { result, i } result prepend 0
 
-# Return the layout before decoding either extent leaf. Validate the
-# leaf and directory ranges once, before the first byte is requested.
+# TK-DEC-696. Pin the storage layout before choosing the decoder.
+# The data cursor and every external child use the same volume.
 FileWindow is Union
   NoWindow
-  PreparedWindow : (((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int), (Int, Int, Int, Int), List Int, (List Int, List (Int, Int)), List Int)
+  PreparedWindow : (FileBlocks, (Int, Int), (Int, Int, Int, Int), List Int, (List Int, List (Int, Int)), List Int)
 
 StartPiece is Union
   NoPiece
@@ -3303,7 +3303,7 @@ file-plan is fn (
 ) -> FileWindow
   origin is (region, four (history, ticket), layout, metadata, four (residues, initial), length, flags)
   bounds is (block-size-of layout, 8, length, flags)
-  PreparedWindow (origin, (file-floor layout, blocks), bounds, bytes select-index (40 .. 100), containing, tickets)
+  PreparedWindow (LocalFileBlocks origin, (file-floor layout, blocks), bounds, bytes select-index (40 .. 100), containing, tickets)
 
 file-address is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), record : (Int, Int, Int, Int, Int, List Int)),
@@ -3319,6 +3319,7 @@ open-piece is fn ((layout : RootLayout, containing : (List Int, List (Int, Int))
 prepare-file is fn (source : FileSource) -> FileWindow
   source
     FileOrigin fields then open-piece fields
+    GroupedFile fields then grouped-window fields
     otherwise NoWindow
 
 member-extents is fn (
@@ -3340,41 +3341,35 @@ verify-leaf is fn (
     None then NoFileLeaf
     Some runs then VerifiedLeaf (storage, bounds, runs, tickets)
 
-local-file-leaf is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int)
+window-leaf is fn (
+  (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int)
 ) -> FileLeaf
-  storage is LocalFileBlocks context
   verify-leaf ((storage, bounds, tickets), member-extents ((limits, bytes), containing))
 
 directory-extents is fn ((length : Int, flags : Int, seed : Int, bytes : List Int)) -> List Int
   bytes select-index (40 .. 100)
 
-volume-leaf is fn (
+volume-window is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, blocks : Int, directory : (Int, Int, Int, List Int)),
   (initial : Int, history : List Int, length : Int, flags : Int, bytes : List Int)
-) -> FileLeaf
+) -> FileWindow
   storage is ScannedFileBlocks (region, tickets, volume, grant, ranges, rows, seed, initial, length, flags)
   bounds is (block-size-of volume, 8, length, flags)
   limits is (file-floor volume, blocks)
   containing is (directory-extents directory, ranges)
-  verify-leaf ((storage, bounds, history), member-extents ((limits, bytes), containing))
+  PreparedWindow (storage, limits, bounds, bytes, containing, history)
 
-grouped-file-leaf is fn (
+grouped-window is fn (
   (checked : ScannedVolume, tickets : List Int, length : Int, flags : Int, initial : Int, bytes : List Int)
-) -> FileLeaf
+) -> FileWindow
   checked
-    NoVolume then NoFileLeaf
-    CompleteVolume fields then volume-leaf (fields, (initial, tickets, length, flags, bytes))
-
-local-leaf is fn (window : FileWindow) -> FileLeaf
-  window
-    NoWindow then NoFileLeaf
-    PreparedWindow fields then local-file-leaf fields
+    NoVolume then NoWindow
+    CompleteVolume fields then volume-window (fields, (initial, tickets, length, flags, bytes))
 
 file-leaf is fn (source : FileSource) -> FileLeaf
-  source
-    GroupedFile fields then grouped-file-leaf fields
-    otherwise local-leaf (prepare-file source)
+  prepare-file source
+    NoWindow then NoFileLeaf
+    PreparedWindow fields then window-leaf fields
 
 start-piece is fn (
   (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int), tickets : List Int),
@@ -3438,7 +3433,7 @@ IndexPurpose is Union
   MapDescription : Int
 
 IndexedSource is Union
-  IndexOrigin : (MemberTarget, IndexPurpose, ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), (Int, Int, Int, Int))
+  IndexOrigin : (MemberTarget, IndexPurpose, FileBlocks, (Int, Int, Int, Int))
 
 pub IndexedFile is Union
   InvalidIndexedFile
@@ -3447,10 +3442,10 @@ pub IndexedFile is Union
   IndexMapped : (MemberTarget, FileMap, Int)
 
 finish-indexed-map is fn (
-  (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (target : MemberTarget, purpose : IndexPurpose, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
   (tickets : List Int, runs : List (Int, Int, Int))
 ) -> IndexedFile
-  retained is RetainedMap (LocalFileBlocks context, bounds, runs)
+  retained is RetainedMap (storage, bounds, runs)
   purpose
     MapDescription id then IndexMapped (target, retained, id)
     ReadInterval interval then read-indexed-map ((target, tickets, retained), interval)
@@ -3465,20 +3460,21 @@ read-indexed-map is fn (
     FileStepAt fields then IndexComplete step
 
 index-plan is fn (
-  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+  storage : FileBlocks,
   (block : Int, depth : Int, low : Int, high : Int)
 ) -> BlockPlan
-  local-run ((region, early, layout, metadata, checks, length, flags, low), (block, block, block + 1))
+  file-block (storage, (low, block, block, block + 1))
 
 select-index-node is fn (
-  (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (target : MemberTarget, purpose : IndexPurpose, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
   (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), child : (Int, Int, Int, Int))
 ) -> IndexedFile
-  source is IndexOrigin (target, purpose, context, bounds)
-  plan is index-plan (context, child)
+  source is IndexOrigin (target, purpose, storage, bounds)
+  plan is index-plan (storage, child)
   plan
     MappedRootBlock fields then LoadingIndex (source, tickets, tree, NeedMap plan)
-    otherwise InvalidIndexedFile
+    GroupedRootBlock fields then LoadingIndex (source, tickets, tree, NeedMap plan)
+    NoRootBlock then InvalidIndexedFile
 
 index-step is fn (
   (source : IndexedSource, tickets : List Int),
@@ -3489,55 +3485,64 @@ index-step is fn (
     IndexOrigin fields then route-index (fields, (tickets, tree, pending, runs))
 
 route-index is fn (
-  (target : MemberTarget, purpose : IndexPurpose, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (target : MemberTarget, purpose : IndexPurpose, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
   (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), pending : List (Int, Int, Int, Int), runs : List (Int, Int, Int))
 ) -> IndexedFile
-  fields is (target, purpose, context, bounds)
+  fields is (target, purpose, storage, bounds)
   pending
     Empty then finish-indexed-map (fields, (tickets, runs))
     Entry (child, more) then select-index-node (fields, (tickets, tree, child))
-
-index-geometry is fn (
-  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int)
-) -> (Int, Int, Int, Int)
-  (file-floor layout, group-limit layout, block-size-of layout, inode-initial checks)
 
 index-metadata is fn (
   (bitmap : Int, allocation : Int, table : Int, end : Int), ranges : List (Int, Int)
 ) -> List (Int, Int)
   ranges append (bitmap, bitmap + 1) append (allocation, allocation + 1) append (table, end)
 
-index-exclusions is fn (
+# A local layout reserves its two bitmaps and table here. The
+# scanned directory already includes every group's reservations.
+local-index-bounds is fn (
   (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
   ranges : List (Int, Int)
-) -> List (Int, Int)
-  index-metadata (metadata, ranges)
+) -> ((Int, Int, Int, Int), List (Int, Int))
+  geometry is (file-floor layout, group-limit layout, block-size-of layout, inode-initial checks)
+  (geometry, index-metadata (metadata, ranges))
+
+volume-index-bounds is fn (
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), reserved : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int),
+  ranges : List (Int, Int)
+) -> ((Int, Int, Int, Int), List (Int, Int))
+  geometry is (file-floor volume, group-limit volume, block-size-of volume, initial)
+  (geometry, ranges)
+
+index-bounds is fn (storage : FileBlocks, ranges : List (Int, Int)) -> ((Int, Int, Int, Int), List (Int, Int))
+  storage
+    LocalFileBlocks fields then local-index-bounds (fields, ranges)
+    ScannedFileBlocks fields then volume-index-bounds (fields, ranges)
 
 start-index is fn (
-  (source : IndexedSource, tickets : List Int), (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bytes : List Int, ranges : List (Int, Int))
+  (source : IndexedSource, tickets : List Int, bytes : List Int),
+  (geometry : (Int, Int, Int, Int), blocked : List (Int, Int))
 ) -> IndexedFile
-  geometry is index-geometry context
-  blocked is index-exclusions (context, ranges)
   filesystems ext4-tree tree-begin (geometry, (bytes, blocked))
     InvalidTree then InvalidIndexedFile
     Walking fields then index-step ((source, tickets), fields)
 
 index-directory is fn (
-  (source : IndexedSource, tickets : List Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bytes : List Int),
+  (source : IndexedSource, tickets : List Int, storage : FileBlocks, bytes : List Int),
   (limits : (Int, Int), containing : (List Int, List (Int, Int)))
 ) -> IndexedFile
   filesystems ext4-extents directory-ranges (limits, containing)
     None then InvalidIndexedFile
-    Some ranges then start-index ((source, tickets), (context, bytes, ranges))
+    Some ranges then start-index ((source, tickets, bytes), index-bounds (storage, ranges))
 
 index-file is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, position : Int, count : Int)
 ) -> IndexedFile
-  source is IndexOrigin (target, ReadInterval (position, count), context, bounds)
+  source is IndexOrigin (target, ReadInterval (position, count), storage, bounds)
   filesystems ext4-extents file-request-valid? (bounds, (position, count))
     false then InvalidIndexedFile
-    true then index-directory ((source, tickets, context, bytes), (limits, containing))
+    true then index-directory ((source, tickets, storage, bytes), (limits, containing))
 
 pub indexed-file is fn (target : MemberTarget, (position : Int, count : Int)) -> IndexedFile
   prepare-file (file-source target)
@@ -3564,11 +3569,21 @@ index-allocated is fn (
     AllocatedRootBlock fields then LoadingIndex (source, tickets, tree, NeedData allocation)
     otherwise InvalidIndexedFile
 
+local-index-block is fn (
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int))
+) -> Int
+  physical-block mapping
+
+grouped-index-block is fn (
+  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int), ranges : List (Int, Int))
+) -> Int
+  physical-block mapping
+
 resume-index is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int),
-  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), mapping : (Int, Int, Int, Int))
+  block : Int
 ) -> IndexedFile
-  filesystems ext4-tree tree-resume (tree, (physical-block mapping, bytes))
+  filesystems ext4-tree tree-resume (tree, (block, bytes))
     InvalidTree then InvalidIndexedFile
     Walking fields then index-step ((source, tickets), fields)
 
@@ -3576,8 +3591,9 @@ index-node is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), (plan : BlockPlan, serial : Int)
 ) -> IndexedFile
   plan
-    MappedRootBlock fields then resume-index ((source, tickets, tree, bytes), fields)
-    otherwise InvalidIndexedFile
+    MappedRootBlock fields then resume-index ((source, tickets, tree, bytes), local-index-block fields)
+    GroupedRootBlock fields then resume-index ((source, tickets, tree, bytes), grouped-index-block fields)
+    NoRootBlock then InvalidIndexedFile
 
 index-data is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), allocation : BlockAllocation
@@ -5024,42 +5040,24 @@ pub open-file-load is fn (
 
 # TK-DEC-673. Choose the decoder from the retained inode. A bad
 # index cannot become a hole. Keep the provider key across the walk.
-schedule-member-leaf is fn (
-  leaf : FileLeaf,
+schedule-member-window is fn (
+  (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
 ) -> IndexLoad
-  step is read-piece (first-piece (leaf, (target, offset, amount)))
-  EndIndex (schedule-file (step, grant))
-
-schedule-local-member is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
-  (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
-) -> IndexLoad
-  fields is (context, limits, bounds, bytes, containing, tickets)
+  fields is (storage, limits, bounds, bytes, containing, tickets)
   selection is (target, offset, amount)
   (little (bytes, 6, 2)) = 0
-    true then schedule-member-leaf (local-file-leaf fields, (target, offset, amount, grant))
+    true then EndIndex (schedule-file (read-piece (first-piece (window-leaf fields, selection)), grant))
     false then schedule-index (index-file (fields, selection), grant)
-
-schedule-local-window is fn (
-  window : FileWindow,
-  (target : MemberTarget, offset : Int, amount : Int, grant : (Int, Int, Int, Optional (Int, Int, Int)))
-) -> IndexLoad
-  window
-    NoWindow then EndIndex NoFileLoad
-    PreparedWindow fields then schedule-local-member (fields, (target, offset, amount, grant))
 
 prepare-member-load is fn (
   (target : MemberTarget, id : Int, offset : Int, amount : Int),
   (ticket : Int, stop : Int, space : Int)
 ) -> IndexLoad
   grant is (ticket, stop, space, Some (id, offset, amount))
-  request is (target, offset, amount, grant)
-  source is file-source target
-  # TK-DEC-695. Only an inode leaf can use the completed scan here.
-  source
-    GroupedFile fields then schedule-member-leaf (grouped-file-leaf fields, request)
-    otherwise schedule-local-window (prepare-file source, request)
+  prepare-file (file-source target)
+    NoWindow then EndIndex NoFileLoad
+    PreparedWindow fields then schedule-member-window (fields, (target, offset, amount, grant))
 
 admit-member-load is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -5134,29 +5132,29 @@ restart-member-source is fn (
 # TK-DEC-675. Resolve the map without requesting any file bytes.
 # The same tree traversal checks all metadata before a seek or read.
 decode-open-map is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, id : Int)
 ) -> IndexedFile
-  source is IndexOrigin (target, MapDescription id, context, bounds)
+  source is IndexOrigin (target, MapDescription id, storage, bounds)
   (little (bytes, 6, 2)) = 0
-    true then finish-leaf-map ((target, id, context, bounds), member-extents ((limits, bytes), containing))
-    false then index-directory ((source, tickets, context, bytes), (limits, containing))
+    true then finish-leaf-map ((target, id, storage, bounds), member-extents ((limits, bytes), containing))
+    false then index-directory ((source, tickets, storage, bytes), (limits, containing))
 
 finish-leaf-map is fn (
-  (target : MemberTarget, id : Int, context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), bounds : (Int, Int, Int, Int)),
+  (target : MemberTarget, id : Int, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
   supplied : Optional List (Int, Int, Int)
 ) -> IndexedFile
   supplied
     None then InvalidIndexedFile
-    Some runs then IndexMapped (target, RetainedMap (LocalFileBlocks context, bounds, runs), id)
+    Some runs then IndexMapped (target, RetainedMap (storage, bounds, runs), id)
 
 check-map-geometry is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   (target : MemberTarget, id : Int)
 ) -> IndexedFile
   filesystems ext4-extents file-bounds? bounds
     false then InvalidIndexedFile
-    true then decode-open-map ((context, limits, bounds, bytes, containing, tickets), (target, id))
+    true then decode-open-map ((storage, limits, bounds, bytes, containing, tickets), (target, id))
 
 member-map-source is fn (
   window : FileWindow, (target : MemberTarget, id : Int)
@@ -5165,37 +5163,15 @@ member-map-source is fn (
     NoWindow then InvalidIndexedFile
     PreparedWindow fields then check-map-geometry (fields, (target, id))
 
-# TK-DEC-692. Keep the checked group rows with the map. Only a
-# local origin can use the current external index reader.
-grouped-leaf-map is fn (
-  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int), tickets : List Int),
-  (target : MemberTarget, id : Int, grant : (Int, Int, Int))
-) -> IndexLoad
-  filesystems ext4-extents file-bounds? bounds
-    false then EndIndex NoFileLoad
-    true then complete-open-map ((target, RetainedMap (storage, bounds, runs), id), grant)
-
-map-from-leaf is fn (leaf : FileLeaf, (target : MemberTarget, id : Int, grant : (Int, Int, Int))) -> IndexLoad
-  leaf
-    NoFileLeaf then EndIndex NoFileLoad
-    VerifiedLeaf fields then grouped-leaf-map (fields, (target, id, grant))
-
-open-map-source is fn (
-  source : FileSource, (target : MemberTarget, id : Int, ticket : Int, stop : Int, space : Int)
-) -> IndexLoad
-  origin : Optional (Int, Int, Int) is None
-  source
-    GroupedFile fields then map-from-leaf (grouped-file-leaf fields, (target, id, (ticket, stop, space)))
-    otherwise schedule-index (member-map-source (prepare-file source, (target, id)), (ticket, stop, space, origin))
-
 granted-open-map is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (ticket : Int, stop : Int, space : Int)
 ) -> IndexLoad
+  origin : Optional (Int, Int, Int) is None
   valid is (ticket > 0) and ((ticket <= stop) and (space >= 0))
   valid and (granted-file? (target, (id, observed, allowed)))
     false then EndIndex NoFileLoad
-    true then open-map-source (file-source target, (target, id, ticket, stop, space))
+    true then schedule-index (member-map-source (prepare-file (file-source target), (target, id)), (ticket, stop, space, origin))
 
 pub open-member-map is fn (result : MemberOpen, grant : (Int, Int, Int)) -> IndexLoad
   result
@@ -6275,7 +6251,7 @@ leaf-demand is fn (
     SplitSpans requests then split-demand (input, requests)
 
 file-demand is fn (
-  (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int), limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
+  (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
   wanted : FileDemand
 ) -> Optional Int
   leaf-demand ((limits, bounds, bytes, wanted), containing)

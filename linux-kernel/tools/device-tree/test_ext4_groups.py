@@ -10,6 +10,7 @@ from test_ext4_blocks import ONES, SMALL, marked
 from test_ext4_descriptor import SEED
 from test_ext4_directory import DirectoryComparison, change, entries, expected, record, sealed_leaf
 from test_ext4_extents import leaf
+from test_ext4_indexed_file import external
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_iteration import HEAD, LINUX, TAIL, plan
@@ -1027,7 +1028,7 @@ stored is Some (1, verified, 1024, 3)
         view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
         self.mapped_file([
             ("backing picked", display(Some((1, view, view)))),
-            ("pending ready", "None"),
+            ("pending ready", plan(21, 43)),
             ("ranges (ready, true)", "None"),
             ("phase initial", "FileLoadUnavailable"),
         ], sectors=4, mapping=index((0, 151)), blocks=(150, 151))
@@ -1115,10 +1116,162 @@ stored is schedule ((picked, other), grant)
 
     def test_member_read_index(self):
         self.member_read([
-            ("pending scheduled", "None"),
+            ("pending scheduled", plan(21, 43)),
             ("phase ready", "FileLoadUnavailable"),
             ("piece ready", "None"),
         ], sectors=4, mapping=index((0, 151)), blocks=(150, 151))
+
+    def index_block(self, name, rows, *, owner=141, depth=0):
+        # Keep every capacity slot in the checksum. Share the zero pad
+        # only after checking the exact byte range being substituted.
+        raw = external(rows, owner=owner, depth=depth)
+        end = 12 * (1 + len(rows))
+        self.assertEqual(raw[end:1020], bytes(1020 - end))
+        return (self.bind(name + "-head", raw[:end]) + self.bind(name + "-crc", raw[1020:])
+                + f"{name} is {name}-head concat (pad9 select-index ({end} .. 1020)) concat {name}-crc\n")
+
+    def index_member(self, cases, extra="", *, blocks=(151,), middle=(127,), sectors=4, **options):
+        # TK-DEC-696. The node is in group 2. Its data is in group 1.
+        # Both allocation bitmaps are stored in group 0.
+        self.member_loader(cases, """
+schedule is filesystems ext4 open-member-load
+advance-node is filesystems ext4 index-load-return
+call is Some (1, verified, 1, 4)
+grant is (21, 25, 1024)
+scheduled is schedule ((picked, call), grant)
+mask is (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap))
+mapped is advance-node (scheduled, mask)
+""" + extra, sectors=sectors, mapping=index((0, 151)), blocks=blocks, middle=middle, **options)
+
+    def test_index_member(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        self.index_member([
+            ("pending scheduled", plan(21, 43)),
+            ("pending mapped", plan(22, 151)),
+            ("query (handoff mapped)", "None"),
+            ("pending finished", "None"),
+            ("query ready", plan(23, 25)),
+            ("query allocated", plan(24, 127)),
+            ("piece offered", display(Some((view, 1, b"bcde")))),
+            ("phase (after (take (offered, receipt)))", "FileLoadComplete"),
+            ("phase (after (take (offered, crossed)))", "FileLoadUnavailable"),
+        ], self.index_block("child", [(0, 1, 127)]) + self.bind("data-head", b"abcdeTAIL") + """
+payload is data-head concat (pad9 select-index (9 .. 1024))
+finished is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, child)))
+ready is handoff finished
+allocated is resume (ready, (waiting is false, delivered is Some (facts, 23, 25600, 1024, bitmap)))
+offered is resume (allocated, (waiting is false, delivered is Some (facts, 24, 130048, 1024, payload)))
+take is filesystems ext4 file-load-collect
+after is filesystems ext4 file-collected-load
+no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+receipt is (Some (1, 1, 4), piece offered, no-window)
+crossed is (Some (2, 1, 4), piece offered, no-window)
+""")
+
+    def test_index_map(self):
+        view = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        self.mapped_file([
+            ("pending ready", plan(21, 43)),
+            ("pending mapped", plan(22, 151)),
+            ("ranges (mapped, true)", "None"),
+            ("ranges (finished, false)", "None"),
+            ("ranges (finished, true)", display(Some((1, view, [(0, 5)])))),
+            ("phase (read-map (finished, call))", "FileLoadUnavailable"),
+            ("query (read-map (longer, call))", plan(23, 25)),
+        ], self.index_block("child", [(0, 1, 127)]) + """
+advance-node is filesystems ext4 index-load-return
+mask is (waiting is false, delivered is Some (facts, 21, 44032, 1024, last-bitmap))
+node is (waiting is false, delivered is Some (facts, 22, 154624, 1024, child))
+mapped is advance-node (ready, mask)
+finished is advance-node (mapped, node)
+more is map-open (picked, (21, 25, 1024))
+longer is advance-node (advance-node (more, mask), node)
+""", sectors=4, mapping=index((0, 151)), blocks=(151,), middle=(127,))
+
+    def test_index_free(self):
+        self.index_member([
+            ("pending scheduled", plan(21, 43)),
+            ("pending mapped", "None"),
+            ("phase (handoff mapped)", "FileLoadUnavailable"),
+        ], blocks=(150,))
+
+    def test_index_reserved(self):
+        # Block 44 holds the last group's inode bitmap in group 0.
+        self.member_read([
+            ("pending scheduled", "None"),
+            ("phase ready", "FileLoadUnavailable"),
+            ("piece ready", "None"),
+        ], sectors=4, mapping=index((0, 44)), blocks=(150, 151))
+
+    def test_index_nested(self):
+        # The second child is in another group. Require a new bitmap
+        # on the return to group 2 even though ticket 21 saw that map.
+        self.member_loader([
+            ("unavailable? reading", "true"),
+            ("ask-node (opened, (20, 1024))", "None"),
+            ("ask-node (opened, (21, 1024))", plan(21, 43)),
+            ("ask-node (parent, (22, 1024))", plan(22, 151)),
+            ("ask-node (next-node, (23, 1024))", plan(23, 25)),
+            ("unavailable? (finish-file next-node)", "true"),
+            ("ask-node (child, (24, 1024))", plan(24, 127)),
+            ("request (cursor, (22, 1024))", "None"),
+            ("request (cursor, (24, 1024))", "None"),
+            ("request (cursor, (25, 1024))", plan(25, 43)),
+            ("request (allocated, (26, 1024))", plan(26, 150)),
+            ("result received", display(Some((1, b"bcde")))),
+        ], self.index_block("branch", [(0, 127)], depth=1)
+           + self.index_block("tip", [(0, 1, 150)])
+           + self.bind("data-head", b"abcdeTAIL") + """
+payload is data-head concat (pad9 select-index (9 .. 1024))
+opened is filesystems ext4 indexed-file (member, (1, 4))
+ask-node is filesystems ext4 index-request
+give is filesystems ext4 index-return
+finish-file is filesystems ext4 indexed-read
+parent is give ((opened, 21, 1024), Some (facts, 21, 44032, 1024, last-bitmap))
+next-node is give ((parent, 22, 1024), Some (facts, 22, 154624, 1024, branch))
+child is give ((next-node, 23, 1024), Some (facts, 23, 25600, 1024, bitmap))
+finished is give ((child, 24, 1024), Some (facts, 24, 130048, 1024, tip))
+cursor is finish-file finished
+allocated is reply ((cursor, 25, 1024), Some (facts, 25, 44032, 1024, last-bitmap))
+received is reply ((allocated, 26, 1024), Some (facts, 26, 153600, 1024, payload))
+""", mapping=index((0, 151), depth=2), sectors=6, blocks=(150, 151), middle=(127,))
+
+    def test_index_replies(self):
+        # Same data run as the control, but the wrong inode seed.
+        self.index_member([
+            ("pending mapped", plan(22, 151)),
+            ("phase (handoff wrong-group)", "FileLoadUnavailable"),
+            ("phase (handoff reused)", "FileLoadUnavailable"),
+            ("phase (handoff stale)", "FileLoadUnavailable"),
+            ("phase (handoff shifted)", "FileLoadUnavailable"),
+            ("query (handoff accepted)", plan(23, 25)),
+        ], self.index_block("prior", [(0, 1, 127)], owner=2)
+           + self.index_block("current-node", [(0, 1, 127)]) + """
+wrong-group is advance-node (scheduled, (waiting is false, delivered is Some (facts, 21, 25600, 1024, bitmap)))
+reused is advance-node (mapped, (waiting is false, delivered is Some (facts, 21, 154624, 1024, current-node)))
+stale is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, prior)))
+shifted is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 153600, 1024, current-node)))
+accepted is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, current-node)))
+""")
+
+    def test_index_exclusions(self):
+        # A conflicting tail run outside the read must invalidate the
+        # first piece too. Cover the bitmap, directory and child itself.
+        self.index_member([
+            ("pending mapped", plan(22, 151)),
+            ("phase (handoff metadata)", "FileLoadUnavailable"),
+            ("phase (handoff parent)", "FileLoadUnavailable"),
+            ("phase (handoff self-reference)", "FileLoadUnavailable"),
+            ("query (handoff accepted)", plan(23, 25)),
+        ], self.index_block("reserved", [(0, 1, 127), (1, 1, 44)])
+           + self.index_block("directory", [(0, 1, 127), (1, 1, 100)])
+           + self.index_block("self-run", [(0, 1, 127), (1, 1, 151)])
+           + self.index_block("valid", [(0, 1, 127), (1, 1, 150)]) + """
+metadata is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, reserved)))
+parent is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, directory)))
+self-reference is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, self-run)))
+accepted is advance-node (mapped, (waiting is false, delivered is Some (facts, 22, 154624, 1024, valid)))
+""", size=2048, sectors=6, blocks=(150, 151))
 
 
 if __name__ == "__main__":
