@@ -2281,6 +2281,16 @@ empty suffix for an absent selection. An incomplete root load, changed
 volume, missing grant or unsupported record supplies no reply. No
 additional read, listing or open is required.
 
+TK-DEC-711 also accepts the root of a [completed descriptor
+scan](#tk-ext4-groups-001). Match the positive mount number
+and exact scanned root view against the grant before using
+the saved directory image. Decode inode 2 with the checked
+primary volume's storage context, applying the same flag,
+ownership and time checks as a [retained directory](#tk-ext4-listing-stat-001).
+This is a terminal mount selection. It needs no name, read
+ticket or directory cookies, even when enumeration is
+unsupported. A partial or failed scan supplies no attributes.
+
 ## TK-EXT4-LISTING-STAT-001
 
 TK-DEC-562 keeps the selected mount and checked directory inode

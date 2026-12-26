@@ -2213,6 +2213,33 @@ case. The cause and both compiled answers remain unknown. Leave
 that comparison paused. These cases use fixed file bytes and a
 synthetic approval. Live device and permission checks remain open.
 
+## Reading the scanned mount itself
+
+[TK-DEC-711](design/root-block.md#tk-ext4-root-stat-001)
+answers a terminal mount query from the [checked scan](kernel/filesystems/ext4.t).
+Both local and grouped roots require stable metadata, a positive
+mount selection and an exact version grant. The scanned path uses
+the primary volume context and inode 2. It shares the directory
+decoder with [open listings](#retaining-directory-attributes-across-groups).
+It never opens the directory.
+
+The [fixture](tools/device-tree/test_ext4_group_root_stat.py)
+supplies no directory contents. Even though a one-block directory
+with the index feature cannot yield linear cookies, the root
+observation agrees with the local allocation. It reports UID
+74565, GID 144470, 1024 bytes and two sectors. The signed access
+time is -1 second with 999999999 nanoseconds. A failed or partial
+scan, changed volume or generation, missing or different owner,
+unstable metadata, unsupported inode flags, invalid ownership
+or an out-of-range timestamp supplies no reply.
+
+The interpreter rejected an initial indented binding as a task
+implementation. The final permission predicate checks stability
+directly. All five cases, three [local root checks](tools/device-tree/test_ext4_root_load.py)
+and the [grouped child listing](tools/device-tree/test_ext4_group_listing.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`.
+These are synthetic observations before VFS confirmation.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

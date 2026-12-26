@@ -361,6 +361,11 @@ its direct child before confirming the first compiled build
 of the read case. The cause and both compiled answers remain
 unknown.
 
+A [terminal scanned mount](step-4-root-block.md#reading-the-scanned-mount-itself)
+can supply root attributes without an open or listing. Five
+cases and four regressions passed in both interpreter modes
+and both hosted x86-64 profiles.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

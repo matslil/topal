@@ -5242,14 +5242,26 @@ directory-stat-fields is fn (
     DirectoryRoot fields then root-stat-fields (fields, selection)
     otherwise absent
 
+# TK-DEC-711. Select the same stable positive mount and exact
+# root identity for either source. A missing view always fails.
 root-stat-granted is fn (
-  (entry : RootEntry, pending : Optional Int), (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
-) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  (view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), pending : Optional Int, stable : Boolean),
+  (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
   same is (owner > 0) and (pending = (Some owner))
-  same and (matching-view? (root-view entry, allowed))
+  (stable and same) and (matching-view? (view, allowed))
     false then absent
-    true then root-stat-selected (entry, (owner, allowed))
+    true then Some (owner, allowed)
+
+root-stat-permission is fn (
+  (view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int), pending : Optional Int),
+  (grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
+  grant
+    None then absent
+    Some allowed then root-stat-granted ((view, pending, stable), allowed)
 
 root-stat-selected is fn (
   entry : RootEntry, selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
@@ -5264,17 +5276,23 @@ pub mounted-root-stat is fn (
   (grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  stable
-    false then absent
-    true then root-stat-permission ((entry, pending), grant)
+  root-stat-permission ((root-view entry, pending), (grant, stable))
+    None then absent
+    Some selection then root-stat-selected (entry, selection)
 
-root-stat-permission is fn (
-  (entry : RootEntry, pending : Optional Int), grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+pub grouped-mounted-root-stat is fn (
+  (scan : GroupScan, pending : Optional Int),
+  (grant : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), stable : Boolean)
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  grant
+  root-stat-permission ((grouped-root-view scan, pending), (grant, stable))
     None then absent
-    Some allowed then root-stat-granted ((entry, pending), allowed)
+    Some selection then scanned-root-stat (scan, selection)
+
+scanned-root-stat is fn (
+  scan : GroupScan, (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  directory-image-stat (scan-directory-image (scan, 2), owner)
 
 file-stat is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -8358,23 +8376,26 @@ listing-primary is fn (
 ) -> DirectoryImage
   listing-geometry (facts, (seed, number, image))
 
-listing-group is fn (
+group-directory-image is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
-  (current : Int, parent : Int)
+  current : Int
 ) -> DirectoryImage
   primary
     ChecksummedGeometry info then listing-primary (info, (current, directory))
     otherwise NoDirectoryImage
 
-listing-scan is fn (saved : WalkGroups) -> DirectoryImage
-  walk-scan saved
+scan-directory-image is fn (scan : GroupScan, number : Int) -> DirectoryImage
+  scan
     InvalidGroups then NoDirectoryImage
-    GroupRows fields then listing-group (fields, anchor-pair (group-path saved))
+    GroupRows fields then group-directory-image (fields, number)
+
+listing-scan is fn (saved : WalkGroups, (current : Int, parent : Int)) -> DirectoryImage
+  scan-directory-image (walk-scan saved, current)
 
 listing-inode is fn (entry : WalkEntry) -> DirectoryImage
   entry
     DirectoryAt fields then listing-directory fields
-    GroupedDirectory saved then listing-scan saved
+    GroupedDirectory saved then listing-scan (saved, anchor-pair (group-path saved))
     GroupedMember fields then NoDirectoryImage
 
 listing-selection is fn (
@@ -8447,7 +8468,7 @@ listing-stat-bind is fn (
     None then absent
     Some fields then Some (id, rows, fields)
 
-listing-stat-view is fn (
+image-stat-view is fn (
   (owner : Int, context : (Int, Int, Int, Int), bytes : List Int),
   view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
@@ -8456,28 +8477,33 @@ listing-stat-view is fn (
     None then absent
     Some version then root-stat-result (stat-inode ((bytes, owner, version), context))
 
-listing-stat-image is fn (
+image-stat-inode is fn (
   (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), owner : Int),
   (length : Int, flags : Int, seed : Int, bytes : List Int)
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   directory-stat-flags? flags
     false then absent
-    true then listing-stat-view ((owner, context, bytes), scanned-directory-version ((region, number), (length, flags, seed, bytes)))
+    true then image-stat-view ((owner, context, bytes), scanned-directory-version ((region, number), (length, flags, seed, bytes)))
 
-listing-stat-fields is fn (
+image-stat-fields is fn (
   (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), image : (Int, Int, Int, List Int)),
   owner : Int
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  listing-stat-image ((region, number, context, owner), image)
+  image-stat-inode ((region, number, context, owner), image)
+
+directory-image-stat is fn (
+  directory : DirectoryImage, owner : Int
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  directory
+    ListedDirectory fields then image-stat-fields (fields, owner)
+    NoDirectoryImage then absent
 
 listing-stat-inode is fn (
   (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : DirectoryImage)
 ) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
-  absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
-  directory
-    ListedDirectory fields then listing-stat-bind ((id, rows), listing-stat-fields (fields, owner))
-    NoDirectoryImage then absent
+  listing-stat-bind ((id, rows), directory-image-stat (directory, owner))
 
 pub listing-stat is fn (result : MemberOpen, stable : Boolean) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
   absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
