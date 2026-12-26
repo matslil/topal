@@ -10,13 +10,43 @@ from test_device_tree import Some, display
 from test_gpt import GPT
 from test_virtio_config import CONFIG
 from test_virtio_message import field
-from test_virtio_pci import LAYOUT, PCI, SETUP, variant
+from test_virtio_pci import CONTROLLER, EXCHANGE, FEATURES, LAYOUT, PCI, SETUP, variant
 from test_virtio_pci_root import SEED
 
 
 STORAGE = BOARD.with_name("q35-storage.t")
 SESSION = (7, 3, 25165824, 512, 1024)
 BUDGET = (42, 256, 512, 254, 1025)
+NEGOTIATION = FEATURES + """
+negotiate is board q35-storage storage-negotiation
+operation is board q35-storage storage-operation
+activate is board q35-storage negotiated-storage
+resources-of is board q35-storage storage-layout
+observed is collect-features (layout, (owner, f15))
+confirmed is negotiate (false, observed)
+controller is (7, 3, 0, 0, 3, 0, 4096)
+queue is (controller, 1, 0, 1023, 256, 0)
+words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
+sample is (7, 3, 11, 42, 42, words)
+resources is (512, 1025, 9)
+identity is (7, 3, 42, 0, 256, 9)
+table is ((identity, 1, 4096, 16), 31)
+available is ((identity, 2, 518, 2), 32)
+returned is ((identity, 3, 2054, 4), 33)
+key is (7, 3, 42, 0, 256, 1)
+receipts is (table, available, returned, (key, 11), (key, 15))
+details is (queue, sample, resources, receipts)
+storage is activate (confirmed, details)
+reserve is board q35-storage reserve-storage
+remaining is board q35-storage storage-remaining
+inquiry is board q35-storage storage-inquiry
+reserved is board q35-storage assigned-layout
+supply is (7, 3, 55, 90)
+assigned is reserve (storage, (supply, 19, 1024))
+location is transport virtio-pci block-controller (layout, owner)
+ready-port is transport virtio-block open-port (reserved assigned, (0, 0))
+identity-order is transport virtio-block selected-identity (ready-port, inquiry assigned)
+"""
 READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
@@ -227,6 +257,79 @@ def running_reply(values):
 
 class Q35Storage(PublishedComparison):
     show_stages = True
+
+    def compare_negotiation(self, cases, extra=""):
+        # No aggregate offer, acceptance, session or notification field.
+        # Select every participating module in the caller, including the
+        # board's dependencies (TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001).
+        calls, expected = zip(("board q35-root root-controller location", Some((7, 3, 4096))),
+                              ("transport virtio-config transfer-limit (512, 512, 254, 1025)", 1024),
+                              ("transport virtio-block port-frame identity-order",
+                               Some(((7, 3, 55, 0, 0), bytes([8]) + bytes(15), 21))),
+                              ("drivers block-read block-range? (512, 512, 12884901888)", True),
+                              ("checksums crc32 crc32 (0, name-empty)", Some(0)),
+                              ("drivers gpt discovery-tickets (512, 128)", Some(34)),
+                              ("next remaining", (7, 3, 82, 90)),
+                              *cases, strict=True)
+        setup = SETUP + LAYOUT + NEGOTIATION + FOLLOWING + "name-empty : List Int is Empty\n"
+        body = setup + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
+                          display(expected), check_file=True)
+
+    def test_negotiation(self):
+        cases = []
+        for owner, step, field, write, value in EXCHANGE:
+            prefix = f"collect-features (layout, (owner, f{step - 1}))"
+            cases.append((f"operation (negotiate (false, {prefix}))",
+                          Some((owner, step, field, Some(value) if write else None))))
+        self.compare_negotiation(cases + [
+            ("operation confirmed", None),
+            ("resources-of storage", Some((SESSION, BUDGET))),
+            ("inquiry assigned", Some((SESSION, 55))),
+            ("remaining assigned", (7, 3, 74, 90)),
+        ])
+
+    def test_negotiated_identity(self):
+        self.compare_negotiation([
+            ("answer", Some((SESSION, BUDGET, (7, 3, 55, b"topal-root")))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("observe-id (consume (successor result, (selected, tag)))", None),
+        ], IDENTITY)
+
+    def test_incomplete_exchange(self):
+        cases = []
+        for state in ("partial", "wrong", "rejected", "crossed", "seed-state", "missing"):
+            refused = f"(activate ({state}, details))"
+            cases.append((f"resources-of {refused}", None))
+            cases.append((f"remaining (reserve ({refused}, (supply, 19, 1024)))", (7, 3, 55, 90)))
+            if state != "partial":
+                cases.append((f"operation {state}", None))
+        self.compare_negotiation(cases, "observe is transport virtio-pci block-controller\n" + SEED + """
+partial is negotiate (false, collect-features (layout, (owner, f14)))
+wrong is negotiate (true, observed)
+failure is f14 append (controller, 15, (132, 4, 0, 4096, 20, 1), false, 3)
+rejected is negotiate (false, collect-features (layout, (owner, failure)))
+other is f14 append (controller, 15, (132, 4, 8192, 4096, 20, 1), false, 11)
+crossed is negotiate (false, collect-features (layout, (owner, other)))
+seed-state is negotiate (false, collect-features (seed-layout, (seed, f0)))
+missing is negotiate (false, collect-features (layout, (stale, f0)))
+""")
+
+    def test_negotiated_queue(self):
+        cases = []
+        for queue in [((*CONTROLLER[:1], 4, *CONTROLLER[2:]), 1, 0, 0, 256, 0),
+                      ((*CONTROLLER[:-1], 24), 1, 0, 0, 256, 0),
+                      (CONTROLLER, 1, 0, 1024, 256, 0), (CONTROLLER, 1, 1, 0, 256, 0),
+                      (CONTROLLER, 1, 0, 0, 128, 0), (CONTROLLER, 1, 0, 0, 256, 1)]:
+            cases.append((f"resources-of (activate (confirmed, ({display(queue)}, sample, resources, receipts)))", None))
+        self.compare_negotiation(cases + [
+            ("resources-of (activate (confirmed, (queue, changed, resources, receipts)))", None),
+            ("resources-of (activate (confirmed, (queue, sample, resources, early)))", None),
+        ], """
+changed is (7, 3, 11, 42, 43, words)
+early is (table, available, returned, (key, 11), (key, 11))
+""")
 
     def compare_storage(self, cases, extra=""):
         calls, expected = zip(("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),

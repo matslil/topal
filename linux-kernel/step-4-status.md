@@ -233,6 +233,9 @@ The [feature exchange](step-4-root-block.md#checking-the-feature-exchange)
 checks each common field from reset confirmation to feature acceptance.
 The [field mapping](step-4-root-block.md#locating-the-feature-fields)
 retains the selected controller and PCI region through each report.
+The [ordered Q35 startup](step-4-root-block.md#from-ordered-features-to-partition-discovery)
+now derives both feature records and carries the resulting session
+through identity to the first partition ticket.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.
@@ -266,7 +269,7 @@ reads and verifies completion before supplying filesystem bytes.
 [Session setup](step-4-root-block.md#deriving-the-disk-session)
 derives geometry and transfer limits from consistent synthetic
 configuration words and checks queue readiness. The compiler verified
-the allocation bound and LLVM for one transfer predicate.
+the allocation bounds and LLVM for the transfer predicate and limit.
 One [split queue](step-4-root-block.md#tracking-a-split-queue-request)
 now retains each [virtio command](step-4-root-block.md#virtio-read-and-identity-messages)
 from an invented identity reply through five reads to preliminary

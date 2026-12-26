@@ -215,6 +215,35 @@ and [whole-block count](../src/topal-compiler/src/systems_word_count.rs)
 also passed their isolated LLVM checks with the new source under
 1455 MiB. Those checks do not lower the exchange itself.
 
+## From ordered features to partition discovery
+
+TK-DEC-798 connects the [feature fields](#locating-the-feature-fields)
+to the [board](kernel/arch/x86_64/board/q35-storage.t). The
+[caller](tools/device-tree/test_q35_storage.py) supplies the selected
+layout, field reports and the queue observations. It supplies no
+aggregate feature record. The board derives the pair, resolves the
+notification offset using the retained regions and applies the same
+storage checks as [aggregate startup](#starting-the-q35-storage-session).
+
+At offset 1023 the two-byte notification fits. Offset 1024 fails.
+The successful path returns a 1024-byte limit and reserves 19 tickets.
+The identity command uses ticket 55. After the synthetic `topal-root`
+reply, partition discovery begins at 56 with exclusive end 74.
+A missing final read, wrong access mode, status rejection, wrong
+region, seed function or stale lifetime leaves the supply at 55.
+Neither a changed generation nor an early ready report yields storage.
+
+The first hosted build stopped at the controller call. The
+[module selection rule](../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph)
+requires the application to name each participating module. The
+caller now checks the controller, range, transfer limit and command
+frame explicitly. Four new tests and ten startup, assignment and
+identity regressions passed in both interpreters and hosted x86-64
+at `-O0` and `-O2` under 512 MiB. Topal lint passed. High-risk
+self-review covered first-operation admission, retained regions,
+late failure and supply preservation. No live reset, register access
+or storage transfer was performed.
+
 ## Starting the Q35 storage session
 
 [TK-DEC-746](design/root-block.md#tk-x64-q35-root-001) moves

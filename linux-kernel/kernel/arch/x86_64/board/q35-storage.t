@@ -81,6 +81,108 @@ pub root-storage is fn (
   labels is transport virtio-config queue-installation populated
   accepted-storage ((candidate, acceptance, labels, sample-words sample), transport virtio-config active-layout running)
 
+# TK-DEC-798. The ordered path obtains both the operation and its
+# result from a single feature exchange on the manifest function.
+pub StorageNegotiation is Union
+  NoNegotiation
+  AwaitingFeature : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  Negotiated : (((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int))
+
+waiting-feature is fn (
+  proposal : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+) -> StorageNegotiation
+  proposal
+    None then NoNegotiation
+    Some operation then AwaitingFeature operation
+
+negotiated-pair is fn (
+  site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)),
+  (offer : (Int, Int, Int, Int, Int, Boolean), acceptance : (Int, Int, Int, Int, Int))
+) -> StorageNegotiation
+  Negotiated (site, offer, acceptance)
+
+feature-progress is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), operation : Optional (Int, Int, Int, Optional Int)),
+  result : Optional ((Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int))
+) -> StorageNegotiation
+  result
+    None then waiting-feature (transport virtio-pci feature-field (site, operation))
+    Some pair then negotiated-pair (site, pair)
+
+negotiate-at is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  reports : (Boolean, List (Int, Int, Int, Boolean, Int))
+) -> StorageNegotiation
+  controller is board q35-root root-controller (Some source)
+  exchange is transport virtio-config feature-exchange (controller, reports)
+  pending is transport virtio-config feature-operation exchange
+  feature-progress (((source, rows), pending), transport virtio-config negotiated-features exchange)
+
+negotiate-reports is fn (
+  platform : Boolean,
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), reports : List (Int, Int, Int, Boolean, Int))
+) -> StorageNegotiation
+  negotiate-at (site, (platform, reports))
+
+pub storage-negotiation is fn (
+  platform : Boolean, sample : Optional (((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), List (Int, Int, Int, Boolean, Int))
+) -> StorageNegotiation
+  sample
+    None then NoNegotiation
+    Some observed then negotiate-reports (platform, observed)
+
+pub storage-operation is fn (
+  state : StorageNegotiation
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  state
+    AwaitingFeature operation then Some operation
+    otherwise absent
+
+# Resolve the queue notification in the original regions. The queue
+# observation must still identify this controller and queue zero.
+negotiated-queue is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  (current : (Int, Int, Int, Int, Int, Int, Int), count : Int, index : Int, offset : Int, entries : Int, enabled : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
+  (current = source) and (index = 0)
+    false then absent
+    true then queue-at (((source, rows), offset), (count, index, entries, enabled))
+
+queue-at is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offset : Int),
+  facts : (Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
+  transport virtio-pci running-notice (Some site, offset)
+    None then absent
+    Some field then Some (site-source site, (facts, field))
+
+site-source is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int, Int, Int, Int, Int)
+  source
+
+finish-negotiation is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean), acceptance : (Int, Int, Int, Int, Int)),
+  (queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int),
+    sample : (Int, Int, Int, Int, Int, List (Int, Int)), resources : (Int, Int, Int),
+    receipts : ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int)))
+) -> RootStorage
+  candidate is negotiated-queue (site, queue)
+  root-storage ((Some (site-source site), candidate, offer, acceptance, sample, resources), receipts)
+
+pub negotiated-storage is fn (
+  state : StorageNegotiation,
+  observations : (((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int),
+    (Int, Int, Int, Int, Int, List (Int, Int)), (Int, Int, Int),
+    ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int)))
+) -> RootStorage
+  state
+    Negotiated fields then finish-negotiation (fields, observations)
+    otherwise StorageAbsent
+
 port-layout is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))

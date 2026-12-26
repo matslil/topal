@@ -836,6 +836,17 @@ budget together. A failed stage exposes none of them. These inputs
 describe completed observations. Live transactions still require
 the serialized provider and its ownership protocol.
 
+TK-DEC-798 starts the same session from the [bound feature
+reports](#tk-virtio-pci-001). Check the manifest function before
+offering even the first status read. The pending state exposes only
+the current field and any proposed output. Completion retains the
+original regions and supplies both feature records internally.
+Resolve the notification offset in those regions. Require a queue
+observation from the same controller, then use the existing sample,
+population and readback checks. The ordered path accepts no separate
+offer, acceptance, notification field or queue budget. An incomplete
+or invalid exchange cannot reserve identity tickets.
+
 TK-DEC-747 derives the root ticket request from the retained function
 and session, a serialized [supply](#tk-block-tickets-001), requested
 ticket count and table workspace. Check the same board constraints

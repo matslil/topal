@@ -563,6 +563,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 
 ## Check Q35 storage startup
 
+For [ordered startup](../../step-4-root-block.md#from-ordered-features-to-partition-discovery)
+review the [board](../../kernel/arch/x86_64/board/q35-storage.t),
+[PCI reports](test_virtio_pci.py), [board examples](test_q35_storage.py)
+and [hosted runner](published_directory.py). Expect all 15 operations,
+the identity request at ticket 55 and partition discovery at 56.
+Check the unchanged supply after refusal.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_negotiation Q35Storage.test_negotiated_identity \
+  Q35Storage.test_incomplete_exchange Q35Storage.test_negotiated_queue
+```
+
 Review the [board sequence](../../kernel/arch/x86_64/board/q35-storage.t)
 and [invented observations](test_q35_storage.py). Check that a
 valid layout still accepts identity after refusing a stale read.
