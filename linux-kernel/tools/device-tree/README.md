@@ -3297,6 +3297,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4FileGrant.test_budget Ext4FileGrant.test_source Ext4FileGrant.test_sparse
 ```
 
+The [renewal cases](../../step-4-root-block.md#renewing-an-open-files-tickets)
+also select the block ticket driver. Check the first bitmap request,
+the final map and the successor supply. Change each receipt field
+and try an interval containing an earlier lookup ticket.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_file_grant.py -f -v \
+  Ext4FileGrant.test_reservation Ext4FileGrant.test_refusal
+```
+
 ## Check several open file descriptions
 
 The [collection comparisons](test_range_files.py) use the

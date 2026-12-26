@@ -7428,6 +7428,108 @@ pub mapped-file-budget is fn (
     MappedOpen fields then current-file-budget (fields, (current, request))
     otherwise absent
 
+# TK-DEC-737. The plan holds the map and exact provider request
+# until the owner returns the device reservation, if one is needed.
+pub FileReadPlan is Union
+  NoFileReadPlan
+  PlannedFileRead : (MemberTarget, FileMap, Int, Int, Int, Int, (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), Optional (Int, Int, Int, Int, Int))
+
+plan-with-grant is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int),
+  (request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), count : Int, expected : Optional (Int, Int, Int, Int, Int))
+) -> FileReadPlan
+  fresh-program-grant? (target, (next, next + count))
+    false then NoFileReadPlan
+    true then PlannedFileRead (target, retained, id, next, stop, space, request, expected)
+
+use-reservation is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, space : Int, request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (device : Int, generation : Int, first : Int, end : Int, limit : Int)
+) -> FileReadPlan
+  expected is Some (device, generation, first, end, limit)
+  plan-with-grant ((target, retained, id, first, end, space), (request, end - first, expected))
+
+replace-file-grant is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, space : Int, request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  proposed : Optional (Int, Int, Int, Int, Int)
+) -> FileReadPlan
+  proposed
+    None then NoFileReadPlan
+    Some bounds then use-reservation ((target, retained, id, space, request), bounds)
+
+cover-file-window is fn (
+  (target : MemberTarget, retained : FileMap, request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), first : Int, limit : Int),
+  (id : Int, next : Int, stop : Int, space : Int, count : Int)
+) -> FileReadPlan
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  count <= (stop - next)
+    true then plan-with-grant ((target, retained, id, next, stop, space), (request, count, absent))
+    false then replace-file-grant ((target, retained, id, space, request), session-shortfall ((next, stop, space), (map-region retained, first, limit, count)))
+
+measure-file-window is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int),
+  (current : Optional (Int, Int, Int, Int, Int, Int), request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), first : Int, limit : Int)
+) -> FileReadPlan
+  budget is current-file-budget ((target, retained, id, next, stop, space), (current, Some request))
+  budget
+    None then NoFileReadPlan
+    Some fields then cover-file-window ((target, retained, request, first, limit), fields)
+
+plan-file-window is fn (
+  load : IndexLoad,
+  (current : Optional (Int, Int, Int, Int, Int, Int), request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), first : Int, limit : Int)
+) -> FileReadPlan
+  load
+    MappedOpen fields then measure-file-window (fields, (current, request, first, limit))
+    otherwise NoFileReadPlan
+
+pub mapped-file-plan is fn (
+  (load : IndexLoad, current : Optional (Int, Int, Int, Int, Int, Int)),
+  (request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), first : Int, limit : Int)
+) -> FileReadPlan
+  request
+    None then NoFileReadPlan
+    Some window then plan-file-window (load, (current, window, first, limit))
+
+file-plan-request is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int, request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), expected : Optional (Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  expected
+
+pub file-plan-reservation is fn (plan : FileReadPlan) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  plan
+    NoFileReadPlan then absent
+    PlannedFileRead fields then file-plan-request fields
+
+matches-reservation? is fn (
+  expected : Optional (Int, Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)
+) -> Boolean
+  expected
+    None then no-reservation? receipt
+    Some proposed then queue-confirmed? (proposed, receipt)
+
+no-reservation? is fn (receipt : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  receipt
+    None then true
+    Some actual then false
+
+start-planned-file is fn (
+  (target : MemberTarget, retained : FileMap, id : Int, next : Int, stop : Int, space : Int, request : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), expected : Optional (Int, Int, Int, Int, Int)),
+  (current : Optional (Int, Int, Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+) -> FileLoad
+  (on-region? (retained, current)) and (matches-reservation? (expected, receipt))
+    false then NoFileLoad
+    true then next-open-window ((target, retained, id, next, stop, space), request)
+
+pub file-plan-load is fn (
+  plan : FileReadPlan,
+  (current : Optional (Int, Int, Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+) -> FileLoad
+  plan
+    NoFileReadPlan then NoFileLoad
+    PlannedFileRead fields then start-planned-file (fields, (current, receipt))
+
 program-demand is fn ((target : MemberTarget, mapping : ProgramMap), window : FileDemand) -> Optional Int
   mapping
     InitialProgramMap then target-demand (target, window)

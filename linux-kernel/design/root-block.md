@@ -2002,6 +2002,25 @@ Require space for a full block if any storage read is needed. A
 missing map or invalid request yields no count. This observation
 neither spends tickets nor establishes current allocation.
 
+TK-DEC-737 plans one window on this map. Keep the target, map,
+description, byte capacity and exact request together. If the unused
+interval covers the count, keep it and require no reservation receipt.
+This includes sparse reads with zero tickets. Otherwise retire the
+short tail on acceptance and request the entire count from the
+[device supply](#tk-block-tickets-001). Require the first ticket
+at or above the prior exclusive end. The split must fit the current
+supply. In either case exclude every original lookup ticket from
+the interval the window will use.
+
+Recheck the partition at handoff. Require the exact device, media
+generation, first ticket, split and supply limit on a new reservation.
+Reject a missing or unexpected receipt. Only then start the
+[mapped read](#tk-ext4-file-series-001). A refusal gives no loader.
+The serialized owner must retain the original map until acceptance,
+retire the plan after one decision and preserve every driver advance,
+even on a late refusal. Keep the map and backing pinned. Derive the
+next map only from the accepted final collection.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

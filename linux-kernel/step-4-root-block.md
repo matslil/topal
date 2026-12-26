@@ -511,6 +511,30 @@ All three cases passed both interpreters and hosted x86-64 at
 generation, transfer limit or device generation withheld the count.
 These cases observe local maps without drawing new tickets.
 
+## Renewing an open file's tickets
+
+[TK-DEC-737](design/root-block.md#tk-ext4-file-renew-001) keeps
+the [next request](#counting-tickets-for-the-next-descriptor-read)
+with the pinned map until the [driver](kernel/drivers/block-tickets.t)
+returns its answer. The first grant `[18, 19)` is one ticket short.
+The [reader](kernel/filesystems/ext4.t) asks for `[21, 23)` on
+device 7, generation 3. The supply now starts at ticket 23. Reading
+the bitmap on 21 and block 30 on 22 yields `cde`. The final
+collection retains an empty grant starting at 23. Another read can
+ask for `[23, 25)` but cannot start at 22.
+
+An unspent pair `[18, 20)` can instead serve the whole window.
+It requires no driver receipt. The original lookup spent ticket
+11, so a reservation of `[10, 12)` must fail even though its
+first ticket is clear. A stale supply, overlapping tail, short
+interval, changed device or mismatched receipt cannot start the read.
+
+The [reservation, refusal and sparse cases](tools/device-tree/test_ext4_file_grant.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. A one-byte hole returned a zero byte with no
+reservation, storage request, block capacity or unused ticket.
+The tests use synthetic device supplies and block contents.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)
