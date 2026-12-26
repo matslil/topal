@@ -289,6 +289,14 @@ the selector and checking status 11 on both sides are additional
 checks in this profile. A generation change requires fresh observations
 of all negotiated device fields, including both capacity halves.
 
+[VIRTIO 1.2 sections 2.1, 3.1 and 4.1.4.3](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+require queue configuration before enablement. Setting DRIVER_OK
+makes the configured queues live. The driver must withhold available
+buffer notifications until then. The [Topal block policy](../../design/root-block.md#tk-virtio-config-001)
+adds readbacks before admitting requests. A missing readback cannot
+establish that a write had no effect. In particular a device could
+already be live while the owner is still confirming readiness.
+
 | Offset in device configuration | Little-endian value | Feature bit |
 | ---: | --- | ---: |
 | 0, 4 | Low and high halves of capacity in 512-byte sectors | Always |

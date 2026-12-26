@@ -743,6 +743,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioNegotiation.test_survey VirtioNegotiation.test_survey_failures VirtioNegotiation.test_survey_offsets
 ```
 
+Check [block activation](../../step-4-root-block.md#confirming-block-queue-activation)
+with [fixed reports](test_virtio_activation.py). Inspect each next
+request and the first point at which the configuration yields a
+layout. These cases do not issue physical reads or writes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_activation.py -f -v \
+  VirtioActivation.test_prefixes VirtioActivation.test_reports VirtioActivation.test_publication
+```
+
 Review the [configuration module](../../kernel/transport/virtio-config.t),
 [synthetic observations](test_virtio_config.py) and
 [hosted runner](published_directory.py). Run the batches separately

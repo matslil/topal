@@ -218,13 +218,13 @@ pub feature-exchange is fn (
     None then InvalidExchange
     Some current then start-exchange (current, sample)
 
-feature-request is fn (
+common-request is fn (
   step : Int, (offset : Int, width : Int, write : Boolean, value : Int)
-) -> Optional (Int, Int, Int, Optional Int)
+) -> (Int, Int, Int, Optional Int)
   read : Optional Int is None
   write
-    true then Some (step, offset, width, Some value)
-    false then Some (step, offset, width, read)
+    true then (step, offset, width, Some value)
+    false then (step, offset, width, read)
 
 pending-feature is fn (
   (controller : (Int, Int, Int), platform : Boolean, first : Int, second : Int, low : Int, high : Int, step : Int)
@@ -232,7 +232,7 @@ pending-feature is fn (
   absent : Optional (Int, Int, Int, Optional Int) is None
   step <= 15
     false then absent
-    true then feature-request (step, feature-action (step, low, high))
+    true then Some (common-request (step, feature-action (step, low, high)))
 
 pub feature-operation is fn (exchange : FeatureExchange) -> Optional (Int, Int, Int, Optional Int)
   absent : Optional (Int, Int, Int, Optional Int) is None
@@ -887,6 +887,106 @@ pub queue-ready is fn (
 ) -> QueueConfirmation
   enabled
     EnabledQueue queue then check-ready (queue, observation)
+    otherwise NoConfirmation
+
+# TK-DEC-803. Ordinals 16 through 30 are reserved for the survey.
+# Every read is independent, including reads immediately after writes.
+activation-fields is fn (
+  (device : Int, lifetime : Int, revision : Int, index : Int, entries : Int, enabled : Int)
+) -> List (Int, Int, Boolean, Int)
+  empty : List (Int, Int, Boolean, Int) is Empty
+  selector is (22, 2, false, index)
+  depth is (24, 2, false, entries)
+  generation is (21, 1, false, revision)
+  accepted is (20, 1, false, 11)
+  running is (20, 1, false, 15)
+  active is (28, 2, false, enabled)
+  before is empty append accepted append generation append selector append depth
+  enable is before append (28, 2, false, 0) append (28, 2, true, enabled) append active
+  checked is enable append selector append depth append generation append accepted
+  ready is checked append (20, 1, true, 15) append running
+  ready append selector append depth append active append generation append running
+
+ActivationPrefix is Union
+  BrokenPrefix
+  Remaining : (Int, List (Int, Int, Boolean, Int))
+
+activation-report is fn (
+  (step : Int, first : (Int, Int, Boolean, Int), rest : List (Int, Int, Boolean, Int)),
+  (ordinal : Int, offset : Int, width : Int, write : Boolean, value : Int)
+) -> ActivationPrefix
+  (step = ordinal) and (first = (offset, width, write, value))
+    false then BrokenPrefix
+    true then Remaining (step + 1, rest)
+
+activation-next is fn (
+  (step : Int, pending : List (Int, Int, Boolean, Int)), report : (Int, Int, Int, Boolean, Int)
+) -> ActivationPrefix
+  pending
+    Empty then BrokenPrefix
+    Entry (first, rest) then activation-report ((step, first, rest), report)
+
+activation-advance is fn (
+  state : ActivationPrefix, report : (Int, Int, Int, Boolean, Int)
+) -> ActivationPrefix
+  state
+    BrokenPrefix then BrokenPrefix
+    Remaining data then activation-next (data, report)
+
+pub QueueActivation is Union
+  InvalidActivation
+  PendingActivation : (Int, Int, Int, Optional Int)
+  ActivatedQueue : QueueConfirmation
+
+activation-progress is fn (
+  (population : QueuePopulation, key : (Int, Int, Int, Int, Int, Int)),
+  (step : Int, pending : List (Int, Int, Boolean, Int))
+) -> QueueActivation
+  pending
+    Empty then ActivatedQueue (queue-ready (pci-queue-enabled (population, (key, 11)), (key, 15)))
+    Entry (first, rest) then PendingActivation (common-request (step, first))
+
+activation-at is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)),
+  (population : QueuePopulation, reports : List (Int, Int, Int, Boolean, Int))
+) -> QueueActivation
+  key is queue-key (session, budget)
+  start is Remaining (31, activation-fields key)
+  progress is reports fold start { previous, row } activation-advance (previous, row)
+  progress
+    BrokenPrefix then InvalidActivation
+    Remaining data then activation-progress ((population, key), data)
+
+activation-plan is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int), reports : List (Int, Int, Int, Boolean, Int)
+) -> QueueActivation
+  queue
+    NoQueue then InvalidActivation
+    PlannedQueue data then activation-at (data, (Installing (queue, domain, labels), reports))
+
+activation-start is fn (
+  population : QueuePopulation, reports : List (Int, Int, Int, Boolean, Int)
+) -> QueueActivation
+  population
+    NoPopulation then InvalidActivation
+    Installing data then activation-plan (data, reports)
+
+pub queue-activation is fn (
+  population : QueuePopulation, reports : List (Int, Int, Int, Boolean, Int)
+) -> QueueActivation
+  ((entry-count reports) <= 18) and ((entry-count (queue-installation population)) = 4)
+    false then InvalidActivation
+    true then activation-start (population, reports)
+
+pub activation-operation is fn (state : QueueActivation) -> Optional (Int, Int, Int, Optional Int)
+  absent : Optional (Int, Int, Int, Optional Int) is None
+  state
+    PendingActivation operation then Some operation
+    otherwise absent
+
+pub activation-confirmation is fn (state : QueueActivation) -> QueueConfirmation
+  state
+    ActivatedQueue confirmation then confirmation
     otherwise NoConfirmation
 
 active-queue is fn (confirmation : QueueConfirmation) -> BlockQueue

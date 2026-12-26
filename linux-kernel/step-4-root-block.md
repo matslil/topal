@@ -258,6 +258,34 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Confirming block queue activation
+
+TK-DEC-803 adds a [configuration policy](kernel/transport/virtio-config.t)
+for the interval after the third publication receipt. The driver
+has accepted the features and still holds all three buffers.
+At each prefix it can request one more operation. Only the complete
+sequence can produce a session and transfer budget.
+
+| Ordinals | Evidence required in order |
+| --- | --- |
+| 31–35 | Read status 11, generation, selector zero, depth and disabled state. |
+| 36–41 | Write enable 1, read it back, then confirm selector, depth, generation and status 11. |
+| 42–48 | Write status 15, read it back, then confirm selector, depth, enable 1, generation and status 15. |
+
+The [comparisons](tools/device-tree/test_virtio_activation.py)
+cover every prefix, missing publication, extra or reordered reports,
+wrong operations and changes at both readbacks. High-risk self-review
+covered the interval after each write, when the device may already
+have changed state. A failed check gives no permission to reuse a
+buffer. The [provider](../docs/systems-profile.md#devices-and-dma)
+still owns ordering, recovery and actual hardware access.
+
+Topal lint passed. Both interpreters and hosted x86-64 at `-O0` and
+`-O2` passed three activation, six negotiation and 19 configuration
+cases under 512 MiB. The two isolated compiler checks for transfer
+size and admissibility passed under 1,455 MiB. They verify arithmetic
+and LLVM IR independently of queue activation.
+
 ## Requesting storage after the survey
 
 TK-DEC-802 lets the [board](kernel/arch/x86_64/board/q35-storage.t)

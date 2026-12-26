@@ -358,6 +358,18 @@ boundaries. Retain the same limits for the session's entire life.
 The owner must close admission on reset, removal or configuration
 change and drain outstanding requests before replacing the session.
 
+TK-DEC-803 derives those confirmations from individual common-field
+reports for a [published block queue](../step-4-root-block.md#confirming-block-queue-activation).
+Reserve ordinals 31 through 48 after the longest possible survey.
+Require all three publication receipts before even requesting status.
+Verify that the surveyed queue is still disabled, request enablement,
+then require readback and the same selector, depth, generation and
+accepted status. Only then request DRIVER_OK. Confirm the same queue
+and generation between two reads of ready status. Each step matches
+ordinal, field, width, direction and value. A mismatch ends this attempt.
+The owner must retain the buffers until it can prove quiescence even
+when a write succeeded and its subsequent read failed.
+
 The values describe observations and decisions only. The
 [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns ordered transactions, visibility and buffer lifetimes.

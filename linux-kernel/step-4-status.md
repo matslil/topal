@@ -247,6 +247,9 @@ uses those reports for the queue and device sample through the
 identity inquiry and partition handoff.
 The [surveyed buffer requests](step-4-root-block.md#requesting-storage-after-the-survey)
 now use the same calculation and receipt checks as queue activation.
+The [block activation checks](step-4-root-block.md#confirming-block-queue-activation)
+derive enablement and readiness from individual reports. The owner
+must preserve all three buffers through any failed readback.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.
