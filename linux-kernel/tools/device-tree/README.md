@@ -419,6 +419,11 @@ stale receipts. Check the original drain key after closure or failure.
 For [suppression](../../step-4-root-block.md#resolving-notification-after-publication),
 test both valid flag values and malformed records. Do not treat
 notification as proof of completion.
+For [ordered completion](../../step-4-root-block.md#collecting-one-submission-in-order),
+compare every buffer label, field offset and operation number.
+At an unchanged used index, expect a fresh signal only after
+the provider has prepared the used ring again. Exercise a
+substituted reply buffer and failed returns at every position.
 For [direct descriptors](../../step-4-root-block.md#encoding-direct-block-descriptors),
 compare the field bytes with the independent little-endian packing.
 Match each [binding](../../step-4-root-block.md#binding-a-direct-descriptor)
@@ -438,6 +443,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPort.test_buffers VirtioPort.test_buffer_stores VirtioPort.test_buffer_supply VirtioPort.test_buffer_sector \
   VirtioPort.test_begin VirtioPort.test_build VirtioPort.test_build_failure VirtioPort.test_build_identity \
   VirtioPort.test_notice VirtioPort.test_notice_failure \
+  VirtioPort.test_collection VirtioPort.test_collection_wait \
+  VirtioPort.test_collection_failure VirtioPort.test_collection_binding \
   VirtioPort.test_bindings VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
   VirtioPort.test_ring_update VirtioPort.test_available \
   VirtioPort.test_used_index VirtioPort.test_used_entry \

@@ -1733,6 +1733,42 @@ order the observation after index publication and prove that
 the observation is permitted while device writes remain possible.
 No CPU read of a device-owned buffer is authorized by this model.
 
+## Collecting one submission in order
+
+[TK-DEC-779](design/root-block.md#tk-virtio-port-001) adds
+`port-begin-ordered` for providers reporting each ownership
+transition. The same construction and notification decisions
+now lead to `Completing`. Only `port-collected` can accept a
+receipt there. A provider with aggregate evidence can still
+select the original path before construction.
+
+The [identity checks](tools/device-tree/test_virtio_port.py)
+compare all eleven operations from `port-collection`. After
+the signal, control buffer 33 returns to the CPU. Reads at
+offsets 2, 4 and 8 give index one, head zero and length 21.
+The table, available ring, header and reply return separately.
+Only after preparing buffer 33 again and copying all 21 bytes
+from buffer 35 can the owner consume the serial.
+
+An unchanged index requested preparation after the index read
+without reading any slot. A new signal at operation four let
+the order proceed. Replaying operation zero broke the port.
+Changing only the reply label also broke it. A different
+submission could neither advance nor fail this order on the
+same installation. Changing a control label or configuration
+generation invalidated the installation.
+
+All four cases and 34 port regressions passed both interpreters
+and hosted x86-64 at `-O0` and `-O2` under 512 MiB. Lint passed.
+High-risk self-review
+covered receipt identity, aggregate events during collection,
+all eleven failure positions, cancellation and retention of
+the drain key. The interpreter rejected an initial helper
+returning a pair of named types. Keeping the return policy
+in the existing reservation uses supported source constructs.
+These synthetic reports do not establish device quiescence,
+exclusive DMA ownership or live interrupt handling.
+
 ## Encoding the available ring
 
 [TK-DEC-764](design/root-block.md#tk-virtio-port-001) returns the

@@ -442,6 +442,34 @@ pending. Only after resolving notification may the owner consume
 completion evidence. Providers reporting a whole publication
 through the older receipt must already have resolved notification.
 
+TK-DEC-779 lets the owner require individual completion operations
+when it starts construction. Retain the command, domain, three queue
+labels and both message labels until release. Once selected, the
+aggregate control and payload receipts cannot advance this order.
+Resolve notification first. For every completion operation compare
+the current installation and the whole receipt, including the
+submission, command, five labels, operation number and action.
+Ignore another submission only while this installation remains
+current. Reject a failed or inconsistent report for this submission.
+
+Require an acknowledged queue signal and a separate return of the
+used ring to CPU ownership. Check its [two-byte index](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
+first. At an unchanged index prepare that ring for the device again
+before waiting for another signal. Keep increasing the receipt
+number. No step polls or retries on its own. On a single advance
+check the head and writable count as separate four-byte fields
+at the selected slot. Reject any other advance.
+
+Only then accept separate ownership returns for the table,
+available ring, header and reply. Prepare the used ring again and
+require an exact copy of the CPU-owned reply including status.
+No other operation carries bytes except the three field reads.
+Until that copy, withhold all data. Keep the original drain key
+on cancellation or failure. As required by the [systems profile](../../docs/systems-profile.md#devices-and-dma),
+the provider needs bounded signal handling, exclusive ownership
+and visibility for each return, including a spurious signal.
+This policy cannot by itself establish any of those prerequisites.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before

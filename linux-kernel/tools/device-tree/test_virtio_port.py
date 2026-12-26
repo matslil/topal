@@ -126,14 +126,37 @@ enabled-flags is no-value append 0 append 0
 skip-flags is no-value append 1 append 0
 """
 
-PUBLISHED = BUILD + NOTICE + """
+def inquiry_chain(begin):
+    return BUILD + NOTICE + "in-progress is " + begin + " (inquiry, inquiry-buffers)\n" + """
 operations is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
-in-progress is begin (inquiry, inquiry-buffers)
 ready-chain is operations fold in-progress { state, i } ack (state, (installed, work (state, installed), true))
 flags is notice (ready-chain, installed)
 sending is resolve (ready-chain, (installed, flags, enabled-flags, true))
 command is notice (sending, installed)
 """
+
+
+PUBLISHED = inquiry_chain("begin")
+ORDERED = RECLAIM + inquiry_chain("transport virtio-block port-begin-ordered") + """
+select-return is transport virtio-block port-collection
+confirm-return is transport virtio-block port-collected
+closed-key is transport virtio-block port-drain
+stage0 is resolve (sending, (installed, command, no-value, true))
+suppressed is resolve (ready-chain, (installed, flags, skip-flags, true))
+"""
+
+
+def collection_steps():
+    steps = []
+    fields = {2: pack("<H", 1), 3: pack("<I", 0), 4: pack("<I", 21)}
+    for i in range(11):
+        data = "serial-data" if i == 10 else "no-value"
+        if i in fields:
+            data = f"field{i}"
+            steps.append(f"{data} : List Int is {display(fields[i])}")
+        steps.append(f"action{i} is select-return (stage{i}, installed)")
+        steps.append(f"stage{i + 1} is confirm-return (stage{i}, (installed, action{i}, {data}, true))")
+    return "\n".join(steps) + "\n"
 
 
 def operation(index, action, key=(7, 3, 11, 2048, 17), token=(7, 3, 0, 1)):
@@ -473,6 +496,99 @@ skipped is resolve (ready-chain, (installed, flags, skip-flags, true))
 changed is Some (session, geometry, (9, 31, 32, 38))
 failed is resolve (sending, (installed, command, no-value, false))
 lost is resolve (sending, (changed, command, no-value, true))
+""")
+
+    def test_collection(self):
+        actions = ["ConfirmSignal", "ReturnUsed 33", "ReadUsedIndex (33, 2, 2)",
+                   "ReadUsedHead (33, 4, 4)", "ReadUsedLength (33, 8, 4)",
+                   "ReturnTable 31", "ReturnAvailable 32", "ReturnHeader 34",
+                   "ReturnReply 35", "PrepareUsed 33", "CopyReply (35, 21)"]
+        keys = (7, 3, 55, 0, 0)
+        serial = "DeviceIdentity " + display((7, 3, 55, b"topal-root"))
+        self.compare_port([
+            ("select-return (sending, installed)", "NoWork"),
+            ("select-return (suppressed, installed)", operation(0, actions[0], keys)),
+            ("select-return (serial, installed)", "NoWork"),
+            *[(f"action{i}", operation(i, action, keys)) for i, action in enumerate(actions)],
+            ("phase stage10", "Completing"),
+            ("phase stage11", "Replied"),
+            ("answer stage11", serial),
+            ("select-return (stage11, installed)", "NoWork"),
+            ("phase (release (stage11, tag))", "Idle"),
+            ("phase (release (stage11, later))", "Replied"),
+            ("phase (observe (stage0, (tag, 1, Some (0, 0, 21))))", "Completing"),
+            ("phase (copy (stage10, (tag, serial-data)))", "Completing"),
+            ("phase (release (stage10, tag))", "Completing"),
+        ], ORDERED + collection_steps())
+
+    def test_collection_wait(self):
+        keys = (7, 3, 55, 0, 0)
+        self.compare_port([
+            ("select-return (unchanged, installed)", operation(3, "PrepareUsed 33", keys)),
+            ("select-return (resumed, installed)", operation(4, "ConfirmSignal", keys)),
+            ("select-return (moved, installed)", operation(7, "ReadUsedHead (33, 4, 4)", keys)),
+            ("phase replay", "Broken"),
+            ("closed-key replay", display(Some(((7, 3, 0, 1), keys)))),
+            ("phase cancelled", "Draining"),
+            ("select-return (cancelled, installed)", "NoWork"),
+            ("closed-key cancelled", display(Some(((7, 3, 0, 1), keys)))),
+        ], ORDERED + collection_steps() + """
+unchanged is confirm-return (stage2, (installed, action2, enabled-flags, true))
+resumed is confirm-return (unchanged, (installed, select-return (unchanged, installed), no-value, true))
+replay is confirm-return (resumed, (installed, action0, no-value, true))
+again is confirm-return (resumed, (installed, select-return (resumed, installed), no-value, true))
+visible is confirm-return (again, (installed, select-return (again, installed), no-value, true))
+moved is confirm-return (visible, (installed, select-return (visible, installed), skip-flags, true))
+cancelled is transport virtio-block close-port moved
+""")
+
+    def test_collection_failure(self):
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
+        self.compare_port([
+            *[(f"phase (confirm-return (stage{i}, (installed, action{i}, no-value, false)))", "Broken")
+              for i in range(11)],
+            ("phase (confirm-return (stage0, (installed, action0, enabled-flags, true)))", "Broken"),
+            ("phase (confirm-return (stage1, (installed, action0, no-value, true)))", "Broken"),
+            ("phase (confirm-return (stage2, (installed, action2, no-value append 2 append 0, true)))", "Broken"),
+            ("phase (confirm-return (stage3, (installed, action3, wrong, true)))", "Broken"),
+            ("phase (confirm-return (stage4, (installed, action4, wrong, true)))", "Broken"),
+            ("phase (confirm-return (stage4, (installed, action4, skip-flags, true)))", "Broken"),
+            ("phase (confirm-return (stage10, (installed, action10, name, true)))", "Broken"),
+            ("phase (confirm-return (stage10, (installed, action10, serial-data append 0, true)))", "Broken"),
+            ("select-return (stage8, lost)", "NoWork"),
+            ("phase expired", "Broken"),
+            ("closed-key expired", drain),
+            ("phase (confirm-return (expired, (installed, action8, no-value, true)))", "Broken"),
+        ], ORDERED + collection_steps() + """
+wrong is skip-flags concat enabled-flags
+lost is Some (session, (1, 256, 4096, 254, 65537), controls)
+expired is confirm-return (stage8, (lost, action8, no-value, true))
+""")
+
+    def test_collection_binding(self):
+        self.compare_port([
+            ("phase (confirm-return (stage0, (installed, other-action, no-value, true)))", "Broken"),
+            ("phase (confirm-return (stage0, (installed, stale, no-value, true)))", "Completing"),
+            ("phase (confirm-return (stage0, (installed, stale, no-value, false)))", "Completing"),
+            ("phase (confirm-return (stage0, (changed, stale, no-value, true)))", "Broken"),
+            ("phase (confirm-return (stage0, (installed, checking, no-value, true)))", "Broken"),
+            ("phase (confirm-return (stage0, (installed, absent, no-value, true)))", "Broken"),
+            ("phase (confirm-return (stage0, (installed, action0, no-value, true)))", "Completing"),
+        ], ORDERED + """
+tracked is transport virtio-block port-begin-ordered
+action0 is select-return (stage0, installed)
+changed is Some (session, geometry, (9, 31, 32, 39))
+absent is select-return (stage0, changed)
+other is supply (installed, (needs (inquiry, 9), 34, 36))
+pending-other is tracked (inquiry, other)
+other-work is operations fold pending-other { state, i } ack (state, (installed, work (state, installed), true))
+other-ready is resolve (other-work, (installed, notice (other-work, installed), skip-flags, true))
+other-action is select-return (other-ready, installed)
+later-order is identify (free, 55)
+pending-later is tracked (later-order, supply (installed, (needs (later-order, 9), 34, 35)))
+later-work is operations fold pending-later { state, i } ack (state, (installed, work (state, installed), true))
+later-ready is resolve (later-work, (installed, notice (later-work, installed), skip-flags, true))
+stale is select-return (later-ready, installed)
 """)
 
     def test_bindings(self):

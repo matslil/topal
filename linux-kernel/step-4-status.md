@@ -307,6 +307,9 @@ four metadata reads. The table passed both profiles. The inode
 case passed both interpreters and hosted `-O0`. The runner reported
 signal 15 before a confirmed `-O2` build. Leave the interrupted
 case aside. The optimized result and cause remain unknown.
+The [ordered completion checks](step-4-root-block.md#collecting-one-submission-in-order)
+retain buffer labels from construction through copying the
+serial. Aggregate receipts cannot advance that completion.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps
