@@ -262,13 +262,13 @@ class FirstReadFixture(PreparedFixture):
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
         super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
 
-    def compare_read(self, cases, setup):
+    def compare_read(self, cases, setup, *, tickets=False):
         # The same entry checks both a direct leaf and an external tree.
         control = ("filesystems ext4-tree tree-request empty-tree", "None")
         self.compare_headers([control, *cases], setup + """
 no-ranges : List (Int, Int) is Empty
 empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
-""", fields={"header": sealed(THREE)})
+""", fields={"header": sealed(THREE)}, tickets=tickets)
 
     def opened(self, end, *, opening=OPEN, request_source="call is Some (1, version, 1, 3)"):
         used = marked({150, *range(186, 193)}, first=129)
@@ -432,6 +432,55 @@ other is confirm (agreed, Some wrong)
 accepted is publish ((files, exact), decide (operation, result exact))
 rejected is publish ((files, other), decide (operation, result other))
 """)
+
+    def test_second_read(self):
+        # The mount retained [23, 25). Only the driver's supply at 25
+        # can replace the grant exhausted by this file's first read.
+        self.compare_read([
+            ("value accepted", "Some 3"),
+            ("budget (successor opening-issue, live)", "Some (23, 25, 1024)"),
+            ("later-call", display(Some((5, MEMBER, 3, 2)))),
+            ("proposed-tickets", "Some (7, 3, 25, 27, 30)"),
+            ("assigned-more remaining", "(7, 3, 27, 30)"),
+            ("ask-file resumed", request(25, 44032, 1024)),
+            ("ask-file checked", request(26, 153600, 1024)),
+            ("state (after saved)", "FileLoadComplete"),
+            ("last-transfer", display(Some(b"de"))),
+            ("value second-read", "Some 2"),
+            ("provider at-end", "None"),
+            ("value end-read", "Some 0"),
+        ], self.opened(23, opening=SLOT, request_source=CALL) + self.data_block() + EXCHANGE
+           + self.bind("copied", b"abc") + self.bind("tail-copy", b"de") + """
+exact is confirm (agreed, Some copied)
+accepted is publish ((files, exact), decide (operation, result exact))
+moved is updated accepted
+next-owner is vfs immutable-file ranges-file (moved, reference)
+seen is vfs immutable-file range-io-reference (next-owner, reference)
+next-source is vfs descriptors slots-io-source ((committed, limit), (fd, seen))
+read-more is vfs descriptor-arguments descriptor-read (arguments, (origins, next-source))
+more is vfs descriptor-arguments descriptor-read-request read-more
+later is invoke (moved, (more, Some 3))
+later-call is provider later
+retained-map is filesystems ext4 file-collection-map stored
+later-plan is filesystems ext4 mapped-file-plan ((retained-map, volume), (later-call, 25, 30))
+proposed-tickets is filesystems ext4 file-plan-reservation later-plan
+assigned-more is drivers block-tickets reserve-on-device ((7, 3, 25, 30), proposed-tickets)
+resumed is filesystems ext4 file-plan-load (later-plan, (volume, assigned-more receipt))
+checked is deliver (resumed, (waiting is false, delivered is Some (facts, 25, 44032, 1024, file-map)))
+offering is deliver (checked, (waiting is false, delivered is Some (facts, 26, 153600, 1024, payload)))
+suffix is vfs immutable-file range-provider-collect (later, offered offering)
+saved is take-piece (offering, vfs immutable-file range-provider-report suffix)
+last-ack is filesystems ext4 file-collection-reply saved
+assembled is vfs immutable-file range-provider-advance (suffix, last-ack)
+last-transfer is vfs immutable-file range-call-transfer assembled
+tail-receipt is confirm (assembled, Some tail-copy)
+second-read is publish ((moved, tail-receipt), decide (read-more, result tail-receipt))
+finished is updated second-read
+at-end is invoke (finished, (more, absent))
+no-copy : Optional List Int is None
+end-receipt is confirm (at-end, no-copy)
+end-read is publish ((finished, end-receipt), decide (read-more, result end-receipt))
+""", tickets=True)
 
 
 if __name__ == "__main__":

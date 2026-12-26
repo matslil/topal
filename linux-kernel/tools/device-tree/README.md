@@ -248,6 +248,14 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4SlotRead.test_delivery
 ```
 
+Leave `Ext4SlotRead.test_second_read` paused. The
+[next read through EOF](../../step-4-root-block.md#following-the-same-descriptor-to-eof)
+adds the [ticket driver](../../kernel/drivers/block-tickets.t).
+Both interpreters checked the second read beyond the mount's grant
+and EOF without another provider request. The bounded runner
+reported signal 15 for its direct child before confirming the first
+hosted build. Both compiled results are unknown.
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

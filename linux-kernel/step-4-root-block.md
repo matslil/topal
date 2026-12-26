@@ -535,6 +535,35 @@ under 512 MiB. A one-byte hole returned a zero byte with no
 reservation, storage request, block capacity or unused ticket.
 The tests use synthetic device supplies and block contents.
 
+## Following the same descriptor to EOF
+
+[TK-DEC-738](design/root-block.md#tk-ext4-file-renew-001) continues
+the [slot 4 read](#reading-through-the-installed-slot). After the
+confirmed copy of `abc`, the [comparison](tools/device-tree/test_ext4_root_session.py)
+selects the same description from the updated collection. Its next
+three-byte request has only two bytes left in the file. The
+[retained map](kernel/filesystems/ext4.t) comes from the first
+collection. There is no second pathname lookup.
+
+| Tickets | Owner and use |
+| --- | --- |
+| 17–20 | Directory search and target inode |
+| 21–22 | First bitmap and data reads |
+| 23–24 | Unspent mount tickets reserved for a later lookup |
+| 25–26 | Fresh bitmap and data reads for the suffix |
+| 27–29 | Remaining device supply |
+
+The second read must return `de` and advance to offset 5. At EOF
+the same descriptor must return zero with no storage or copy request.
+
+The directory and single-file interpreters passed this comparison
+under 512 MiB. The [bounded runner](../scripts/run_bounded.py)
+reported `direct child terminated by signal 15` before the
+[first hosted build confirmation](tools/device-tree/test_compiled_policy.py).
+The cause and both hosted results are unknown. Leave this combined
+case paused. The separate reservation and first-read results do
+not verify this sequence in compiled code.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)

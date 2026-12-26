@@ -2021,6 +2021,16 @@ retire the plan after one decision and preserve every driver advance,
 even on a late refusal. Keep the map and backing pinned. Derive the
 next map only from the accepted final collection.
 
+TK-DEC-738 connects the [installed descriptor](#tk-ext4-root-session-001)
+to successive windows. After resolving the copy and target result,
+select the description again from the current file collection. Derive
+the storage request from that position. Use the last final collection
+to supply the map. Any fresh reservation must use the current device
+supply outside the entire interval already assigned to the mount,
+including any unused tickets still held for later lookups. Confirm
+the second window in both directions. At EOF return zero without
+requesting tickets or issuing another load.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
