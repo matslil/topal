@@ -627,7 +627,7 @@ impl Bounds<'_> {
                     Op::Add | Op::Multiply | Op::Subtract
                         if *operation != Op::Subtract || self.tail || self.word_count =>
                     {
-                        let range = if *operation == Op::Add {
+                        let mut range = if *operation == Op::Add {
                             Range(&left.0 + &right.0, &left.1 + &right.1)
                         } else if *operation == Op::Subtract {
                             // Reviewed finite runtime: negate/copy the right
@@ -650,6 +650,12 @@ impl Bounds<'_> {
                         // Includes signed adjustment/copy paths and an extra limb.
                         bytes =
                             cost_add(bytes, self.operation_cost(range.bits().max(bits), false)?)?;
+                        if self.word_count
+                            && left.0 >= BigInt::from(0)
+                            && count::subtracts_own_remainder(expr)
+                        {
+                            range.0 = range.0.max(BigInt::from(0));
+                        }
                         (Value::Number(range), bytes)
                     }
                     Op::Modulo | Op::QuotientModulo => {

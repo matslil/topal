@@ -2222,6 +2222,42 @@ order publication and device access, manage the buffers, establish
 quiescence and revoke old state. No disk, image, VM or device was
 used. Boot and native queue operation remain open.
 
+## Compiling the whole-block limit
+
+TK-DEC-795 checks `transfer-limit` from the complete
+[queue source](kernel/transport/virtio-config.t) over four unsigned
+64-bit arguments. The [count analysis](../src/topal-compiler/src/systems_word_count.rs)
+uses [both minima](#bounding-the-smaller-operand) and the zero test
+on the block size. Excluding zero from a nonnegative range leaves
+only positive divisors. A range spanning both signs cannot support
+that inference. For nonnegative `n`,
+`n % d` lies between zero and `n` inclusive for any nonzero `d`.
+The result of subtracting it lies in that same interval.
+
+The [compiler tests](tools/device-tree/README.md#check-virtio-configuration-and-readiness)
+check the unsigned conversion at both ends. Adding the difference
+between the largest word and 4294967279 to the limit is safe.
+Adding one more fails. The proof also rejects a signed dividend
+that can be negative, another local's remainder, an unproven divisor
+and an increment of a potentially full word.
+
+| Temporary storage | Bytes |
+| --- | ---: |
+| Header and four input conversions | 128 |
+| Reserve one writable status byte | 256 |
+| Check that a complete block fits | 960 |
+| Recompute the full 128-bit product | 320 |
+| Remainder at 64 bits, 349 allocations of 32 bytes | 11168 |
+| Subtract the remainder | 256 |
+| Total | 13088 |
+
+Nine count tests and the transfer predicate passed under 1455 MiB
+with swap disabled. LLVM verified the x86-64 module before and
+after dead code elimination. High-risk self-review covered local
+identity, zero exclusion, signed inputs and charging arithmetic at
+its original width. The result covers allocation and IR only.
+Stack bounds, linkage and execution in the kernel remain open.
+
 ## Bounding the smaller operand
 
 TK-DEC-794 extends the [isolated count analysis](../src/topal-compiler/src/systems_word_count.rs)

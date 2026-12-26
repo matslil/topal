@@ -745,6 +745,27 @@ rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 C
   systems_numeric_library::predicate::tests::block_range_keeps_the_carry_when_checking_partition_capacity
 ```
 
+For the [whole-block count](../../step-4-root-block.md#compiling-the-whole-block-limit)
+review the [count tests](../../../src/topal-compiler/src/systems_word_count.rs)
+and [branch analysis](../../../src/topal-compiler/src/systems_numeric_library.rs)
+alongside the predicate verifier. Check nine count cases and the
+original fit predicate. Require the 128-bit intermediate, the exact
+chain ceiling and the full cost of the remainder.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_TEST_CODEGEN_UNITS=1024 cargo test --locked --offline -j1 -p topal-compiler --lib -- --exact --test-threads=1 \
+  systems_numeric_library::count::tests::transfer_limit_uses_the_queue_source_and_charges_rounding \
+  systems_numeric_library::count::tests::rounding_requires_the_same_nonnegative_dividend \
+  systems_numeric_library::count::tests::minimum_bounds_only_the_smaller_local_and_keeps_equality \
+  systems_numeric_library::count::tests::positive_fact_is_local_to_one_binding_and_branch \
+  systems_numeric_library::count::tests::file_read_size_uses_the_complete_owner_source \
+  systems_numeric_library::count::tests::exact_difference_and_checked_result \
+  systems_numeric_library::count::tests::signed_paths_charge_each_operation_and_reject_unproven_lower_bounds \
+  systems_numeric_library::count::tests::proof_budget_is_separate_from_runtime_storage \
+  systems_numeric_library::count::tests::rejects_wrong_inputs_and_retains_predicate_limits \
+  systems_numeric_library::predicate::tests::block_transfer_preserves_the_segment_product_and_both_byte_bounds
+```
+
 ## Check virtio read and identity messages
 
 Review the [hosted source selection](#check-a-root-partition-read)

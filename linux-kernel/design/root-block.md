@@ -266,6 +266,15 @@ down. The queue checks the separate identity requirement even when
 the product of smaller segments would hold a block. This calculation
 alone cannot validate negotiated geometry or authorize a transfer.
 
+TK-DEC-795 checks this same calculation as an isolated
+[word count](immutable-file-description.md#tk-vfs-read-count-001).
+The result fits a word even when the intermediate segment product
+does not. For a nonnegative byte count, subtracting its own
+[Euclidean remainder](../../spec/numbers.md#topal-num-int-modulo-001--euclidean-integer-modulo)
+cannot make the result negative. Require the exact same local,
+prove the divisor nonzero and budget both operations before using
+that fact. Keep the evidence separate from driver publication.
+
 TK-DEC-744 derives the [three storage requirements](../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
 from the selected queue depth. Keep device, lifetime, configuration
 generation, queue zero, depth and positive translation domain

@@ -94,16 +94,18 @@ pub(super) fn branch(
         );
         return Some(branch);
     }
-    if !outcome || !matches!(&right.kind, K::Int(zero) if zero == &BigInt::from(0)) {
+    if !matches!(&right.kind, K::Int(zero) if zero == &BigInt::from(0)) {
         return None;
     }
-    let lower = match operation {
-        Op::Greater => BigInt::from(1),
-        Op::GreaterEqual => BigInt::from(0),
-        _ => return None,
-    };
     let Value::Number(range) = env.get(name)? else {
         return None;
+    };
+    let lower = match (operation, outcome) {
+        (Op::Greater, true) => BigInt::from(1),
+        (Op::GreaterEqual, true) => BigInt::from(0),
+        // Excluding zero only proves positivity for a nonnegative input.
+        (Op::Equal, false) if range.0 == BigInt::from(0) => BigInt::from(1),
+        _ => return None,
     };
     if lower <= range.0 || lower > range.1 {
         return None;
@@ -116,6 +118,29 @@ pub(super) fn branch(
     Some(branch)
 }
 
+// TK-DEC-795. For n >= 0 and d != 0, 0 <= n % d <= n. Require the
+// same directly referenced local on both sides. The caller has already
+// checked the divisor and charged both operations at their original widths.
+pub(super) fn subtracts_own_remainder(expr: &CompilerExpression) -> bool {
+    let K::Binary {
+        operation: Op::Subtract,
+        left,
+        right,
+    } = &expr.kind
+    else {
+        return false;
+    };
+    let K::Binary {
+        operation: Op::Modulo,
+        left: dividend,
+        ..
+    } = &right.kind
+    else {
+        return false;
+    };
+    matches!((&left.kind, &dividend.kind), (K::Local(x), K::Local(y)) if x == y)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -126,6 +151,76 @@ mod tests {
 
     fn compile(source: &str) -> Result<SystemsWordCountComponent, CompileError> {
         emit_systems_word_count_component(source, "amount", 2)
+    }
+
+    #[test]
+    fn transfer_limit_uses_the_queue_source_and_charges_rounding() {
+        // TK-DEC-795, TK-VIRTIO-CONFIG-001, TOPAL-SYSTEMS-NUMERIC-RUNTIME-001
+        let config = include_str!("../../../linux-kernel/kernel/transport/virtio-config.t");
+        let checked = emit_systems_word_count_component(config, "transfer-limit", 4).unwrap();
+        assert_eq!(checked.source_sha256, sha256(config.as_bytes()));
+        assert_eq!(checked.llvm_sha256, sha256(checked.llvm.as_bytes()));
+        assert_eq!(checked.target, "x86_64-unknown-none");
+        assert_eq!(checked.allocation.maximum_operand_bits, 128);
+        // Reserve status, check one block, recompute the segment product,
+        // take a full-width remainder, then subtract it.
+        let evaluation = 256 + 960 + 320 + 349 * 32 + 256;
+        assert_eq!(checked.allocation.source_evaluation_bytes, evaluation);
+        assert_eq!(checked.allocation.bridge_bytes, 96);
+        assert_eq!(checked.allocation.header_bytes, 32);
+        assert_eq!(checked.allocation.maximum_bytes, 13088);
+        verify_word_ir(&checked.llvm);
+
+        // Check the precise upper endpoint using the ordinary result guard.
+        // One-byte units can attain the chain ceiling, so no extra byte fits.
+        let add = |extra| {
+            let source = format!(
+                "{config}\npub amount is fn ((a : Int, b : Int, c : Int, d : Int)) -> Int\n  (transfer-limit (a, b, c, d)) + {extra}\n"
+            );
+            check_word_source(&source, "amount", NumericPolicy::WordCount(4)).map(|_| ())
+        };
+        let headroom = u64::MAX - ((1 << 32) - 17);
+        add(headroom).unwrap();
+        assert!(
+            add(headroom + 1)
+                .unwrap_err()
+                .to_string()
+                .contains("outside unsigned word range")
+        );
+    }
+
+    #[test]
+    fn rounding_requires_the_same_nonnegative_dividend() {
+        // TOPAL-NUM-INT-MODULO-001, TOPAL-SYSTEMS-NUMERIC-RUNTIME-001
+        let source = "use language (version is v0.1)
+pub amount is fn (a : Int, b : Int) -> Int
+  b = 0
+    true then 0
+    false then a - (a % b)
+";
+        let checked = compile(source).unwrap();
+        assert_eq!(checked.allocation.source_evaluation_bytes, 349 * 32 + 256);
+        verify_word_ir(&checked.llvm);
+        let signed = "use language (version is v0.1)
+pub amount is fn (a : Int, b : Int) -> Int
+  n is a - b
+  n = 0
+    true then 0
+    false then n - (n % 2)
+";
+        for invalid in [
+            signed.to_owned(),
+            source.replace("a % b", "b % 256"),
+            source.replace("a - (a % b)", "(a - (a % b)) + 1"),
+        ] {
+            let error = compile(&invalid).unwrap_err();
+            assert!(
+                error.to_string().contains("outside unsigned word range"),
+                "{invalid}: {error}"
+            );
+        }
+        // Testing b cannot establish that the divisor a is nonzero.
+        assert!(compile(&source.replace("a % b", "b % a")).is_err());
     }
 
     #[test]

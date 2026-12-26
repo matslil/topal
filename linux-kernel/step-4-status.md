@@ -221,6 +221,9 @@ requires the same controller, a usable notification field and the
 manifest's single 256-entry queue before planning transfers.
 The [transfer limit](step-4-root-block.md#choosing-the-largest-whole-transfer)
 rounds the tightest of the three byte budgets to whole logical blocks.
+The [isolated compiler check](step-4-root-block.md#compiling-the-whole-block-limit)
+verifies its x86-64 LLVM and bounds temporary storage at 13088 bytes.
+Driver linkage and execution remain open.
 The [storage planner](step-4-root-block.md#sizing-the-split-queue)
 sizes the three queue buffers independently of the payload limit.
 The [PCI setup](step-4-root-block.md#requiring-the-three-queue-references)
