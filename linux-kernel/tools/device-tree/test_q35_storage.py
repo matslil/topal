@@ -57,7 +57,7 @@ next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3,
 """
 OBSERVATIONS = READY + "assigned is reserve (storage, (supply, 19, 1024))\n" + FOLLOWING
 DISK = (7, 3, 0, 12 * 1024**3, 512, 1024)
-IDENTITY_POST = field("name", b"topal-root" + bytes(10)) + """
+IDENTITY_START = field("name", b"topal-root" + bytes(10)) + """
 issue is transport virtio-block selected-identity
 post is transport virtio-block port-posted
 used is transport virtio-block port-used
@@ -70,6 +70,8 @@ fresh is transport virtio-block open-port (reserved assigned, (0, 0))
 selected is inquiry assigned
 order is issue (fresh, selected)
 tag is (7, 3, 42, 1)
+"""
+IDENTITY_POST = IDENTITY_START + """
 posted is post (order, (tag, (0, 1, 0), (0, 512, 20)))
 """
 IDENTITY_RETURN = """
@@ -80,6 +82,37 @@ active-assignment is (assigned, storage)
 first is scan (active-assignment, answer)
 """
 IDENTITY = IDENTITY_POST + "seen is used (posted, (tag, 1, Some (0, 0, 21)))" + IDENTITY_RETURN
+
+NOTIFY = """
+transaction is board q35-storage storage-notification
+confirmed is board q35-storage storage-notified?
+shift is report (layout, (owner, 1, 0, 1022, 256, 0))
+moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
+board-state is (assigned, storage)
+"""
+NOTIFIED_IDENTITY = IDENTITY_START + NOTIFY + """
+installation is board q35-storage storage-installation (assigned, storage)
+needs is transport virtio-block port-buffers (order, 9)
+buffers is transport virtio-block buffer-supply (installation, (needs, 34, 35))
+started is transport virtio-block port-begin (order, buffers)
+work is transport virtio-block port-work
+ack is transport virtio-block port-confirm
+steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+published is steps fold started { state, i } ack (state, (installation, work (state, installation), true))
+notice is transport virtio-block port-notice
+resolve is transport virtio-block port-resolve
+request is transport virtio-block notice-request
+no-value : List Int is Empty
+flags is notice (published, installation)
+sending is resolve (published, (installation, flags, no-value append 0 append 0, true))
+send is notice (sending, installation)
+wanted is request send
+write is transaction (board-state, wanted)
+receipt is Some (tag, 9, (7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), 0)
+success is confirmed (board-state, (wanted, receipt))
+posted is resolve (sending, (installation, send, no-value, success))
+seen is used (posted, (tag, 1, Some (0, 0, 21)))
+""" + IDENTITY_RETURN
 
 
 class Q35Storage(PublishedComparison):
@@ -223,6 +256,56 @@ head-stores is transport virtio-block port-available-stores
 live is provide (installed, (needs, 34, 35))
 stale-supply is provide (current (assigned, replaced), (needs, 34, 35))
 alias is provide (installed, (needs, 34, 33))
+""")
+
+    def test_notification(self):
+        serial = (7, 3, 55, b"topal-root")
+        key = (7, 3, 42, 1)
+        controller = (7, 3, 0, 0, 3, 0, 4096)
+        target = (132, 4, 12288, 4096, 4092, 2)
+        self.compare_storage([
+            ("request flags", None),
+            ("wanted", Some((key, 9, 0))),
+            ("write", Some((key, 9, controller, target, 0))),
+            ("success", True),
+            ("request (notice (posted, installation))", None),
+            ("answer", Some((SESSION, BUDGET, serial))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("transaction ((assigned, moved), wanted)", None),
+            ("confirmed ((assigned, moved), (wanted, receipt))", False),
+            ("confirmed (board-state, (request flags, receipt))", False),
+            ("transport virtio-block port-drain failed", Some((key, (7, 3, 55, 0, 0)))),
+        ], NOTIFIED_IDENTITY + """
+changed is confirmed ((assigned, moved), (wanted, receipt))
+failed is resolve (sending, (installation, send, no-value, changed))
+""")
+
+    def test_notification_receipt(self):
+        key = (7, 3, 42, 1)
+        controller = (7, 3, 0, 0, 3, 0, 4096)
+        field = (132, 4, 12288, 4096, 4092, 2)
+        cases = []
+        for token in [(8, 3, 42, 1), (7, 4, 42, 1), (7, 3, 41, 1), (7, 3, 42, 0)]:
+            cases.append((f"transaction (board-state, Some ({display(token)}, 9, 0))", None))
+        for part in range(len(field)):
+            altered = list(field)
+            altered[part] += 1
+            observed = display(Some((key, 9, controller, tuple(altered), 0)))
+            cases.append((f"confirmed (board-state, (wanted, {observed}))", False))
+        for token, domain, source, value in [
+                ((7, 3, 42, 2), 9, controller, 0), (key, 10, controller, 0),
+                (key, 9, (7, 3, 0, 0, 6, 0, 4096), 0), (key, 9, controller, 1)]:
+            observed = display(Some((token, domain, source, field, value)))
+            cases.append((f"confirmed (board-state, (wanted, {observed}))", False))
+        self.compare_storage(cases + [
+            ("transaction (board-state, Some (tag, 10, 0))", None),
+            ("transaction (board-state, Some (tag, 9, 1))", None),
+            ("confirmed (board-state, (wanted, missing))", False),
+            ("confirmed ((assigned, moved), (wanted, missing))", False),
+        ], NOTIFY + """
+tag is (7, 3, 42, 1)
+wanted is Some (tag, 9, 0)
+missing is transaction ((assigned, moved), wanted)
 """)
 
     def test_identity(self):

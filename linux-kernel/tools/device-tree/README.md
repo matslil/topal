@@ -556,10 +556,14 @@ Vary the five session fields and five queue limits independently.
 Check the [installation](../../step-4-root-block.md#checking-the-installation-through-inode-2)
 after changing each control label. Require the original assignment
 to fail and a fresh assignment to identify the new installation.
+For the [Q35 notification](../../step-4-root-block.md#selecting-the-q35-notification-write)
+use the original PCI field with queue index zero. Vary each part
+of the receipt and move the field before acknowledgement.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
-  Q35Storage.test_installation Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding
+  Q35Storage.test_installation Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding \
+  Q35Storage.test_notification Q35Storage.test_notification_receipt
 ```
 
 Check the [partition handoff](test_q35_storage_scan.py) using

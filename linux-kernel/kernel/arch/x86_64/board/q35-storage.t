@@ -442,3 +442,76 @@ pub storage-installation is fn (
   storage-current (assignment, storage)
     None then absent
     Some session then current-installation storage
+
+# TK-DEC-777. Select the relative two-byte PCI field only for
+# queue zero of the same installed session. Keep the token private.
+notice-owner is fn (
+  (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
+  (revision : Int, entries : Int, segment : Int, slots : Int, space : Int)
+) -> (Int, Int, Int)
+  (device, lifetime, revision)
+
+current-token? is fn (
+  (device : Int, lifetime : Int, revision : Int, ordinal : Int), owner : (Int, Int, Int)
+) -> Boolean
+  (ordinal > 0) and ((device, lifetime, revision) = owner)
+
+current-domain? is fn ((domain : Int, table : Int, available : Int, used : Int), expected : Int) -> Boolean
+  domain = expected
+
+notice-field is fn (
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int, Int, Int, Int)
+  field
+
+select-write is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (token : (Int, Int, Int, Int), domain : Int, queue : Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  current is current-token? (token, notice-owner (session, budget))
+  current and ((queue = 0) and (current-domain? (installed-labels binding, domain)))
+    false then absent
+    true then Some (token, domain, source, notice-field binding, queue)
+
+installed-write is fn (
+  storage : RootStorage, request : ((Int, Int, Int, Int), Int, Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then select-write (fields, request)
+
+notification-write is fn (
+  storage : RootStorage, request : Optional ((Int, Int, Int, Int), Int, Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  request
+    None then absent
+    Some fields then installed-write (storage, fields)
+
+pub storage-notification is fn (
+  (assignment : StorageAssignment, storage : RootStorage), request : Optional ((Int, Int, Int, Int), Int, Int)
+) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then notification-write (storage, request)
+
+same-write? is fn (
+  expected : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int),
+  observed : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
+) -> Boolean
+  observed
+    None then false
+    Some actual then expected = actual
+
+pub storage-notified? is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), Int, Int),
+    observed : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int))
+) -> Boolean
+  storage-notification ((assignment, storage), request)
+    None then false
+    Some fields then same-write? (fields, observed)

@@ -298,6 +298,9 @@ or cancellation of the second.
 The [notification decision](step-4-root-block.md#resolving-notification-after-publication)
 checks synthetic suppression flags after publication and keeps a
 failed notification separate from a completed read.
+The [Q35 write check](step-4-root-block.md#selecting-the-q35-notification-write)
+compares the PCI function, effective field and queue index before
+accepting the provider report.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

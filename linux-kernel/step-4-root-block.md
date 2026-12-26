@@ -497,6 +497,31 @@ The owner still has to recheck the installation at use, track
 the live allocations, enforce the transfer order and retire the
 receipt. The comparison makes no device transaction.
 
+## Selecting the Q35 notification write
+
+[TK-DEC-777](design/root-block.md#tk-x64-q35-root-001) takes a
+[pending notification](#resolving-notification-after-publication)
+from the port and selects the field recorded by the board. The
+[identity comparison](tools/device-tree/test_q35_storage.py)
+uses submission one, configuration generation 42 and domain 9.
+After 24 construction steps and a zero flag word it expects a
+two-byte write of queue index zero. The selected PCI function is
+00:03.0. The field uses gateway position 132 and BAR 4 at
+displacement 4092 within the 4096-byte region starting at 12288.
+The receipt identifies the operation. It carries no register readback.
+
+A matching report permits the owner to advance to the used entry,
+return the buffer and select the disk for the table scan. Moving
+the field before acknowledgement invalidates the report. The port
+keeps submission one and identity ticket 55 for recovery.
+
+The second comparison varies all six field components, the token,
+function, domain and queue. A missing transaction never succeeds.
+Both notification cases and four board regressions passed in both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Lint passed. The owner must use the pending request, serialize the
+write and retain the actual provider result. No register was accessed.
+
 ## Checking DMA fields against buffer declarations
 
 [TK-DEC-769](design/root-block.md#tk-virtio-port-001) adds layout

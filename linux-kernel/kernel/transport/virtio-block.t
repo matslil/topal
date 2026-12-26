@@ -1080,6 +1080,13 @@ pub port-notice is fn (
     None then NoNotice
     Some current then installed-notice (port, current)
 
+# TK-DEC-777. Only the notification step selects a transport write.
+pub notice-request is fn (notice : QueueNotice) -> Optional ((Int, Int, Int, Int), Int, Int)
+  absent : Optional ((Int, Int, Int, Int), Int, Int) is None
+  notice
+    NotifyQueue request then Some request
+    otherwise absent
+
 suppression is fn (
   (order : Order, controls : (Int, Int, Int, Int)), bytes : List Int
 ) -> BlockPort

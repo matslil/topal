@@ -738,6 +738,16 @@ serialize selection with use and check each read against its own
 ticket and filesystem grant. Installation identity alone cannot
 authorize a read.
 
+TK-DEC-777 joins a [queue notification](#tk-virtio-port-001) to
+the [PCI field](#tk-virtio-pci-001) saved with the assignment.
+Compare the device, lifetime, configuration generation and domain.
+Only queue zero is available. Preserve the full submission token
+for acknowledgement. Write the two-byte queue index at the relative
+field, independent of the available index, slot or ordinal. Require
+the provider report to match the currently selected transaction
+before acknowledging success. A stale board or absent transaction
+cannot confirm a write.
+
 Keep the partition and unused interval together across the board
 boundary. [Root preparation](#tk-ext4-root-prepare-001) takes both
 from this selection and checks its own minimum budget. Never supply
