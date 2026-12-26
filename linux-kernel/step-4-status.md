@@ -233,6 +233,9 @@ for partition discovery after a matching serial reply.
 The [consumption check](step-4-root-block.md#returning-the-identity-and-port)
 returns the port with that reply and checks the full queue budget
 before offering a scan.
+The [partition scan](step-4-root-block.md#scanning-on-the-returned-port)
+continues on that port and checks the current queue again before
+publishing the partition and its remaining tickets.
 These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35

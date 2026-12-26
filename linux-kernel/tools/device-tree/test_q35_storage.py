@@ -71,7 +71,8 @@ seen is used (posted, (tag, 1, Some (0, 0, 21)))
 reclaimed is copy (seen, (tag, name append 0))
 result is consume (reclaimed, (selected, tag))
 answer is observe-id result
-first is scan (assigned, answer)
+active-assignment is (assigned, storage)
+first is scan (active-assignment, answer)
 """
 
 
@@ -144,13 +145,13 @@ missing is configure (inputs, (table, available, returned, enabled, enabled))
             ("answer", Some((SESSION, BUDGET, serial))),
             ("first", Some((DISK, 1, 56, 74, 1024))),
             ("observe-id (consume (successor result, (selected, tag)))", None),
-            ("scan (reserve (storage, (remaining assigned, 8, 1024)), answer)", None),
-            ("scan (reserve (storage, (supply, 7, 1024)), answer)", None),
-            ("scan (assigned, observe-id (consume (seen, (selected, tag))))", None),
-            ("scan (assigned, observe-id rejected)", None),
+            ("scan ((reserve (storage, (remaining assigned, 8, 1024)), storage), answer)", None),
+            ("scan ((reserve (storage, (supply, 7, 1024)), storage), answer)", None),
+            ("scan (active-assignment, observe-id (consume (seen, (selected, tag))))", None),
+            ("scan (active-assignment, observe-id rejected)", None),
             ("frame (transport virtio-block reserve-identity (successor rejected, 74))",
              Some(((7, 3, 74, 0, 0), bytes([8]) + bytes(15), 21))),
-            ("scan (assigned, observe-id (consume (wrong, (selected, tag))))", None),
+            ("scan (active-assignment, observe-id (consume (wrong, (selected, tag))))", None),
             ("remaining assigned", (7, 3, 74, 90)),
         ], IDENTITY + field("seed-name", b"topal-seed" + bytes(10)) + """
 failed is copy (seen, (tag, name append 1))
@@ -163,7 +164,7 @@ wrong is copy (seen, (tag, seed-name append 0))
             ("observe-id crossed", None),
             ("observe-id wrong-ticket", None),
             ("observe-id absent", None),
-            *((f"scan (assigned, observe-id (consume (successor {state}, (selected, tag))))",
+            *((f"scan (active-assignment, observe-id (consume (successor {state}, (selected, tag))))",
                Some((DISK, 1, 56, 74, 1024))) for state in ("crossed", "wrong-ticket", "absent")),
         ], IDENTITY + """
 crossed is consume (reclaimed, (selected, (7, 3, 42, 2)))
@@ -173,14 +174,14 @@ absent is consume (reclaimed, (inquiry (reserve (storage, (supply, 7, 1024))), t
 
     def test_binding(self):
         original = f"Some ({display(SESSION)}, {display(BUDGET)}, (7, 3, 55, serial))"
-        cases = [(f"scan (assigned, {original})", Some((DISK, 1, 56, 74, 1024)))]
+        cases = [(f"scan (active-assignment, {original})", Some((DISK, 1, 56, 74, 1024)))]
         for values in (SESSION, BUDGET):
             for i in range(len(values)):
                 altered = list(values)
                 altered[i] += 1
                 session, budget = (tuple(altered), BUDGET) if values == SESSION else (SESSION, tuple(altered))
                 answer = f"Some ({display(session)}, {display(budget)}, (7, 3, 55, serial))"
-                cases.append((f"scan (assigned, {answer})", None))
+                cases.append((f"scan (active-assignment, {answer})", None))
         self.compare_storage(cases, IDENTITY + "serial is name select-index (0 .. 10)\n")
 
     def test_function(self):

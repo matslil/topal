@@ -503,6 +503,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding
 ```
 
+Check the [partition handoff](test_q35_storage_scan.py) using
+invented primary GPT sectors. Expect the first read on submission
+two and the first unused ticket after scanning to be 59. Change
+the segment limit without changing the transfer size and check
+that the board withholds publication.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
+  Q35StorageScan.test_change Q35StorageScan.test_partition
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

@@ -165,35 +165,64 @@ identified-storage is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
   (receipt : (Int, Int, Int, Int, Int), space : Int, observed : (Int, Int, Int, Int, Int),
     actual : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
-  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
-  controller is board q35-root root-controller (Some source)
-  grant is (receipt, Some receipt, space)
-  probe is board q35-root pci-root-probe ((Some source, controller, Some session), grant)
-  plan is board q35-root root-plan (probe, Some (observed, identity))
-  budget = actual
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
+  (session = observed) and (budget = actual)
     false then absent
-    true then board q35-root root-discovery plan
+    true then Some (source, session, receipt, space, identity)
 
 confirmed-inquiry is fn (
   (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
     receipt : (Int, Int, Int, Int, Int), space : Int),
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
   identified-storage (fields, (receipt, space, session, budget, identity))
 
 scan-assignment is fn (
   assignment : StorageAssignment, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
-  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
   assignment
     NoAssignment supply then absent
     AssignedStorage data then confirmed-inquiry (data, observation)
 
-pub storage-discovery is fn (
+pub storage-observation is fn (
   assignment : StorageAssignment, observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
-  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
   observation
     None then absent
     Some fields then scan-assignment (assignment, fields)
+
+pub storage-discovery is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  plan is board q35-root storage-plan (storage-observation (assignment, observation))
+  board q35-root live-discovery (plan, storage-current (assignment, storage))
+
+# TK-DEC-749. A current queue with different bounds cannot complete
+# an earlier scan, even if its geometry and disk identity still match.
+same-storage is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  current : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  current = (source, session, budget)
+    false then absent
+    true then Some session
+
+check-storage is fn (
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)),
+    receipt : (Int, Int, Int, Int, Int), space : Int), storage : RootStorage
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage current then same-storage (fields, current)
+
+pub storage-current is fn (assignment : StorageAssignment, storage : RootStorage) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  assignment
+    NoAssignment supply then absent
+    AssignedStorage data then check-storage (data, storage)

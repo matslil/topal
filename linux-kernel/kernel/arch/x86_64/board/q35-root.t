@@ -343,6 +343,23 @@ pub root-plan is fn (probe : RootProbe, reply : Optional ((Int, Int, Int, Int, I
     None then NoRootPlan
     Some observation then probe-plan (probe, observation)
 
+# TK-DEC-749. Reuse the same plan for discovery and publication.
+observed-plan is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int),
+    receipt : (Int, Int, Int, Int, Int), space : Int, identity : (Int, Int, Int, List Int))
+) -> RootPlan
+  controller is root-controller (Some source)
+  probe is pci-root-probe ((Some source, controller, Some session), (receipt, Some receipt, space))
+  root-plan (probe, Some (session, identity))
+
+pub storage-plan is fn (
+  observation : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int),
+    (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
+) -> RootPlan
+  observation
+    None then NoRootPlan
+    Some fields then observed-plan fields
+
 table-selection is fn (
   (binding : RootBinding, disk : (Int, Int, Int, Int, Int, Int), first : Int, end : Int, space : Int)
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
@@ -387,6 +404,11 @@ pub root-table-source is fn (
   live-plan (plan, current)
     NoRootPlan then (absent, 1)
     PlannedRoot data then planned-source data
+
+pub live-discovery is fn (
+  plan : RootPlan, current : Optional (Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  root-discovery (live-plan (plan, current))
 
 remaining-reads? is fn (
   (first : Int, end : Int, space : Int), (start : Int, next : Int, stop : Int, capacity : Int)

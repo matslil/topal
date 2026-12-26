@@ -190,6 +190,26 @@ All three cases and four existing [port cases](tools/device-tree/test_virtio_por
 passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. The reports describe synthetic completions.
 
+## Scanning on the returned port
+
+[TK-DEC-749](design/root-block.md#tk-x64-q35-root-001) retains
+the [board plan](kernel/arch/x86_64/board/q35-root.t) while the
+[scanner](kernel/drivers/gpt.t) requests three sectors. After
+identity the [synthetic port](tools/device-tree/test_q35_storage_scan.py)
+uses submission numbers 2 through 4 for the protective record,
+primary header and entry array. Tickets 56, 57 and 58 belong to
+that assignment. The board releases partition one starting at
+sector 6144 with length 4096 sectors and tickets `[59, 74)`.
+
+Changing the segment limit from 512 to 1024 preserves the
+session's transfer limit. It still invalidates the queue budget.
+Neither that change nor loss of readiness permits starting or
+publishing the scan. The original fixture reused a PCI binding
+name for the GPT request. The corrected two cases and all eight
+[storage checks](tools/device-tree/test_q35_storage.py) passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+The sectors were invented. No disk image was opened.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

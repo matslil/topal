@@ -485,6 +485,15 @@ storage and advance the supply immediately. Later failures cannot
 return issued tickets to the supply. Derive the inquiry and the
 port layout from the same assignment.
 
+TK-DEC-749 retains the board plan across the [GPT scan](#tk-gpt-discovery-001).
+Match the identity reply to the reserved session and budget before
+forming the plan. Check the current controller, session and full
+queue budget against the assignment before starting and publishing.
+Withhold both operations after loss of readiness or replacement.
+Continue on the port returned with the identity. Its next submission
+is number two, even though the partition scanner starts a new read.
+Carry the unspent part of the same ticket interval into the partition.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

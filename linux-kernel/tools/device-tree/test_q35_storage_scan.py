@@ -1,0 +1,112 @@
+"""TK-DEC-749. Advance the same synthetic port from identity through GPT."""
+
+from struct import pack
+import unittest
+from zlib import crc32
+
+from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
+from test_block_tickets import TICKETS
+from test_crc32 import CHECKSUMS, CRC32
+from test_device_tree import Some, display
+from test_gpt import GPT, PAD, GptComparison, header, mbr
+from test_gpt_read import table
+from test_q35_storage import DISK, IDENTITY, OBSERVATIONS, SESSION, STORAGE
+from test_virtio_config import CONFIG
+from test_virtio_pci import LAYOUT, PCI, SETUP
+
+
+VOLUME = (7, 3, 6144 * 512, 4096 * 512, 512, 1024)
+BEGIN = """
+evidence is board q35-storage storage-observation (assigned, answer)
+plan is board q35-root storage-plan evidence
+live is board q35-storage storage-current
+current is live (assigned, storage)
+discover is board q35-root live-discovery
+origin is board q35-root root-table-source
+publish is board q35-root root-selection
+start-table is drivers gpt selected-discovery
+ask-table is drivers gpt discovery-request
+advance is drivers gpt discovery-return
+finish is drivers gpt discovery-handoff
+reader is transport virtio-block selected-reader
+transfer is transport virtio-block reader-transfer
+read-frame is transport virtio-block reader-frame
+delivery is transport virtio-block reader-report
+release is transport virtio-block reader-acknowledged
+port1 is successor result
+start is discover (plan, current)
+scan1 is start-table (start, 128)
+"""
+CHANGED = """
+different is (source, candidate, offer, acceptance, sample, (1024, 1025, 9))
+changed is configure (different, receipts)
+lost is configure (inputs, (table, available, returned, enabled, enabled))
+crossed is live (assigned, changed)
+missing is live (assigned, lost)
+"""
+
+
+def frame(ticket, sector):
+    return Some(((7, 3, ticket, sector, 1), pack("<IIQ", 0, 0, sector), 513))
+
+
+class Q35StorageScan(GptComparison):
+    def compare_scan(self, cases, extra):
+        controls = [("checksums crc32 crc32 (0, z0)", Some(crc32(bytes(1)))),
+                    ("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
+                    ("next remaining", (7, 3, 82, 90))]
+        calls, expected = zip(*controls, *cases, strict=True)
+        setup = PAD + SETUP + LAYOUT + OBSERVATIONS + IDENTITY + BEGIN + extra
+        body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
+                          display(expected), check_file=True)
+
+    def test_change(self):
+        self.compare_scan([
+            ("current", Some(SESSION)),
+            ("start", Some((DISK, 1, 56, 74, 1024))),
+            ("resources-of changed", Some((SESSION, (42, 256, 1024, 254, 1025)))),
+            ("crossed", None), ("missing", None),
+            ("scan ((assigned, changed), answer)", None),
+            ("scan ((assigned, lost), answer)", None),
+            ("discover (plan, crossed)", None), ("discover (plan, missing)", None),
+            ("ask-table scan1", Some((DISK, (56, 0, 512, 1024)))),
+            ("read-frame (reader (port1, ask-table scan1))", frame(56, 0)),
+        ], CHANGED)
+
+    def records(self):
+        entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
+        primary = header(count=4, checksum=crc32(entries))
+        text = ""
+        for i, data in enumerate((mbr(), primary, entries), 2):
+            text += self.bind(f"sector{i}", data) + f"""
+request{i} is ask-table scan{i-1}
+read{i} is reader (port{i-1}, request{i})
+token{i} is (7, 3, 42, {i})
+post{i} is (token{i}, ({i-1}, {i}, 0), (0, 512, 512))
+used{i} is (token{i}, {i}, Some ({i-1}, 0, 513))
+done{i} is transfer (read{i}, (post{i}, used{i}, (token{i}, sector{i} append 0)))
+scan{i} is advance (scan{i-1}, delivery (done{i}, request{i}))
+port{i} is release (done{i}, request{i})
+"""
+        return text + """
+handed is finish (scan4, origin (plan, current))
+partition is publish ((plan, current), handed)
+"""
+
+    def test_partition(self):
+        self.compare_scan([
+            ("read-frame read2", frame(56, 0)), ("read-frame read3", frame(57, 1)),
+            ("read-frame read4", frame(58, 2)),
+            ("handed", Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 59, 74, 1024)))),
+            ("partition", Some((VOLUME, 59, 74, 1024))),
+            ("finish (scan3, origin (plan, current))", None),
+            ("finish (scan4, origin (plan, crossed))", None),
+            ("publish ((plan, crossed), handed)", None),
+            ("publish ((plan, missing), handed)", None),
+        ], self.records() + CHANGED)
+
+
+if __name__ == "__main__":
+    unittest.main()
