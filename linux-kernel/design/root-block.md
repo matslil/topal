@@ -1818,6 +1818,30 @@ the stable mount and credentials. This interface cannot interpret
 parent traversal, symlinks, mount crossings, indexed directories
 or changes to the namespace. No storage observation grants access.
 
+TK-DEC-703 extends these rules to a child of a
+[complete group scan](#tk-ext4-groups-001). Start the grouped
+root with the metadata reservations and all the root and
+descriptor tickets. Carry them once through each lookup. Append
+each subsequent ticket as the reader accepts its reply. A child
+retains the same geometry, descriptor rows and reservations.
+It takes its directory bytes and checksum seed from the granted
+member. It cannot supply a new root, allocation or scan.
+
+Before the first child read, check all parent extent ranges
+against the existing reservations and add them to the child's
+exclusions. Check the entire child map against that set, including
+unwritten extents. Use the full volume bounds. Later directory
+maps and initialized file data must still exclude all ancestor
+and metadata ranges. Check the physical group's bitmap before
+each block delivery.
+
+Carry the current and parent inode numbers, every visited
+directory and the selected prefix through the grouped search
+and inode selection. Check both [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)
+against those numbers. Reject a hit on any visited directory
+before requesting its bitmap. A failed traversal supplies no
+lookup or missing-name result.
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)

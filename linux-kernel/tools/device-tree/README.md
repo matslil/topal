@@ -1111,6 +1111,21 @@ file data and release. The fixture supplies the storage replies.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_acquire.py -f -v Ext4GroupAcquire.test_binding Ext4GroupAcquire.test_read
 ```
 
+Check [the grouped child](../../step-4-root-block.md#following-a-directory-across-groups)
+from root lookup through file data. The fixture supplies the
+directory grants, sealed blocks, bitmaps and inode replies.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_child.py -f -v Ext4GroupChild.test_child Ext4GroupChild.test_grant_and_tickets Ext4GroupChild.test_directory_checks Ext4GroupChild.test_visited Ext4GroupChild.test_child_reservations Ext4GroupChild.test_missing Ext4GroupChild.test_unallocated Ext4GroupChild.test_child_data Ext4GroupChild.test_file_reservations
+```
+
+Compare local stat descent, grouped root lookup, ticket history,
+private storage and indexed file selection after the change.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path_stat.Ext4PathStat.test_observe test_ext4_groups.Ext4Groups.test_member_tickets test_ext4_groups.Ext4Groups.test_search test_ext4_groups.Ext4Groups.test_grouped_storage test_ext4_groups.Ext4Groups.test_index_member
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

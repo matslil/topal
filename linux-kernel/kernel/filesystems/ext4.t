@@ -864,18 +864,19 @@ pub GroupScan is Union
   InvalidGroups
   GroupRows : (Primary, (Int, Int, Int, Int), (Int, Int, Int, List Int), (Int, Int, Int), List (Int, Int), List (Int, List Int))
 
-# TK-DEC-693. A walk holds one immutable snapshot of the completed
-# scan. There is no next descriptor input or unchecked primary here.
+# TK-DEC-693, TK-DEC-703. The saved path holds metadata reservations
+# and all ancestor ranges. Only the current directory and query
+# change when a checked child inherits this complete scan.
 WalkGroups is Union
-  SavedRows : (Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), (Int, Int, Int), List (Int, Int), List (Int, List Int), WalkQuery)
+  SavedRows : (Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), (Int, Int, Int), (Int, Int, List Int, List (Int, Int), List Int), List (Int, List Int), WalkQuery)
 
 save-rows is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)), query : WalkQuery
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int)), query : WalkQuery
 ) -> WalkGroups
   absent : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
   primary
-    ChecksummedGeometry info then SavedRows (Some (info, tickets, directory), grant, ranges, rows, query)
-    otherwise SavedRows (absent, grant, ranges, rows, query)
+    ChecksummedGeometry info then SavedRows (Some (info, tickets, directory), grant, path, rows, query)
+    otherwise SavedRows (absent, grant, path, rows, query)
 
 restore-rows is fn (
   (info : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int)),
@@ -884,11 +885,11 @@ restore-rows is fn (
   GroupRows (ChecksummedGeometry info, tickets, directory, grant, ranges, rows)
 
 stored-rows is fn (
-  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), query : WalkQuery)
+  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int), query : WalkQuery)
 ) -> GroupScan
   snapshot
     None then InvalidGroups
-    Some fields then restore-rows (fields, (grant, ranges, rows))
+    Some fields then restore-rows (fields, (grant, ancestor-ranges path, rows))
 
 walk-scan is fn (saved : WalkGroups) -> GroupScan
   saved
@@ -897,13 +898,22 @@ walk-scan is fn (saved : WalkGroups) -> GroupScan
 # TK-DEC-698. A directory and its later inode selection share
 # one request, including the original spelling and access flags.
 stored-query is fn (
-  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), query : WalkQuery)
+  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int), query : WalkQuery)
 ) -> WalkQuery
   query
 
 group-query is fn (saved : WalkGroups) -> WalkQuery
   saved
     SavedRows fields then stored-query fields
+
+stored-group-path is fn (
+  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int), query : WalkQuery)
+) -> (Int, Int, List Int, List (Int, Int), List Int)
+  path
+
+group-path is fn (saved : WalkGroups) -> (Int, Int, List Int, List (Int, Int), List Int)
+  saved
+    SavedRows fields then stored-group-path fields
 
 # TK-DEC-694. Keep one checked descriptor and bitmap, together with
 # their table. There is no path from raw directory bytes to a saved map.
@@ -997,10 +1007,14 @@ entry-query is fn (entry : WalkEntry) -> WalkQuery
     GroupedDirectory fields then group-query fields
     GroupedMember fields then group-member-query fields
 
+group-member-path is fn ((scan : WalkGroups, observation : WalkMap)) -> (Int, Int, List Int, List (Int, Int), List Int)
+  group-path scan
+
 entry-path is fn (entry : WalkEntry) -> (Int, Int, List Int, List (Int, Int), List Int)
   entry
     DirectoryAt fields then directory-path fields
-    otherwise root-path 2
+    GroupedDirectory scan then group-path scan
+    GroupedMember fields then group-member-path fields
 
 anchor-pair is fn (
   (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int)
@@ -2275,15 +2289,15 @@ walk-origin is fn ((observation : InodeMap, directory : Root), query : Optional 
     None then absent
     Some facts then walk-length ((directory, query), facts)
 
-root-path is fn (number : Int) -> (Int, Int, List Int, List (Int, Int), List Int)
+root-path is fn (number : Int, ranges : List (Int, Int)) -> (Int, Int, List Int, List (Int, Int), List Int)
   empty : List Int is Empty
-  ranges : List (Int, Int) is Empty
   (number, number, empty append number, ranges, empty)
 
 begin-walk is fn ((observation : InodeMap, directory : Root), query : WalkQuery) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
-  entry is DirectoryAt (save-map observation, directory, root-path 2, query)
+  ranges : List (Int, Int) is Empty
+  entry is DirectoryAt (save-map observation, directory, root-path (2, ranges), query)
   walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
     Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
@@ -2293,26 +2307,25 @@ query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
     AllocatedDirectory fields then begin-walk (fields, query)
     otherwise UnavailableWalk
 
-# TK-DEC-684. The plan checks root and descriptor tickets on every
-# read. The walk separately retains all bitmap and data tickets.
+# TK-DEC-684, TK-DEC-703. Start with the root and descriptor
+# tickets once. Each descent keeps the previous walk's history.
 begin-grouped is fn (
-  (scan : WalkGroups, features : (Int, Int, Int)),
+  (scan : WalkGroups, features : (Int, Int, Int), tickets : List Int),
   (length : Int, flags : Int, initial : Int, bytes : List Int)
 ) -> RootWalk
-  tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
   supported-size? (features, (length, flags, query-name (group-query scan)))
     false then UnavailableWalk
     true then walk-plan ((GroupedDirectory scan, 0, length, tickets, rows), grouped-root-block (walk-scan scan, 0))
 
 grouped-walk is fn (
-  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
-  query : WalkQuery
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int)),
+  (query : WalkQuery, history : List Int)
 ) -> RootWalk
-  scan is save-rows ((primary, tickets, directory, grant, ranges, rows), query)
+  scan is save-rows ((primary, tickets, directory, grant, path, rows), query)
   walk-group-format primary
     None then UnavailableWalk
-    Some features then begin-grouped ((scan, features), directory)
+    Some features then begin-grouped ((scan, features, history), directory)
 
 grouped-query is fn (scan : GroupScan, query : WalkQuery) -> RootWalk
   scan
@@ -2326,7 +2339,7 @@ checked-grouped-walk is fn (
   fields is (primary, tickets, directory, grant, ranges, rows)
   scan-complete? fields
     false then UnavailableWalk
-    true then grouped-walk (fields, query)
+    true then grouped-walk ((primary, tickets, directory, grant, root-path (2, ranges), rows), (query, descriptor-tickets (tickets, rows)))
 
 pub grouped-root-walk is fn (scan : GroupScan) -> RootWalk
   grouped-query (scan, ListingNames)
@@ -2575,8 +2588,8 @@ choose-member is fn (
     false then MissingMember
     true then selected-member ((entry, tickets, name, number, hint), selected-map (entry, number))
 
-# TK-DEC-686. The walk already excludes the scan tickets while
-# reading. Carry them forward explicitly once a target is selected.
+# TK-DEC-686, TK-DEC-703. The first descriptor is already among
+# the four root observations. Add each further row exactly once.
 descriptor-tickets is fn (
   (prior : Int, descriptor : Int, allocation : Int, slot : Int), rows : List (Int, List Int)
 ) -> List Int
@@ -2593,9 +2606,8 @@ group-hit is fn (
   (scan : WalkGroups, history : List Int, name : List Int, number : Int, hint : Int)
 ) -> RootLookup
   descriptor is scan-ordinary ((primary, rows), number)
-  prior is descriptor-tickets (tickets, rows)
   inode-table descriptor
-    ReadyTable fields then AwaitingMemberMap (scan, prior concat history, name, number, hint)
+    ReadyTable fields then AwaitingMemberMap (scan, history, name, number, hint)
     otherwise UnavailableLookup
 
 choose-grouped is fn (
@@ -2608,7 +2620,14 @@ choose-grouped is fn (
 checked-group-hit is fn (
   scan : WalkGroups, (tickets : List Int, name : List Int, number : Int, hint : Int)
 ) -> RootLookup
-  walk-scan scan
+  visited? (group-path scan, number)
+    true then UnavailableLookup
+    false then unvisited-group-hit (walk-scan scan, (scan, tickets, name, number, hint))
+
+unvisited-group-hit is fn (
+  source : GroupScan, (scan : WalkGroups, tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> RootLookup
+  source
     InvalidGroups then UnavailableLookup
     GroupRows fields then group-hit (fields, (scan, tickets, name, number, hint))
 
@@ -4395,13 +4414,6 @@ child-table is fn (
 child-member is fn (
   (parent : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int), inode : Inode
 ) -> Descent
-  parent
-    DirectoryAt fields then local-child (inode, (parent, tickets, number, name))
-    otherwise NoDescent
-
-local-child is fn (
-  inode : Inode, (parent : WalkEntry, tickets : List Int, number : Int, name : List Int)
-) -> Descent
   inode
     ChecksummedInode fields then child-record (fields, (parent, tickets, number, name))
     otherwise NoDescent
@@ -4466,6 +4478,93 @@ plan-child is fn (
     MappedRootBlock fields then reserve-parent (child, (directory-limits fields, size, plan, query))
     otherwise UnavailableWalk
 
+# TK-DEC-703. Only a granted directory supplies its own inode
+# seed and map. Keep the parent scan's geometry and descriptors.
+child-image is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int), (length : Int, flags : Int)
+) -> Optional (Int, Int, Int, List Int)
+  Some (length, flags, seed, bytes)
+
+child-directory-image is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int)
+) -> Optional (Int, Int, Int, List Int)
+  absent : Optional (Int, Int, Int, List Int) is None
+  inode
+    ChecksummedInode fields then child-image (fields, (length, flags))
+    otherwise absent
+
+checked-child-image is fn (directory : Root) -> Optional (Int, Int, Int, List Int)
+  absent : Optional (Int, Int, Int, List Int) is None
+  directory
+    DirectoryRoot fields then child-directory-image fields
+    otherwise absent
+
+# Verify even the runs beyond the first request. Store the parent
+# ranges only. The child itself must remain readable.
+checked-child-ranges is fn (
+  (bounds : (Int, Int), child : List Int), ranges : List (Int, Int)
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  filesystems ext4-extents directory-ranges (bounds, (child, ranges))
+    None then absent
+    Some checked then Some ranges
+
+volume-child-ranges is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, blocks : Int, directory : (Int, Int, Int, List Int)),
+  child : List Int
+) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  bounds is (file-floor volume, blocks)
+  filesystems ext4-extents directory-ranges (bounds, (directory-extents directory, ranges))
+    None then absent
+    Some reserved then checked-child-ranges ((bounds, child), reserved)
+
+group-child-ranges is fn (scan : GroupScan, child : List Int) -> Optional List (Int, Int)
+  absent : Optional List (Int, Int) is None
+  scan-volume scan
+    NoVolume then absent
+    CompleteVolume fields then volume-child-ranges (fields, child)
+
+walk-child-rows is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (child : (Int, Int, Int, List Int), path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery, history : List Int)
+) -> RootWalk
+  grouped-walk ((primary, tickets, child, grant, path, rows), (query, history))
+
+walk-group-child is fn (
+  scan : GroupScan, (child : (Int, Int, Int, List Int), path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery, history : List Int)
+) -> RootWalk
+  scan
+    InvalidGroups then UnavailableWalk
+    GroupRows fields then walk-child-rows (fields, (child, path, query, history))
+
+plan-group-child is fn (
+  (saved : WalkGroups, number : Int, tickets : List Int, name : List Int, query : WalkQuery),
+  child : (Int, Int, Int, List Int)
+) -> RootWalk
+  scan is walk-scan saved
+  group-child-ranges (scan, directory-extents child)
+    None then UnavailableWalk
+    Some reserved then walk-group-child (scan, (child, child-path (group-path saved, (number, reserved, name)), query, tickets))
+
+start-group-child is fn (
+  (saved : WalkGroups, observation : WalkMap),
+  (directory : Root, number : Int, tickets : List Int, name : List Int, query : WalkQuery)
+) -> RootWalk
+  checked-child-image directory
+    None then UnavailableWalk
+    Some child then plan-group-child ((saved, number, tickets, name, query), child)
+
+route-child is fn (
+  (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
+  (size : Int, query : WalkQuery)
+) -> RootWalk
+  child is (parent, observation, directory, number, tickets, name)
+  parent
+    DirectoryAt fields then plan-child (child, (size, entry-block ((observation, directory), 0), query))
+    GroupedMember fields then start-group-child (fields, (directory, number, tickets, name, query))
+    GroupedDirectory fields then UnavailableWalk
+
 start-child is fn (
   (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
   query : WalkQuery
@@ -4473,7 +4572,7 @@ start-child is fn (
   child is (parent, observation, directory, number, tickets, name)
   walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
-    Some size then plan-child (child, (size, entry-block ((observation, directory), 0), query))
+    Some size then route-child (child, (size, query))
 
 descend is fn (candidate : Descent, query : WalkQuery) -> RootWalk
   candidate

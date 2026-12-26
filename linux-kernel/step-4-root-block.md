@@ -1945,6 +1945,38 @@ passed both interpreter modes and hosted x86-64 at `-O0` and
 replies. They do not execute the file or establish live mount
 and device behavior.
 
+## Following a directory across groups
+
+[TK-DEC-703](design/root-block.md#tk-ext4-descent-001) keeps
+the completed group scan through a directory change. The
+[walker](kernel/filesystems/ext4.t) carries the current directory
+and parent numbers, visited directories, selected prefix and
+reserved ranges. Each checked child replaces the directory bytes
+and checksum seed while retaining the volume geometry and rows.
+The initial ticket list includes all root and descriptor reads.
+Each subsequent selection extends the list.
+
+The [three-group fixture](tools/device-tree/test_ext4_group_child.py)
+reads the root in group 1 and selects `bin` in inode group 2.
+Its data block 150 names `sh` in inode group 1. Group 0 holds
+all three groups' bitmaps. The file reader checks group 2's
+allocation map again before reading block 151. It returns
+`hello` and stops before the tail.
+
+The comparisons reject a missing or stale grant, a slash within
+a component, ticket reuse, incorrect `.` and `..`, a mismatched
+checksum seed, revisiting the current directory or its parent,
+and a free target inode. Only a complete miss establishes absence.
+A later extent cannot alias the root, the containing directory
+or reserved metadata even when the first run would suffice.
+The child directory checks include an unwritten overlap.
+
+All nine comparisons passed both interpreter modes and hosted
+x86-64 at `-O0` and `-O2`. Local stat descent, grouped root
+search, ticket reuse, private storage and the indexed member
+comparison passed in the same modes. These checks use synthetic
+replies. They do not read a live filesystem or follow links.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
