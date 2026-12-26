@@ -2811,14 +2811,80 @@ pub inode-link is fn (inode : Inode) -> Optional List Int
     ChecksummedInode fields then link-record fields
     otherwise absent
 
+# TK-DEC-697. A checked target retains one allocation and the
+# origin that selected it. A pending lookup cannot describe a file.
+MemberSite is Union
+  LocalSite : (Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
+  GroupedSite : WalkGroups
+
+MemberRecord is Union
+  ChosenMember : (MemberSite, WalkMap, List Int, List Int, Int, Int)
+
 pub MemberTarget is Union
   UnavailableTarget
-  VerifiedTarget : (RootLookup, Inode, (Int, Int, Int, Int, Int, Int))
+  VerifiedTarget : (MemberRecord, Inode, (Int, Int, Int, Int, Int, Int))
+
+save-site is fn (
+  (site : MemberSite, observation : WalkMap),
+  (tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
+  observation
+    NoWalkMap then UnavailableTarget
+    SavedBitmap fields then VerifiedTarget (ChosenMember (site, observation, tickets, name, number, hint), inode, facts)
+
+local-site is fn (
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery),
+  (tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
+  save-site ((LocalSite (directory, path, query), observation), (tickets, name, number, hint, inode, facts))
+
+group-site is fn (
+  (scan : WalkGroups, observation : WalkMap),
+  (tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
+  save-site ((GroupedSite scan, observation), (tickets, name, number, hint, inode, facts))
+
+selected-site is fn (
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
+  selected is (tickets, name, number, hint, inode, facts)
+  entry
+    DirectoryAt fields then local-site (fields, selected)
+    GroupedMember fields then group-site (fields, selected)
+    GroupedDirectory fields then UnavailableTarget
 
 verified-target is fn ((lookup : RootLookup, inode : Inode), result : Optional (Int, Int, Int, Int, Int, Int)) -> MemberTarget
+  lookup
+    SelectedMember fields then summarized-target (fields, (inode, result))
+    otherwise UnavailableTarget
+
+summarized-target is fn (
+  (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
+  (inode : Inode, result : Optional (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
   result
     None then UnavailableTarget
-    Some facts then VerifiedTarget (lookup, inode, facts)
+    Some facts then selected-site ((entry, tickets, name, number, hint), (inode, facts))
+
+local-entry is fn (
+  (directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), observation : WalkMap
+) -> WalkEntry
+  DirectoryAt (observation, directory, path, query)
+
+site-entry is fn (site : MemberSite, observation : WalkMap) -> WalkEntry
+  site
+    LocalSite fields then local-entry (fields, observation)
+    GroupedSite scan then GroupedMember (scan, observation)
+
+selected-record is fn (
+  (site : MemberSite, observation : WalkMap, tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> RootLookup
+  SelectedMember (site-entry (site, observation), tickets, name, number, hint)
+
+stored-lookup is fn (record : MemberRecord) -> RootLookup
+  record
+    ChosenMember fields then selected-record fields
 
 member-inode is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
@@ -3081,10 +3147,10 @@ named-target is fn (
   Some (name, number, hint, facts)
 
 target-fields is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int))
   absent : Optional (List Int, Int, Int, (Int, Int, Int, Int, Int, Int)) is None
-  lookup
+  stored-lookup record
     SelectedMember selected then named-target (selected, facts)
     otherwise absent
 
@@ -3101,10 +3167,10 @@ selected-path is fn (
   Some ((directory-prefix (entry-path entry)) concat name)
 
 verified-path is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> Optional List Int
   absent : Optional List Int is None
-  lookup
+  stored-lookup record
     SelectedMember fields then selected-path fields
     otherwise absent
 
@@ -3200,9 +3266,9 @@ regular-lookup is fn (lookup : RootLookup, (inode : Inode, length : Int, flags :
     otherwise NoFileSource
 
 file-origin is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> FileSource
-  file-lookup ((lookup, inode), facts)
+  file-lookup ((stored-lookup record, inode), facts)
 
 file-source is fn (target : MemberTarget) -> FileSource
   target
@@ -3797,7 +3863,7 @@ checked-view is fn (
     otherwise absent
 
 target-view is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), expected : Int
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), expected : Int
 ) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   observed-view ((inode, expected), facts)
 
@@ -4333,9 +4399,9 @@ local-child is fn (
     otherwise NoDescent
 
 child-lookup is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> Descent
-  lookup
+  stored-lookup record
     SelectedMember fields then child-member (fields, inode)
     otherwise NoDescent
 
@@ -4594,7 +4660,7 @@ link-version is fn (
     Some text then store-link ((suffix, text), checked-view (inode, (generation, length, mode, links)))
 
 selected-link is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), path : Optional List Int
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)), path : Optional List Int
 ) -> MemberLink
   path
     None then NoMemberLink
@@ -4923,7 +4989,7 @@ stat-record is fn (
     otherwise absent
 
 stat-target is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)),
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int)),
   selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   stat-checked-inode (inode, selection)
@@ -5321,9 +5387,9 @@ link-origin is fn (target : MemberTarget) -> LinkOrigin
     otherwise NoLinkOrigin
 
 link-lookup is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> LinkOrigin
-  lookup
+  stored-lookup record
     SelectedMember fields then link-history (fields, inode)
     otherwise NoLinkOrigin
 
@@ -5442,10 +5508,10 @@ member-opening is fn (
     otherwise absent
 
 target-opening is fn (
-  (lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+  (record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
   absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
-  lookup
+  stored-lookup record
     SelectedMember fields then member-opening fields
     otherwise absent
 
@@ -5648,7 +5714,7 @@ stat-directory-inode? is fn (target : MemberTarget) -> Boolean
     UnavailableTarget then false
     VerifiedTarget fields then stat-directory-facts? fields
 
-stat-directory-facts? is fn ((lookup : RootLookup, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))) -> Boolean
+stat-directory-facts? is fn ((record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))) -> Boolean
   stat-directory-profile? facts
 
 stat-directory-profile? is fn ((kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)) -> Boolean

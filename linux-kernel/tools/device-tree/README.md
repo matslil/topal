@@ -1029,6 +1029,17 @@ piece and map without an external node request.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_file Ext4Groups.test_member_read Ext4Groups.test_open_map
 ```
 
+Verify the [completed member selection](../../step-4-root-block.md#keeping-the-selected-member-with-the-inode)
+with the original binding case. Include completed and refused
+component loads, both file map forms, a child directory, relative
+links, stat and independent opens. Run each command separately.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v MemberSchedule.test_binding
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_component Ext4Groups.test_component_free Ext4Groups.test_open_map Ext4Groups.test_index_member Ext4Groups.test_index_nested
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path.Ext4DirectoryPath.test_descend test_ext4_follow.Ext4Follow.test_child test_ext4_stat_follow.Ext4StatFollow.test_target test_ext4_open.Ext4Open.test_stat
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

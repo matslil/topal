@@ -947,6 +947,19 @@ when requesting and verifying the slot. Apply TK-DEC-481 unchanged.
 Retain the original scan with the selected member. Leave grouped
 file contents and child traversal unavailable to the local reader.
 
+TK-DEC-697 keeps only a completed selection with a verified
+target. Bind one checked inode allocation to the exact directory
+origin, ticket history, name, inode number and hint. The local
+origin retains the directory, path and query. The grouped origin
+retains the complete group scan. Keep the verified inode and
+summary with this selection.
+
+A miss, pending bitmap, unallocated target or grouped directory
+without its member observation cannot supply the selection.
+Consumers requiring a lookup recover only the selected case, with
+the same origin and allocation. This representation adds no new
+way to select a member, authorize a request or read a slot.
+
 ## TK-EXT4-FILE-001
 
 TK-DEC-482 selects the next [file interval](../knowledge/common/kernel-design.md#lk-core-ext4-010--regular-file-contents)

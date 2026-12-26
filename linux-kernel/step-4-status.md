@@ -299,8 +299,11 @@ can also start without preparing a separate map. It keeps the
 description and interval through collection.
 The [external file reader](step-4-root-block.md#following-external-extents-across-groups)
 checks each index node and data block against the descriptor for
-its physical group. Grouped searches are independent. Delegated
-root searches and private program admission still use local allocation.
+its physical group. With [the selected member](step-4-root-block.md#keeping-the-selected-member-with-the-inode)
+retained by the target, the local index binding comparison now
+passes both interpreter modes and both hosted profiles.
+Grouped searches are independent. Delegated root searches and
+private program admission still use local allocation.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before

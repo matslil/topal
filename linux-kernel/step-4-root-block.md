@@ -1712,6 +1712,46 @@ delivery, crossed receipts and open map checks in all four modes.
 `-O0`. Its `-O2` build again exceeded 60 seconds. The optimized
 result and cause remain unknown.
 
+## Keeping the selected member with the inode
+
+[TK-DEC-697](design/root-block.md#tk-ext4-lookup-001) retains
+one allocation observation and the selected local directory or
+complete scan with the ticket history, name, inode number and hint.
+Only the selected case with a checked map and inode summary can
+form a target. The original slot and bitmap checks still precede
+that step. The file, directory, link and stat owners keep their
+own access and version checks. A component completing a grouped
+read uses the selected entry already attached to the walk.
+
+The [hosted map measurement](tools/device-tree/README.md#measure-the-grouped-map-llvm-text)
+used the same caller and five modules on both revisions. Only
+the ext4 module changed.
+
+| Representation | Input SHA-256 | LLVM bytes at `-O0` | Internal fastcc definitions |
+| --- | --- | ---: | ---: |
+| Full lookup at `e6581a2025b8` | `993b06efcdf3a88052b1f4f4abc4464d4c8e78e30c23491a16e9c0034753a95d` | 10,565,785 | 630 |
+| Selected member | `ab6c375f95229a45291e0c7734a2b6cefb310b172dc74b91ab4eeca5563fa693` | 9,878,769 | 639 |
+
+The unoptimized LLVM text shrank by 6.5%. The unchanged
+[binding case](tools/device-tree/test_ext4_indexed_file.py)
+`MemberSchedule.test_binding` passed both interpreters and hosted
+x86-64 at `-O0` and `-O2`, including artifact and result checks,
+under 512 MiB with the original 60 seconds per invocation. This
+closes the earlier optimized comparison. The map measurement
+does not identify the cause of the binding timeout or measure
+executable size or runtime memory.
+
+Nine [other comparisons](tools/device-tree/README.md#check-external-extent-nodes)
+passed all four modes. The grouped cases covered a completed
+component, a free inode, a map before reading, a read through
+an external node and a two-level tree. The local cases covered
+[child descent](tools/device-tree/test_ext4_path.py), a
+[relative link](tools/device-tree/test_ext4_follow.py),
+[stat through a link](tools/device-tree/test_ext4_stat_follow.py)
+and [stat on two opens](tools/device-tree/test_ext4_open.py).
+These tests exercise synthetic blocks and grants. They do not
+establish stability or permission on a live mount.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
