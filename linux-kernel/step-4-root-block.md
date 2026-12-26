@@ -258,6 +258,36 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Requesting storage after the survey
+
+TK-DEC-802 lets the [board](kernel/arch/x86_64/board/q35-storage.t)
+request the next buffer using the completed survey, provider limits
+and previous receipts. Activation rechecks the full set using the
+[same planner](kernel/transport/virtio-config.t). The board cannot
+infer enablement or driver readiness from those receipts.
+
+| Confirmed parts | Next requirement | Alignment in bytes |
+| ---: | --- | ---: |
+| 0 | 4096-byte descriptor table | 16 |
+| 1 | 518-byte available ring | 2 |
+| 2 | 2054-byte used ring | 4 |
+| 3 | No further allocation. Return domain 9 and labels 31, 32, 33. | |
+
+These [cases](tools/device-tree/test_q35_storage.py) use depth 256,
+generation 42 and queue zero. Reducing the writable space to 513
+bytes still requires the whole table. A generation or domain mismatch,
+an unexpected role, reused label, missing sample or fourth receipt
+yields neither a request nor installation labels.
+
+High-risk self-review covered the shared planning path, receipt
+order, domain changes, partial installation and separate readbacks.
+Topal lint passed. Both interpreters and hosted x86-64 at `-O0`
+and `-O2` passed 20 Q35 cases, six negotiation cases and 19
+configuration cases under 512 MiB. The two isolated transfer
+calculations passed LLVM and allocation checks under 1455 MiB
+against the updated configuration source. Device allocation,
+publication and execution remain unverified.
+
 ## From queue selection to the first partition ticket
 
 TK-DEC-801 takes the [retained controller](kernel/arch/x86_64/board/q35-storage.t)

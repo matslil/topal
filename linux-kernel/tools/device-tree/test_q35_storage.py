@@ -64,6 +64,13 @@ complete-survey is inspect (confirmed, q14)
 publication is (resources, receipts)
 storage is activate (complete-survey, publication)
 """ + RESERVATION
+PARTS = """
+parts is board q35-storage survey-buffers
+none-yet : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int) is Empty
+one-part is none-yet append table
+two-parts is one-part append available
+all-parts is two-parts append returned
+"""
 READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
@@ -293,6 +300,36 @@ class Q35Storage(PublishedComparison):
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
                           display(expected), check_file=True)
+
+    def test_survey_buffers(self):
+        key = (7, 3, 42, 0, 256, 9)
+        cases = []
+        for prefix, role, count, alignment in [
+                ("none-yet", 1, 4096, 16), ("one-part", 2, 518, 2), ("two-parts", 3, 2054, 4)]:
+            cases.append((f"parts (complete-survey, (resources, {prefix}))",
+                          (Some((key, role, count, alignment)), [])))
+        self.compare_negotiation(cases + [
+            ("parts (complete-survey, (resources, all-parts))", (None, [9, 31, 32, 33])),
+            ("parts (complete-survey, ((512, 513, 9), none-yet))",
+             (Some((key, 1, 4096, 16)), [])),
+            ("resources-of storage", Some((SESSION, BUDGET))),
+        ], PARTS, startup=SURVEYED)
+
+    def test_survey_buffer_failures(self):
+        cases = []
+        for prefix in [
+                "none-yet append available", "one-part append table", "one-part append returned",
+                "one-part append ((identity, 2, 518, 2), 31)", "two-parts append ((identity, 3, 2054, 4), 0)",
+                "none-yet append (((7, 3, 43, 0, 256, 9), 1, 4096, 16), 31)", "all-parts append table"]:
+            cases.append((f"parts (complete-survey, (resources, {prefix}))", (None, [])))
+        for resources in [(19, 1025, 9), (512, 512, 9), (512, 1025, 0), (512, 1025, 10)]:
+            cases.append((f"parts (complete-survey, ({resources}, one-part))", (None, [])))
+        self.compare_negotiation(cases + [
+            ("parts (inspect (confirmed, q13), (resources, none-yet))", (None, [])),
+            ("parts (inspect (confirmed, changed), (resources, all-parts))", (None, [])),
+        ], PARTS + """
+changed is q12 append ((7, 3, 0, 0, 3, 0, 4096), 28, (132, 4, 0, 4096, 21, 1), false, 43)
+""", startup=SURVEYED)
 
     def test_survey(self):
         cases = []

@@ -245,6 +245,8 @@ and device regions separately.
 The [Q35 survey path](step-4-root-block.md#from-queue-selection-to-the-first-partition-ticket)
 uses those reports for the queue and device sample through the
 identity inquiry and partition handoff.
+The [surveyed buffer requests](step-4-root-block.md#requesting-storage-after-the-survey)
+now use the same calculation and receipt checks as queue activation.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

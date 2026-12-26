@@ -883,6 +883,15 @@ all three publication receipts and both readbacks as before. No
 separate queue, device word list or generation can replace the
 observations in this path.
 
+TK-DEC-802 lets the provider ask for each queue buffer before
+enablement. Use the same board selection, negotiated features,
+sample, provider limits and ordered publication checks as activation.
+A valid prefix of zero to two receipts returns the next requirement.
+Exactly three return the translation domain and three buffer labels.
+A refusal returns neither. The provider retains the survey, limits
+and full receipts for the separate activation checks. A label list
+alone cannot activate a queue or release storage after failure.
+
 TK-DEC-747 derives the root ticket request from the retained function
 and session, a serialized [supply](#tk-block-tickets-001), requested
 ticket count and table workspace. Check the same board constraints

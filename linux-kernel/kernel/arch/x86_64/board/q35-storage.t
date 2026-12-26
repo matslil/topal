@@ -68,14 +68,10 @@ pub root-storage is fn (
     enabled : ((Int, Int, Int, Int, Int, Int), Int), ready : ((Int, Int, Int, Int, Int, Int), Int))
 ) -> RootStorage
   controller is board q35-root root-controller source
-  features is transport virtio-config pci-setup (controller, offer)
-  accepted is transport virtio-config pci-confirm (features, acceptance)
-  limits is transport virtio-config pci-limits (accepted, sample)
   selected is board q35-root root-queue (controller, candidate)
-  queue is transport virtio-config plan-pci-queue ((limits, selected), resources)
-  first is transport virtio-config queue-installed (queue, table)
-  second is transport virtio-config queue-installed (first, available)
-  populated is transport virtio-config queue-installed (second, used)
+  empty : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int) is Empty
+  receipts is empty append table append available append used
+  populated is transport virtio-config pci-population ((controller, offer, acceptance, sample), (selected, resources, receipts))
   confirmed is transport virtio-config pci-queue-enabled (populated, enabled)
   running is transport virtio-config queue-ready (confirmed, ready)
   labels is transport virtio-config queue-installation populated
@@ -189,7 +185,7 @@ pub StorageSurvey is Union
   NoSurvey
   RepeatSurvey
   AwaitingField : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
-  Surveyed : (StorageNegotiation, ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, List (Int, Int)))
+  Surveyed : (((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int, Int, Boolean), (Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, List (Int, Int)))
 
 survey-sample is fn (
   (device : Int, lifetime : Int, low : Int, high : Int, status : Int),
@@ -203,7 +199,7 @@ retained-survey is fn (
 ) -> StorageSurvey
   queue is (site-source site, 1, 0, offset, entries, 0)
   sample is survey-sample (acceptance, (revision, words))
-  Surveyed (Negotiated (site, offer, acceptance), queue, sample)
+  Surveyed (site, offer, acceptance, queue, sample)
 
 waiting-survey is fn (
   changed : Boolean, field : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
@@ -253,11 +249,33 @@ pub storage-changed? is fn (state : StorageSurvey) -> Boolean
     RepeatSurvey then true
     otherwise false
 
+# TK-DEC-802. Before either readback, expose only the next required
+# part or the completed installation. No ready session follows here.
+survey-parts is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean),
+    acceptance : (Int, Int, Int, Int, Int), queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), sample : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), List Int)
+  controller is board q35-root root-controller (Some (site-source site))
+  selected is board q35-root root-queue (controller, negotiated-queue (site, queue))
+  population is transport virtio-config pci-population ((controller, offer, acceptance, sample), (selected, resources, receipts))
+  (transport virtio-config queue-needed population, transport virtio-config queue-installation population)
+
+pub survey-buffers is fn (
+  state : StorageSurvey, progress : ((Int, Int, Int), List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), List Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  empty : List Int is Empty
+  state
+    Surveyed data then survey-parts (data, progress)
+    otherwise (absent, empty)
+
 activate-survey is fn (
-  (selection : StorageNegotiation, queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), sample : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean),
+    acceptance : (Int, Int, Int, Int, Int), queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), sample : (Int, Int, Int, Int, Int, List (Int, Int))),
   (resources : (Int, Int, Int), receipts : ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int)))
 ) -> RootStorage
-  negotiated-storage (selection, (queue, sample, resources, receipts))
+  finish-negotiation ((site, offer, acceptance), (queue, sample, resources, receipts))
 
 pub surveyed-storage is fn (
   state : StorageSurvey,

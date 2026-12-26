@@ -590,6 +590,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_survey Q35Storage.test_survey_identity Q35Storage.test_survey_loss Q35Storage.test_survey_geometry
 ```
 
+Check [publication before activation](../../step-4-root-block.md#requesting-storage-after-the-survey)
+using the same survey. Verify that only an exact prefix can yield
+the next buffer and that installation labels appear only after
+three matching receipts.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_survey_buffers Q35Storage.test_survey_buffer_failures
+```
+
 Review the [board sequence](../../kernel/arch/x86_64/board/q35-storage.t)
 and [invented observations](test_q35_storage.py). Check that a
 valid layout still accepts identity after refusing a stale read.

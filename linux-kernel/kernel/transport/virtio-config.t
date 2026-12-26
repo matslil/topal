@@ -802,6 +802,21 @@ pub queue-installed is fn (
     NoPopulation then NoPopulation
     Installing data then report-part (data, receipt)
 
+# TK-DEC-802. Use the same planning and receipt checks before and
+# during activation. Never accept a fourth queue reference.
+pub pci-population is fn (
+  (controller : Optional (Int, Int, Int), offer : (Int, Int, Int, Int, Int, Boolean),
+    acceptance : (Int, Int, Int, Int, Int), observation : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (selected : Optional (Int, Int, Int, Int, Int), resources : (Int, Int, Int),
+    receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> QueuePopulation
+  setup is pci-confirm (pci-setup (controller, offer), acceptance)
+  limits is pci-limits (setup, observation)
+  queue is plan-pci-queue ((limits, selected), resources)
+  (entry-count receipts) <= 3
+    false then NoPopulation
+    true then receipts fold queue { previous, row } queue-installed (previous, row)
+
 # TK-DEC-750. Only complete reports identify a queue installation.
 buffer-labels is fn ((queue : BlockQueue, domain : Int, labels : List Int)) -> List Int
   empty : List Int is Empty
