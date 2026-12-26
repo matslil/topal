@@ -404,6 +404,144 @@ pub activated-storage is fn (state : StorageActivation) -> RootStorage
     ActivatedStorage storage then storage
     otherwise StorageAbsent
 
+# TK-DEC-809. Keep the confirmed prefix separate from a prepared
+# buffer until its entire logical reference has been published.
+PublicationAttempt is Union
+  QueueParts : (StorageSurvey, (Int, Int, Int), List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+
+pub StoragePublication is Union
+  NoPublication
+  BufferDue : (PublicationAttempt, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+  ReferenceDue : (PublicationAttempt, (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+  ReferencesPublished : PublicationAttempt
+
+end-publication is fn (attempt : PublicationAttempt, labels : List Int) -> StoragePublication
+  (entry-count labels) = 4
+    false then NoPublication
+    true then ReferencesPublished attempt
+
+publication-state is fn (
+  attempt : PublicationAttempt, (next : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), labels : List Int)
+) -> StoragePublication
+  next
+    None then end-publication (attempt, labels)
+    Some requirement then BufferDue (attempt, requirement)
+
+next-publication is fn (
+  (survey : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> StoragePublication
+  attempt is QueueParts (survey, resources, receipts)
+  publication-state (attempt, survey-buffers (survey, (resources, receipts)))
+
+pub storage-publication is fn (
+  survey : StorageSurvey, resources : (Int, Int, Int)
+) -> StoragePublication
+  empty : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int) is Empty
+  next-publication (survey, resources, empty)
+
+due-part is fn (
+  (attempt : PublicationAttempt, requirement : ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  Some requirement
+
+pub publication-buffer is fn (state : StoragePublication) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  state
+    BufferDue data then due-part data
+    otherwise absent
+
+propose-reference is fn (
+  (attempt : PublicationAttempt, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)),
+  proposal : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> StoragePublication
+  proposal
+    None then NoPublication
+    Some operation then ReferenceDue (attempt, part, operation)
+
+prepare-at is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean),
+    acceptance : (Int, Int, Int, Int, Int), queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), sample : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), observation : ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), Boolean, Boolean))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  controller is board q35-root root-controller (Some (site-source site))
+  selected is board q35-root root-queue (controller, negotiated-queue (site, queue))
+  population is transport virtio-config pci-population ((controller, offer, acceptance, sample), (selected, resources, receipts))
+  prepared is transport virtio-config prepared-reference (population, observation)
+  transport virtio-pci reference-field (site, prepared)
+
+prepare-survey is fn (
+  (survey : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)),
+  observation : ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), Boolean, Boolean)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  survey
+    Surveyed data then prepare-at (data, (resources, receipts, observation))
+    otherwise absent
+
+prepare-reference is fn (
+  (attempt : PublicationAttempt, requirement : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), cleared : Boolean, device-owned : Boolean)
+) -> StoragePublication
+  attempt
+    QueueParts data then propose-reference ((attempt, part), prepare-survey (data, (part, cleared, device-owned)))
+
+pub publication-prepared is fn (
+  state : StoragePublication, observation : ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), Boolean, Boolean)
+) -> StoragePublication
+  state
+    BufferDue current then prepare-reference (current, observation)
+    otherwise NoPublication
+
+due-reference is fn (
+  (attempt : PublicationAttempt, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), operation : ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some operation
+
+pub publication-reference is fn (state : StoragePublication) -> Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  state
+    ReferenceDue current then due-reference current
+    otherwise absent
+
+append-publication is fn (
+  (survey : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)),
+  part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)
+) -> StoragePublication
+  next-publication (survey, resources, receipts append part)
+
+accept-reference is fn (attempt : PublicationAttempt, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)) -> StoragePublication
+  attempt
+    QueueParts data then append-publication (data, part)
+
+confirm-reference is fn (
+  (attempt : PublicationAttempt, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), operation : ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
+  result : (Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Boolean)
+) -> StoragePublication
+  transport virtio-pci reference-published? (Some operation, result)
+    false then NoPublication
+    true then accept-reference (attempt, part)
+
+pub publication-received is fn (
+  state : StoragePublication, result : (Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int, Int, Int)), Boolean)
+) -> StoragePublication
+  state
+    ReferenceDue current then confirm-reference (current, result)
+    otherwise NoPublication
+
+activate-parts is fn (
+  (survey : StorageSurvey, resources : (Int, Int, Int), receipts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int))
+) -> StorageActivation
+  storage-activation (survey, (resources, receipts))
+
+activate-publication is fn (attempt : PublicationAttempt) -> StorageActivation
+  attempt
+    QueueParts data then activate-parts data
+
+pub published-activation is fn (state : StoragePublication) -> StorageActivation
+  state
+    ReferencesPublished attempt then activate-publication attempt
+    otherwise NoActivation
+
 port-layout is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))

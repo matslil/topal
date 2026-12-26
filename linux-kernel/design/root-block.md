@@ -932,6 +932,17 @@ A refusal returns neither. The provider retains the survey, limits
 and full receipts for the separate activation checks. A label list
 alone cannot activate a queue or release storage after failure.
 
+TK-DEC-809 retains the survey and limits from the first allocation
+request through [queue publication](../step-4-root-block.md#publishing-the-surveyed-queue).
+For each part, request storage, check preparation, then request the
+single [PCI reference](#tk-virtio-pci-001). Admit the prepared part
+as a receipt only after exact confirmation. Retain all earlier parts
+and derive each request from the same configuration. A wrong phase,
+failed preparation, absent or mismatched confirmation, or extra
+reply ends the attempt. Only the third confirmation can supply the
+initial activation state on this path. The provider must serialize
+the operations and preserve device ownership through any failure.
+
 TK-DEC-805 starts [ordered activation](../step-4-root-block.md#activating-the-surveyed-q35-queue)
 on that survey and publication. Retain the survey, provider limits,
 all three receipts and prior observations in the pending state.

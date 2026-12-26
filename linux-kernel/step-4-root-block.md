@@ -258,6 +258,34 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Publishing the surveyed queue
+
+TK-DEC-809 adds a [board path](kernel/arch/x86_64/board/q35-storage.t)
+from the completed survey to activation. Start `storage-publication`
+with that survey and the provider limits. The state retains the
+confirmed prefix. The caller supplies one observation at a time.
+
+| State | Request | Reply |
+| --- | --- | --- |
+| Buffer due | `publication-buffer` gives the next role, extent and alignment for this queue. | `publication-prepared` checks the reported part, clearing and ownership. |
+| Reference due | `publication-reference` identifies the field and the prepared buffer. | `publication-received` checks the complete operation and success indication. |
+| Three references published | `published-activation` gives the first activation state. | Follow the [activation sequence](#activating-the-surveyed-q35-queue). |
+
+The [comparison](tools/device-tree/test_q35_storage.py) starts
+without an installation list. It alternates those requests and
+confirms that the first status read is still unavailable when
+the used ring has been prepared. After its publication, the
+18 separate activation replies produce the installation used
+for identity. The comparison also changes the generation,
+reuses either prior label and supplies out-of-order, incomplete
+and failed publications. A late success cannot resume a failed
+attempt. The provider remains responsible for recovery.
+
+High-risk self-review covered the transition between preparation
+and publication, replacement labels, missing evidence and reuse of
+the retained survey. Topal lint and 12 board cases passed under
+512 MiB in both interpreters and hosted x86-64 at `-O0` and `-O2`.
+
 ## Locating the three queue references
 
 TK-DEC-808 binds each [prepared part](#checking-a-prepared-buffer)

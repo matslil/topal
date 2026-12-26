@@ -8,11 +8,11 @@ from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
 from test_gpt import GPT
-from test_virtio_activation import BUFFERS
+from test_virtio_activation import BUFFERS, KEY
 from test_virtio_config import CONFIG
 from test_virtio_message import field
 from test_virtio_pci import (
-    CONTROLLER, DISCOVERY, ENABLING, EXCHANGE, FEATURES, LAYOUT, PCI, QUEUE_REPORTS, SETUP, variant,
+    CONTROLLER, DISCOVERY, ENABLING, EXCHANGE, FEATURES, LAYOUT, PCI, PUBLICATIONS, QUEUE_REPORTS, SETUP, variant,
 )
 from test_virtio_pci_root import SEED
 
@@ -70,19 +70,36 @@ two-parts is one-part append available
 all-parts is two-parts append returned
 """
 BINDING = (42, 512, 1025, (9, 31, 32, 33))
-ACTIVATED = (FEATURE_CALLS + QUEUE_REPORTS + BUFFERS + PARTS + """
+SURVEY_START = FEATURE_CALLS + QUEUE_REPORTS + BUFFERS + """
 accepted-features is negotiate (false, collect-features (layout, (owner, f15)))
 inspect is board q35-storage storage-survey
 complete-survey is inspect (accepted-features, q14)
-enable is board q35-storage storage-activation
 activation-request is board q35-storage activation-field
 result-of is board q35-storage activated-storage
 activation-step is board q35-storage activation-received
+"""
+ACTIVATE_QUEUE = "".join(
+    f"step{i+1} is activation-step (step{i}, {display((BINDING, row))})\n"
+    for i, row in enumerate(ENABLING)
+) + "storage is result-of step18\n" + RESERVATION
+ACTIVATED = SURVEY_START + PARTS + """
+enable is board q35-storage storage-activation
 step0 is enable (complete-survey, (resources, all-parts))
-""" + "".join(f"step{i+1} is activation-step (step{i}, {display((BINDING, row))})\n"
-              for i, row in enumerate(ENABLING)) + """
-storage is result-of step18
-""" + RESERVATION)
+""" + ACTIVATE_QUEUE
+PUBLISH_QUEUE = """
+start is board q35-storage storage-publication
+required is board q35-storage publication-buffer
+prepare is board q35-storage publication-prepared
+reference is board q35-storage publication-reference
+publish is board q35-storage publication-received
+proceed is board q35-storage published-activation
+part0 is start (complete-survey, resources)
+""" + "".join(
+    f"pending{i} is prepare (part{i}, ({name}, true, true))\n"
+    f"part{i+1} is publish (pending{i}, (Some {PUBLICATIONS[i]}, true))\n"
+    for i, name in enumerate(("table", "available", "returned"))
+) + "step0 is proceed part3\n"
+PUBLISHED = SURVEY_START + PUBLISH_QUEUE + ACTIVATE_QUEUE
 READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
@@ -330,6 +347,68 @@ class Q35Storage(PublishedComparison):
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
                           display(expected), check_file=True)
+
+    def test_queue_publication(self):
+        cases = []
+        for i, (size, alignment) in enumerate([(4096, 16), (518, 2), (2054, 4)]):
+            cases.extend([
+                (f"required part{i}", Some((KEY, i + 1, size, alignment))),
+                (f"reference part{i}", None),
+                (f"activation-request (proceed part{i})", None),
+                (f"required pending{i}", None),
+                (f"reference pending{i}", Some(PUBLICATIONS[i])),
+                (f"activation-request (proceed pending{i})", None),
+            ])
+        self.compare_negotiation(cases + [
+            ("required part3", None), ("reference part3", None),
+            ("activation-request step0", Some((BINDING, (*ENABLING[0][:3], None)))),
+            ("resources-of (result-of step0)", None),
+            ("resources-of storage", Some((SESSION, BUDGET))),
+            ("board q35-storage storage-installation (assigned, storage)",
+             Some((SESSION, BUDGET, BINDING[3]))),
+        ], startup=PUBLISHED)
+
+    def refused_publication(self, expressions):
+        setup = ""
+        cases = []
+        for i, expression in enumerate(expressions):
+            setup += f"failed{i} is {expression}\n"
+            cases.extend([(f"required failed{i}", None), (f"reference failed{i}", None),
+                          (f"activation-request (proceed failed{i})", None),
+                          (f"resources-of (result-of (proceed failed{i}))", None)])
+        self.compare_negotiation(cases, setup, startup=PUBLISHED)
+
+    def test_queue_preparation_loss(self):
+        self.refused_publication([
+            "start (inspect (accepted-features, q13), resources)",
+            "start (complete-survey, (512, 512, 9))",
+            "start (complete-survey, (512, 1025, 0))",
+            "prepare (part0, (available, true, true))",
+            "prepare (part0, (table, false, true))",
+            "prepare (part1, (available, true, false))",
+            "prepare (pending1, (available, true, true))",
+            "prepare (part2, (((identity, 3, 2054, 4), 31), true, true))",
+            "prepare (part2, (((identity, 3, 2054, 4), 32), true, true))",
+            "prepare (part2, ((((7, 3, 43, 0, 256, 9), 3, 2054, 4), 33), true, true))",
+            "prepare (part3, (returned, true, true))",
+        ])
+
+    def test_queue_publication_loss(self):
+        first, second, last = PUBLICATIONS
+        owner, ref, field = last
+        changed = (owner, (*ref[:2], 41, 0), field)
+        half = (owner, ref, (*field[:-1], 4))
+        failed = f"publish (pending2, (Some {last}, false))"
+        self.refused_publication([
+            f"publish (part0, (Some {first}, true))",
+            f"publish (pending0, (Some {second}, true))",
+            f"publish (pending1, (Some {first}, true))",
+            "publish (pending1, (reference part1, true))",
+            f"publish (pending2, (Some {changed}, true))",
+            f"publish (pending2, (Some {half}, true))",
+            failed, f"publish ({failed}, (Some {last}, true))",
+            f"publish (part3, (Some {last}, true))",
+        ])
 
     def test_activation(self):
         cases = []

@@ -608,6 +608,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_survey_buffers Q35Storage.test_survey_buffer_failures
 ```
 
+Check [publication on the board](../../step-4-root-block.md#publishing-the-surveyed-queue)
+using the [three logical fields](test_virtio_pci.py). Follow each
+preparation and confirmation separately. A failed operation must
+withhold the next buffer, publication and activation requests.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_queue_publication Q35Storage.test_queue_preparation_loss Q35Storage.test_queue_publication_loss
+```
+
 For [ordered board activation](../../step-4-root-block.md#activating-the-surveyed-q35-queue)
 review the [activation replies](test_virtio_activation.py), their
 [PCI fields](test_virtio_pci.py) and the [board caller](test_q35_storage.py).
