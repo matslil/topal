@@ -5156,6 +5156,127 @@ pub selected-root-open is fn (
   selected is selected-root-groups (state, selection)
   start-prepared (state, grouped-root-open (selected, (request, permission)))
 
+# TK-DEC-728. Retire the preparation once. The serialized owner
+# keeps the successor and each reader keeps only its own prefix.
+pub RootSession is Union
+  NoRootSession
+  RetainedRoot : (Int, (Int, Int, Int, Int, Int, Int), GroupScan, (Int, Int, Int))
+
+retain-directory is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)), mount : Int
+) -> RootSession
+  RetainedRoot (mount, region, scan, grant)
+
+pub root-session is fn (
+  (state : RootPreparation, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), mount : Int
+) -> RootSession
+  valid is (mount > 0) and (has-directory? (selected-root-groups (state, selected)))
+  valid
+    false then NoRootSession
+    true then retain-prepared (state, mount)
+
+has-directory? is fn (scan : GroupScan) -> Boolean
+  grouped-root-view scan
+    None then false
+    Some view then true
+
+retain-prepared is fn (state : RootPreparation, mount : Int) -> RootSession
+  state
+    PreparedDirectory data then retain-directory (data, mount)
+    otherwise NoRootSession
+
+session-at is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (owner : Int, source : (Int, Int, Int, Int, Int, Int))
+) -> RootSession
+  (mount = owner) and (region = source)
+    false then NoRootSession
+    true then RetainedRoot (mount, region, scan, grant)
+
+check-session is fn (state : RootSession, current : (Int, (Int, Int, Int, Int, Int, Int))) -> RootSession
+  state
+    NoRootSession then NoRootSession
+    RetainedRoot data then session-at (data, current)
+
+live-session is fn (state : RootSession, (mount : Int, source : Optional (Int, Int, Int, Int, Int, Int))) -> RootSession
+  source
+    None then NoRootSession
+    Some region then check-session (state, (mount, region))
+
+session-grant is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int))
+) -> Optional (Int, Int, Int)
+  Some grant
+
+pub root-session-grant is fn (
+  state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  live-session (state, current)
+    NoRootSession then absent
+    RetainedRoot data then session-grant data
+
+pub RootIssue is Union
+  RefusedRootIssue : RootSession
+  IssuedRootRead : (RootSession, ComponentLoad)
+
+issue-prefix is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, walk : RootWalk, first : Int, end : Int),
+  (next : Int, stop : Int, space : Int)
+) -> RootIssue
+  state is RetainedRoot (mount, region, scan, (next, stop, space))
+  (first = next) and ((first < end) and (end <= stop))
+    false then RefusedRootIssue state
+    true then confirm-issue ((state, RetainedRoot (mount, region, scan, (end, stop, space))), component-load (walk, (first, end, space)))
+
+confirm-issue is fn ((state : RootSession, successor : RootSession), load : ComponentLoad) -> RootIssue
+  component-request load
+    None then RefusedRootIssue state
+    Some request then IssuedRootRead (successor, load)
+
+session-open is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (first : Int, end : Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootIssue
+  walk is grouped-root-open (scan, (Some request, permission))
+  issue-prefix ((mount, region, scan, walk, first, end), grant)
+
+open-on-mount is fn (
+  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int,
+   permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  (mount : Int, path : Optional List Int, proposal : Int, write : Boolean, directory : Boolean, follow : Boolean, links : Int)
+) -> RootIssue
+  request is (mount, path, proposal, write, directory, follow, links)
+  live-session (state, (mount, source))
+    NoRootSession then RefusedRootIssue state
+    RetainedRoot data then session-open (data, (first, end, request, permission))
+
+pub root-session-open is fn (
+  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootIssue
+  request
+    None then RefusedRootIssue state
+    Some intent then open-on-mount ((state, source, first, end, permission), intent)
+
+remaining-session is fn ((state : RootSession, load : ComponentLoad)) -> RootSession
+  state
+
+pub root-issue-session is fn (issue : RootIssue) -> RootSession
+  issue
+    RefusedRootIssue state then state
+    IssuedRootRead data then remaining-session data
+
+issued-load is fn ((state : RootSession, load : ComponentLoad)) -> ComponentLoad
+  load
+
+pub root-issue-load is fn (issue : RootIssue) -> ComponentLoad
+  issue
+    RefusedRootIssue state then UnusableComponent
+    IssuedRootRead data then issued-load data
+
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.
 open-child-name is fn (

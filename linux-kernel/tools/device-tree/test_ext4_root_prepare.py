@@ -130,7 +130,7 @@ authorization is (Some intent, permit)
 """
 
 
-class Ext4RootPreparation(HeaderComparison):
+class PreparedFixture(HeaderComparison):
     show_stages = True
 
     def records(self, *, single=False, block_crc=0, inode_crc=0):
@@ -144,6 +144,8 @@ class Ext4RootPreparation(HeaderComparison):
         two = descriptor(2, bitmap=43, allocation=44, start=45, width=32, bitmap_crc=inode_crc)
         return setup + self.bind("one", one) + self.bind("two", two) + ROWS
 
+
+class Ext4RootPreparation(PreparedFixture):
     def test_start(self):
         self.compare_headers([
             ("phase (begin (volume, (11, 14, 1024)))", "PreparationRefused"),

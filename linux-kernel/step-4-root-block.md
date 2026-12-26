@@ -353,6 +353,30 @@ and `-O2` under 512 MiB. The hosted caller selects the block
 range dependency explicitly. Without that reference the first
 compiler run stopped at the partition validator.
 
+## Reusing the prepared root for separate opens
+
+[TK-DEC-728](design/root-block.md#tk-ext4-root-session-001) keeps
+the verified root in a [session](kernel/filesystems/ext4.t).
+The [comparisons](tools/device-tree/test_ext4_root_session.py)
+start with mount 7, three groups and tickets 11 through 24. After
+the six metadata reads the owner has `[17, 25)` and 1024 bytes of
+space. Changing any partition field, changing the mount, or presenting
+an incomplete scan withholds that interval.
+
+The first request takes `[17, 21)`. Cancelling it and supplying a
+late failure leaves the reader cancelled. The next request cannot
+use the first interval again. With a new proposal and permission it
+reads the same bitmap at partition offset 25600 using ticket 21.
+The second read fails and the successor has no tickets left.
+In contrast, an invalid permission, stale source, wrong mount, skipped
+ticket, reversed interval or excessive end selects no read and
+leaves the owner's interval unchanged.
+
+All four session comparisons passed the directory and single-file
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+These are synthetic read decisions. Live serialization, device
+stability and publication of descriptors still require evidence.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)

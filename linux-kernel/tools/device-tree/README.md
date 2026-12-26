@@ -191,6 +191,19 @@ runner reported signal 15 for its direct child. Both hosted builds
 and executable comparisons remain unverified. Keep this gap separate
 from the successful directory and selection cases above.
 
+## Check repeated root opens
+
+The [session cases](test_ext4_root_session.py) reuse the
+[preparation fixture](test_ext4_root_prepare.py). The caller
+supplies invented metadata, permissions and queue outcomes.
+Check the cursor after both refusal and admission against the
+[session sequence](../../step-4-root-block.md#reusing-the-prepared-root-for-separate-opens).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
+  Ext4RootSession.test_pin Ext4RootSession.test_refusals Ext4RootSession.test_bounds Ext4RootSession.test_reuse
+```
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

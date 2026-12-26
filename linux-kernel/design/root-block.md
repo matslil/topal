@@ -735,6 +735,31 @@ the current assignment nor permission to search the directory grants
 access to the file. Require the exact request and a separate decision
 for the verified file version after its inode has been read.
 
+## TK-EXT4-ROOT-SESSION-001
+
+TK-DEC-728 lets the serialized mount owner retain a completed
+[root preparation](#tk-ext4-root-prepare-001) for repeated lookups.
+Choose either this handoff or the single lookup above. Consume the
+preparation once. Require a positive mount identity, the original
+board selection and a complete directory view. Keep the verified group
+scan, partition and exact remaining interval with its byte capacity.
+No directory permission carries over from one request to another.
+
+For each [delegated open](#tk-ext4-open-001), compare the current
+partition including generation, alignment and transfer limit. Match
+the request's mount to the retained identity. Require the exact
+request and root version in the permission. Accept a nonempty prefix
+`[first, end)` beginning at the current cursor and contained in the
+remaining grant. Give only that prefix to the component reader.
+
+Return the successor session with the reader. A refusal before the
+first read leaves the session unchanged. Once the reader requests a
+block, retire its whole prefix from the session, even on a later
+miss, failure or cancellation. The owner must use only the successor,
+keep the mount stable, and finish or drain the outstanding operation
+before reusing queue or buffer capacity. Immutable values alone cannot
+prevent replay of an old session. A file still needs its own decision.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block
