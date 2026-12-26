@@ -20,10 +20,12 @@ from test_virtio_pci_root import SEED
 STORAGE = BOARD.with_name("q35-storage.t")
 SESSION = (7, 3, 25165824, 512, 1024)
 BUDGET = (42, 256, 512, 254, 1025)
-FEATURE_SETUP = FEATURES + """
+FEATURE_CALLS = FEATURES + """
 negotiate is board q35-storage storage-negotiation
 operation is board q35-storage storage-operation
 resources-of is board q35-storage storage-layout
+"""
+FEATURE_SETUP = FEATURE_CALLS + """
 observed is collect-features (layout, (owner, f15))
 confirmed is negotiate (false, observed)
 """
@@ -68,15 +70,16 @@ two-parts is one-part append available
 all-parts is two-parts append returned
 """
 BINDING = (42, 512, 1025, (9, 31, 32, 33))
-ACTIVATED = (FEATURE_SETUP + QUEUE_REPORTS + BUFFERS + PARTS + """
+ACTIVATED = (FEATURE_CALLS + QUEUE_REPORTS + BUFFERS + PARTS + """
+accepted-features is negotiate (false, collect-features (layout, (owner, f15)))
 inspect is board q35-storage storage-survey
-complete-survey is inspect (confirmed, q14)
+complete-survey is inspect (accepted-features, q14)
 enable is board q35-storage storage-activation
-request is board q35-storage activation-field
+activation-request is board q35-storage activation-field
 result-of is board q35-storage activated-storage
-advance is board q35-storage activation-received
+activation-step is board q35-storage activation-received
 step0 is enable (complete-survey, (resources, all-parts))
-""" + "".join(f"step{i+1} is advance (step{i}, {display((BINDING, row))})\n"
+""" + "".join(f"step{i+1} is activation-step (step{i}, {display((BINDING, row))})\n"
               for i, row in enumerate(ENABLING)) + """
 storage is result-of step18
 """ + RESERVATION)
@@ -146,18 +149,21 @@ first is scan (active-assignment, answer)
 """
 IDENTITY = IDENTITY_POST + "seen is used (posted, (tag, 1, Some (0, 0, 21)))" + IDENTITY_RETURN
 
-NOTIFY = """
+NOTICE_SITE = """
 transaction is board q35-storage storage-notification
 confirmed is board q35-storage storage-notified?
-shift is report (layout, (owner, 1, 0, 1022, 256, 0))
-moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
 board-state is (assigned, storage)
 """
-NOTIFY_BUFFERS = IDENTITY_START + NOTIFY + """
+NOTIFY = NOTICE_SITE + """
+shift is report (layout, (owner, 1, 0, 1022, 256, 0))
+moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
+"""
+INQUIRY_BUFFERS = """
 installation is board q35-storage storage-installation (assigned, storage)
 needs is transport virtio-block port-buffers (order, 9)
 buffers is transport virtio-block buffer-supply (installation, (needs, 34, 35))
 """
+NOTIFY_BUFFERS = IDENTITY_START + NOTIFY + INQUIRY_BUFFERS
 NOTIFY_STEPS = """
 work is transport virtio-block port-work
 ack is transport virtio-block port-confirm
@@ -196,8 +202,8 @@ STATUS = ((7, 3, 42, 1), (9, 31, 32, 33), (0, 34, 35, 0),
 FIXED_STATUS = NOTIFY + "tag is (7, 3, 42, 1)\n" + INTERRUPT + """
 pending is Some (tag, controls, (0, 34, 35, 0))
 """
-ORDERED_POST = (NOTIFY_BUFFERS + "started is transport virtio-block port-begin-ordered (order, buffers)"
-                + NOTIFY_STEPS + INTERRUPT + """
+ORDERED_STEPS = ("started is transport virtio-block port-begin-ordered (order, buffers)"
+                 + NOTIFY_STEPS + INTERRUPT + """
 collecting is transport virtio-block port-collection
 accept is transport virtio-block port-collected
 signal is transport virtio-block signal-request
@@ -207,6 +213,7 @@ bits is indications (board-state, (pending, line, observed, queue-byte))
 queue-only is board q35-storage queue-signal?
 signalled is accept (posted, (installation, call, no-value, queue-only bits))
 """)
+ORDERED_POST = NOTIFY_BUFFERS + ORDERED_STEPS
 RUNNING = """
 site-for is transport virtio-pci running-site
 site is site-for (layout, owner)
@@ -228,7 +235,7 @@ capacity is enabled-now append (word (0, 25165824)) append (word (4, 0))
 disk is capacity append (word (12, 254)) append (word (20, 512))
 snapshot is disk append generation append running
 """
-RECHECK = ORDERED_POST + RUNNING + """
+CHECK_CONFIGURATION = RUNNING + """
 status is transport virtio-block port-signalled
 phase is transport virtio-block port-phase
 drain is transport virtio-block port-drain
@@ -248,6 +255,20 @@ joint-receipt is match (board-state, (review check-joint, site, (joint-key, cont
 only-receipt is match (board-state, (review check-only, site, (only-key, controller, snapshot)))
 confirmed-joint is recheck (joint, (refreshed, check-joint, joint-receipt))
 confirmed-only is recheck (only, (refreshed, check-only, only-receipt))
+"""
+RECHECK = ORDERED_POST + CHECK_CONFIGURATION
+COLLECT_IDENTITY = """
+advance : Function is { state, current, data } transport virtio-block port-collected (state, (current, transport virtio-block port-collection (state, current), data, true))
+visible is advance (confirmed-joint, refreshed, no-value)
+indexed is advance (visible, refreshed, queue-byte append 0)
+zero is no-value append 0 append 0 append 0 append 0
+head is advance (indexed, refreshed, zero)
+count is advance (head, refreshed, no-value append 21 append 0 append 0 append 0)
+returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
+before-copy is returns fold count { state, i } advance (state, refreshed, no-value)
+copied is advance (before-copy, refreshed, name append 0)
+result is consume (copied, (selected, tag))
+answer is observe-id result
 """
 
 
@@ -314,10 +335,10 @@ class Q35Storage(PublishedComparison):
         cases = []
         for i, (owner, step, field, write, value) in enumerate(ENABLING):
             operation = (owner, step, field, Some(value) if write else None)
-            cases.extend([(f"request step{i}", Some((BINDING, operation))),
+            cases.extend([(f"activation-request step{i}", Some((BINDING, operation))),
                           (f"resources-of (result-of step{i})", None)])
         self.compare_negotiation(cases + [
-            ("request step18", None),
+            ("activation-request step18", None),
             ("resources-of storage", Some((SESSION, BUDGET))),
             ("board q35-storage storage-installation (assigned, storage)",
              Some((SESSION, BUDGET, BINDING[3]))),
@@ -331,11 +352,28 @@ class Q35Storage(PublishedComparison):
             ("observe-id (consume (successor result, (selected, tag)))", None),
         ], IDENTITY, startup=ACTIVATED)
 
+    def test_activation_completion(self):
+        # Carry one installation all the way through a joint interrupt.
+        # Exclude the separate shifted-queue control, which uses root-storage.
+        completion = (IDENTITY_START + NOTICE_SITE + INQUIRY_BUFFERS
+                      + ORDERED_STEPS + CHECK_CONFIGURATION + COLLECT_IDENTITY)
+        self.compare_negotiation([
+            ("write", Some((STATUS[0], 9, CONTROLLER, (132, 4, 12288, 4096, 4092, 2), 0))),
+            ("success", True),
+            ("interrupt (board-state, (pending, line))", Some(STATUS)),
+            ("both", Some((True, True))),
+            ("refreshed", Some((SESSION, BUDGET, BINDING[3]))),
+            ("observe-id (consume (before-copy, (selected, tag)))", None),
+            ("answer", Some((SESSION, BUDGET, (7, 3, 55, b"topal-root")))),
+            ("scan (board-state, answer)", Some((DISK, 1, 56, 74, 1024))),
+            ("observe-id (consume (successor result, (selected, tag)))", None),
+        ], completion, startup=ACTIVATED)
+
     def refused_activation(self, expressions, setup="", controls=()):
         cases = list(controls)
         for i, expression in enumerate(expressions):
             setup += f"failed{i} is {expression}\nrefused{i} is result-of failed{i}\n"
-            cases.extend([(f"request failed{i}", None), (f"resources-of refused{i}", None),
+            cases.extend([(f"activation-request failed{i}", None), (f"resources-of refused{i}", None),
                           (f"remaining (reserve (refused{i}, (supply, 19, 1024)))", (7, 3, 55, 90))])
         self.compare_negotiation(cases, setup, startup=ACTIVATED)
 
@@ -353,27 +391,27 @@ class Q35Storage(PublishedComparison):
             bad.append((*BINDING[:3], tuple(controls)))
         first = (*ENABLING[0][:3], None)
         self.refused_activation([
-            f"advance (step17, {display((other, ENABLING[-1]))})" for other in bad
+            f"activation-step (step17, {display((other, ENABLING[-1]))})" for other in bad
         ] + [
-            f"advance (replacement, {display((BINDING, ENABLING[0]))})",
-            f"advance (resized, {display((BINDING, ENABLING[0]))})",
+            f"activation-step (replacement, {display((BINDING, ENABLING[0]))})",
+            f"activation-step (resized, {display((BINDING, ENABLING[0]))})",
         ], """
 other-parts is two-parts append ((identity, 3, 2054, 4), 41)
 replacement is enable (complete-survey, (resources, other-parts))
 resized is enable (complete-survey, ((512, 1026, 9), all-parts))
 """, [
-            ("request replacement", Some(((42, 512, 1025, (9, 31, 32, 41)), first))),
-            ("request resized", Some(((42, 512, 1026, BINDING[3]), first))),
+            ("activation-request replacement", Some(((42, 512, 1025, (9, 31, 32, 41)), first))),
+            ("activation-request resized", Some(((42, 512, 1026, BINDING[3]), first))),
         ])
 
     def test_activation_refusal(self):
         def reply(state, row):
-            return f"advance ({state}, {display((BINDING, row))})"
+            return f"activation-step ({state}, {display((BINDING, row))})"
 
         old = (7, 2, *CONTROLLER[2:])
         reset = reply("step17", (*ENABLING[17][:-1], 79))
         self.refused_activation([
-            "enable (inspect (confirmed, q13), (resources, all-parts))",
+            "enable (inspect (accepted-features, q13), (resources, all-parts))",
             "enable (complete-survey, (resources, two-parts))",
             "enable (complete-survey, (resources, all-parts append returned))",
             reply("step5", (old, *ENABLING[5][1:])),
@@ -943,19 +981,7 @@ replaced is recheck (joint, (lost, check-joint, joint-receipt))
             ("answer", Some((SESSION, BUDGET, serial))),
             ("phase (successor result)", "Idle"),
             ("scan (board-state, answer)", Some((DISK, 1, 56, 74, 1024))),
-        ], RECHECK + """
-advance : Function is { state, current, data } transport virtio-block port-collected (state, (current, transport virtio-block port-collection (state, current), data, true))
-visible is advance (confirmed-joint, refreshed, no-value)
-indexed is advance (visible, refreshed, queue-byte append 0)
-zero is no-value append 0 append 0 append 0 append 0
-head is advance (indexed, refreshed, zero)
-count is advance (head, refreshed, no-value append 21 append 0 append 0 append 0)
-returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
-before-copy is returns fold count { state, i } advance (state, refreshed, no-value)
-copied is advance (before-copy, refreshed, name append 0)
-result is consume (copied, (selected, tag))
-answer is observe-id result
-""")
+        ], RECHECK + COLLECT_IDENTITY)
 
     def test_identity(self):
         serial = (7, 3, 55, b"topal-root")

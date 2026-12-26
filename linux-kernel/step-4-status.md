@@ -255,6 +255,9 @@ restrict the two writes to the selected controller's common region.
 The [Q35 board](step-4-root-block.md#activating-the-surveyed-q35-queue)
 retains the survey and publication through each reply. In the hosted
 comparison only the final readback makes the identity inquiry possible.
+The [first ordered inquiry](step-4-root-block.md#from-activation-through-the-first-interrupt)
+uses the same installation through notification, a joint interrupt,
+configuration recheck and handoff to partition discovery.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

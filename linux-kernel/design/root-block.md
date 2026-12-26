@@ -926,6 +926,14 @@ Carry the confirmed installation and original notification field into
 the identity inquiry. The provider must serialize this exchange and
 prevent reuse of earlier states or labels while a reply can arrive.
 
+TK-DEC-806 checks [one complete inquiry](../step-4-root-block.md#from-activation-through-the-first-interrupt)
+on the installation obtained from those operations. Use it for
+buffer publication, notification and interrupt selection. When the
+interrupt reports both a used buffer and a configuration change,
+recheck the original device words and queue before collecting the
+reply. Require delivery of the identity bytes before partition
+discovery and consume the inquiry result once.
+
 TK-DEC-747 derives the root ticket request from the retained function
 and session, a serialized [supply](#tk-block-tickets-001), requested
 ticket count and table workspace. Check the same board constraints

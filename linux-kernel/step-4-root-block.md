@@ -258,6 +258,32 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## From activation through the first interrupt
+
+TK-DEC-806 follows one [hosted application](tools/device-tree/test_q35_storage.py)
+from the PCI capability walk to the first partition request. It
+obtains the session from the [18 activation replies](#activating-the-surveyed-q35-queue).
+The inquiry now exercises [notification](#selecting-the-q35-notification-write),
+[interrupt matching](#matching-the-q35-interrupt-to-a-wait) and
+[ordered completion](#collecting-one-submission-in-order) on that session.
+
+| Point in the inquiry | Observed result |
+| --- | --- |
+| Notification | Queue zero, gateway 132, BAR 4, region base 12288, displacement 4092 and width 2. |
+| Interrupt | The one-byte field at region base 4096 reports both queue and configuration indications. |
+| Recheck | Generation 42, original configuration words, domain 9 and labels 31, 32, 33 still match. |
+| Before copying the reply | No identity is available. |
+| After the copy | Ticket 55 returns `topal-root`. Discovery starts at 56. A second consumption fails. |
+
+The [board](kernel/arch/x86_64/board/q35-storage.t) and
+[port](kernel/transport/virtio-block.t) use the original assignment
+through the configuration recheck. High-risk self-review followed
+the binding across notification, the joint interrupt and delivery.
+The new case and nine related board cases passed both interpreters
+and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+The synthetic caller supplies successful visibility and ownership
+receipts. Live PCI, DMA and interrupt delivery remain unverified.
+
 ## Activating the surveyed Q35 queue
 
 TK-DEC-805 joins the [board](kernel/arch/x86_64/board/q35-storage.t)

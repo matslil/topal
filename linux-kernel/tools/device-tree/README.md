@@ -609,11 +609,15 @@ review the [activation replies](test_virtio_activation.py), their
 [PCI fields](test_virtio_pci.py) and the [board caller](test_q35_storage.py).
 Compare the pending field after each reply. Check the original ticket
 supply on refusal and the first partition request after identity.
+For [ordered completion](../../step-4-root-block.md#from-activation-through-the-first-interrupt)
+follow the same installation through a joint interrupt. The caller
+must withhold identity before copying the reply and after consuming it.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
   Q35Storage.test_activation Q35Storage.test_activation_identity \
-  Q35Storage.test_activation_binding Q35Storage.test_activation_refusal
+  Q35Storage.test_activation_binding Q35Storage.test_activation_refusal \
+  Q35Storage.test_activation_completion Q35Storage.test_interrupt_inquiry
 ```
 
 Review the [board sequence](../../kernel/arch/x86_64/board/q35-storage.t)
