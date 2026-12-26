@@ -9,15 +9,18 @@ valid-size? is fn (size : Int) -> Boolean
   sizes is collect (1024 iterate ({ n } n * 2) take-while ({ n } n <= 65536))
   sizes fold false { found, n } found or (n = size)
 
-plain? is fn (features : Int, flags : Int) -> Boolean
+typed-entries? is fn (features : Int) -> Boolean
   typed is (features % 4) >= 2
   extra is (features % 8192) >= 4096
+  typed and (not extra)
+
+plain? is fn (features : Int, flags : Int) -> Boolean
   encrypted is (flags % 4096) >= 2048
   indexed is (flags % 8192) >= 4096
   inline is (flags % 536870912) >= 268435456
   folded is (flags % 2147483648) >= 1073741824
   simple is not ((encrypted or indexed) or (inline or folded))
-  (typed and (not extra)) and simple
+  (typed-entries? features) and simple
 
 # A single plain block may still be read in hash order.
 pub linear? is fn (
@@ -57,11 +60,16 @@ check-tail is fn ((seed : Int, end : Int, bytes : List Int), tail : List Int) ->
     false then RejectedLeaf InvalidTail
     true then measure ((seed, little (tail, 8, 4)), bytes select-index (0 .. end))
 
-check-format is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
+# Only data leaves use this tail. Both callers check the block
+# length and their own inode format before selecting this reader.
+leaf-tail is fn ((size : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   end is size - 12
+  check-tail ((seed, end, bytes), bytes select-index (end .. size))
+
+check-format is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   plain? (features, flags)
     false then RejectedLeaf UnsupportedDirectory
-    true then check-tail ((seed, end, bytes), bytes select-index (end .. size))
+    true then leaf-tail ((size, seed), bytes)
 
 checked-leaf is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   exact is (valid-size? size) and ((entry-count bytes) = size)
@@ -407,10 +415,66 @@ append-checked is fn (
   (context : (Int, Int, Int, Int), bytes : List Int),
   input : (Int, Int, List (Int, Int, Int, List Int))
 ) -> Optional List (Int, Int, Int, List Int)
+  append-body (checked-leaf (context, bytes), input)
+
+append-body is fn (
+  leaf : CheckedLeaf, input : (Int, Int, List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
   absent : Optional List (Int, Int, Int, List Int) is None
-  checked-leaf (context, bytes)
+  leaf
     RejectedLeaf reason then absent
     AcceptedLeaf body then add-body (input, body)
+
+# TK-DEC-714. Only the two anchor records survive the index
+# check. Their starts are private to the pending name search.
+index-starts is fn (
+  (current : Int, parent : Int), bytes : List Int
+) -> Optional List (Int, Int, Int, List Int)
+  empty : List Int is Empty
+  rows : List (Int, Int, Int, List Int) is Empty
+  dot is empty append 46
+  here is (current, 0, little (bytes, 7, 1), dot)
+  above is (parent, 12, little (bytes, 19, 1), dot append 46)
+  Some (rows append here append above)
+
+index-first is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int, count : Int, features : Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  ((typed-entries? features) and (count = 0)) and (direct-index? (layout, (pair, bytes)))
+    true then index-starts (pair, bytes)
+    false then absent
+
+index-leaf is fn (
+  (size : Int, length : Int, seed : Int, inodes : Int),
+  (logical : Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int), bytes : List Int, features : Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  valid is (typed-entries? features) and ((valid-size? size) and ((entry-count bytes) = size))
+  inside is (logical > 0) and ((logical * size) < length)
+  (valid and inside) and (anchors? (prior, pair))
+    false then absent
+    true then append-body (leaf-tail ((size, seed), bytes), (logical * size, inodes, prior))
+
+indexed-page is fn (
+  (size : Int, features : Int, seed : Int, inodes : Int),
+  (logical : Int, length : Int, bytes : List Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  layout is (size, length, seed, inodes)
+  logical = 0
+    true then index-first (layout, (pair, bytes, entry-count prior, features))
+    false then index-leaf (layout, (logical, pair, prior, bytes, features))
+
+# The owner admits the volume feature and query once, retains
+# the same inode and calls this in sequence from block zero.
+pub append-walk is fn (
+  (size : Int, features : Int, flags : Int, seed : Int),
+  (inodes : Int, logical : Int, length : Int, bytes : List Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  context is (size, features, flags, seed)
+  flags = 528384
+    false then append-directory ((context, inodes, logical, bytes), (pair, prior))
+    true then indexed-page ((size, features, seed, inodes), (logical, length, bytes, pair, prior))
 
 # The record scan has already restricted every active type to 0..7.
 linux-type is fn (kind : Int) -> Int
@@ -482,6 +546,19 @@ pub component is fn (
 pub searchable? is fn ((features : Int, flags : Int), name : List Int) -> Boolean
   words is ((features >= 0) and (features < 4294967296)) and ((flags >= 0) and (flags < 4294967296))
   words and ((plain? (features, flags)) and (ordinary-component? name))
+
+# Keep plain search and directory listing eligibility unchanged.
+# A direct index needs an entire block in addition to its leaves.
+pub search-format? is fn (
+  (size : Int, compatible : Int, features : Int), (length : Int, flags : Int, name : List Int)
+) -> Boolean
+  words is ((compatible >= 0) and (compatible < 4294967296)) and ((features >= 0) and (features < 4294967296))
+  enabled is (compatible % 64) >= 32
+  format is words and (enabled and (typed-entries? features))
+  bounded is (length >= (2 * size)) and ((length * 8) <= (size * (size - 32)))
+  flags = 528384
+    false then searchable? ((features, flags), name)
+    true then (format and bounded) and ((valid-size? size) and (ordinary-component? name))
 
 search-hint is fn ((found : Boolean, number : Int, hint : Int)) -> Optional (Boolean, Int, Int)
   absent : Optional (Boolean, Int, Int) is None

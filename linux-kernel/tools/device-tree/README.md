@@ -1233,6 +1233,19 @@ with independent checksum and coverage examples.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory_index.py -f -v Ext4DirectoryIndex.test_checksum Ext4DirectoryIndex.test_large Ext4DirectoryIndex.test_bounds Ext4DirectoryIndex.test_anchors Ext4DirectoryIndex.test_format Ext4DirectoryIndex.test_table Ext4DirectoryIndex.test_order Ext4DirectoryIndex.test_capacity
 ```
 
+Check [direct index searches](../../step-4-root-block.md#searching-all-directly-indexed-leaves)
+through block allocation and inode selection.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_index_search.py -f -v Ext4IndexAdmission.test_feature Ext4IndexSearch.test_first_leaf Ext4IndexSearch.test_last_leaf Ext4IndexSearch.test_absent Ext4IndexSearch.test_no_feature Ext4IndexSearch.test_bad_index Ext4IndexSearch.test_unallocated Ext4IndexSearch.test_late_checksum Ext4IndexSearch.test_duplicate Ext4IndexSearch.test_repeated_dot
+```
+
+Check the shared leaf decoder and the existing plain search restrictions.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_directory.Ext4Directory.test_checksum test_ext4_directory.Ext4Directory.test_format test_ext4_directory.Ext4Directory.test_profile test_ext4_search.Ext4SearchPolicy.test_feature test_ext4_search.Ext4Search.test_indexed test_ext4_search.Ext4Search.test_complete test_ext4_search.Ext4Search.test_duplicate
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

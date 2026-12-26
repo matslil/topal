@@ -2297,6 +2297,41 @@ prove the hash placement of names or publish directory cookies.
 The uniqueness check compares each pointer against earlier
 pointers and has quadratic cost in the active table size.
 
+## Searching all directly indexed leaves
+
+[TK-DEC-714](design/root-block.md#tk-ext4-directory-index-001)
+connects [exact lookup](kernel/filesystems/ext4.t) to the
+[index and leaf readers](kernel/filesystems/ext4-directory.t).
+The volume has typed entries and directory indexing. Its
+three-block directory has both extents and index flags. The
+root at physical block 25 points to logical blocks 2 and 1.
+The owner verifies the complete table, then reads both leaves
+in logical order. The index never supplies ordinary names.
+
+The [fixture](tools/device-tree/test_ext4_index_search.py)
+confirms a different block allocation receipt before each page.
+A match for `bin` on block 29 cannot select inode 11 until block
+30 passes. The later name `shell` selects inode 13 and `Shell`
+is absent. The slot request must use a fresh ticket after the
+six page and bitmap reads. Neither a listing nor a search for
+a different name is available from the completed walk.
+
+A bad index stops before the first leaf. A missing allocation,
+changed final checksum, repeated name or extra dot invalidates
+the entire result. Feature and flag mismatches, malformed names
+and a directory too large for a direct root are ineligible.
+
+The linter rejected an initially nested tuple parameter. The
+first interpreter run caught an unbound name in a nested
+decision. The final caller passes two flat parameter groups
+and selects separate root and leaf functions. Ten cases and
+seven [plain directory](tools/device-tree/test_ext4_directory.py)
+and [search](tools/device-tree/test_ext4_search.py) controls
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`.
+Topal lint passed. The inputs test coverage and exact name
+matching. They do not verify hash assignment, hash cookies,
+indirect index nodes or a live mount.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

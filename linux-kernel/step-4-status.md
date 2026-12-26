@@ -376,6 +376,11 @@ verifies both leading entries and the complete leaf table,
 including its own checksum. Eight synthetic cases passed in
 both interpreter modes and both hosted x86-64 profiles.
 
+An [exact indexed search](step-4-root-block.md#searching-all-directly-indexed-leaves)
+checks every leaf before returning one match or miss. Ten
+synthetic cases and seven regressions passed in all four modes.
+Hash placement, indexed cookies and indirect nodes remain open.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

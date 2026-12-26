@@ -1865,13 +1865,39 @@ alone supplies no names, lookup result or listing positions.
 Indirect nodes, hash routing and indexed iteration are separate
 obligations.
 
+TK-DEC-714 adds a separate [exact search](#tk-ext4-search-001)
+for that layout. The volume must support directory indexing and
+the typed entry format without extra data. Require precisely
+the extents and index inode flags and room for one root and
+at least one leaf. Check a single ordinary component before
+requesting a block. Keep all existing allocation, checksum,
+traversal, ticket, inode and access requirements. Never pass
+an index to the linear decoder or retry it as a plain block.
+
+On block zero retain only the verified dot entries at positions
+zero and twelve. Require the complete index check above before
+the first leaf. Visit every other block in logical order. Each
+must supply a [verified leaf](#tk-ext4-directory-001) under
+the directory's inode seed. Check names against all preceding
+names, including both anchors. Withhold hits and misses until
+the full directory passes. Discard all intermediate positions
+on completion. Refuse indexed listings and cookies.
+
+The supported view assumes correctly placed names on a stable
+volume. An exhaustive search avoids trusting a hash to exclude
+a leaf. It can differ from Linux on damaged volumes with valid
+checksums and names in the wrong hash ranges. Validation of
+name placement and Linux recovery behavior remain open.
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)
 from an ordered listing. A plain block-backed inode without the index
 flag may be searched even when the filesystem supports directory
-indexing. Keep all existing feature, length and format checks. Refuse
-an indexed inode, including one on a filesystem without the feature.
+indexing. Keep all existing feature, length and format checks.
+The plain search refuses indexed inodes. Only the [separate index
+path](#tk-ext4-directory-index-001) may handle them, and only on
+a filesystem with the feature.
 Accept only an [ordinary component](#tk-ext4-lookup-001). Translate
 the matched type hint exactly once. Never infer the inode type from it.
 

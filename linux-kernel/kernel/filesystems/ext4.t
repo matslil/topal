@@ -2258,7 +2258,7 @@ supported-walk? is fn (
 ) -> Boolean
   query
     None then filesystems ext4-directory linear? ((size, compatible, incompatible), (length, flags))
-    Some name then filesystems ext4-directory searchable? ((incompatible, flags), name)
+    Some name then filesystems ext4-directory search-format? ((size, compatible, incompatible), (length, flags, name))
 
 supported-size? is fn (
   (size : Int, compatible : Int, incompatible : Int), (length : Int, flags : Int, query : Optional List Int)
@@ -2450,16 +2450,16 @@ walk-leaf is fn (
 ) -> RootWalk
   state is (entry, logical, length, tickets, leaf-size context)
   pair is anchor-pair (entry-path entry)
-  after-leaf (state, accumulate-leaf (source, (context, pair, starts)))
+  after-leaf (state, accumulate-leaf (source, (context, length, pair, starts)))
 
 leaf-size is fn ((size : Int, features : Int, flags : Int, seed : Int)) -> Int
   size
 
 accumulate-leaf is fn (
   (inodes : Int, logical : Int, bytes : List Int),
-  (context : (Int, Int, Int, Int), pair : (Int, Int), starts : List (Int, Int, Int, List Int))
+  (context : (Int, Int, Int, Int), length : Int, pair : (Int, Int), starts : List (Int, Int, Int, List Int))
 ) -> Optional List (Int, Int, Int, List Int)
-  filesystems ext4-directory append-directory ((context, inodes, logical, bytes), (pair, starts))
+  filesystems ext4-directory append-walk (context, (inodes, logical, length, bytes, pair, starts))
 
 after-data is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
