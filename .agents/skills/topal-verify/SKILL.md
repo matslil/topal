@@ -1,6 +1,6 @@
 ---
 name: topal-verify
-description: Verify Topal changes and review pull requests against stable rules and user scenarios. Use to choose coverage, assess failed or passing checks, and report evidence and limits before delivery.
+description: Verify Topal changes and review pull requests against stable rules and user scenarios. Use before staging files, choosing coverage, assessing results or reporting evidence and limits.
 ---
 
 # Check the claim and the user scenario
@@ -178,10 +178,63 @@ actual review independence.
 
 ## Check for binary files
 
-After staging, run the [text check](../../../scripts/check_text_files.py)
-from the repository root. Before pushing, check every new commit against
-the current PR base. Substitute the actual base for `origin/main` on
-stacked branches.
+**Before staging**, review the exact paths, contents and provenance. Keep
+only source and genuine text records. Leave binary fixtures, archives,
+build products and encoded copies outside Git, even when a suffix or a
+UTF-8 check would permit them. Git can store a blob as soon as it stages a
+file. A pre-commit check comes too late to prevent that write.
+
+From the repository root, use the [text checker](../../../scripts/check_text_files.py)
+with individual, literal paths. Replace the examples with the reviewed files.
+The preview is optional. The staging command always checks the entire batch
+again and writes only the bytes it checked. If the branch predates
+`--stage`, run a reviewed copy of the checker from a trusted revision
+with the current repository root as the working directory.
+
+```sh
+rtk proxy python3 -B scripts/check_text_files.py --files -- AGENTS.md agents/README.md
+rtk proxy python3 -B scripts/check_text_files.py --stage -- AGENTS.md agents/README.md
+```
+
+Use this procedure for every addition and modification, including conflict
+resolutions. Do not use direct `git add`, automatic staging, path arguments
+to `git commit`, `commit -a` or stashing unchecked files. For an intended
+deletion of an already removed file, use `rtk git --literal-pathspecs rm --cached --`
+with its exact path. For a rename, stage the destination as checked text
+and record the deletion.
+
+The checker expects regular files without links or content conversions.
+It rejects common binary names, invalid UTF-8, non-text controls including
+NUL, and recognizable gzip data encoded as Base64. Text checks cannot
+identify every encoded artifact. Review what each file represents.
+Preserve other people's staged changes and partial edits. Stop if a file
+is refused or a tool would import unchecked content. Separate outputs
+from sources and review the selection again. Never force or rename a
+rejected artifact to get it into Git.
+
+### Before importing history
+
+Fetching can write blobs even without a checkout. Look up commit IDs
+through PR metadata or `rtk git ls-remote` first. Reuse an existing
+text review only for the exact commits it covered. A clean final tree
+can hide an archive added and then deleted.
+
+For unfamiliar history, verify the incoming commits outside the project
+before importing them. Use a disposable repository with its own object
+store. A linked worktree shares the project's objects. Review the source
+and contents. Run the [history check](#before-committing-and-pushing)
+there with a trusted copy of the checker. Cover all new ancestors and
+merge results back to verified history. Import only the reviewed commit
+IDs without extra branches or tags. Recheck any changed tip.
+
+If only a source change is needed, review the plain text patch, apply it
+to working files only and [stage the checked files](#check-for-binary-files).
+
+### Before committing and pushing
+
+As a second check, inspect the index before committing and the PR range
+before pushing. Substitute the actual base for `origin/main` on stacked
+branches.
 
 ```sh
 rtk proxy python3 -B scripts/check_text_files.py
@@ -190,10 +243,9 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B scripts/check_text_
 
 The first check reads the index, including staged versions of files
 edited again afterwards. The second includes deleted files and merge
-results. Both read Git objects as data. They reject gzip paths,
-invalid UTF-8 and NUL bytes. Review the content too. Encoded artifacts
-can pass a text check. Keep binaries outside Git. If already published,
-identify affected branches before proposing a history rewrite.
+results. These checks read Git objects as data. If a binary has already
+entered history, stop publication and identify affected commits and
+branches before proposing a history rewrite.
 
 ## Check open pull requests
 
