@@ -17,13 +17,13 @@ from test_virtio_pci import LAYOUT, PCI, SETUP, variant
 
 VOLUME = (7, 3, 6144 * 512, 4096 * 512, 512, 1024)
 BEGIN = """
-evidence is board q35-storage storage-observation (assigned, answer)
-plan is board q35-root storage-plan evidence
+admit is board q35-storage begin-scan
+plan is admit (active-assignment, answer)
 live is board q35-storage storage-current
 current is live (assigned, storage)
-discover is board q35-root live-discovery
-origin is board q35-root root-table-source
-publish is board q35-root root-selection
+discover is board q35-storage scan-request
+origin is board q35-storage scan-source
+publish is board q35-storage scan-partition
 start-table is drivers gpt selected-discovery
 ask-table is drivers gpt discovery-request
 advance is drivers gpt discovery-return
@@ -34,7 +34,7 @@ read-frame is transport virtio-block reader-frame
 delivery is transport virtio-block reader-report
 release is transport virtio-block reader-acknowledged
 port1 is successor result
-start is discover (plan, current)
+start is discover plan
 scan1 is start-table (start, 128)
 """
 CHANGED = """
@@ -43,6 +43,12 @@ changed is configure (different, receipts)
 lost is configure (inputs, (table, available, returned, enabled, enabled))
 crossed is live (assigned, changed)
 missing is live (assigned, lost)
+"""
+ATTEMPTS = """
+shorter is admit ((reserve (storage, (supply, 8, 1024)), storage), answer)
+refused is admit ((assigned, changed), answer)
+absent is admit (active-assignment, observe-id (consume (seen, (selected, tag))))
+later is admit ((reserve (storage, (remaining assigned, 8, 1024)), storage), answer)
 """
 REPLACED = """
 different-table is ((identity, 1, 4096, 16), 91)
@@ -108,7 +114,9 @@ class Q35StorageScan(GptComparison):
             ("crossed", None), ("missing", None),
             ("scan ((assigned, changed), answer)", None),
             ("scan ((assigned, lost), answer)", None),
-            ("discover (plan, crossed)", None), ("discover (plan, missing)", None),
+            ("discover (admit ((assigned, changed), answer))", None),
+            ("discover (admit ((assigned, lost), answer))", None),
+            ("origin (plan, changed)", (None, 1)), ("origin (plan, lost)", (None, 1)),
             ("ask-table scan1", Some((DISK, (56, 0, 512, 1024)))),
             ("read-frame (reader (port1, ask-table scan1))", frame(56, 0)),
         ], CHANGED)
@@ -143,6 +151,16 @@ class Q35StorageScan(GptComparison):
             ("scan ((shared-assignment, right), answer)", Some((DISK, 1, 56, 74, 1024))),
         ], MOVED + REGIONS)
 
+    def test_assignment(self):
+        self.compare_scan([
+            ("origin (plan, storage)", (Some(DISK), 1)),
+            ("discover shorter", Some((DISK, 1, 56, 63, 1024))),
+            ("discover refused", None), ("origin (refused, storage)", (None, 1)),
+            ("discover absent", None), ("origin (absent, storage)", (None, 1)),
+            ("discover later", None), ("origin (later, storage)", (None, 1)),
+            ("remaining assigned", (7, 3, 74, 90)),
+        ], CHANGED + ATTEMPTS)
+
     def records(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         primary = header(count=4, checksum=crc32(entries))
@@ -159,8 +177,8 @@ scan{i} is advance (scan{i-1}, delivery (done{i}, request{i}))
 port{i} is release (done{i}, request{i})
 """
         return text + """
-handed is finish (scan4, origin (plan, current))
-partition is publish ((plan, current), handed)
+handed is finish (scan4, origin (plan, storage))
+partition is publish ((plan, storage), handed)
 """
 
     def test_partition(self):
@@ -169,17 +187,15 @@ partition is publish ((plan, current), handed)
             ("read-frame read4", frame(58, 2)),
             ("handed", Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 59, 74, 1024)))),
             ("partition", Some((VOLUME, 59, 74, 1024))),
-            ("finish (scan3, origin (plan, current))", None),
-            ("finish (scan4, origin (plan, crossed))", None),
-            ("publish ((plan, crossed), handed)", None),
-            ("publish ((plan, missing), handed)", None),
-            ("publish ((plan, live (assigned, new-table)), handed)", None),
-            ("publish ((plan, live (assigned, switched)), handed)", None),
-            ("publish ((plan, live (assigned, read-only)), handed)", None),
-            ("publish ((plan, live (assigned, platform)), handed)", None),
-            ("publish ((plan, live (assigned, same)), handed)", Some((VOLUME, 59, 74, 1024))),
-            ("publish ((plan, live (assigned, moved)), handed)", None),
-        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED)
+            ("finish (scan3, origin (plan, storage))", None),
+            ("finish (scan4, origin (plan, changed))", None),
+            ("publish ((plan, storage), finish (scan3, origin (plan, storage)))", None),
+            ("publish ((plan, same), handed)", Some((VOLUME, 59, 74, 1024))),
+            *((f"publish ((plan, {state}), handed)", None)
+              for state in ("changed", "lost", "new-table", "switched", "read-only", "platform", "moved")),
+            *((f"publish (({attempt}, storage), handed)", None)
+              for attempt in ("shorter", "refused", "absent", "later")),
+        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED + ATTEMPTS)
 
 
 if __name__ == "__main__":

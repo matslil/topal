@@ -271,6 +271,30 @@ passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. All three changed Topal modules passed lint.
 No PCI transaction or device notification was issued.
 
+## Binding a scan to its assignment
+
+[TK-DEC-753](design/root-block.md#tk-x64-q35-root-001) moves
+the choice of plan and current session from the caller into the
+[Q35 storage module](kernel/arch/x86_64/board/q35-storage.t).
+`begin-scan` checks the original assignment, storage and consumed
+identity together. The returned value supplies `scan-request`,
+`scan-source` and `scan-partition`. The latter two recheck the
+current storage independently. Changing it between GPT completion
+and publication therefore withholds the volume.
+
+The [comparisons](tools/device-tree/test_q35_storage_scan.py)
+start two independent cases at ticket 55 with exclusive ends
+63 and 74. Both reach discovery. The completed table for 74
+cannot publish against the assignment ending at 63. A premature
+identity return, a different first ticket or changed queue at
+entry prevents discovery. Supplying the original queue afterwards
+does not revive those attempts.
+
+All six scan cases and eight [board cases](tools/device-tree/test_q35_storage.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. The board module passed lint. These synthetic checks
+leave live serialization and retirement with the provider.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

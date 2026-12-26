@@ -512,7 +512,7 @@ that the board withholds publication.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
   Q35StorageScan.test_change Q35StorageScan.test_buffers Q35StorageScan.test_features \
-  Q35StorageScan.test_notification Q35StorageScan.test_partition
+  Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_partition
 ```
 
 In the [replacement cases](../../step-4-root-block.md#rejecting-replacement-buffers),
@@ -525,6 +525,10 @@ unselected bits.
 For the [notification field](../../step-4-root-block.md#retaining-the-pci-notification-field),
 move the displacement and shorten the region separately. Compare
 two offsets that select a single field when the multiplier is zero.
+For the [assignment check](../../step-4-root-block.md#binding-a-scan-to-its-assignment),
+keep the same disk but change the ticket range. A shorter valid
+request cannot publish a result for the original range. Restoring
+the original queue cannot revive an attempt refused at entry.
 
 ## Check virtio configuration and readiness
 

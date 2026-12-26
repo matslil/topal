@@ -518,6 +518,17 @@ access mode invalidates the assignment even when the queue has
 the same capacity and limits. Differences in unselected offer
 bits have no effect. The provider still owns lifetime changes.
 
+TK-DEC-753 gives the [board](../kernel/arch/x86_64/board/q35-storage.t)
+one scan value. Admit it only after matching the assignment, current
+storage and consumed identity. Retain the assignment, evidence for the
+root plan and starting request together. A failed admission has no
+start request, table source or selected volume. For both table handoff
+and partition selection derive the plan from that evidence and recheck
+current storage against the retained assignment. The caller supplies
+the current storage and the scanner result. It cannot substitute a
+separately chosen plan or session through this interface. The provider
+must still serialize observations and retire completed attempts.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

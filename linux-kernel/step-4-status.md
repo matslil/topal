@@ -241,6 +241,9 @@ or the translation domain invalidates the old assignment.
 The [accepted features](step-4-root-block.md#retaining-negotiated-features)
 and [notification field](step-4-root-block.md#retaining-the-pci-notification-field)
 must also match at scan entry and publication.
+The [board scan](step-4-root-block.md#binding-a-scan-to-its-assignment)
+retains the original assignment and identity evidence through both
+the table handoff and partition selection.
 These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35

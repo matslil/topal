@@ -205,7 +205,7 @@ scan-assignment is fn (
     NoAssignment supply then absent
     AssignedStorage data then confirmed-inquiry (data, observation)
 
-pub storage-observation is fn (
+storage-observation is fn (
   assignment : StorageAssignment, observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)) is None
@@ -213,12 +213,73 @@ pub storage-observation is fn (
     None then absent
     Some fields then scan-assignment (assignment, fields)
 
+# TK-DEC-753. Keep the reservation with the checked identity evidence.
+# The scanner supplies its result, never a separate plan or session.
+pub StorageScan is Union
+  NoScan
+  Scanning : (StorageAssignment, Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)), ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+
+pub begin-scan is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
+) -> StorageScan
+  evidence is storage-observation (assignment, observation)
+  plan is board q35-root storage-plan evidence
+  board q35-root live-discovery (plan, storage-current (assignment, storage))
+    None then NoScan
+    Some start then Scanning (assignment, evidence, start)
+
+scan-start is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  Some start
+
+pub scan-request is fn (scan : StorageScan) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  scan
+    NoScan then absent
+    Scanning fields then scan-start fields
+
 pub storage-discovery is fn (
   (assignment : StorageAssignment, storage : RootStorage),
   observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)
-  plan is board q35-root storage-plan (storage-observation (assignment, observation))
-  board q35-root live-discovery (plan, storage-current (assignment, storage))
+  scan-request (begin-scan ((assignment, storage), observation))
+
+table-source is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  storage : RootStorage
+) -> (Optional (Int, Int, Int, Int, Int, Int), Int)
+  plan is board q35-root storage-plan evidence
+  board q35-root root-table-source (plan, storage-current (assignment, storage))
+
+pub scan-source is fn (scan : StorageScan, storage : RootStorage) -> (Optional (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  scan
+    NoScan then (absent, 1)
+    Scanning fields then table-source (fields, storage)
+
+select-volume is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  (storage : RootStorage, result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  plan is board q35-root storage-plan evidence
+  board q35-root root-selection ((plan, storage-current (assignment, storage)), result)
+
+pub scan-partition is fn (
+  (scan : StorageScan, storage : RootStorage),
+  result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  scan
+    NoScan then absent
+    Scanning fields then select-volume (fields, (storage, result))
 
 # TK-DEC-749. A current queue with different bounds cannot complete
 # an earlier scan, even if its geometry and disk identity still match.
