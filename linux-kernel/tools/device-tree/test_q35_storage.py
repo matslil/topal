@@ -144,7 +144,28 @@ bits is indications (board-state, (pending, line, observed, queue-byte))
 queue-only is board q35-storage queue-signal?
 signalled is accept (posted, (installation, call, no-value, queue-only bits))
 """)
-RECHECK = ORDERED_POST + """
+RUNNING = """
+site-for is transport virtio-pci running-site
+site is site-for (layout, owner)
+plan is board q35-storage storage-reads
+match is board q35-storage storage-rechecked
+controller is (7, 3, 0, 0, 3, 0, 4096)
+joint-key is (tag, controls, (0, 34, 35, 1), true)
+only-key is (tag, controls, (0, 34, 35, 1), false)
+blank : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+common : Function is { offset, width, value } (132, 4, 0, 4096, offset, width, value)
+word : Function is { offset, value } (132, 4, 8192, 4096, offset, 4, value)
+generation is common (21, 1, 42)
+running is common (20, 1, 15)
+opening is blank append running append generation
+queue is opening append (common (18, 2, 1)) append (common (22, 2, 0))
+live is queue append (common (24, 2, 256)) append (common (28, 2, 1))
+enabled-now is live append (common (30, 2, 1023))
+capacity is enabled-now append (word (0, 25165824)) append (word (4, 0))
+disk is capacity append (word (12, 254)) append (word (20, 512))
+snapshot is disk append generation append running
+"""
+RECHECK = ORDERED_POST + RUNNING + """
 status is transport virtio-block port-signalled
 phase is transport virtio-block port-phase
 drain is transport virtio-block port-drain
@@ -155,17 +176,20 @@ missing is indications (board-state, (pending, line, observed, clear))
 joint is status (posted, (installation, call, both))
 only is status (posted, (installation, call, changed))
 restart is status (posted, (installation, call, quiet))
-layout-again is configure (inputs, receipts)
-refreshed is board q35-storage storage-installation (assigned, layout-again)
+refreshed is board q35-storage storage-installation board-state
 check-joint is collecting (joint, refreshed)
 check-only is collecting (only, refreshed)
 review is transport virtio-block recheck-request
 recheck is transport virtio-block port-rechecked
-joint-receipt is review check-joint
-only-receipt is review check-only
+joint-receipt is match (board-state, (review check-joint, site, (joint-key, controller, snapshot)))
+only-receipt is match (board-state, (review check-only, site, (only-key, controller, snapshot)))
 confirmed-joint is recheck (joint, (refreshed, check-joint, joint-receipt))
 confirmed-only is recheck (only, (refreshed, check-only, only-receipt))
 """
+
+
+def running_reply(values):
+    return f"match (board-state, (Some joint-key, site, (joint-key, controller, {values})))"
 
 
 class Q35Storage(PublishedComparison):
@@ -423,6 +447,55 @@ overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132,
                byte == 1) for byte in range(5)),
         ], FIXED_STATUS)
 
+    def test_running_queue(self):
+        fields = [(132, 4, 0, 4096, offset, width) for offset, width in
+                  [(20, 1), (21, 1), (18, 2), (22, 2), (24, 2), (28, 2), (30, 2)]]
+        device = [(132, 4, 8192, 4096, offset, 4) for offset in (0, 4, 12, 20)]
+        key = Some((*STATUS[:2], (0, 34, 35, 1), True))
+        self.compare_storage([
+            ("plan (board-state, target)", fields + device + fields[1::-1]),
+            ("plan ((assigned, moved), target)", []),
+            ("plan (board-state, (Some joint-key, site-for (layout, stale)))", []),
+            ("plan (board-state, (Some wrong, site))", []),
+            ("plan (board-state, (Some early, site))", []),
+            (running_reply("snapshot"), key),
+            (running_reply("disk"), None),
+            (running_reply("snapshot append running"), None),
+            (running_reply("disk append generation append (common (20, 1, 11))"), None),
+            (running_reply("disk append (common (21, 1, 43)) append running"), None),
+            ("match (board-state, (Some joint-key, site, (only-key, controller, snapshot)))", None),
+            ("match ((assigned, moved), (Some joint-key, site, (joint-key, controller, snapshot)))", None),
+            ("match (board-state, (Some joint-key, site, (joint-key, other, snapshot)))", None),
+        ], FIXED_STATUS + RUNNING + """
+target is (Some joint-key, site)
+other is (7, 3, 0, 0, 4, 0, 4096)
+wrong is (tag, (9, 31, 32, 99), (0, 34, 35, 1), true)
+early is (tag, controls, (0, 34, 35, 0), true)
+""")
+
+    def test_running_reports(self):
+        cases = []
+        for field in [(128, 4, 8192, 4096, 12, 4, 254), (132, 2, 8192, 4096, 12, 4, 254),
+                      (132, 4, 0, 4096, 12, 4, 254), (132, 4, 8192, 4095, 12, 4, 254),
+                      (132, 4, 8192, 4096, 8, 4, 254), (132, 4, 8192, 4096, 12, 2, 254),
+                      (132, 4, 8192, 4096, 12, 4, 255)]:
+            sample = f"capacity append {field} append (word (20, 512)) append generation append running"
+            cases.append((running_reply(sample), None))
+        key = Some((*STATUS[:2], (0, 34, 35, 1), True))
+        self.compare_storage(cases + [
+            (running_reply("shifted"), None),
+            ("match (shared-state, (Some joint-key, shared-site, (joint-key, controller, shifted)))", key),
+            ("match (shared-state, (Some joint-key, site, (joint-key, controller, shifted)))", None),
+        ], FIXED_STATUS + RUNNING + variant("shared", {128: 0}) + """
+shared-site is site-for (shared-layout, owner)
+shared-queue is report (shared-layout, (owner, 1, 0, 1023, 256, 0))
+shared-storage is configure ((source, shared-queue, offer, acceptance, sample, resources), receipts)
+shared-state is (reserve (shared-storage, (supply, 19, 1024)), shared-storage)
+shifted-queue is live append (common (30, 2, 1022))
+shifted-size is shifted-queue append (word (0, 25165824)) append (word (4, 0))
+shifted is shifted-size append (word (12, 254)) append (word (20, 512)) append generation append running
+""")
+
     def test_interrupt_recheck(self):
         drain = Some((STATUS[0], (7, 3, 55, 0, 0)))
         self.compare_storage([
@@ -447,12 +520,17 @@ overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132,
             ("phase failed", "Broken"),
             ("drain failed", drain),
             ("drain replaced", drain),
+            ("phase altered", "Broken"),
+            ("drain altered", drain),
             ("phase (transport virtio-block close-port joint)", "Draining"),
         ], RECHECK + """
 old is Some (tag, controls, (0, 34, 35, 0), true)
 failed is recheck (joint, (refreshed, check-joint, review call))
 lost is board q35-storage storage-installation (assigned, moved)
 replaced is recheck (joint, (lost, check-joint, joint-receipt))
+different is capacity append (word (12, 255)) append (word (20, 512)) append generation append running
+denied is match (board-state, (review check-joint, site, (joint-key, controller, different)))
+altered is recheck (joint, (refreshed, check-joint, denied))
 """)
 
     def test_interrupt_inquiry(self):

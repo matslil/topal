@@ -880,6 +880,20 @@ On an invalid or expired observation, withhold success and retain
 the outstanding order for recovery. The provider owns the bounded
 wait and the single destructive observation.
 
+TK-DEC-788 joins the [running read plan](#tk-virtio-config-001)
+to a [configuration request](#tk-virtio-port-001) on the current
+assignment. Select the [relative fields](#tk-virtio-pci-001) using
+the controller and regions from the same layout. At completion
+reselect with current evidence. Match the request and controller
+and check every reported gateway, BAR, extent, displacement,
+width and value in order. Resolve the observed notification offset
+through that layout and compare the installed field. Only a full
+match returns the operation receipt. Keep the queue installation
+current through acceptance. The provider owns fresh observations,
+ordering, the stable layout and exclusive access to the selector.
+Never replay startup or read the interrupt byte again to complete
+the check.
+
 TK-DEC-778 uses the same [publication protocol](#tk-virtio-port-001)
 for identity, the last GPT page and all four initial ext4 metadata
 reads. Preserve the ordinal and the independent filesystem ticket

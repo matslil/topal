@@ -626,3 +626,131 @@ pub queue-signal? is fn (indications : Optional (Boolean, Boolean)) -> Boolean
   indications
     None then false
     Some flags then flags = (true, false)
+
+# TK-DEC-788. Derive the check from the assignment and pending work,
+# both before the provider reads and again on return.
+StorageReview is Union
+  NoReview
+  Reviewing : (((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int, Int, Int, Int), List (Int, Int), (Int, Int, Int, Int, Int, Int))
+
+review-owner is fn (
+  (device : Int, lifetime : Int, segment : Int, bus : Int, slot : Int, function : Int, length : Int),
+  (revision : Int, entries : Int, size : Int, count : Int, space : Int)
+) -> (Int, Int, Int, Int, Int)
+  (device, lifetime, length, revision, entries)
+
+review-profile is fn (
+  (device : Int, lifetime : Int, length : Int, revision : Int, entries : Int), (low : Int, high : Int)
+) -> (Int, Int, Int, Int, Int, Int, Int)
+  (device, lifetime, low, high, length, revision, entries)
+
+review-binding is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), source : (Int, Int, Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
+) -> StorageReview
+  Reviewing (request, site, review-profile (review-owner (source, budget), features), words, field)
+
+after-signal? is fn ((queue : Int, message : Int, reply : Int, index : Int)) -> Boolean
+  index > 0
+
+review-target? is fn (
+  (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int), pending : Boolean),
+  (owner : (Int, Int, Int), labels : (Int, Int, Int, Int))
+) -> Boolean
+  (after-signal? step) and (matching-interrupt? ((token, controls, step), (owner, labels)))
+
+review-site is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), observed : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> StorageReview
+  current is review-target? (request, (notice-owner (session, budget), installed-labels binding))
+  current and (source = observed)
+    false then NoReview
+    true then review-binding ((request, (observed, rows), source, budget), binding)
+
+review-request is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)), (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> StorageReview
+  storage
+    StorageAbsent then NoReview
+    ActiveStorage fields then review-site (fields, (request, source, rows))
+
+review-layout is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))
+) -> StorageReview
+  site
+    None then NoReview
+    Some fields then review-request ((storage, request), fields)
+
+assigned-review is fn (
+  (storage : RootStorage, site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))), request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> StorageReview
+  request
+    None then NoReview
+    Some fields then review-layout ((storage, fields), site)
+
+storage-review is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)))
+) -> StorageReview
+  storage-current (assignment, storage)
+    None then NoReview
+    Some session then assigned-review ((storage, site), request)
+
+review-fields is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int))
+) -> List (Int, Int, Int, Int, Int, Int)
+  sequence is transport virtio-config running-check (profile, words)
+  transport virtio-pci running-fields (Some site, transport virtio-config running-reads sequence)
+
+pub storage-reads is fn (
+  (assignment : StorageAssignment, storage : RootStorage), (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)))
+) -> List (Int, Int, Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int, Int, Int) is Empty
+  storage-review ((assignment, storage), (request, site))
+    NoReview then empty
+    Reviewing data then review-fields data
+
+same-notice? is fn (expected : (Int, Int, Int, Int, Int, Int), actual : Optional (Int, Int, Int, Int, Int, Int)) -> Boolean
+  actual
+    None then false
+    Some field then expected = field
+
+checked-notice? is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), field : (Int, Int, Int, Int, Int, Int)), offset : Optional Int
+) -> Boolean
+  offset
+    None then false
+    Some index then same-notice? (field, transport virtio-pci running-notice (Some site, index))
+
+checked-sample? is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  (profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int),
+    owner : (Int, Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int))
+) -> Boolean
+  sequence is transport virtio-config running-check (profile, words)
+  sample is transport virtio-pci running-words (rows, reports)
+  offset is transport virtio-config running-index (sequence, sample)
+  (source = owner) and (checked-notice? (((source, rows), field), offset))
+
+reviewed is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int)),
+  (observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), owner : (Int, Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  fields is review-fields (request, site, profile, words, field)
+  complete is (not (empty? fields)) and ((entry-count fields) = (entry-count reports))
+  current is (request = observed) and complete
+  current and (checked-sample? (site, (profile, words, field, owner, reports)))
+    false then absent
+    true then Some request
+
+pub storage-rechecked is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)),
+    report : (((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), (Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
+  storage-review ((assignment, storage), (request, site))
+    NoReview then absent
+    Reviewing data then reviewed (data, report)

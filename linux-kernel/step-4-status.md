@@ -329,7 +329,10 @@ The [running configuration check](step-4-root-block.md#checking-an-enabled-queue
 requires the exact queue and device fields between two matching
 generation bytes. The [PCI projection](step-4-root-block.md#selecting-running-configuration-fields)
 withholds the complete sequence if any read falls outside its region
-or uses the wrong width. Live configuration changes remain open.
+or uses the wrong width. The [Q35 inquiry](step-4-root-block.md#rechecking-the-running-q35-queue)
+now checks 13 synthetic reports against the active assignment and
+the pending operation before accepting the used ring. Live
+configuration changes remain open.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

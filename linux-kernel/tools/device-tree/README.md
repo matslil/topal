@@ -586,7 +586,10 @@ reuse the same synthetic byte for the two indications. Compare
 the transaction fields independently and reject the first signal
 receipt after the owner has returned to the wait.
 Follow a [combined indication](../../step-4-root-block.md#keeping-the-queue-indication-through-revalidation)
-through a repeated configuration check and the original inquiry.
+through the [running queue check](../../step-4-root-block.md#rechecking-the-running-q35-queue)
+and the original inquiry. Vary all seven parts of a device report.
+Compare two offsets with both a shared and a displaced notification
+field. Keep the generation unchanged when changing the segment count.
 Keep the signal and configuration operations distinct. Confirm
 that a replaced assignment or failed recheck preserves the drain key.
 
@@ -595,6 +598,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_installation Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding \
   Q35Storage.test_notification Q35Storage.test_notification_receipt \
   Q35Storage.test_interrupt Q35Storage.test_interrupt_assignment Q35Storage.test_interrupt_receipt \
+  Q35Storage.test_running_queue Q35Storage.test_running_reports \
   Q35Storage.test_interrupt_recheck Q35Storage.test_interrupt_inquiry
 ```
 

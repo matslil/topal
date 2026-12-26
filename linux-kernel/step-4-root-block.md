@@ -675,13 +675,14 @@ configuration obligation.
 | Set | Set | Confirm configuration, queue indication pending | Return used ring |
 
 The [Q35 inquiry](tools/device-tree/test_q35_storage.py) supplied
-status three. The comparison repeated configuration from the fixed
-observations and checked the assignment again. Only then did the
-provider report return of the used ring. After head zero and
+interrupt status three. The comparison now uses a
+[running sample](#rechecking-the-running-q35-queue) and checks
+the assignment again. Only then did the provider report return
+of the used ring. After head zero and
 length 21, the serial remained private until all ownership steps
 and the final copy completed. The owner consumed the identity
 and obtained the first partition scan at ticket 56. This needed
-no second status observation.
+no second read of the interrupt byte.
 
 A missing byte, a mismatched recheck, an expired installation
 or a failed recheck broke the order. The [reader](tools/device-tree/test_virtio_reader.py)
@@ -689,6 +690,33 @@ applies the same rules to a second sector while holding the prefix.
 The owner must still bound waits, repeat real configuration
 observations with the required ordering, handle any change and
 retain the installation until the outstanding order is drained.
+
+## Rechecking the running Q35 queue
+
+[TK-DEC-788](design/root-block.md#tk-x64-q35-root-001) replaces
+the original test's startup replay with observations for the enabled
+queue. The [board](kernel/arch/x86_64/board/q35-storage.t) selects
+the reads for the current assignment and pending operation. For
+the root fixture, seven common fields precede four device words
+and two final common fields. Status 15 and generation 42 bracket
+the sample. The [PCI decoder](kernel/transport/virtio-pci.t) checks
+the gateway and region for each report before the configuration
+check compares offsets, widths and values.
+
+The [comparisons](tools/device-tree/test_q35_storage.py) changed
+each part of a segment-count report in turn. Even a value of 254
+from the wrong region failed. A change to 255 with the original
+generation broke the pending inquiry and preserved ticket 55 in the
+drain key. A changed notification offset failed when the effective
+field moved. With a zero multiplier both offsets selected the same
+field and the receipt remained valid.
+
+Only the matching receipt can advance the pending operation. The
+provider must still serialize access and produce fresh observations.
+All 20 board cases and eight [scan cases](tools/device-tree/test_q35_storage_scan.py)
+passed in both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. These checks use invented PCI reports and perform
+no device I/O.
 
 The board comparison now renders phase names as enum alternatives.
 The first hosted inquiry build declined a function capture. The

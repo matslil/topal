@@ -442,6 +442,37 @@ pub running-notice is fn (
     None then absent
     Some data then selected-notice (data, index)
 
+# TK-DEC-788. Preserve every report position. An unknown region
+# yields kind zero, which cannot match any running read.
+same-region? is fn (
+  (position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int),
+  (index : Int, base : Int, extent : Int)
+) -> Boolean
+  (bar, offset, length) = (index, base, extent)
+
+reported-kind is fn (
+  (common : (Int, Int, Int, Int, Int, Int), block : (Int, Int, Int, Int, Int, Int)), region : (Int, Int, Int)
+) -> Int
+  (same-region? (common, region), same-region? (block, region))
+    = (true, false) then 1
+    = (false, true) then 4
+    otherwise 0
+
+reported-word is fn (
+  (gate : Int, common : (Int, Int, Int, Int, Int, Int), block : (Int, Int, Int, Int, Int, Int)),
+  (gateway : Int, bar : Int, base : Int, extent : Int, delta : Int, width : Int, value : Int)
+) -> (Int, Int, Int, Int)
+  gate = gateway
+    false then (0, delta, width, value)
+    true then (reported-kind ((common, block), (bar, base, extent)), delta, width, value)
+
+pub running-words is fn (
+  rows : List (Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int)
+) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  regions is (gate-position (region-of (rows, 5)), region-of (rows, 1), region-of (rows, 4))
+  reports fold empty { result, row } result append (reported-word (regions, row))
+
 # TK-DEC-781. Bind the read-to-clear field to the same controller
 # and notification field. A capability alone cannot prove INTx mode.
 status-field is fn (
