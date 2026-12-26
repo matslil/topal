@@ -80,6 +80,11 @@ abort is drivers block-read block-abort
 """
 
 
+def descriptor(role, slot, offset, length, flags, following):
+    fields = pack("<IHH", length, flags, following)
+    return role + "Descriptor " + display((slot * 16, offset, length, fields))
+
+
 class VirtioPort(PublishedComparison):
     show_stages = True
 
@@ -162,6 +167,71 @@ class VirtioPort(PublishedComparison):
             ("phase (identify (posted, 23))", "Posted"),
             ("phase (observe (first, (tag, 1, entry)))", "Prepared"),
         ], POST)
+
+    def test_descriptors(self):
+        header = descriptor("Header", 0, 0, 16, 1, 1)
+        self.compare_port([
+            ("part (inquiry, (tag, 0))", header),
+            ("part (inquiry, (tag, 1))", descriptor("Reply", 1, 0, 20, 3, 2)),
+            ("part (inquiry, (tag, 2))", descriptor("Reply", 2, 20, 1, 2, 0)),
+            ("part (inquiry, (tag, 3))", "NoDescriptor"),
+            ("part (first, (tag, 0))", header),
+            ("part (first, (tag, 1))", descriptor("Reply", 1, 0, 4096, 3, 2)),
+            ("part (first, (tag, 2))", descriptor("Reply", 2, 4096, 4096, 3, 3)),
+            ("part (first, (tag, 3))", descriptor("Reply", 3, 8192, 512, 3, 4)),
+            ("part (first, (tag, 4))", descriptor("Reply", 4, 8704, 1, 2, 0)),
+            ("part (first, (tag, 5))", "NoDescriptor"),
+            ("part (first, (tag, -1))", "NoDescriptor"),
+            ("part (first, ((7, 3, 0, 2), 0))", "NoDescriptor"),
+            ("part (port, (tag, 0))", "NoDescriptor"),
+            ("part (posted, (tag, 1))", "NoDescriptor"),
+            ("part (close first, (tag, 1))", "NoDescriptor"),
+        ], POST + CLOSE + "part is transport virtio-block port-descriptor\n")
+
+    def test_descriptor_bounds(self):
+        # Inspect the ends without allocating the advertised payload.
+        maximum = 2**32 - 512
+        last = 32766 * 512
+        self.compare_port([
+            ("part (wide, (tag, 1))", descriptor("Reply", 1, 0, maximum, 3, 2)),
+            ("part (wide, (tag, 2))", descriptor("Reply", 2, maximum, 1, 2, 0)),
+            ("part (deep, (tag, 32766))", descriptor("Reply", 32766, last - 512, 512, 3, 32767)),
+            ("part (deep, (tag, 32767))", descriptor("Reply", 32767, last, 1, 2, 0)),
+            ("part (deep, (tag, 32768))", "NoDescriptor"),
+        ], POST + f"""
+part is transport virtio-block port-descriptor
+wide-layout is Some ((7, 3, 25165824, 512, {maximum}), (0, 4, {maximum}, 1, {maximum + 1}))
+wide is send (open (wide-layout, (0, 0)), Some (7, 3, 12, 0, {maximum}))
+deep-layout is Some ((7, 3, 25165824, 512, {last}), (0, 32768, 512, 32766, {last + 1}))
+deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
+""")
+
+    def test_reader_descriptors(self):
+        data = descriptor("Reply", 1, 0, 512, 3, 2)
+        self.compare_port([
+            ("part (mismatch, (tag, 1))", "NoDescriptor"),
+            ("part (reading, (tag, 1))", data),
+            ("part (reading, (later, 1))", "NoDescriptor"),
+            ("part (halfway, (tag, 1))", "NoDescriptor"),
+            ("part (halfway, (later, 1))", data),
+            ("part (halfway, (later, 2))", descriptor("Reply", 2, 512, 1, 2, 0)),
+            ("part (finished, (later, 0))", "NoDescriptor"),
+            ("transport virtio-block reader-result (finished, (7, 3, 11))",
+             "Received " + display(bytes(range(11, 16)))),
+        ], POST + SECTORS + """
+part is transport virtio-block reader-descriptor
+begin is transport virtio-block selected-reader
+transfer is transport virtio-block reader-transfer
+small is (7, 3, 1048576, 2097152, 512, 512)
+choice is Some (small, (11, 510, 5, 5))
+mismatch is begin (port, choice)
+narrow is Some ((7, 3, 25165824, 512, 512), (0, 256, 4096, 254, 513))
+reading is begin (open (narrow, (0, 0)), choice)
+shape is (0, 4096, 512)
+later is (7, 3, 0, 2)
+halfway is transfer (reading, ((tag, slot, shape), (tag, 1, Some (0, 0, 513)), (tag, left append 0)))
+finished is transfer (halfway, ((later, (1, 2, 0), shape), (later, 2, Some (1, 0, 513)), (later, right append 0)))
+""")
 
     def test_receipt(self):
         expected_fields = [(7, 3, 0, 1), (0, 1, 0), (2, 4096, 512)]

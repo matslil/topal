@@ -573,6 +573,58 @@ pub port-plan is fn (port : BlockPort) -> Publication
     Current order then PublishChain (proposal order)
     otherwise NoPublication
 
+# TK-DEC-763. Bind the reference at the table offset through the
+# buffer provider. Only the eight bytes at offset + 8 are ordinary data.
+pub DirectDescriptor is Union
+  NoDescriptor
+  HeaderDescriptor : (Int, Int, Int, List Int)
+  ReplyDescriptor : (Int, Int, Int, List Int)
+
+little-half is fn (value : Int) -> List Int
+  empty : List Int is Empty
+  empty append (value % 256) append (quotient (value /% 256))
+
+descriptor-fields is fn ((length : Int, flags : Int, next : Int)) -> List Int
+  (little-word length) concat (little-half flags) concat (little-half next)
+
+data-descriptor is fn ((index : Int, segment : Int, length : Int)) -> DirectDescriptor
+  offset is (index - 1) * segment
+  fields is descriptor-fields (length, 3, index + 1)
+  ReplyDescriptor (16 * index, offset, length, fields)
+
+reply-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> DirectDescriptor
+  index <= full
+    true then data-descriptor (index, segment, segment)
+    false then final-descriptor ((full, segment, last), index)
+
+final-descriptor is fn ((full : Int, segment : Int, last : Int), index : Int) -> DirectDescriptor
+  index = (full + 1)
+    true then data-descriptor (index, segment, last)
+    false then ReplyDescriptor (16 * index, (full * segment) + last, 1, descriptor-fields (1, 2, 0))
+
+chain-entry is fn ((full : Int, segment : Int, last : Int), index : Int) -> DirectDescriptor
+  index = 0
+    true then HeaderDescriptor (0, 0, 16, descriptor-fields (16, 1, 1))
+    false then reply-descriptor ((full, segment, last), index)
+
+choose-descriptor is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (expected : (Int, Int, Int, Int), index : Int)
+) -> DirectDescriptor
+  (expected = token) and ((index >= 0) and (index <= (status-index shape)))
+    true then chain-entry (shape, index)
+    false then NoDescriptor
+
+status-index is fn ((full : Int, segment : Int, last : Int)) -> Int
+  full + 2
+
+pub port-descriptor is fn (
+  port : BlockPort, selection : ((Int, Int, Int, Int), Int)
+) -> DirectDescriptor
+  port-plan port
+    NoPublication then NoDescriptor
+    PublishChain fields then choose-descriptor (fields, selection)
+
 posted? is fn (
   (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
   (observed : (Int, Int, Int, Int), actual : (Int, Int, Int), split : (Int, Int, Int))
@@ -1041,6 +1093,11 @@ pub reader-frame is fn (reader : BlockReader) -> Optional ((Int, Int, Int, Int, 
 
 pub reader-plan is fn (reader : BlockReader) -> Publication
   port-plan (active-port reader)
+
+pub reader-descriptor is fn (
+  reader : BlockReader, selection : ((Int, Int, Int, Int), Int)
+) -> DirectDescriptor
+  port-descriptor (active-port reader, selection)
 
 owned-answer is fn (range : ReadRange, (answer : ReaderResult, current : (Int, Int, Int))) -> ReaderResult
   (label range) = current

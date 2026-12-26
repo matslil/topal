@@ -1314,6 +1314,40 @@ operate on immutable data. The provider must still serialize access,
 enforce unique tickets and prove actual buffer ownership. Native
 resource bounds, live I/O, mounting and boot remain unverified.
 
+## Encoding direct block descriptors
+
+[TK-DEC-763](design/root-block.md#tk-virtio-port-001) derives
+each [descriptor](knowledge/common/driver-frameworks.md#lk-driver-block-006--direct-descriptors)
+from the [port](kernel/transport/virtio-block.t). Select the header
+or reply buffer, bind its reference at the table offset and place
+the eight encoded bytes after that field. Only a provider holding
+the corresponding buffer capabilities can perform those operations.
+
+The [comparisons](tools/device-tree/test_virtio_port.py) independently
+pack length, flags and next index. An 8704-byte transfer with a
+4096-byte segment limit has the following entries.
+
+| Table offset | Buffer | Buffer offset | Length | Flags | Next |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 0 | Header | 0 | 16 | 1 | 1 |
+| 16 | Reply | 0 | 4096 | 3 | 2 |
+| 32 | Reply | 4096 | 4096 | 3 | 3 |
+| 48 | Reply | 8192 | 512 | 3 | 4 |
+| 64 | Reply | 8704 | 1 | 2 | 0 |
+
+Other cases cover the 20-byte identity, the largest sector-aligned
+payload below 2³² and the final slot in a 32768-entry table. Neither
+large case allocates the advertised data. A five-byte read across
+a sector boundary needs a new ordinal for the second descriptor chain.
+Only the current token can select its fields.
+
+The first comparison needed parentheses around the status index
+call. A mismatched session limit correctly refused the reader and
+now serves as a negative control. The three descriptor cases and
+the publication control passed both interpreters and hosted x86-64
+at `-O0` and `-O2` under 512 MiB. Driver lint passed. Live reference
+binding and publication remain unverified.
+
 ## Tracking a split queue request
 
 [TK-DEC-526 to 529](design/root-block.md#tk-virtio-port-001)

@@ -283,6 +283,23 @@ the three references before enabling the queue. The provider owns
 placement and alignment. Revisit these sizes for another queue
 format or transport.
 
+## LK-DRIVER-BLOCK-006 — Direct descriptors
+
+Reviewed for the modern split queue on the Linux 7.2.9 Q35 baseline.
+[VIRTIO 1.2 sections 2.7.4, 2.7.5 and 2.7.13.1](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+define the device contract. In the [descriptor table](#lk-driver-block-005--split-queue-storage)
+each 16-byte entry starts with an eight-byte device reference.
+Little-endian fields at offsets 8, 12 and 14 give the 32-bit length,
+16-bit flags and 16-bit index of the following entry. Flag bit zero
+links the next entry and bit one makes this range device-writable.
+Device-readable ranges precede writable ones. The chain must fit
+the table and cover at most 2³² bytes in total.
+
+[TK-DEC-763](../../design/root-block.md#tk-virtio-port-001) uses
+consecutive entries for one [block message](#lk-driver-block-002--read-and-identity-messages)
+and gives the reference field to the provider. This is a Topal
+choice. Recheck the layout before adding indirect or packed chains.
+
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
 Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).

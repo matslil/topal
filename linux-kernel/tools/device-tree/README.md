@@ -396,10 +396,16 @@ stop new work. Closing the queue during the second piece must withhold
 the entire read. Check that each of the three drain confirmations is
 necessary. Run the following selections separately and stop on failure.
 
+For [direct descriptors](../../step-4-root-block.md#encoding-direct-block-descriptors),
+compare the field bytes with the independent little-endian packing.
+Inspect only the selected ends of the largest chain. The synthetic
+caller needs no addresses, device access or large payload allocation.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_port.py -f -v \
   VirtioPort.test_open VirtioPort.test_budget VirtioPort.test_geometry \
   VirtioPort.test_reservation VirtioPort.test_wrap VirtioPort.test_publication \
+  VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
   VirtioPort.test_receipt VirtioPort.test_observation VirtioPort.test_invalid_completion \
   VirtioPort.test_reclamation VirtioPort.test_consumption VirtioPort.test_split_read \
   VirtioPort.test_read_status VirtioPort.test_close VirtioPort.test_drain VirtioPort.test_abort

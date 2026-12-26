@@ -336,6 +336,22 @@ expected slot, chain head and complete writable length. A matching
 observation with impossible progress or malformed completion stops
 the queue. Do not select any payload in that state.
 
+TK-DEC-763 selects each [direct descriptor](../knowledge/common/driver-frameworks.md#lk-driver-block-006--direct-descriptors)
+from the prepared order and matching private token. Start at header
+index zero, continue through the exact data split and end with the
+one-byte status. A full last segment needs no empty successor.
+Each selection gives the table byte offset, buffer role, offset and
+length within that buffer and the eight bytes after the reference.
+Keep the header and writable reply in distinct buffers. Within the
+reply, the status immediately follows the last data byte.
+
+The [provider](../../docs/systems-profile.md#devices-and-dma) must
+bind each reference from a compatible CPU-owned buffer, validate
+the entire selected span and preserve device and domain identity.
+No address is a source value. These fields authorize no access.
+Reject indices outside the chain and stop selecting fields after
+publication, cancellation or failure.
+
 TK-DEC-528 requires a separate return of buffer ownership before
 decoding any copied bytes. Accept exactly the confirmed count for
 the same submission. Route identity and read replies through their
