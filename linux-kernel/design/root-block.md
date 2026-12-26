@@ -607,6 +607,14 @@ The aggregate path remains for submissions without ordered buffer
 tracking. Serializing actual provider actions and enforcing a time
 limit remain owner obligations.
 
+TK-DEC-790 binds each reset result to the original cleanup action.
+Only the reset write and status reads expose a request. Carry the
+submission, command, controls, queue zero, header, reply, cause of
+shutdown and remaining read allowance. Number the write zero and
+the status reads from one. Require the exact request with each
+reported byte. Even two zero bytes have different meanings here.
+An observation for the wrong operation cannot establish reset.
+
 Pure state transitions rely on a serialized owner. They cannot
 prove publication, prevent copying an old state, authenticate
 hardware observations or establish reclamation by themselves.

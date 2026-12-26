@@ -2004,6 +2004,22 @@ Twelve port cases passed in both interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. Synthetic receipts
 test the protocol. They cannot establish actual reset or release.
 
+## Distinguishing reset reads from the write
+
+[TK-DEC-790](design/root-block.md#tk-virtio-port-001) requires the
+provider to return the exact `reset-request` with its observed byte.
+Write number zero carries the original allowance of two reads. The
+first read still has both reads available. After a nonzero result
+the second read has one left. The [driver](kernel/transport/virtio-block.t)
+will not accept a zero from the write as evidence for either read.
+
+The [comparisons](tools/device-tree/test_virtio_port.py) crossed
+those receipts and varied the ticket, reply buffer, shutdown cause
+and allowance independently. Each mismatch retained the failed
+action. The five shutdown cases passed in both interpreters and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB. Lint passed.
+The reset values are synthetic.
+
 ## Collecting one submission in order
 
 [TK-DEC-779](design/root-block.md#tk-virtio-port-001) adds

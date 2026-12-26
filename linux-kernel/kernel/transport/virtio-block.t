@@ -2001,6 +2001,49 @@ pub port-cleanup-failure is fn (port : BlockPort) -> QueueCleanup
     HeldPort data then cleanup-observation (data, true)
     otherwise NoCleanup
 
+# TK-DEC-790. Index zero is the write. Numbered reads have their
+# own identities so the write cannot stand in for reset completion.
+reset-selection is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), message : Int, reply : Int,
+    broken : Boolean, remaining : Int, index : Int, step : CleanupStep)
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int) is None
+  write is (step = RequestReset) and (index = 0)
+  read is (step = CheckReset) and (index > 0)
+  (write or read) and (remaining > 0)
+    false then absent
+    true then Some (token, key, controls, (0, message, reply, index), broken, remaining)
+
+pub reset-request is fn (work : QueueCleanup) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int)
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int) is None
+  work
+    NoCleanup then absent
+    Clean fields then reset-selection fields
+
+reset-value is fn (
+  (observed : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), value : Int), expected : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int)
+) -> Optional Int
+  absent : Optional Int is None
+  observed = expected
+    false then absent
+    true then Some value
+
+reset-byte is fn (
+  expected : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), receipt : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int)
+) -> Optional Int
+  absent : Optional Int is None
+  receipt
+    None then absent
+    Some data then reset-value (data, expected)
+
+checked-reset is fn (
+  work : QueueCleanup, receipt : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int)
+) -> Optional Int
+  absent : Optional Int is None
+  reset-request work
+    None then absent
+    Some expected then reset-byte (expected, receipt)
+
 CleanupEvidence is Union
   ActionDone : Boolean
   ResetStatus : Optional Int
@@ -2067,9 +2110,11 @@ pub port-cleaned is fn (port : BlockPort, (observed : QueueCleanup, success : Bo
     HeldPort data then accept-cleanup (data, (observed, ActionDone success))
     otherwise port
 
-pub port-reset is fn (port : BlockPort, (observed : QueueCleanup, status : Optional Int)) -> BlockPort
+pub port-reset is fn (
+  port : BlockPort, (observed : QueueCleanup, receipt : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int))
+) -> BlockPort
   port
-    HeldPort data then accept-cleanup (data, (observed, ResetStatus status))
+    HeldPort data then accept-cleanup (data, (observed, ResetStatus (checked-reset (observed, receipt))))
     otherwise port
 
 # TK-DEC-531. Keep the selection for the entire logical read.

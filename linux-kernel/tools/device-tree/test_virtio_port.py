@@ -115,6 +115,7 @@ todo is transport virtio-block port-cleanup
 failure is transport virtio-block port-cleanup-failure
 done is transport virtio-block port-cleaned
 reset is transport virtio-block port-reset
+select-reset is transport virtio-block reset-request
 tracked is transport virtio-block port-begin-ordered
 action is transport virtio-block port-work
 building is tracked (inquiry, inquiry-buffers)
@@ -126,12 +127,18 @@ CLEANUP_STEPS = ["MaskSignals", "RequestReset", "CheckReset", "CheckReset", "Dra
                  "ReleaseReply", "ReleaseHeader"]
 
 
+def reset_key(i, broken=False):
+    return ((7, 3, 0, 1), (7, 3, 55, 0, 0), (9, 31, 32, 33), (0, 34, 35, i - 1),
+            broken, 1 if i == 3 else 2)
+
+
 def cleanup_path(initial="closing"):
     steps = [f"p0 is retire ({initial}, 2)"]
     for i, stage in enumerate(CLEANUP_STEPS):
         steps.append(f"w{i} is todo p{i}")
         if stage in ("RequestReset", "CheckReset"):
-            steps.append(f"p{i+1} is reset (p{i}, (w{i}, Some {15 if i == 2 else 0}))")
+            steps.append(f"r{i} is {display(reset_key(i, initial == 'failed'))}")
+            steps.append(f"p{i+1} is reset (p{i}, (w{i}, Some (r{i}, {15 if i == 2 else 0})))")
         else:
             steps.append(f"p{i+1} is done (p{i}, (w{i}, true))")
     return CLEANUP + "\n".join(steps) + "\n"
@@ -601,7 +608,7 @@ claimed is (tag, true, true, true)
             ("todo (retire (p3, 5))", cleanup_step(3)),
             ("todo (done (p7, (w6, true)))", cleanup_step(7)),
             ("todo (done (p2, (w4, true)))", cleanup_step(2)),
-            ("todo (reset (p3, (w2, Some 0)))", cleanup_step(3)),
+            ("todo (reset (p3, (w2, Some (r2, 0))))", cleanup_step(3)),
             ("phase p10", "Draining"),
             ("phase p11", "Stopped"),
             ("phase (identify (p11, 55))", "Stopped"),
@@ -616,26 +623,47 @@ claimed is (tag, true, true, true)
         for i in range(len(CLEANUP_STEPS)):
             cases.append((f"failure (done (p{i}, (w{i}, false)))", cleanup_step(i, True)))
         self.compare_port(cases + [
-            ("failure (reset (p0, (w0, Some 0)))", cleanup_step(0, True)),
+            ("failure (reset (p0, (w0, Some (r1, 0))))", cleanup_step(0, True)),
             ("failure (done (p1, (w1, true)))", cleanup_step(1, True)),
-            ("failure (reset (p1, (w1, Some 1)))", cleanup_step(1, True)),
+            ("failure (reset (p1, (w1, Some (r1, 1))))", cleanup_step(1, True)),
             ("failure (done (p2, (w2, true)))", cleanup_step(2, True)),
             ("failure (reset (p2, (w2, absent)))", cleanup_step(2, True)),
-            ("failure (reset (p2, (w2, Some 256)))", cleanup_step(2, True)),
-            ("failure (reset (p2, (w2, Some (-1))))", cleanup_step(2, True)),
+            ("failure (reset (p2, (w2, Some (r2, 256))))", cleanup_step(2, True)),
+            ("failure (reset (p2, (w2, Some (r2, -1))))", cleanup_step(2, True)),
             ("failure stalled", cleanup_step(3, True)),
             ("todo stalled", "NoCleanup"),
             ("drain stalled", drain),
             ("failure retried", cleanup_step(3, True)),
-            ("failure (reset (retried, (w3, Some 0)))", cleanup_step(3, True)),
+            ("failure (reset (retried, (w3, Some (r3, 0))))", cleanup_step(3, True)),
             ("failure (stop (retried, ((7, 3, 0, 1), true, true, true)))", cleanup_step(3, True)),
             ("phase retried", "Broken"),
             ("phase p10", "Broken"),
             ("phase p11", "Stopped"),
         ], cleanup_path("failed") + """
-absent : Optional Int is None
-stalled is reset (p3, (w3, Some 15))
+absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int) is None
+stalled is reset (p3, (w3, Some (r3, 15)))
 retried is retire (close stalled, 5)
+""")
+
+    def test_reset_request(self):
+        cases = [(f"select-reset w{i}", display(Some(reset_key(i))) if i in (1, 2, 3) else "None")
+                 for i in range(len(CLEANUP_STEPS))]
+        self.compare_port(cases + [
+            ("select-reset (todo port)", "None"),
+            ("failure (reset (p2, (w2, Some (r1, 0))))", cleanup_step(2)),
+            ("failure (reset (p3, (w3, Some (r2, 0))))", cleanup_step(3)),
+            ("failure (reset (p1, (w1, Some (r2, 0))))", cleanup_step(1)),
+            ("failure (reset (p2, (w2, Some (foreign, 0))))", cleanup_step(2)),
+            ("failure (reset (p2, (w2, Some (replaced, 0))))", cleanup_step(2)),
+            ("failure (reset (p2, (w2, Some (extended, 0))))", cleanup_step(2)),
+            ("failure (reset (p2, (w2, Some (broken, 0))))", cleanup_step(2)),
+            ("todo (reset (p2, (w2, Some (r2, 255))))", cleanup_step(3)),
+            ("phase p11", "Stopped"),
+        ], cleanup_path() + """
+foreign is ((7, 3, 0, 1), (7, 3, 56, 0, 0), controls, (0, 34, 35, 1), false, 2)
+replaced is ((7, 3, 0, 1), (7, 3, 55, 0, 0), controls, (0, 34, 36, 1), false, 2)
+extended is ((7, 3, 0, 1), (7, 3, 55, 0, 0), controls, (0, 34, 35, 1), false, 3)
+broken is ((7, 3, 0, 1), (7, 3, 55, 0, 0), controls, (0, 34, 35, 1), true, 2)
 """)
 
     def test_cleanup_identity(self):

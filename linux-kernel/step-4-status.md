@@ -335,7 +335,9 @@ the pending operation before accepting the used ring. Live
 configuration changes remain open.
 [Ordered shutdown](step-4-root-block.md#retiring-an-ordered-submission)
 keeps the original request and all five buffer labels until separate
-reset, drain, owner and retirement confirmations. Live queue ownership
+reset, drain, owner and retirement confirmations. The
+[numbered status reads](step-4-root-block.md#distinguishing-reset-reads-from-the-write)
+cannot use the write acknowledgement as a result. Live queue ownership
 and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps
