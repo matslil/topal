@@ -1171,6 +1171,20 @@ two-block grouped listing.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_open_directory.DirectorySelection.test_request test_ext4_open_directory.DirectorySelection.test_child test_ext4_open_directory.DirectorySelection.test_independent test_ext4_groups.Ext4Groups.test_walk
 ```
 
+Check [absolute links to scanned roots](../../step-4-root-block.md#restarting-at-a-scanned-root-after-an-absolute-link)
+for a new name search or a listing, including both ticket histories.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_restart.py -f -v Ext4GroupRestart.test_open Ext4GroupRestart.test_stat Ext4GroupRestart.test_listing Ext4GroupRestart.test_open_grants Ext4GroupRestart.test_stat_grants
+```
+
+Check local mount listings, open permissions and metadata
+requests that return to the namespace.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_restart.Ext4RestartRoot.test_listing test_ext4_restart.Ext4RestartRoot.test_grants test_ext4_stat_restart.Ext4StatRestart.test_return
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

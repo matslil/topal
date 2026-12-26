@@ -7926,31 +7926,59 @@ stat-restart-allowed? is fn (step : StatLinkStep, next : (Int, List Int, Boolean
   step
     StatFollowed fields then stat-restart-intent? (fields, next)
 
+# TK-DEC-708. The namespace selects one destination. An incomplete
+# scan cannot restart from the allocated root on its own.
+RestartSite is Union
+  AllocatedSite : RootEntry
+  ScannedSite : GroupScan
+
+stat-at-site is fn (
+  (site : RestartSite, request : Optional (Int, List Int, Boolean, Int)),
+  permission : ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  site
+    AllocatedSite entry then stat-granted-root ((entry, request), permission)
+    ScannedSite scan then stat-granted-group ((scan, request), permission)
+
 stat-restart-granted is fn (
-  (entry : RootEntry, request : Optional (Int, List Int, Boolean, Int), tickets : List Int, step : StatLinkStep),
+  (site : RestartSite, request : Optional (Int, List Int, Boolean, Int), tickets : List Int, step : StatLinkStep),
   (expected : (Int, List Int, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> RootWalk
   stat-restart-allowed? (step, expected)
     false then UnavailableWalk
-    true then carry-reads (tickets, stat-granted-root ((entry, request), (expected, allowed)))
+    true then carry-reads (tickets, stat-at-site ((site, request), (expected, allowed)))
 
 stat-restart-absolute is fn (
   (tickets : List Int, step : StatLinkStep),
-  (entry : RootEntry, request : Optional (Int, List Int, Boolean, Int),
+  (site : RestartSite, request : Optional (Int, List Int, Boolean, Int),
    grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootWalk
   grant
     None then UnavailableWalk
-    Some permission then stat-restart-granted ((entry, request, tickets, step), permission)
+    Some permission then stat-restart-granted ((site, request, tickets, step), permission)
+
+stat-restart-site is fn (
+  (source : StatFollow, site : RestartSite),
+  (request : Optional (Int, List Int, Boolean, Int),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  source
+    StatLinkAbsolute fields then stat-restart-absolute (fields, (site, request, grant))
+    otherwise UnavailableWalk
 
 pub stat-restart-root is fn (
   (source : StatFollow, entry : RootEntry),
   (request : Optional (Int, List Int, Boolean, Int),
    grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootWalk
-  source
-    StatLinkAbsolute fields then stat-restart-absolute (fields, (entry, request, grant))
-    otherwise UnavailableWalk
+  stat-restart-site ((source, AllocatedSite entry), (request, grant))
+
+pub stat-restart-grouped-root is fn (
+  (source : StatFollow, scan : GroupScan),
+  (request : Optional (Int, List Int, Boolean, Int),
+   grant : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  stat-restart-site ((source, ScannedSite scan), (request, grant))
 
 # TK-DEC-606. A return to the process root can select a different
 # mount. Only the namespace can supply its new delegation.
@@ -8124,41 +8152,73 @@ continued-open? is fn (
 
 # The VFS selects the destination. A pinned link in that view may
 # spend more of the original allowance before the second delegation.
+# TK-DEC-708. A missing suffix selects a listing on the same
+# authorized destination. A present suffix starts a name search.
+open-at-site is fn (
+  (site : RestartSite, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  permission : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  site
+    AllocatedSite entry then granted-root ((entry, request), permission)
+    ScannedSite scan then granted-grouped-root ((scan, request), permission)
+
+list-at-site is fn (
+  (site : RestartSite, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  permission : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  site
+    AllocatedSite entry then list-mount ((entry, request), permission)
+    ScannedSite scan then list-grouped-mount ((scan, request), permission)
+
 restart-granted is fn (
-  (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+  (site : RestartSite, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
    allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (owner : Int, path : Optional List Int, id : Int, write : Boolean, required : Boolean, follow : Boolean, remaining : Int)
 ) -> RootWalk
   expected is (owner, path, id, write, required, follow, remaining)
   path
-    None then list-mount ((entry, request), (expected, allowed))
-    Some name then granted-root ((entry, request), (expected, allowed))
+    None then list-at-site ((site, request), (expected, allowed))
+    Some name then open-at-site ((site, request), (expected, allowed))
 
 restart-authorized is fn (
-  (entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+  (site : RestartSite, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
    expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
   (tickets : List Int, step : LinkStep)
 ) -> RootWalk
   continued-open? (step, expected)
     false then UnavailableWalk
-    true then carry-reads (tickets, restart-granted ((entry, request, allowed), expected))
+    true then carry-reads (tickets, restart-granted ((site, request, allowed), expected))
 
 restart-absolute is fn (
-  (source : MemberOpen, entry : RootEntry, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (source : MemberOpen, site : RestartSite, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> RootWalk
   source
-    MemberAbsolute fields then restart-authorized ((entry, request, expected, allowed), fields)
+    MemberAbsolute fields then restart-authorized ((site, request, expected, allowed), fields)
     otherwise UnavailableWalk
+
+restart-site is fn (
+  (source : MemberOpen, site : RestartSite),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then restart-absolute ((source, site, request), permission)
 
 pub restart-root is fn (
   (source : MemberOpen, entry : RootEntry),
   (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
    grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootWalk
-  grant
-    None then UnavailableWalk
-    Some permission then restart-absolute ((source, entry, request), permission)
+  restart-site ((source, AllocatedSite entry), (request, grant))
+
+pub restart-grouped-root is fn (
+  (source : MemberOpen, scan : GroupScan),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  restart-site ((source, ScannedSite scan), (request, grant))
 
 # TK-DEC-506. Only finish-search creates Searched, after the last
 # verified block. Keep the query identity until that point. A plain

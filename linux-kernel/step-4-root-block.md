@@ -2108,6 +2108,46 @@ regressions passed in the same four modes. This covers synthetic
 observations. Live descriptor ownership and changes on disk remain
 open.
 
+## Restarting at a scanned root after an absolute link
+
+[TK-DEC-708](design/root-block.md#tk-ext4-stat-restart-001)
+lets the namespace owner supply a scanned root when an absolute
+link leads to another ext4 delegation. The [reader](kernel/filesystems/ext4.t)
+uses the same intent and allowance checks for both kinds of
+destination. Each starts with its own root grant. A scanned
+destination contributes its descriptor tickets to the existing
+read history. Neither a partial scan nor a stale grant can start
+the replacement search.
+
+The [fixture](tools/device-tree/test_ext4_group_restart.py)
+models mounts 7 and 8 on one synthetic volume. A lookup
+of `shell` at mount 7 reads link inode 141 using ticket 20.
+The second scan uses descriptor tickets 50 and 51. Opening
+`/other/bin` at the new mount rejects tickets 11 through 20,
+50 and 51. Ticket 52 checks the bitmap and 53 reads the page.
+The request for inode 11's allocation bitmap still rejects
+20 and 50 and accepts 54.
+
+For a metadata request, the intermediate link returns
+`//other` and the untouched `//bin` separately. The fresh
+request retains the final no-follow choice. A reply carrying
+the first mount's bitmap ticket fails. The directory case
+uses `/other` and opens the mount itself with the original
+proposal. A present empty suffix cannot substitute for the
+absent one.
+
+The refusal checks change the proposal, flags, link allowance,
+delegation, root version and scan completeness. They include
+a matching grant on each changed intent and a valid control.
+The grouped comparisons supply namespace decisions directly.
+They do not exercise mount changes or read live media.
+
+All five grouped cases passed both interpreter entry points
+and hosted x86-64 at `-O0` and `-O2`. The two [local open
+regressions](tools/device-tree/test_ext4_restart.py) and the
+[local metadata test through the namespace](tools/device-tree/test_ext4_stat_restart.py)
+passed in the same four modes.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

@@ -2235,6 +2235,14 @@ Exclude the tickets from both the old search and the destination root
 in a shared ticket domain. No continuation authorizes a descriptor,
 changes a mount or establishes live permission.
 
+TK-DEC-708 also permits a [complete group scan](#tk-ext4-groups-001)
+as the destination of an absolute restart. Bind the new grant to
+the scanned root and use its full descriptor set throughout the
+new walk. Carry every prior read ticket into the destination in
+addition to its own root and descriptor tickets. A partial scan
+cannot fall back to a local root. This rule applies to both
+metadata and [open requests](#tk-ext4-open-restart-001).
+
 ## TK-EXT4-ROOT-STAT-001
 
 TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when
@@ -2557,3 +2565,9 @@ operation. The owner must use the destination selected by the
 retained namespace, maintain one ticket domain and serialize all
 decisions and reads. Live mount changes, scoped roots and parent
 traversal across mount boundaries remain separate obligations.
+
+For a [scanned destination](#tk-ext4-stat-restart-001), retain
+the proposal, write intent, directory requirement and final follow
+choice. The allowance must decrease. An absent suffix selects the
+[grouped mount listing](#tk-ext4-listing-stat-001). A present
+suffix must start a valid name search.

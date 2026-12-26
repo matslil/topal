@@ -341,6 +341,12 @@ the attributes of that directory. Five synthetic cases and four
 regressions passed both interpreters and hosted x86-64 profiles.
 Live descriptor and device checks remain open.
 
+An [absolute link to a scanned mount](step-4-root-block.md#restarting-at-a-scanned-root-after-an-absolute-link)
+can restart an open or metadata search with a new root grant
+and both sets of ticket exclusions. Five synthetic cases and
+three local regressions passed in all four modes. The grouped
+cases supply the namespace decisions directly.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

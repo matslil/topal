@@ -54,9 +54,9 @@ start is begin (entry, (15, 17, 32))
         self.compare_headers(cases, setup + extra, fields={"header": sealed(fields)})
 
     def search(self, cases, extra, *, name=b"shell", occupied=True,
-               middle=(), last_crc=0, last_flags=4):
-        # The plain one-block directory can answer an exact search even
-        # though the directory-index feature rules out linear cookies.
+               middle=(), last_crc=0, last_flags=4, kind=1, compatible=0x3C):
+        # The default enables the directory index. The plain one-block
+        # directory can still answer exact searches in that configuration.
         prefix = marked({65, 66, 100, *middle}, first=65)
         bits = marked({13, 64} if occupied else {12, 14, 64})
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32,
@@ -64,7 +64,7 @@ start is begin (entry, (15, 17, 32))
         two = descriptor(2, bitmap=43, allocation=44, start=45, width=32,
                          bitmap_crc=crc32c(bits, SEED), block_crc=last_crc, flags=last_flags)
         data = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
-                           + record(11, b"bin", 2) + record(141, b"shell", 1, 976))
+                           + record(11, b"bin", 2) + record(141, b"shell", kind, 976))
         source = (self.bind("one", one) + self.bind("two", two)
                   + self.bind("prefix", prefix) + self.bind("target-map", bits)
                   + DirectoryComparison.bind_block(self, "page", data)
@@ -76,7 +76,7 @@ search is filesystems ext4 grouped-root-search
 failed? is filesystems ext4 root-walk-failed?
 walk is search (done, name)
 bitmap is prefix concat (ones9 select-index (8 .. 1024))
-""" + extra, physical=100)
+""" + extra, physical=100, changes={92: compatible})
 
 
 class Ext4Groups(GroupVolume):
