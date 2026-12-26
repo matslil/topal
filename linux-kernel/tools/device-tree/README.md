@@ -162,6 +162,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35RootLoad.test_primary Q35RootLoad.test_short_page Q35RootLoad.test_bad_table Q35RootLoad.test_short_budget
 ```
 
+For the [full root sequence](../../step-4-root-block.md#from-q35-identity-to-the-prepared-directory),
+review the [primary fixture](test_ext4_root_prepare.py), [descriptor
+and inode](test_ext4_inode.py) and [map](test_ext4_allocation.py).
+Compare all three slices of the shared descriptor sector. Reject a
+changed assignment even when the partition is unchanged.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_prepare.py -f -v \
+  Ext4RootPreparation.test_assignment
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_root_load.py -f -v \
+  Q35RootLoad.test_recovery Q35RootLoad.test_directory
+```
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

@@ -8,7 +8,12 @@ from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
 from test_crc32c import CRC
 from test_device_tree import Some, display
-from test_ext4 import DIRECTORY, EXT4, EXTENTS, FILESYSTEMS
+from test_ext4 import DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, header_bytes
+from test_ext4_allocation import BITS, BITMAP_CRC
+from test_ext4_extents import leaf
+from test_ext4_inode import GENERATION, descriptor, inode
+from test_ext4_integrity import sealed
+from test_ext4_root_prepare import THREE
 from test_gpt import GPT, PAD, GptComparison, changed, header, mbr
 from test_gpt_read import table
 from test_q35_root_plan import PROBE, PROBE_TEMPLATE, PUBLISH, REPLY, SESSION
@@ -33,6 +38,16 @@ ask is filesystems ext4 root-preparation-request
 root-state is prepare selected
 primary-read is ask root-state
 first is reader (available, primary-read)
+"""
+PRIMARY = """
+receive is filesystems ext4 root-preparation-return
+release-groups is filesystems ext4 selected-root-groups
+view is filesystems ext4 grouped-root-view
+low is transfer (first, receipts (5, superblock select-index (0 .. 512)))
+waiting is receive (root-state, report (low, primary-read))
+high is transfer (low, receipts (6, superblock select-index (512 .. 1024)))
+state6 is receive (waiting, report (high, primary-read))
+port6 is ack (high, primary-read)
 """
 
 
@@ -115,6 +130,59 @@ selected is publish (active, result)
             ("stage root-state", "PreparationRefused"),
             ("inspect-frame first", "None"),
         ], self.discovery(count=5, setup=setup))
+
+    def primary(self, changes=None):
+        data = header_bytes(sealed(THREE | (changes or {})))
+        return self.discovery() + self.bind("superblock", data) + PRIMARY
+
+    def test_recovery(self):
+        self.compare_root([
+            ("inspect-frame low", expected(6147, ticket=59)),
+            ("ask waiting", display(Some((PARTITION, (59, 1024, 1024, 1024))))),
+            ("stage state6", "PrimaryRefused"),
+            ("ask state6", "None"),
+            ("phase port6", "Idle"),
+            ("view (release-groups (state6, selected))", "None"),
+        ], self.primary({96: 0x246}))
+
+    def metadata(self):
+        # All three descriptor slices refer to one immutable sector.
+        rows = (descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
+                + descriptor(1, bitmap=25, allocation=26, start=27, width=32)
+                + descriptor(2, bitmap=43, allocation=44, start=45, width=32))
+        item = inode(mapping=leaf((0, 1, 100)), size=1024, sectors=2)
+        text = (self.primary() + self.bind("rows", rows.ljust(512, b"\0"))
+                + self.bind("allocated", BITS.ljust(512, b"\0"))
+                + self.bind("directory", bytes(256) + item))
+        for i, payload in enumerate(("rows", "allocated", "directory", "rows", "rows"), 7):
+            text += f"""
+request{i} is ask state{i-1}
+reader{i} is reader (port{i-1}, request{i})
+done{i} is transfer (reader{i}, receipts ({i}, {payload}))
+state{i} is receive (state{i-1}, report (done{i}, request{i}))
+port{i} is ack (done{i}, request{i})
+"""
+        return text
+
+    def test_directory(self):
+        root = (*PARTITION[:4], 2, GENERATION, 1024, 0o755, 2)
+        self.compare_root([
+            ("inspect-frame low", expected(6147, ticket=59)),
+            ("inspect-frame reader7", expected(6148, ticket=60)),
+            ("inspect-frame reader8", expected(6152, ticket=61)),
+            ("inspect-frame reader9", expected(6160, ticket=62)),
+            ("stage state9", "ReadingGroups"),
+            ("inspect-frame reader10", expected(6148, ticket=63)),
+            ("inspect-frame reader11", expected(6148, ticket=64)),
+            ("view (release-groups (state10, selected))", "None"),
+            ("stage state11", "DirectoryPrepared"),
+            ("ask state11", "None"),
+            ("phase port11", "Idle"),
+            ("view (release-groups (state11, changed))", "None"),
+            ("view (release-groups (state11, selected))", display(Some(root))),
+        ], self.metadata() + """
+changed is publish ((bound, Some (7, 4, 25165824, 512, 512)), result)
+""")
 
 
 if __name__ == "__main__":

@@ -1740,6 +1740,46 @@ pub prepared-groups is fn (
     None then InvalidGroups
     Some region then prepared-at (state, region)
 
+# TK-DEC-726. Retain the identity of the complete assignment even
+# when two attempts refer to the same partition.
+assigned-rows? is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (first : Int, stop : Int, space : Int, remaining : (Int, Int, Int))
+) -> Boolean
+  count is entry-count rows
+  next is (first + 3) + count
+  initial is tickets = (first, first + 1, first + 2, first + 3)
+  scan is (count > 0) and (grant = (first + 4, count, space))
+  tail is (next <= stop) and (remaining = (next, stop, space))
+  initial and (scan and tail)
+
+assigned-scan? is fn (scan : GroupScan, bounds : (Int, Int, Int, (Int, Int, Int))) -> Boolean
+  scan
+    InvalidGroups then false
+    GroupRows fields then assigned-rows? (fields, bounds)
+
+selected-groups is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, remaining : (Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), first : Int, stop : Int, space : Int)
+) -> GroupScan
+  (region = source) and (assigned-scan? (scan, (first, stop, space, remaining)))
+    true then scan
+    false then InvalidGroups
+
+assigned-groups is fn (
+  state : RootPreparation, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> GroupScan
+  state
+    PreparedDirectory data then selected-groups (data, selected)
+    otherwise InvalidGroups
+
+pub selected-root-groups is fn (
+  state : RootPreparation, selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> GroupScan
+  selection
+    None then InvalidGroups
+    Some fields then assigned-groups (state, fields)
+
 # TK-DEC-470. This mapping is a candidate for an allocation check.
 # Keep the four read tickets, group dimensions, local metadata ranges,
 # both checksum seeds and the logical and physical addresses together.

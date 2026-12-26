@@ -716,6 +716,17 @@ The caller cannot supply a different scan or ticket range here.
 Keep the final file grant separate. The owner must retire the
 preparation on handoff and prevent reuse of immutable snapshots.
 
+TK-DEC-726 releases the scan from a [board selection](#tk-x64-q35-root-001)
+only after comparing a current selection with the completed preparation.
+Match the complete partition, the original four metadata tickets,
+the start and capacity of the additional descriptor reads, the count
+of accepted rows and the exact unused interval. In particular, keeping
+the partition while changing only the first ticket, end or capacity
+cannot release another attempt's result. The driver may fetch the
+same sector for several different descriptor slices. Each still
+requires its own ticket, completion and acknowledgement. These checks
+rely on the owner keeping the disk stable throughout all of those reads.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

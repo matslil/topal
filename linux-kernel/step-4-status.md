@@ -214,6 +214,9 @@ retains the original grant and first unused ticket with that partition.
 The [Q35 handoff](step-4-root-block.md#from-one-reservation-to-the-first-ext4-request)
 uses the unused part of the identity reservation for ext4 and stops
 if the table leaves fewer than four tickets.
+The [complete synthetic sequence](step-4-root-block.md#from-q35-identity-to-the-prepared-directory)
+reaches inode 2 and all three group descriptors on that queue,
+then verifies the original assignment again at release.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled
 GPT reads and both ext4 transfers. Only the second transfer supplied

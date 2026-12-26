@@ -210,6 +210,22 @@ stale is (waiting is false, delivered is Some (facts, 12, 1024, 1024, good))
 absent : Optional (Int, Int, Int, Int, Int, Int) is None
 """, fields={"header": sealed(THREE)})
 
+    def test_assignment(self):
+        stale = (*REGION[:-1], 1024)
+        crossed = [(REGION, 12, 17, 1024), (REGION, 11, 18, 1024),
+                   (REGION, 11, 17, 2048), (stale, 11, 17, 1024)]
+        cases = [(f"view (checked (done, {display(Some(change))}))", "None")
+                 for change in crossed]
+        self.compare_headers(cases + [
+            ("view (checked (done, absent))", "None"),
+            ("view (checked (next, supplied))", "None"),
+            ("view (checked (done, supplied))", ROOT_VIEW),
+        ], PREPARE + self.records() + """
+checked is filesystems ext4 selected-root-groups
+supplied is Some (facts, 11, 17, 1024)
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+""", fields={"header": sealed(THREE)})
+
     def test_metadata_failures(self):
         self.compare_headers([
             ("phase repeated", "PreparationFailed"),

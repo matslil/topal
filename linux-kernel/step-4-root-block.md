@@ -353,6 +353,38 @@ and `-O2` under 512 MiB. The hosted caller selects the block
 range dependency explicitly. Without that reference the first
 compiler run stopped at the partition validator.
 
+## From Q35 identity to the prepared directory
+
+[TK-DEC-726](design/root-block.md#tk-ext4-root-prepare-001)
+continues the [same queue](tools/device-tree/test_q35_root_load.py)
+after identity on ticket 55 and GPT on tickets 56–58.
+The [reader](kernel/filesystems/ext4.t) accepts the primary only
+after both sectors. A valid checksum with recovery requested must
+stop at submission 6 with an idle port and no descriptor selection.
+
+| Queue submission | Logical ticket | Sector | Requested bytes within partition |
+| ---: | ---: | ---: | --- |
+| 5 and 6 | 59 | 6146 and 6147 | 1024 at 1024 |
+| 7 | 60 | 6148 | 32 at 2048 |
+| 8 | 61 | 6152 | 8 at 4096 |
+| 9 | 62 | 6160 | 256 at 8448 |
+| 10 | 63 | 6148 | 32 at 2080 |
+| 11 | 64 | 6148 | 32 at 2112 |
+
+The three descriptor reads use identical sector contents. The
+reader must select different slices and check each group's checksum.
+Inode 2 alone cannot release the scan. The [assignment cases](tools/device-tree/test_ext4_root_prepare.py)
+also change only the first ticket, end, result capacity or transfer
+limit at release. The original owner must still keep the disk stable,
+retire prior states and prevent concurrent use.
+
+The assignment, recovery and complete directory comparisons passed
+both interpreter modes and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. The final queue state was idle. An updated generation
+withheld the result. The original selection returned the expected
+1024-byte root directory with mode `0755` and two links. All sectors
+and queue observations were invented.
+
 ## From one reservation to the first ext4 request
 
 [TK-DEC-725](design/root-block.md#tk-x64-q35-root-001) keeps one
