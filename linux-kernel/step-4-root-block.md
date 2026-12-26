@@ -92,6 +92,23 @@ All three [queue cases](tools/device-tree/test_virtio_pci_root.py)
 passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. No queue was enabled on hardware.
 
+## Sizing the split queue
+
+[TK-DEC-744](design/root-block.md#tk-virtio-config-001) sizes
+the [three parts](knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
+for queue zero. With 256 entries the table requires 4096 bytes,
+the available ring 518 and the used ring 2054. Reducing the
+writable payload space from 65537 to 513 bytes leaves all three
+requirements unchanged. The [fixture](tools/device-tree/test_virtio_config.py)
+also checks 4 and 32768 entries, unknown roles, absent domains,
+a stale lifetime and excessive depth.
+
+The compiler declined the optional result containing nested
+three-integer tuples. The planner returns one part at a time
+with its role, size and alignment alongside the key. Both the
+storage and existing queue cases passed both interpreters and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB. No buffer was allocated.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

@@ -264,6 +264,25 @@ and [block messages](#lk-driver-block-002--read-and-identity-messages).
 Recheck the ordering and completion contract before negotiating
 packed queues, in-order batching or a different transport.
 
+## LK-DRIVER-BLOCK-005 — Split queue storage
+
+For the modern split queue, [VIRTIO 1.2 sections 2.7 and 4.1.4](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+give three separately aligned parts. Count bytes using the selected
+queue depth `N`, including both event fields in the reserved storage.
+The [Q35 root device](../../labs/qemu/x86_64/manifest.json) uses 256 entries.
+
+| Part | Bytes | Alignment in bytes | Q35 bytes |
+| --- | ---: | ---: | ---: |
+| Descriptor table | 16 × N | 16 | 4096 |
+| Available ring | 6 + 2 × N | 2 | 518 |
+| Used ring | 6 + 8 × N | 4 | 2054 |
+
+These are storage requirements for the queue itself. A limit on
+data segments in a single request cannot reduce them. Configure
+the three references before enabling the queue. The provider owns
+placement and alignment. Revisit these sizes for another queue
+format or transport.
+
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
 Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).

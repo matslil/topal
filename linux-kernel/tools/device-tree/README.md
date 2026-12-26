@@ -480,6 +480,15 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioConfig.test_activation VirtioConfig.test_readback VirtioConfig.test_segments
 ```
 
+Check [queue storage](../../step-4-root-block.md#sizing-the-split-queue)
+for three depths at two payload limits. Compare the exact byte
+counts and alignments against the independent layout table.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_config.py -f -v \
+  VirtioConfig.test_storage VirtioConfig.test_queue
+```
+
 The [session cases](test_virtio_session.py) compare the manifest's
 model, serial, size and queue dimensions as data. The remaining fields
 and payloads are invented. The 1024-byte transfer uses two 512-byte

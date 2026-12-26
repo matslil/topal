@@ -216,6 +216,8 @@ excludes the seed and carries the configuration length into negotiation
 and sampling. The [queue check](step-4-root-block.md#checking-the-root-queue)
 requires the same controller, a usable notification field and the
 manifest's single 256-entry queue before planning transfers.
+The [storage planner](step-4-root-block.md#sizing-the-split-queue)
+sizes the three queue buffers independently of the payload limit.
 The [identity inquiry](step-4-root-block.md#from-pci-selection-to-partition-discovery)
 now uses that function and the ready session to select the disk
 for partition discovery after a matching serial reply.

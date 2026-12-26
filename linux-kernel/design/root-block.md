@@ -212,6 +212,14 @@ for checking each request. Represent a split as the number of full
 segments before a final nonempty segment, their size and the final
 size. A multiple ends with a full segment.
 
+TK-DEC-744 derives the [three storage requirements](../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
+from the selected queue depth. Keep device, lifetime, configuration
+generation, queue zero, depth and positive translation domain
+together. Request the descriptor table, available ring and used
+ring in that order. Each request specifies the role, exact usable
+bytes and required alignment. A provider can allocate more space
+privately. The plan carries no address or allocation authority.
+
 TK-DEC-525 requires a separate queue enable readback at status 11,
 then confirmation of status 15 before exposing the session to
 [message selection](#tk-virtio-message-001). Recheck device,

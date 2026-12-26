@@ -174,6 +174,24 @@ changed is inspect (range, (7, 3, 11, 0, 1, words))
 invalid is inspect (range, (7, 3, 11, 0, 0, base))
 """)
 
+    def test_storage(self):
+        cases = []
+        for depth, sizes in [(4, (64, 14, 38)), (256, (4096, 518, 2054)),
+                             (32768, (524288, 65542, 262150))]:
+            key = (7, 3, 0, 0, depth, 9)
+            for room in (513, 65537):
+                decision = f"plan (limits, (7, 3, 0, {depth}, 0, 4096, {room}))"
+                for role, size, alignment in zip((1, 2, 3), sizes, (16, 2, 4), strict=True):
+                    cases.append((f"storage ({decision}, (9, {role}))", Some((key, role, size, alignment))))
+        self.compare_config(cases + [
+            ("storage (queue, (0, 1))", None),
+            ("storage (queue, (-1, 1))", None),
+            ("storage (queue, (9, 0))", None),
+            ("storage (queue, (9, 4))", None),
+            ("storage (plan (limits, (7, 4, 0, 256, 0, 4096, 513)), (9, 1))", None),
+            ("storage (plan (limits, (7, 3, 0, 65536, 0, 4096, 513)), (9, 1))", None),
+        ], PLAN + "storage is transport virtio-config queue-storage\n")
+
     def test_budget(self):
         cases = []
         for entries, mapping, space in [

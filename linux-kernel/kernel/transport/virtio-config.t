@@ -353,6 +353,37 @@ pub queue-budget is fn (queue : BlockQueue) -> Optional (Int, Int, Int, Int)
     NoQueue then absent
     PlannedQueue plan then planned-budget plan
 
+# TK-DEC-744. Use the ring depth even when the device has negotiated
+# fewer data segments. Each role has its own minimum alignment.
+storage-part is fn (
+  (device : Int, lifetime : Int, revision : Int, index : Int, entries : Int, enabled : Int),
+  (domain : Int, role : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  key is (device, lifetime, revision, index, entries, domain)
+  role
+    = 1 then Some (key, 1, 16 * entries, 16)
+    = 2 then Some (key, 2, 6 + (2 * entries), 2)
+    = 3 then Some (key, 3, 6 + (8 * entries), 4)
+    otherwise absent
+
+storage-plan is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), features : (Int, Int)),
+  (domain : Int, role : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  domain > 0
+    false then absent
+    true then storage-part (queue-key (session, budget), (domain, role))
+
+pub queue-storage is fn (
+  queue : BlockQueue, request : (Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  queue
+    PlannedQueue fields then storage-plan (fields, request)
+    otherwise absent
+
 # TK-DEC-525. Keep enablement and driver readiness separate. Each
 # observation also identifies queue zero and the configuration sample.
 pub QueueConfirmation is Union
