@@ -1559,6 +1559,46 @@ checks](tools/device-tree/test_ext4_measurement.py) passed, including
 a comparison with the executable caller and a missing tree control.
 These tests use synthetic blocks and leave live media unverified.
 
+## Sharing checked inode bitmaps
+
+[TK-DEC-694](design/root-block.md#tk-ext4-allocation-001) retains
+one checked bitmap observation for a walk entry. Its private tuple
+preserves the checksummed primary fields, group, descriptor ticket
+and bytes, bitmap ticket and bytes. The table stays attached. The
+storage path still selects and verifies the bitmap before forming
+this value. A slot lookup still checks the requested number, bit,
+history and transfer identity after recovering the observation.
+Child and link walks carry the same checked values through their
+existing path and access checks.
+
+The [grouped map measurement](tools/device-tree/README.md#measure-the-grouped-map-llvm-text)
+on input `0f7e275bc76badf871aa2cdaf2825b6c56657ffe7eae8f876000f8a15f01bf8e`
+reported 10,851,996 bytes of verified hosted `-O0` LLVM text and
+633 internal fastcc definitions. That is 29.2% less text than
+the [original grouped caller](#sharing-a-completed-group-scan)
+with the earlier ext4 module. It measures neither runtime memory
+nor the cost of the new private tuple on a live filesystem.
+
+The five [grouped map cases](tools/device-tree/test_ext4_groups.py)
+that previously exceeded 60 seconds at `-O2` now pass with the
+original inputs. They cover the first read, identity, a hole,
+conflicting reservations and refusal of an external index. The
+same suite checked two walks with different final descriptors,
+a free inode and ticket reuse. The unchanged
+[local leaf case](tools/device-tree/test_ext4_indexed_file.py)
+`MemberSchedule.test_leaf` also passed its optimized comparison.
+It checks both a sparse delivery and an allocated read.
+
+Five more local cases checked [ticket history and a clear bit](tools/device-tree/test_ext4_lookup.py),
+[relative link restart](tools/device-tree/test_ext4_follow.py),
+[stat after a link](tools/device-tree/test_ext4_stat_follow.py)
+and [separate opens](tools/device-tree/test_ext4_open.py).
+All fourteen cases passed both interpreter entry points, hosted
+x86-64 builds, artifact checks and result comparisons at `-O0`
+and `-O2` with 512 MiB and 60 seconds per invocation. These tests
+use synthetic data. The earlier interrupted index grant comparison
+remains unverified.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

@@ -968,6 +968,21 @@ the matching slot requests.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_scan_snapshot Ext4Groups.test_walk Ext4Groups.test_search_crossing Ext4Groups.test_component
 ```
 
+Check [the retained bitmap](../../step-4-root-block.md#sharing-checked-inode-bitmaps)
+against the five grouped map cases and the original allocation and
+ticket checks.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_open_map_identity Ext4Groups.test_open_map_hole Ext4Groups.test_open_map_overlap Ext4Groups.test_open_map_index Ext4Groups.test_open_map Ext4Groups.test_scan_snapshot Ext4Groups.test_component_free Ext4Groups.test_member_tickets
+```
+
+Check the same change with a local leaf, lookup, link traversal,
+stat and independent opens. Run the existing cases unchanged.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_indexed_file.MemberSchedule.test_leaf test_ext4_lookup.Ext4Lookup.test_history test_ext4_lookup.Ext4Lookup.test_free test_ext4_follow.Ext4Follow.test_child test_ext4_stat_follow.Ext4StatFollow.test_target test_ext4_open.Ext4Open.test_open_load
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

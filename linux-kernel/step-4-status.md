@@ -289,10 +289,11 @@ uses the same leaf after checking the open and cache observation.
 A [second grouped read](step-4-root-block.md#reading-a-grouped-file-again)
 retains the map and remaining grant and rechecks allocation.
 The [grouped open map](step-4-root-block.md#preparing-a-grouped-file-map-before-reading)
-can also supply the ranges before the first read. With a
+can also supply the ranges before the first read. The
 [shared scan](step-4-root-block.md#sharing-a-completed-group-scan)
-the first optimized read passed. The identity case and remaining
-optimized comparisons are still open.
+and [retained inode bitmap](step-4-root-block.md#sharing-checked-inode-bitmaps)
+now pass all five grouped map comparisons in both interpreter modes
+and both hosted x86-64 compiler profiles.
 Grouped searches are independent. Delegated root searches and
 external extent nodes still use local allocation.
 

@@ -563,6 +563,16 @@ block mapping. These checks require a stable view to be meaningful
 on live storage. They do not prove data block allocation, exclusive
 ownership, journal state, mount eligibility or freshness.
 
+TK-DEC-694 retains the [walk's](#tk-ext4-lookup-001) inode
+allocation only after the bitmap comparison succeeds. Keep the
+checksummed primary, group number, descriptor ticket and bytes,
+inode table, bitmap ticket and bytes together. Recover that exact
+observation for each slot check and directory continuation.
+A missing or invalid observation cannot supply a slot. Keep checking
+the inode number, allocation bit, exclusions and request identity
+when using the retained observation. A grouped member still uses
+its own inode group's bitmap independently of the directory.
+
 ## TK-EXT4-ROOT-LOAD-001
 
 TK-DEC-539 schedules [the four metadata reads](#tk-ext4-allocation-001)

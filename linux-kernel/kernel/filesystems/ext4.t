@@ -894,6 +894,51 @@ walk-scan is fn (saved : WalkGroups) -> GroupScan
   saved
     SavedRows fields then stored-rows fields
 
+# TK-DEC-694. Keep one checked descriptor and bitmap, together with
+# their table. There is no path from raw directory bytes to a saved map.
+WalkMap is Union
+  NoWalkMap
+  SavedBitmap : (Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), Int, Int, List Int, Int, List Int), InodeTable)
+
+save-map-row is fn (
+  (primary : Primary, group : Int, serial : Int, row : List Int),
+  (table : InodeTable, ticket : Int, bitmap : List Int)
+) -> WalkMap
+  primary
+    ChecksummedGeometry info then SavedBitmap (Some (info, group, serial, row, ticket, bitmap), table)
+    otherwise NoWalkMap
+
+save-checked-map is fn (
+  (descriptor : Descriptor, table : InodeTable, ticket : Int, bitmap : List Int)
+) -> WalkMap
+  descriptor
+    ChecksummedDescriptor row then save-map-row (row, (table, ticket, bitmap))
+    otherwise NoWalkMap
+
+save-map is fn (observation : InodeMap) -> WalkMap
+  observation
+    CheckedMap fields then save-checked-map fields
+    otherwise NoWalkMap
+
+restore-map is fn (
+  (info : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), group : Int, serial : Int, row : List Int, ticket : Int, bitmap : List Int),
+  table : InodeTable
+) -> InodeMap
+  descriptor is ChecksummedDescriptor (ChecksummedGeometry info, group, serial, row)
+  CheckedMap (descriptor, table, ticket, bitmap)
+
+stored-map is fn (
+  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), Int, Int, List Int, Int, List Int), table : InodeTable)
+) -> InodeMap
+  snapshot
+    None then UnavailableMap
+    Some fields then restore-map (fields, table)
+
+walk-map is fn (saved : WalkMap) -> InodeMap
+  saved
+    NoWalkMap then UnavailableMap
+    SavedBitmap fields then stored-map fields
+
 # TK-DEC-494. Each child retains the same allocation observation as
 # its parent. The path names the current and parent inodes, all visited
 # numbers including this directory, and ranges of ancestors only.
@@ -902,11 +947,11 @@ walk-scan is fn (saved : WalkGroups) -> GroupScan
 # prefix, empty at the root and ending in a slash below it.
 WalkEntry is Union
   GroupedDirectory : (WalkGroups, WalkQuery)
-  GroupedMember : (WalkGroups, InodeMap)
-  DirectoryAt : (InodeMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
+  GroupedMember : (WalkGroups, WalkMap)
+  DirectoryAt : (WalkMap, Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
 directory-path is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> (Int, Int, List Int, List (Int, Int), List Int)
   path
 
@@ -928,7 +973,7 @@ query-name is fn (query : WalkQuery) -> Optional List Int
     OpeningName fields then opening-name fields
 
 directory-query is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> WalkQuery
   query
 
@@ -1552,9 +1597,9 @@ entry-block is fn ((observation : InodeMap, directory : Root), logical : Int) ->
     ReadyLayout data then resolve-layout data
 
 walk-block is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), logical : Int
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), logical : Int
 ) -> BlockPlan
-  entry-block ((observation, directory), logical)
+  entry-block ((walk-map observation, directory), logical)
 
 pub root-block is fn (entry : RootEntry, logical : Int) -> BlockPlan
   entry
@@ -2230,7 +2275,7 @@ root-path is fn (number : Int) -> (Int, Int, List Int, List (Int, Int), List Int
 begin-walk is fn ((observation : InodeMap, directory : Root), query : WalkQuery) -> RootWalk
   tickets : List Int is Empty
   rows : List (Int, Int, Int, List Int) is Empty
-  entry is DirectoryAt (observation, directory, root-path 2, query)
+  entry is DirectoryAt (save-map observation, directory, root-path 2, query)
   walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
     Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
@@ -2487,11 +2532,11 @@ eligible-map is fn (observation : InodeMap, (ordinary : Boolean, number : Int)) 
     false then UnavailableMap
 
 unvisited-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), number : Int
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), number : Int
 ) -> InodeMap
   visited? (path, number)
     true then UnavailableMap
-    false then member-map (observation, number)
+    false then member-map (walk-map observation, number)
 
 visited? is fn (
   (current : Int, parent : Int, visited : List Int, ranges : List (Int, Int), prefix : List Int), number : Int
@@ -2504,8 +2549,8 @@ selected-map is fn (entry : WalkEntry, number : Int) -> InodeMap
     GroupedDirectory fields then UnavailableMap
     GroupedMember fields then grouped-member-map (fields, number)
 
-grouped-member-map is fn ((scan : WalkGroups, observation : InodeMap), number : Int) -> InodeMap
-  member-map (observation, number)
+grouped-member-map is fn ((scan : WalkGroups, observation : WalkMap), number : Int) -> InodeMap
+  member-map (walk-map observation, number)
 
 selected-member is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
@@ -2595,7 +2640,7 @@ receive-member-map is fn (
   descriptor is member-map-descriptor ((scan, tickets, number), ticket)
   observed is inode-bitmap ((descriptor, ticket, space), reply)
   checked is member-map (observed, number)
-  entry is GroupedMember (scan, checked)
+  entry is GroupedMember (scan, save-map checked)
   selected-member ((entry, tickets append ticket, name, number, hint), checked)
 
 pub member-map-return is fn (
@@ -3090,7 +3135,7 @@ parent-record is fn (
     otherwise empty
 
 parent-map is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> List Int
   empty : List Int is Empty
   directory
@@ -3104,7 +3149,7 @@ containing-map is fn (entry : WalkEntry) -> List Int
     otherwise empty
 
 file-groups is fn (
-  (scan : WalkGroups, observation : InodeMap), (tickets : List Int, length : Int, flags : Int, seed : Int, bytes : List Int)
+  (scan : WalkGroups, observation : WalkMap), (tickets : List Int, length : Int, flags : Int, seed : Int, bytes : List Int)
 ) -> FileSource
   GroupedFile (scan-volume (walk-scan scan), tickets, length, flags, seed, bytes select-index (40 .. 100))
 
@@ -4307,7 +4352,7 @@ check-child is fn (
 ) -> RootWalk
   empty : List (Int, Int, Int, List Int) is Empty
   path is child-path (entry-path parent, (number, ranges, name))
-  entry is DirectoryAt (observation, directory, path, query)
+  entry is DirectoryAt (save-map observation, directory, path, query)
   filesystems ext4-extents directory-ranges (bounds, (containing-map entry, ranges))
     None then UnavailableWalk
     Some checked then walk-plan ((entry, 0, size, tickets, empty), plan)
@@ -5335,7 +5380,7 @@ restart-relative is fn (
     otherwise NoMemberOpen
 
 restart-directory is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
   (tickets : List Int, prior : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), text : List Int, tail : List Int)
 ) -> MemberOpen
   replacement is (directory-prefix path) concat text
@@ -5352,11 +5397,11 @@ redirect-to is fn (
   (owner, Some suffix, id, false, required, follow, remaining - 1)
 
 restart-name is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), tickets : List Int),
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), tickets : List Int),
   (request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), name : List Int, step : LinkStep)
 ) -> MemberOpen
   updated is DirectoryAt (observation, directory, path, OpeningName (name, request))
-  walk-origin ((observation, directory), Some name)
+  walk-origin ((walk-map observation, directory), Some name)
     None then NoMemberOpen
     Some size then MemberRedirect (updated, size, tickets, request, step)
 
@@ -7134,14 +7179,14 @@ stat-redirect-to is fn (
   (owner, suffix, follow, remaining - 1)
 
 stat-restart-directory is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), previous : WalkQuery),
   (load : ComponentLoad, tickets : List Int, name : List Int, prior : (Int, List Int, Boolean, Int), text : List Int, tail : List Int)
 ) -> StatFollow
   replacement is (directory-prefix path) concat text
   request is stat-redirect-to (prior, replacement concat tail)
   step is StatFollowed (prior, replacement, tail)
   updated is DirectoryAt (observation, directory, path, StatName (name, request))
-  walk-origin ((observation, directory), Some name)
+  walk-origin ((walk-map observation, directory), Some name)
     None then NoStatFollow
     Some size then stat-restart-name ((load, updated, tickets, size), (request, step))
 
@@ -7874,7 +7919,7 @@ listing-owner is fn (
   owner
 
 listing-directory is fn (
-  (observation : InodeMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+  (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> Root
   directory
 
