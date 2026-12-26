@@ -1254,6 +1254,27 @@ Both new cases and four controls passed both interpreters and hosted
 x86-64 at `-O0` and `-O2` under 512 MiB. Driver lint passed.
 Observations are synthetic and use no device.
 
+## Submitting the three transfer receipts together
+
+[TK-DEC-767](design/root-block.md#tk-virtio-reader-001) lets an
+owner with all three observations pass the original used fields
+to `reader-ring-transfer`. The [driver](kernel/transport/virtio-block.t)
+uses the same three transitions as the decoded path. It applies the
+group only to a prepared transfer. Publication, used observation and
+buffer return keep independent tokens.
+
+The [comparisons](tools/device-tree/test_virtio_reader.py) verify
+that a stale token at each boundary leaves the command prepared,
+posted or used respectively. A repeated group cannot complete a
+partially advanced command. Supply the individual remaining event.
+A bad second slot discards the first part and preserves the drain key.
+
+The interpreter rejected a tuple classifier containing a named
+event. Binding the three parameters individually preserves their
+types. Both new cases and the five existing transfer controls passed
+both interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Driver lint passed. No device or buffer ownership was exercised.
+
 ## Completing a logical read
 
 [TK-DEC-530 to 533](design/root-block.md#tk-virtio-reader-001)

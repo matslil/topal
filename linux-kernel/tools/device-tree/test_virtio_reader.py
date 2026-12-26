@@ -223,6 +223,51 @@ late is advance (advance (broken, accepted), reply)
 cancelled is advance (advance (cancel (posted, owner), accepted), reply)
 """)
 
+    def test_ring_transfer(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("step (batch (sent, combined))", "Posted"),
+            ("step (batch (seen, combined))", "Used"),
+            ("frame middle", expected(2049)),
+            ("deliver (middle, owner)", "None"),
+            ("deliver (complete, owner)", display(answer)),
+            ("deliver (batch (complete, combined), owner)", display(answer)),
+            ("phase (release (complete, owner))", "Idle"),
+            ("result (wrong-slot, owner)", "InvalidTransfer"),
+            ("deliver (wrong-slot, owner)", "None"),
+            ("drain (release (wrong-slot, owner))", DRAIN),
+        ], RING + TRANSFER + CLOSE + """
+batch is transport virtio-block reader-ring-transfer
+combined is (offer, (sample, Some (4, cell)), buffer)
+middle is batch (reading, combined)
+second-post is (second, (1, 2, 0), shape)
+last is (second, right append 0)
+complete is batch (middle, (second-post, (following, Some (12, cell)), last))
+wrong-slot is batch (middle, (second-post, (following, Some (4, cell)), last))
+""")
+
+    def test_ring_keys(self):
+        self.compare_reader([
+            ("step stale-post", "Prepared"),
+            ("step stale-control", "Posted"),
+            ("step stale-buffer", "Used"),
+            ("step waiting", "Posted"),
+            ("step also-waiting", "Posted"),
+            ("deliver (stale-buffer, owner)", "None"),
+            ("frame resumed", expected(2049)),
+            ("step (advance (waiting, observe fields-seen))", "Used"),
+        ], RING + TRANSFER + f"""
+batch is transport virtio-block reader-ring-transfer
+fields-seen is (sample, Some (4, cell))
+stale-post is batch (reading, ((second, (0, 1, 0), shape), fields-seen, buffer))
+stale-control is batch (reading, (offer, ((second, 2, one), Some (4, cell)), buffer))
+stale-buffer is batch (reading, (offer, fields-seen, (second, left append 0)))
+old : List Int is {display(bytes(2))}
+waiting is batch (reading, (offer, ((first, 2, old), Some (4, cell)), buffer))
+also-waiting is batch (waiting, (offer, fields-seen, buffer))
+resumed is advance (stale-buffer, copy buffer)
+""")
+
     def test_transfer(self):
         answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
         self.compare_reader([

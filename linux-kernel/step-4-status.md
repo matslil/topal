@@ -272,6 +272,8 @@ allowing a separate return of the payload.
 The [two-transfer check](step-4-root-block.md#checking-both-transfers-of-a-logical-read)
 rejects the old slot after progress and preserves the second request
 for recovery without releasing the first part.
+The [combined transfer](step-4-root-block.md#submitting-the-three-transfer-receipts-together)
+accepts the original ring bytes and preserves all three receipt tokens.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

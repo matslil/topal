@@ -466,6 +466,13 @@ its remaining obligations and no delivered bytes. While waiting,
 keep the reader. A caller with another selection gets neither
 data nor the port. The owner still consumes a terminal result once.
 
+TK-DEC-767 accepts the original used index and entry bytes in
+`reader-ring-transfer`. Share the publication, control and
+reclamation transitions with `reader-transfer`. Apply each
+observation only to its own token. On missing progress or a stale
+token, retain the actual phase and require the remaining observations
+separately. A later receipt cannot supply a missing earlier one.
+
 TK-DEC-538 allows a serialized owner to hand over observations
 from one transfer together when it already holds all three records.
 Start only with a prepared command. Preserve the separate submission

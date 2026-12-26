@@ -1333,6 +1333,24 @@ pub reader-transfer is fn (
    control : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)),
    buffer : ((Int, Int, Int, Int), List Int))
 ) -> BlockReader
+  transfer-read (reader, (publication, ObservedRead control, buffer))
+
+# TK-DEC-767. The control evidence may still be in the original
+# ring representation. Only a control event belongs between these receipts.
+pub reader-ring-transfer is fn (
+  reader : BlockReader,
+  (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
+   control : (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int)),
+   buffer : ((Int, Int, Int, Int), List Int))
+) -> BlockReader
+  transfer-read (reader, (publication, ObservedFields control, buffer))
+
+transfer-read is fn (
+  reader : BlockReader,
+  (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
+   control : ReaderEvent,
+   buffer : ((Int, Int, Int, Int), List Int))
+) -> BlockReader
   receipts is (publication, control, buffer)
   read-progress reader
     ActiveRead data then observed-port (transfer-events (reader-port reader, receipts), data)
@@ -1341,11 +1359,11 @@ pub reader-transfer is fn (
 transfer-events is fn (
   port : BlockPort,
   (publication : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int)),
-   control : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int)),
+   control : ReaderEvent,
    buffer : ((Int, Int, Int, Int), List Int))
 ) -> BlockPort
   port-phase port
-    Prepared then port-reclaimed (port-used (port-posted (port, publication), control), buffer)
+    Prepared then port-reclaimed (observe-port (port-posted (port, publication), control), buffer)
     otherwise port
 
 delivered-bytes is fn (

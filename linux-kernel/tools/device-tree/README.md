@@ -328,10 +328,13 @@ completed submission alone. A short control record and a device error
 both withhold data, but only the latter can return an idle port.
 For [successive used entries](../../step-4-root-block.md#checking-both-transfers-of-a-logical-read),
 check the two slot offsets and the drain key after failure or cancellation.
+When [all receipts are present](../../step-4-root-block.md#submitting-the-three-transfer-receipts-together),
+compare both control representations and each stale token position.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
   VirtioReader.test_used_fields VirtioReader.test_used_failure \
+  VirtioReader.test_ring_transfer VirtioReader.test_ring_keys \
   VirtioReader.test_transfer VirtioReader.test_transfer_keys \
   VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order
 ```
