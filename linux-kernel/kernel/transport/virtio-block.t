@@ -317,6 +317,7 @@ Order is Union
 # reclaimed submission holds returned bytes.
 Progress is Union
   AwaitingPublication
+  BuildingFields : ((Int, Int, Int, Int), Int, Int, Int)
   AwaitingCompletion
   AwaitingReturn
   Returned : List Int
@@ -329,11 +330,12 @@ pub BlockPort is Union
   HeldPort : (Order, Progress)
   StoppedPort
 
-pub PortPhase is Enum (Unavailable, Idle, Prepared, Posted, Used, Replied, Broken, Draining, Stopped)
+pub PortPhase is Enum (Unavailable, Idle, Prepared, Building, Posted, Used, Replied, Broken, Draining, Stopped)
 
 held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
   progress
     AwaitingPublication then Prepared
+    BuildingFields data then Building
     AwaitingCompletion then Posted
     AwaitingReturn then Used
     Returned bytes then Replied
@@ -634,7 +636,7 @@ pub buffer-supply is fn (
 
 Construction is Union
   NoConstruction
-  Construct : (Order, Int, Int, Int, Int)
+  Construct : (Order, Int, Int, Int, Int, Int, Int)
 
 same-buffers? is fn (
   expected : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int)),
@@ -679,7 +681,7 @@ check-receipt is fn (
   wanted is order-buffers (proposal order, (domain, command-frame (retained order)))
   matching-buffers? (wanted, request)
     false then NoConstruction
-    true then Construct (order, table, available, message, reply)
+    true then Construct (order, table, available, message, reply, domain, used)
 
 supplied-order is fn (order : Order, supply : BufferSupply) -> Construction
   supply
@@ -705,7 +707,7 @@ read-stores is fn (
 ) -> List (Int, Int, Int, Int)
   initial-stores (labels, (0, sector, count * 512))
 
-command-stores is fn ((order : Order, table : Int, available : Int, message : Int, reply : Int)) -> List (Int, Int, Int, Int)
+command-stores is fn ((order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)) -> List (Int, Int, Int, Int)
   empty : List (Int, Int, Int, Int) is Empty
   retained order
     NoCommand then empty
@@ -805,7 +807,7 @@ bind-part is fn (
     true then bind-entry ((table, message, reply), chain-entry (shape, index))
 
 bound-entry is fn (
-  (order : Order, table : Int, available : Int, message : Int, reply : Int), index : Int
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int), index : Int
 ) -> DescriptorStores
   bind-part (proposal order, (table, message, reply, index))
 
@@ -832,7 +834,7 @@ chain-stores is fn (
   slot-stores (available, entry)
 
 available-stores is fn (
-  (order : Order, table : Int, available : Int, message : Int, reply : Int)
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)
 ) -> List (Int, Int, Int, Int)
   chain-stores (available, proposal order)
 
@@ -841,6 +843,192 @@ pub port-available-stores is fn (port : BlockPort, supply : BufferSupply) -> Lis
   construction-at (port, supply)
     NoConstruction then empty
     Construct data then available-stores data
+
+# TK-DEC-774. A provider can apply the request one checked operation
+# at a time. Never materialize the whole chain to find the next field.
+pub QueueOperation is Union
+  NoOperation
+  ConfirmOwnership
+  StoreInteger : (Int, Int, Int, Int)
+  BindSpan : (Int, Int, Int, Int, Int, Int)
+  PrepareHeader : Int
+  PrepareReply : Int
+  PrepareTable : Int
+  OrderHead : Int
+  PrepareAvailable : Int
+
+pub QueueWork is Union
+  NoWork
+  Perform : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int, Int, QueueOperation)
+
+begin-fields is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int)
+) -> BlockPort
+  HeldPort (order, BuildingFields ((domain, table, available, used), message, reply, 0))
+
+pub port-begin is fn (port : BlockPort, supply : BufferSupply) -> BlockPort
+  construction-at (port, supply)
+    NoConstruction then port
+    Construct data then begin-fields data
+
+select-store is fn (
+  (remaining : Int, selected : Optional (Int, Int, Int, Int)), field : (Int, Int, Int, Int)
+) -> (Int, Optional (Int, Int, Int, Int))
+  remaining = 0
+    true then (-1, Some field)
+    false then (remaining - 1, selected)
+
+selected-store is fn ((remaining : Int, selected : Optional (Int, Int, Int, Int))) -> QueueOperation
+  selected
+    None then NoOperation
+    Some field then StoreInteger field
+
+integer-operation is fn (stores : List (Int, Int, Int, Int), index : Int) -> QueueOperation
+  absent : Optional (Int, Int, Int, Int) is None
+  selected-store (stores fold (index, absent) { state, field } select-store (state, field))
+
+descriptor-operation is fn (
+  (binding : (Int, Int, Int, Int, Int, Int), stores : List (Int, Int, Int, Int)), field : Int
+) -> QueueOperation
+  field = 0
+    true then BindSpan binding
+    false then integer-operation (stores, field - 1)
+
+table-operation is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int),
+  (index : Int, field : Int)
+) -> QueueOperation
+  bound-entry ((order, table, available, message, reply, domain, used), index)
+    NoStores then NoOperation
+    StoreDescriptor fields then descriptor-operation (fields, field)
+
+publish-operation is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int),
+  index : Int
+) -> QueueOperation
+  index
+    = 0 then PrepareHeader message
+    = 1 then PrepareReply reply
+    = 2 then PrepareTable table
+    = 3 then integer-operation (chain-stores (available, proposal order), 0)
+    = 4 then OrderHead available
+    = 5 then integer-operation (chain-stores (available, proposal order), 1)
+    = 6 then PrepareAvailable available
+    otherwise NoOperation
+
+descriptor-count is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int))
+) -> Int
+  (status-index shape) + 1
+
+operation-at is fn (
+  (order : Order, table : Int, available : Int, message : Int, reply : Int, domain : Int, used : Int),
+  index : Int
+) -> QueueOperation
+  data is (order, table, available, message, reply, domain, used)
+  publication is 5 + (4 * (descriptor-count (proposal order)))
+  index
+    = 0 then ConfirmOwnership
+    < 5 then integer-operation (command-stores data, index - 1)
+    < publication then table-operation (data, (index - 5) /% 4)
+    otherwise publish-operation (data, index - publication)
+
+requested-work is fn (
+  (order : Order, message : Int, reply : Int, index : Int),
+  (domain : Int, table : Int, available : Int, used : Int)
+) -> QueueWork
+  action is operation-at ((order, table, available, message, reply, domain, used), index)
+  completion-key (retained order)
+    None then NoWork
+    Some key then Perform (private-key (proposal order), key, (domain, table, available, used), message, reply, index, action)
+
+installed? is fn (
+  (order : Order, controls : (Int, Int, Int, Int)),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), current : (Int, Int, Int, Int))
+) -> Boolean
+  (controls = current) and ((order-layout order) = (session, budget))
+
+checked-work is fn (
+  (order : Order, installation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (controls : (Int, Int, Int, Int), message : Int, reply : Int, index : Int)
+) -> QueueWork
+  installed? ((order, controls), installation)
+    false then NoWork
+    true then requested-work ((order, message, reply, index), controls)
+
+building-work is fn (
+  (order : Order, progress : Progress), installation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  progress
+    BuildingFields fields then checked-work ((order, installation), fields)
+    otherwise NoWork
+
+active-work is fn (
+  port : BlockPort, installation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port
+    HeldPort data then building-work (data, installation)
+    otherwise NoWork
+
+pub port-work is fn (
+  port : BlockPort, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  installation
+    None then NoWork
+    Some current then active-work (port, current)
+
+advance-work is fn (
+  order : Order,
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> BlockPort
+  action
+    NoOperation then HeldPort (order, Malformed)
+    PrepareAvailable label then HeldPort (order, AwaitingCompletion)
+    otherwise HeldPort (order, BuildingFields (controls, message, reply, index + 1))
+
+reported-work is fn (
+  (port : BlockPort, order : Order, expected : QueueWork, success : Boolean),
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> BlockPort
+  observed is Perform (token, key, controls, message, reply, index, action)
+  same-order? (order, token)
+    false then port
+    true then accept-work (order, (expected, success and (expected = observed)))
+
+accept-work is fn (order : Order, (expected : QueueWork, matches : Boolean)) -> BlockPort
+  matches
+    false then HeldPort (order, Malformed)
+    true then advance-expected (order, expected)
+
+advance-expected is fn (order : Order, expected : QueueWork) -> BlockPort
+  expected
+    NoWork then HeldPort (order, Malformed)
+    Perform data then advance-work (order, data)
+
+confirm-work is fn (
+  (port : BlockPort, order : Order, expected : QueueWork), (observed : QueueWork, success : Boolean)
+) -> BlockPort
+  expected
+    NoWork then HeldPort (order, Malformed)
+    otherwise confirm-current ((port, order, expected, success), observed)
+
+confirm-current is fn (
+  (port : BlockPort, order : Order, expected : QueueWork, success : Boolean), observed : QueueWork
+) -> BlockPort
+  observed
+    NoWork then HeldPort (order, Malformed)
+    Perform data then reported-work ((port, order, expected, success), data)
+
+pub port-confirm is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, success : Boolean)
+) -> BlockPort
+  order-at (port, Building)
+    Inactive then port
+    Current order then confirm-work ((port, order, port-work (port, installation)), (observed, success))
 
 pub ring-update is fn (completed : Int, size : Int) -> Optional (Int, List Int, Int, List Int)
   absent : Optional (Int, List Int, Int, List Int) is None

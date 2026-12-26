@@ -408,6 +408,10 @@ submissions of a single read and refuse requests outside preparation.
 For [message stores](../../step-4-root-block.md#checking-the-buffer-receipt)
 compare a high sector with its packed header. Vary one label, queue
 bound or command at a time and require an empty list on mismatch.
+For [ordered construction](../../step-4-root-block.md#confirming-each-queue-operation)
+compare each returned operation with the independent 17-sector
+sequence. Include a failed final handoff, duplicate, skipped and
+stale receipts. Check the original drain key after closure or failure.
 For [direct descriptors](../../step-4-root-block.md#encoding-direct-block-descriptors),
 compare the field bytes with the independent little-endian packing.
 Match each [binding](../../step-4-root-block.md#binding-a-direct-descriptor)
@@ -425,6 +429,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPort.test_open VirtioPort.test_budget VirtioPort.test_geometry \
   VirtioPort.test_reservation VirtioPort.test_wrap VirtioPort.test_publication \
   VirtioPort.test_buffers VirtioPort.test_buffer_stores VirtioPort.test_buffer_supply VirtioPort.test_buffer_sector \
+  VirtioPort.test_begin VirtioPort.test_build VirtioPort.test_build_failure VirtioPort.test_build_identity \
   VirtioPort.test_bindings VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
   VirtioPort.test_ring_update VirtioPort.test_available \
   VirtioPort.test_used_index VirtioPort.test_used_entry \

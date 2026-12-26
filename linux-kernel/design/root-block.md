@@ -396,6 +396,36 @@ descriptor may the provider apply the two available-ring stores.
 The source selectors are repeatable observations. The owner must
 track completion and enforce the ordering and visibility rules.
 
+TK-DEC-774 gives the serialized owner an incremental publication
+path. On a matching supply, retain the order and all five buffer
+labels with the domain and a zero-based operation number. While
+building, offer only the current operation. Recheck the installation
+on selection and acknowledgement. The whole-chain receipt used
+by providers that already completed publication cannot advance
+a construction in progress.
+
+First require the provider to confirm exclusive CPU access to
+the fresh header and reply, descriptor table and available ring.
+Require the used ring to be ready for device writes. An installation
+receipt alone establishes none of these facts. In particular,
+the owner cannot infer CPU ownership from an idle queue.
+After the four message stores, apply each descriptor's private
+reference binding and three integer stores in order. Prepare
+header and reply before the table. Write the available head,
+require visibility of the table and head before the index store,
+then require device visibility of the available ring. Only the
+last confirmation moves the port to posted. Notification and
+completion remain separate.
+
+Keep the submission, command key, buffer identities, operation
+number and exact action together in the provider receipt. Ignore
+a different submission on the same live installation. A failure,
+missing installation or inconsistent receipt for this submission
+breaks the queue. Close or failure retains the original drain key.
+The owner must keep the actual capabilities and completed prefix
+through recovery. Immutable receipts cannot revoke a copied state,
+authenticate a provider or prove that a hardware operation happened.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before

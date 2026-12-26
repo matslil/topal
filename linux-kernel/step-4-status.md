@@ -289,6 +289,9 @@ and available stores use the same receipt and chain as the byte encoder.
 The [Q35 installation](step-4-root-block.md#checking-the-installation-through-inode-2)
 selects the original control buffers through the superblock and
 inode reads. Changing the queue bounds withholds all three proposals.
+The [construction phase](step-4-root-block.md#confirming-each-queue-operation)
+checks each operation from CPU access through index visibility
+and retains the drain key even on failure after the index store.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

@@ -109,6 +109,43 @@ live is supply (installed, report)
 inquiry-buffers is supply (installed, (needs (inquiry, 9), 34, 35))
 """
 
+BUILD = SUPPLY + """
+begin is transport virtio-block port-begin
+work is transport virtio-block port-work
+ack is transport virtio-block port-confirm
+building is begin (first, live)
+checking is work (building, installed)
+started is ack (building, (installed, checking, true))
+"""
+
+
+def operation(index, action, key=(7, 3, 11, 2048, 17), token=(7, 3, 0, 1)):
+    fields = display((token, key, (9, 31, 32, 33), 34, 35, index))
+    return f"Perform {fields[:-1]}, {action})"
+
+
+def build_steps(initial, count, prefix="step"):
+    lines = [f"{prefix}0 is {initial}"]
+    for i in range(count):
+        state = f"{prefix}{i}"
+        lines.append(f"{prefix}{i + 1} is ack ({state}, (installed, work ({state}, installed), true))")
+    return "\n".join(lines) + "\n"
+
+
+def read_actions():
+    yield "ConfirmOwnership"
+    for field in [(34, 0, 4, 0), (34, 4, 4, 0), (34, 8, 8, 2048), (35, 8704, 1, 255)]:
+        yield "StoreInteger " + display(field)
+    for base, target, offset, length, flags, link in [
+            (0, 34, 0, 16, 1, 1), (16, 35, 0, 4096, 3, 2), (32, 35, 4096, 4096, 3, 3),
+            (48, 35, 8192, 512, 3, 4), (64, 35, 8704, 1, 2, 0)]:
+        yield "BindSpan " + display((31, base, target, offset, 8, length))
+        for field in [(base + 8, 4, length), (base + 12, 2, flags), (base + 14, 2, link)]:
+            yield "StoreInteger " + display((31, *field))
+    yield from ["PrepareHeader 34", "PrepareReply 35", "PrepareTable 31",
+                "StoreInteger (32, 4, 2, 0)", "OrderHead 32",
+                "StoreInteger (32, 2, 2, 1)", "PrepareAvailable 32"]
+
 
 def descriptor(role, slot, offset, length, flags, following):
     fields = pack("<IHH", length, flags, following)
@@ -285,6 +322,94 @@ large is (7, 3, {sector + 1}, 512, 65536)
 opened is open (Some (large, geometry), (0, 0))
 high is send (opened, Some (7, 3, 11, {sector * 512}, 512))
 supplied is supply (Some (large, geometry, controls), (needs (high, 9), 34, 35))
+""")
+
+    def test_begin(self):
+        self.compare_port([
+            ("phase (begin (inquiry, live))", "Prepared"),
+            ("phase (begin (posted, live))", "Posted"),
+            ("phase building", "Building"),
+            ("work (first, installed)", "NoWork"),
+            ("checking", operation(0, "ConfirmOwnership")),
+            ("work (started, installed)", operation(1, "StoreInteger (34, 0, 4, 0)")),
+            ("work (begin (started, live), installed)", operation(1, "StoreInteger (34, 0, 4, 0)")),
+            ("phase (publish (building, (tag, slot, split)))", "Building"),
+            ("proposal building", "NoPublication"),
+            ("frame building", "None"),
+            ("phase (observe (building, (tag, 1, entry)))", "Building"),
+        ], POST + BUILD)
+
+    def test_build(self):
+        actions = list(read_actions())
+        self.assertEqual(len(actions), 32)
+        cases = [(f"work (step{i}, installed)", operation(i, action))
+                 for i, action in enumerate(actions)]
+        self.compare_port(cases + [
+            ("phase step31", "Building"),
+            ("phase step32", "Posted"),
+            ("work (step32, installed)", "NoWork"),
+            ("phase (ack (step32, (installed, checking, false)))", "Posted"),
+            ("phase (observe (step32, (tag, 1, entry)))", "Used"),
+        ], POST + BUILD + build_steps("building", 32))
+
+    def test_build_failure(self):
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 11, 2048, 17))))
+        self.compare_port([
+            ("phase denied", "Broken"),
+            ("drain denied", drain),
+            ("work (denied, installed)", "NoWork"),
+            ("phase replay", "Broken"),
+            ("phase skipped", "Broken"),
+            ("phase wrong-command", "Broken"),
+            ("phase wrong-label", "Broken"),
+            ("work (started, moved)", "NoWork"),
+            ("phase replaced", "Broken"),
+            ("phase (ack (started, (missing-layout, checking, true)))", "Broken"),
+            ("drain replaced", drain),
+            ("phase (ack (started, (installed, work (port, installed), true)))", "Broken"),
+            ("phase stopped-early", "Draining"),
+            ("drain stopped-early", drain),
+            ("work (stopped-early, installed)", "NoWork"),
+            ("phase (ack (stopped-early, (installed, checking, true)))", "Draining"),
+        ], POST + CLOSE + BUILD + """
+denied is ack (building, (installed, checking, false))
+replay is ack (started, (installed, checking, true))
+skipped is ack (building, (installed, work (started, installed), true))
+other is begin (inquiry, inquiry-buffers)
+wrong-command is ack (building, (installed, work (other, installed), true))
+other-supply is supply (installed, (needs (first, 9), 34, 36))
+wrong-label is ack (building, (installed, work (begin (first, other-supply), installed), true))
+moved is Some (session, geometry, (9, 31, 32, 37))
+missing-layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+replaced is ack (started, (moved, work (started, installed), true))
+stopped-early is close started
+""")
+
+    def test_build_identity(self):
+        serial = "DeviceIdentity " + display((7, 3, 55, b"topal-root"))
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
+        self.compare_port([
+            ("phase part23", "Building"),
+            ("phase part24", "Posted"),
+            ("work (part22, installed)", operation(22, "StoreInteger (32, 2, 2, 1)", (7, 3, 55, 0, 0))),
+            ("phase failed", "Broken"),
+            ("drain failed", drain),
+            ("phase (ack (failed, (installed, work (part23, installed), true)))", "Broken"),
+            ("phase (stop (failed, (tag, true, true, false)))", "Broken"),
+            ("phase (stop (failed, (tag, true, true, true)))", "Stopped"),
+            ("answer completed", serial),
+            ("phase released", "Idle"),
+            ("work (following, installed)", operation(0, "ConfirmOwnership", token=(7, 3, 0, 2))),
+            ("work (late, installed)", operation(0, "ConfirmOwnership", token=(7, 3, 0, 2))),
+            ("phase (ack (late, (installed, checking, false)))", "Building"),
+        ], RECLAIM + CLOSE + BUILD + build_steps("begin (inquiry, inquiry-buffers)", 24, "part") + """
+failed is ack (part23, (installed, work (part23, installed), false))
+returned is observe (part24, (tag, 1, Some (0, 0, 21)))
+completed is copy (returned, (tag, serial-data))
+released is release (completed, tag)
+another is send (released, ask pending)
+following is begin (another, supply (installed, (needs (another, 9), 34, 35)))
+late is ack (following, (installed, checking, true))
 """)
 
     def test_bindings(self):

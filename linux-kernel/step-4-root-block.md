@@ -1562,6 +1562,52 @@ passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. Lint passed. Live binding, device visibility and
 publication remain unverified.
 
+## Confirming each queue operation
+
+[TK-DEC-774](design/root-block.md#tk-virtio-port-001) starts
+construction on a prepared port and a matching buffer supply.
+The port retains one position. It derives the descriptor and field
+by dividing the position after the five opening steps by four.
+The owner needs no list of pending descriptors.
+
+| Position for five descriptors | Required observation |
+| ---: | --- |
+| 0 | CPU ownership of the header, reply, table and available ring, plus a used ring ready for device writes |
+| 1 through 4 | Type, reserved word, 64-bit sector, status sentinel |
+| 5 through 24 | One binding followed by length, flags and successor for each descriptor |
+| 25 through 27 | Header, reply and table prepared in order for the device |
+| 28 | Available head stored in the selected slot |
+| 29 | Descriptors and head visible before the index update |
+| 30 | Available index stored |
+| 31 | Available ring prepared and index visible to the device |
+
+The [port checks](tools/device-tree/test_virtio_port.py) compare
+all 32 operations for 17 sectors. While building, ordinary posting
+and completion reports cannot advance the port. Replaying a step,
+skipping one, changing a label or command, losing the installation
+or receiving a failure breaks the port with the drain key intact.
+Closing during construction also preserves that key.
+
+The identity command takes 24 operations. A failure at the final
+handoff withholds publication even after the index store. Recovery
+still requires the owner to confirm quiescence and reclamation.
+On the successful path the owner consumes the serial reply.
+The next submission ignores a late report for the first.
+
+The first fixture reused a name from configuration. The initial
+field selector required an unsupported list slice in the compiler
+and then a nested union result in the interpreter. The final
+selector folds at most four stores with an optional integer tuple.
+All four construction cases passed in both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB. Lint passed.
+
+The [DMA contract](../docs/systems-profile.md#devices-and-dma)
+still requires actual ownership, disjointness and visibility.
+In particular, activating a queue does not grant CPU access to
+device-owned controls. Without evidence for the first operation
+the provider must refuse. These invented acknowledgements do not
+qualify a live provider, notification, reset or device completion.
+
 ## Encoding the available ring
 
 [TK-DEC-764](design/root-block.md#tk-virtio-port-001) returns the
