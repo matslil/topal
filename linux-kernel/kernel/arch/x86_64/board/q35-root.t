@@ -17,6 +17,26 @@ matches-disk? is fn (
 root-address? is fn ((bus : Int, slot : Int, function : Int)) -> Boolean
   (bus = 0) and ((slot = 3) and (function = 0))
 
+# TK-DEC-741. Exclude the seed before feature selection. The serial
+# and capacity checks still apply to the resulting session.
+at-root is fn (
+  (device : Int, generation : Int, segment : Int, bus : Int, slot : Int, function : Int, length : Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  live is (device > 0) and (generation > 0)
+  here is (segment = 0) and (root-address? (bus, slot, function))
+  (live and here) and ((length >= 8) and (length < 4294967296))
+    false then absent
+    true then Some (device, generation, length)
+
+pub root-controller is fn (
+  candidate : Optional (Int, Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int)
+  absent : Optional (Int, Int, Int) is None
+  candidate
+    None then absent
+    Some fields then at-root fields
+
 root-device? is fn (
   (device : Int, generation : Int, bus : Int, slot : Int, function : Int, serial : List Int),
   session : (Int, Int, Int, Int, Int)

@@ -76,6 +76,53 @@ pub config-offsets is fn (features : BlockFeatures, length : Int) -> Optional Li
     Accepted chosen then planned-fields (chosen, length)
     otherwise absent
 
+# TK-DEC-741. Carry the selected PCI configuration extent through
+# both parts of feature negotiation. No caller-supplied sample size.
+pub BlockSetup is Union
+  NoSetup
+  Configuring : (BlockFeatures, Int)
+
+controller-offer is fn (
+  (device : Int, lifetime : Int, length : Int),
+  (source : Int, epoch : Int, status : Int, low : Int, high : Int, platform : Boolean)
+) -> BlockSetup
+  current is (device = source) and (lifetime = epoch)
+  current and ((length >= 8) and (length < 4294967296))
+    false then NoSetup
+    true then Configuring (block-choice ((device, lifetime, 2, status), (low, high, platform)), length)
+
+pub pci-setup is fn (
+  controller : Optional (Int, Int, Int), observation : (Int, Int, Int, Int, Int, Boolean)
+) -> BlockSetup
+  controller
+    None then NoSetup
+    Some fields then controller-offer (fields, observation)
+
+setup-choice is fn ((features : BlockFeatures, length : Int)) -> Optional (Int, Int, Int, Int)
+  selected-features features
+
+pub pci-choice is fn (setup : BlockSetup) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  setup
+    NoSetup then absent
+    Configuring data then setup-choice data
+
+accept-setup is fn (
+  (features : BlockFeatures, length : Int), observation : (Int, Int, Int, Int, Int)
+) -> BlockSetup
+  Configuring (confirm-features (features, observation), length)
+
+pub pci-confirm is fn (setup : BlockSetup, observation : (Int, Int, Int, Int, Int)) -> BlockSetup
+  setup
+    NoSetup then NoSetup
+    Configuring data then accept-setup (data, observation)
+
+pub pci-config-offsets is fn (setup : BlockSetup) -> Optional List Int
+  absent : Optional List Int is None
+  setup
+    NoSetup then absent
+    Configuring data then config-offsets data
+
 # TK-DEC-523. Keep the two feature words, PCI generation and four
 # storage limits with the original device and driver lifetime.
 pub BlockLimits is Union
@@ -175,6 +222,13 @@ pub block-limits is fn (
   features
     Accepted chosen then sample ((chosen, length), observation)
     otherwise NoLimits
+
+pub pci-limits is fn (
+  setup : BlockSetup, observation : (Int, Int, Int, Int, Int, List (Int, Int))
+) -> BlockLimits
+  setup
+    NoSetup then NoLimits
+    Configuring data then block-limits (data, observation)
 
 pub stable-config is fn (limits : BlockLimits) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int)) is None

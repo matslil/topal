@@ -51,6 +51,26 @@ The source needed explicit grouping for Boolean operations and
 a fold to count matching BARs. These are relative bounds checks.
 They do not assign resources, map a BAR or issue a notification.
 
+## Selecting the root controller
+
+[TK-DEC-741](design/root-block.md#tk-virtio-pci-001) distinguishes
+two modern block functions using the [board addresses](labs/qemu/x86_64/manifest.json).
+Both invented walks return valid layouts. Only segment zero at
+`00:03.0` supplies a controller. The seed at `00:06.0` cannot
+start negotiation even with an offer for its own lifetime.
+
+An eight-byte configuration region can supply both capacity words.
+Selecting segment count and logical block size requires fields at
+12 and 20. The same eight bytes then admit neither the field plan
+nor a sample, even if a caller supplies every word. Exactly 24 bytes
+suffice. A changing configuration generation requests a retry.
+
+All four [cases](tools/device-tree/test_virtio_pci_root.py) passed
+both interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+The initial fixture had inconsistent module dependencies across
+entry points. The caller now also checks that a missing serial
+prevents disk selection and any read message. No device was queried.
+
 ## Reserving tickets on one device
 
 [TK-DEC-631](design/root-block.md#tk-block-tickets-001) keeps an

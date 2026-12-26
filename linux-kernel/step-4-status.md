@@ -211,7 +211,9 @@ checks one supplied modern block function from ordered dwords.
 The [layout checks](step-4-root-block.md#selecting-the-block-register-regions)
 bind the register ranges to the supported BAR capacities and verify
 the whole notification field.
-Its observations are synthetic. Live PCI access remains open.
+The [Q35 selection](step-4-root-block.md#selecting-the-root-controller)
+excludes the seed and carries the configuration length into negotiation
+and sampling. These observations are synthetic. Live PCI access remains open.
 
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits

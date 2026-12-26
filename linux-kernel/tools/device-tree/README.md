@@ -430,6 +430,17 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioPCI.test_preference VirtioPCI.test_gateway_limit
 ```
 
+Check [root selection](test_virtio_pci_root.py) using the static
+addresses from the [manifest](../../labs/qemu/x86_64/manifest.json).
+Supply the root and seed with separate valid layouts. Require
+the selected length to cover every negotiated field and reject
+a sample when the device lifetime changes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci_root.py -f -v \
+  VirtioPCIRoot.test_source VirtioPCIRoot.test_offer VirtioPCIRoot.test_length VirtioPCIRoot.test_sample
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

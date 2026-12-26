@@ -354,3 +354,22 @@ pub queue-notification is fn (
   layout
     NoLayout then absent
     SelectedLayout data then notification (data, observation)
+
+# TK-DEC-741. Only the device-specific region bounds a block sample.
+config-length is fn ((position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int)) -> Int
+  length
+
+controller is fn (
+  (device : Int, lifetime : Int, segment : Int, bus : Int, slot : Int, function : Int),
+  rows : List (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int)
+  length is config-length (region-of (rows, 4))
+  Some (device, lifetime, segment, bus, slot, function, length)
+
+pub block-controller is fn (
+  layout : BlockLayout, owner : (Int, Int, Int, Int, Int, Int)
+) -> Optional (Int, Int, Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int, Int) is None
+  layout-regions (layout, owner)
+    None then absent
+    Some rows then controller (owner, rows)

@@ -150,6 +150,18 @@ extent, displacement and width. A register operation still needs
 the provider and the appropriate queue phase. Recheck the device
 configuration length against negotiated fields before using them.
 
+TK-DEC-741 binds the selected block configuration extent to the
+[Q35 root function](#tk-x64-q35-root-001) before feature negotiation.
+Match the whole function observation again. Select segment zero
+and the manifest root address. Pass the positive device identity,
+lifetime and actual configuration length to [feature selection](#tk-virtio-config-001).
+Require the offer and acceptance on that lifetime. Keep the length
+with the proposed and accepted features. Use it for both the field
+plan and the sample. A short region can contain both capacity words
+and still lack a negotiated optional field. Withhold the entire
+sample in that case. No device name or disk capacity follows from
+PCI selection alone.
+
 ## TK-VIRTIO-CONFIG-001
 
 TK-DEC-522 selects the read protocol from a modern PCI block
