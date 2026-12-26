@@ -1899,6 +1899,22 @@ even when the stored path omits repeated separators. A regular
 file behind the child still needs an independent grant and
 [fresh data tickets](#tk-ext4-open-load-001).
 
+TK-DEC-717 admits [one interior level](../knowledge/common/kernel-design.md#lk-core-ext4-020--one-interior-directory-level)
+through a separate depth-one check. Keep the root anchors, version,
+reserved fields, count checks and checksum. Require space for one
+or more leaves per interior block and at most the combined table
+capacity. Reserve every interior block before accepting a child.
+Keep each logical block number with its inherited lower and next
+upper boundary, using 2^32 for the last upper boundary.
+
+Require a zero owner, canonical whole-block span, zero name length
+and zero type at each interior block. Verify the table at byte eight
+and its own checksum. Use the same ordered-boundary rule across
+tables as within them. Equality is possible only for odd continuation
+boundaries. Each logical pointer must fit 28 bits, be positive,
+be within the file and be fresh across all tables. A table check
+by itself supplies neither a name nor a complete coverage result.
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)

@@ -393,6 +393,11 @@ use the checked inode and volume without reading directory
 pages. Six new cases and seven regressions passed in all four
 modes. This leaves indexed iteration and live delivery open.
 
+The [interior index checks](step-4-root-block.md#checking-one-interior-directory-level)
+cover a depth-one root, inherited boundaries and disjoint
+child pointers. Five cases and ten regressions passed in both
+interpreters and both hosted x86-64 profiles.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

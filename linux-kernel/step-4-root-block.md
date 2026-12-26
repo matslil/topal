@@ -2297,6 +2297,34 @@ prove the hash placement of names or publish directory cookies.
 The uniqueness check compares each pointer against earlier
 pointers and has quadratic cost in the active table size.
 
+## Checking one interior directory level
+
+[TK-DEC-717](design/root-block.md#tk-ext4-directory-index-001)
+uses the [pinned table layout](knowledge/common/kernel-design.md#lk-core-ext4-020--one-interior-directory-level).
+The [decoder](kernel/filesystems/ext4-directory.t) shares pointer,
+ordering and checksum checks between both root depths and the
+shorter interior header. The root returns the logical number
+and two boundaries of each interior block. An earlier result
+also returned a redundant list of numbers. Both interpreters
+accepted it, but the hosted compiler rejected the result type
+at `-O0`. The owner can derive that list from the checked ranges.
+
+Five [synthetic cases](tools/device-tree/test_ext4_indirect_directory.py)
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`.
+In a six-block file the root assigns blocks 4 and 1 the
+intervals from zero to 7 and from 7 to 2^32. Block 4 adds
+leaves 2 and 3. Block 1 can add leaf 5. Odd continuation at
+the boundary passes, while repeated even boundaries, a wrong
+parent, an alias of any reserved block and a changed checksum
+fail. Changing the first unused byte preserved the checksum.
+The cases include 1 KiB and 4 KiB nodes. The 64 KiB span
+encoding has source review only.
+
+All eight direct root cases and both search admission cases
+also passed in all four modes. This stage checks the tables
+in isolation. A complete walk must still establish that each
+non-root block is covered exactly once.
+
 ## Searching all directly indexed leaves
 
 [TK-DEC-714](design/root-block.md#tk-ext4-directory-index-001)

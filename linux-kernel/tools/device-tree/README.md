@@ -1233,6 +1233,14 @@ with independent checksum and coverage examples.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_directory_index.py -f -v Ext4DirectoryIndex.test_checksum Ext4DirectoryIndex.test_large Ext4DirectoryIndex.test_bounds Ext4DirectoryIndex.test_anchors Ext4DirectoryIndex.test_format Ext4DirectoryIndex.test_table Ext4DirectoryIndex.test_order Ext4DirectoryIndex.test_capacity
 ```
 
+Check [one interior level](../../step-4-root-block.md#checking-one-interior-directory-level)
+with invented root and node tables. Only the directory and
+CRC modules enter the comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indirect_directory.py -f -v Ext4IndirectDirectory.test_root Ext4IndirectDirectory.test_interior Ext4IndirectDirectory.test_checksum Ext4IndirectDirectory.test_header Ext4IndirectDirectory.test_references
+```
+
 Check [direct index searches](../../step-4-root-block.md#searching-all-directly-indexed-leaves)
 through block allocation and inode selection.
 

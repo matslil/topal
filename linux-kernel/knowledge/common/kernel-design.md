@@ -493,6 +493,28 @@ requires complete coverage before walking leaves for one name.
 Recheck flags, depth, range selection, continuation and checksum
 coverage on a baseline change.
 
+## LK-CORE-EXT4-020 — One interior directory level
+
+Reviewed for Linux 7.2.9 with the same features as
+[direct search](#lk-core-ext4-019--indexed-directory-search).
+At depth one each root slot names an interior block. Its first
+eight bytes mimic an empty entry covering the entire block.
+The [layout guide](https://docs.kernel.org/filesystems/ext4/directory.html)
+lists the first child at 0x0E. The pinned [node and slot layout](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L232-L269)
+and [count offset](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L414-L452)
+place it at 0x0C, after two 16-bit fields at offset eight.
+The next boundary starts at 0x10. The full-block record uses
+[65535 for 64 KiB](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/ext4.h#L2588-L2607)
+when written. Topal requires this canonical encoding.
+
+The [interior capacity](https://github.com/gregkh/linux/blob/v7.2.9/fs/ext4/namei.c#L588-L596)
+is (B − 16) / 8 with metadata checksums. The checksum uses
+the same seed and tail as the root, with the shorter header.
+The first child inherits its parent's lower bound. Review the
+header, pointer offsets, continuation boundaries and checksum
+span together on a baseline change. Topal checks complete
+coverage independently of Linux's choice of a candidate leaf.
+
 ## LK-CORE-EXT4-013 — Short symbolic links
 
 Reviewed for Linux 7.2.9. The mode identifies a symbolic link. Its

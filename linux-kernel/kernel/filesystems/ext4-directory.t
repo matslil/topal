@@ -301,40 +301,49 @@ index-anchor? is fn (
   (identity and directory) and (name and dots)
 
 index-header? is fn (
-  (bytes : List Int, size : Int, inodes : Int), (current : Int, parent : Int)
+  (bytes : List Int, size : Int, inodes : Int, depth : Int), (current : Int, parent : Int)
 ) -> Boolean
   here is (current >= 2) and (current <= inodes)
   above is (parent >= 2) and (parent <= inodes)
   first is index-anchor? ((bytes, current, 12), (0, 1))
   second is index-anchor? ((bytes, parent, size - 12), (12, 2))
   reserved is ((little (bytes, 24, 4)) = 0) and ((little (bytes, size - 8, 4)) = 0)
-  format is ((little (bytes, 28, 1)) <= 2) and ((little (bytes, 29, 3)) = 8)
+  format is ((little (bytes, 28, 1)) <= 2) and ((little (bytes, 29, 3)) = (8 + (depth * 256)))
   ((here and above) and (first and second)) and (reserved and format)
 
-# Each logical leaf must appear once. The first slot has no
-# stored boundary. Later equal odd boundaries continue a range.
+# TK-DEC-717. The first slot inherits its lower boundary.
+# Only odd continuation boundaries can be repeated.
+ordered-bound? is fn (prior : Int, bound : Int) -> Boolean
+  (bound > prior) or ((bound = prior) and ((bound % 2) = 1))
+
+fresh-child? is fn ((size : Int, length : Int), (block : Int, seen : List Int)) -> Boolean
+  fits is (block > 0) and ((block < 268435456) and ((block * size) < length))
+  fits and (not (seen contains-entry block))
+
 index-child is fn (
-  (prior : Int, seen : List Int, valid : Boolean), (bytes : List Int, offset : Int, count : Int)
+  (prior : Int, seen : List Int, valid : Boolean), (bytes : List Int, offset : Int, extent : (Int, Int))
 ) -> (Int, List Int, Boolean)
   bound is little (bytes, offset, 4)
   block is little (bytes, offset + 4, 4)
-  continuation is (bound = prior) and ((bound % 2) = 1)
-  ordered is (bound > prior) or continuation
-  fresh is ((block > 0) and (block <= count)) and (not (seen contains-entry block))
-  (bound, seen append block, valid and (ordered and fresh))
+  fresh is fresh-child? (extent, (block, seen))
+  (bound, seen append block, valid and ((ordered-bound? (prior, bound)) and fresh))
 
-index-valid? is fn ((prior : Int, seen : List Int, valid : Boolean)) -> Boolean
-  valid
+index-result is fn ((prior : Int, seen : List Int, valid : Boolean), upper : Int) -> Optional List Int
+  absent : Optional List Int is None
+  valid and (ordered-bound? (prior, upper))
+    true then Some seen
+    false then absent
 
-index-children? is fn (bytes : List Int, count : Int) -> Boolean
-  first is little (bytes, 36, 4)
-  empty : List Int is Empty
-  initial is (0, empty append first, (first > 0) and (first <= count))
-  offsets is collect (40 iterate ({ p } p + 8) take-while ({ p } p < (32 + (8 * count))))
-  index-valid? (offsets fold initial { state, p } index-child (state, (bytes, p, count)))
+index-children is fn (
+  (bytes : List Int, base : Int, end : Int, extent : (Int, Int)), (lower : Int, upper : Int, seen : List Int)
+) -> Optional List Int
+  first is little (bytes, base + 4, 4)
+  initial is (lower, seen append first, fresh-child? (extent, (first, seen)))
+  offsets is collect ((base + 8) iterate ({ p } p + 8) take-while ({ p } p < end))
+  index-result (offsets fold initial { state, p } index-child (state, (bytes, p, extent)), upper)
 
-index-checksum? is fn ((bytes : List Int, size : Int, seed : Int), count : Int) -> Boolean
-  prefix is bytes select-index (0 .. (32 + (8 * count)))
+index-checksum? is fn ((bytes : List Int, size : Int, seed : Int), end : Int) -> Boolean
+  prefix is bytes select-index (0 .. end)
   none : List Int is Empty
   word is none append 0 append 0 append 0 append 0
   checksums crc32c crc32c (seed, prefix concat word concat word)
@@ -342,24 +351,114 @@ index-checksum? is fn ((bytes : List Int, size : Int, seed : Int), count : Int) 
     Some residue then residue = (little (bytes, size - 4, 4))
 
 index-table? is fn (
-  (size : Int, length : Int, seed : Int), bytes : List Int
+  (size : Int, seed : Int, bytes : List Int), (base : Int, count : Int)
 ) -> Boolean
-  limit is little (bytes, 32, 2)
-  count is little (bytes, 34, 2)
-  exact is ((limit * 8) + 40) = size
-  covers is ((count + 1) * size) = length
-  (exact and covers) and ((count > 0) and (count <= limit))
+  limit is little (bytes, base, 2)
+  exact is ((limit * 8) + base + 8) = size
+  exact and ((count > 0) and (count <= limit))
     false then false
-    true then (index-checksum? ((bytes, size, seed), count)) and (index-children? (bytes, count))
+    true then index-checksum? ((bytes, size, seed), base + (8 * count))
+
+index-block? is fn (size : Int, bytes : List Int) -> Boolean
+  width is (valid-size? size) and ((entry-count bytes) = size)
+  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  width and octets
+
+whole-directory? is fn (size : Int, length : Int) -> Boolean
+  size = 0
+    true then false
+    false then (length >= (2 * size)) and ((length % size) = 0)
+
+index-root is fn (
+  (size : Int, length : Int, seed : Int, inodes : Int), (pair : (Int, Int), bytes : List Int, depth : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  addresses is (inodes >= 2) and (inodes < 4294967296)
+  (index-block? (size, bytes)) and (addresses and (whole-directory? (size, length)))
+    false then absent
+    true then root-table ((size, length, seed, bytes), (index-header? ((bytes, size, inodes, depth), pair), depth))
+
+# Each interior slot in the root accounts for one node plus
+# between one and (size - 16) / 8 leaves.
+root-coverage? is fn ((size : Int, length : Int), (depth : Int, count : Int)) -> Boolean
+  depth = 0
+    true then length = ((1 + count) * size)
+    false then (length >= ((1 + (2 * count)) * size)) and ((8 * (length - size)) <= (count * (size - 8) * size))
+
+root-table is fn (
+  (size : Int, length : Int, seed : Int, bytes : List Int), (header : Boolean, depth : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  count is little (bytes, 34, 2)
+  fits is root-coverage? ((size, length), (depth, count))
+  (header and fits) and (index-table? ((size, seed, bytes), (32, count)))
+    false then absent
+    true then index-children ((bytes, 32, 32 + (8 * count), (size, length)), (0, 4294967296, empty))
 
 pub direct-index? is fn (
-  (size : Int, length : Int, seed : Int, inodes : Int), (pair : (Int, Int), bytes : List Int)
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int)
 ) -> Boolean
-  block is (valid-size? size) and ((entry-count bytes) = size)
-  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
-  (block and octets) and ((inodes >= 2) and (inodes < 4294967296))
-    false then false
-    true then (index-header? ((bytes, size, inodes), pair)) and (index-table? ((size, length, seed), bytes))
+  index-root (layout, (pair, bytes, 0))
+    None then false
+    Some blocks then true
+
+index-bound is fn ((bytes : List Int, end : Int), p : Int) -> Int
+  p = 32
+    true then 0
+    false then index-next ((bytes, end), p)
+
+index-next is fn ((bytes : List Int, end : Int), p : Int) -> Int
+  p = end
+    true then 4294967296
+    false then little (bytes, p, 4)
+
+index-range is fn ((bytes : List Int, end : Int), p : Int) -> (Int, Int, Int)
+  lower is index-bound ((bytes, end), p)
+  upper is index-next ((bytes, end), p + 8)
+  (little (bytes, p + 4, 4), lower, upper)
+
+pub indirect-root is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int)
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  index-root (layout, (pair, bytes, 1))
+    None then absent
+    Some blocks then root-ranges (bytes, blocks)
+
+root-ranges is fn (bytes : List Int, blocks : List Int) -> Optional List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  end is 32 + (8 * (entry-count blocks))
+  offsets is collect (32 iterate ({ p } p + 8) take-while ({ p } p < end))
+  ranges is offsets fold empty { rows, p } rows append (index-range ((bytes, end), p))
+  Some ranges
+
+interior-span is fn (size : Int) -> Int
+  size = 65536
+    true then 65535
+    false then size
+
+interior-table is fn (
+  (size : Int, length : Int, seed : Int, bytes : List Int), range : (Int, Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  span is interior-span size
+  header is ((little (bytes, 0, 4)) = 0) and ((little (bytes, 4, 4)) = span)
+  reserved is (little (bytes, size - 8, 4)) = 0
+  count is little (bytes, 10, 2)
+  (header and reserved) and (index-table? ((size, seed, bytes), (8, count)))
+    false then absent
+    true then index-children ((bytes, 8, 8 + (8 * count), (size, length)), range)
+
+# The walk selects the range from the verified root and threads
+# the complete reservation list through successive interior blocks.
+pub indirect-node is fn (
+  (size : Int, length : Int, seed : Int, bytes : List Int), range : (Int, Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  (index-block? (size, bytes)) and (whole-directory? (size, length))
+    false then absent
+    true then interior-table ((size, length, seed, bytes), range)
 
 # TK-DEC-476. Keep active starts until the next live entry or EOF
 # supplies the continuation. Even an unused slot moves the position.
@@ -556,9 +655,7 @@ pub indexed-directory? is fn (
   enabled is (compatible % 64) >= 32
   format is words and (enabled and (typed-entries? features))
   indexed is (format and (flags = 528384)) and (valid-size? size)
-  size = 0
-    true then false
-    false then indexed and ((length >= (2 * size)) and ((length % size) = 0))
+  indexed and (whole-directory? (size, length))
 
 # Keep plain search and directory listing eligibility unchanged.
 # A direct index needs an entire block in addition to its leaves.
