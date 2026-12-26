@@ -402,6 +402,9 @@ stop new work. Closing the queue during the second piece must withhold
 the entire read. Check that each of the three drain confirmations is
 necessary. Run the following selections separately and stop on failure.
 
+Check [buffer sizes](../../step-4-root-block.md#sizing-the-header-and-reply)
+against the command key, including the status byte. Compare successive
+submissions of a single read and refuse requests outside preparation.
 For [direct descriptors](../../step-4-root-block.md#encoding-direct-block-descriptors),
 compare the field bytes with the independent little-endian packing.
 Inspect only the selected ends of the largest chain. The synthetic
@@ -416,7 +419,7 @@ malformed fields retain the order for recovery.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_port.py -f -v \
   VirtioPort.test_open VirtioPort.test_budget VirtioPort.test_geometry \
   VirtioPort.test_reservation VirtioPort.test_wrap VirtioPort.test_publication \
-  VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
+  VirtioPort.test_buffers VirtioPort.test_descriptors VirtioPort.test_descriptor_bounds VirtioPort.test_reader_descriptors \
   VirtioPort.test_ring_update VirtioPort.test_available \
   VirtioPort.test_used_index VirtioPort.test_used_entry \
   VirtioPort.test_receipt VirtioPort.test_observation VirtioPort.test_invalid_completion \

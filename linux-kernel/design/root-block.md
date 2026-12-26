@@ -362,6 +362,16 @@ integer fields against the buffer's guaranteed alignment, size and
 the width of the value. These tests of layout cannot prove allocation
 freshness, physical separation, authority or publication order.
 
+TK-DEC-770 requests two fresh zeroed buffers from the provider
+while the order is prepared. Carry the submission token, positive
+translation domain and entire command key with both requirements.
+The device reads the 16-byte header. Request eight-byte alignment
+so the CPU can construct the sector field as one integer. The device
+writes the reply, including its final status byte. Byte alignment
+suffices for that buffer. Use the same rule for each transfer of
+a logical read. The queue owner must supply the actual domain and
+keep both labels separate from all live storage.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before

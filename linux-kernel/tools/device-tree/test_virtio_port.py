@@ -106,6 +106,13 @@ def available(completed, depth=256):
     return (4 + 2 * (completed % depth), pack("<H", 0), 2, pack("<H", (completed + 1) & 0xFFFF))
 
 
+def buffers(ordinal, ticket, sector, count, domain=9):
+    token = (7, 3, 0, ordinal)
+    key = (7, 3, ticket, sector, count)
+    payload = 512 * count if count else 20
+    return "RequestBuffers " + display((token, domain, key, (16, 8), (payload + 1, 1)))
+
+
 class VirtioPort(PublishedComparison):
     show_stages = True
 
@@ -189,6 +196,20 @@ class VirtioPort(PublishedComparison):
             ("phase (observe (first, (tag, 1, entry)))", "Prepared"),
         ], POST)
 
+    def test_buffers(self):
+        self.compare_port([
+            ("needs (inquiry, 9)", buffers(1, 55, 0, 0)),
+            ("needs (first, 9)", buffers(1, 11, 2048, 17)),
+            ("needs (first, 10)", buffers(1, 11, 2048, 17, 10)),
+            ("needs (first, 0)", "NoBuffers"),
+            ("needs (inquiry, -1)", "NoBuffers"),
+            ("needs (port, 9)", "NoBuffers"),
+            ("needs (posted, 9)", "NoBuffers"),
+            ("needs (used, 9)", "NoBuffers"),
+            ("needs (close first, 9)", "NoBuffers"),
+            ("phase first", "Prepared"),
+        ], POST + CLOSE + "needs is transport virtio-block port-buffers\n")
+
     def test_descriptors(self):
         header = descriptor("Header", 0, 0, 16, 1, 1)
         self.compare_port([
@@ -214,6 +235,7 @@ class VirtioPort(PublishedComparison):
         maximum = 2**32 - 512
         last = 32766 * 512
         self.compare_port([
+            ("transport virtio-block port-buffers (wide, 9)", buffers(1, 12, 0, maximum // 512)),
             ("part (wide, (tag, 1))", descriptor("Reply", 1, 0, maximum, 3, 2)),
             ("part (wide, (tag, 2))", descriptor("Reply", 2, maximum, 1, 2, 0)),
             ("part (deep, (tag, 32766))", descriptor("Reply", 32766, last - 512, 512, 3, 32767)),
@@ -230,6 +252,10 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
     def test_reader_descriptors(self):
         data = descriptor("Reply", 1, 0, 512, 3, 2)
         self.compare_port([
+            ("needs (mismatch, 9)", "NoBuffers"),
+            ("needs (reading, 9)", buffers(1, 11, 2048, 1)),
+            ("needs (halfway, 9)", buffers(2, 11, 2049, 1)),
+            ("needs (finished, 9)", "NoBuffers"),
             ("writes (reading, tag)", display(Some((3, available(0))))),
             ("writes (halfway, tag)", "None"),
             ("writes (halfway, later)", display(Some((3, available(1))))),
@@ -245,6 +271,7 @@ deep is send (open (deep-layout, (0, 0)), Some (7, 3, 12, 0, {last}))
              "Received " + display(bytes(range(11, 16)))),
         ], POST + SECTORS + """
 part is transport virtio-block reader-descriptor
+needs is transport virtio-block reader-buffers
 writes is transport virtio-block reader-publication
 begin is transport virtio-block selected-reader
 transfer is transport virtio-block reader-transfer

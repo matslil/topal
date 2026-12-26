@@ -573,6 +573,33 @@ pub port-plan is fn (port : BlockPort) -> Publication
     Current order then PublishChain (proposal order)
     otherwise NoPublication
 
+# TK-DEC-770. Request fresh, zeroed header and reply storage. Keep
+# the token, domain and command key with both (size, alignment) pairs.
+pub BufferRequest is Union
+  NoBuffers
+  RequestBuffers : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int))
+
+buffer-sizes is fn (
+  (token : (Int, Int, Int, Int), domain : Int),
+  (key : (Int, Int, Int, Int, Int), bytes : List Int, writable : Int)
+) -> BufferRequest
+  domain > 0
+    false then NoBuffers
+    true then RequestBuffers (token, domain, key, (entry-count bytes, 8), (writable, 1))
+
+order-buffers is fn (
+  (token : (Int, Int, Int, Int), entry : (Int, Int, Int), shape : (Int, Int, Int)),
+  (domain : Int, frame : Optional ((Int, Int, Int, Int, Int), List Int, Int))
+) -> BufferRequest
+  frame
+    None then NoBuffers
+    Some fields then buffer-sizes ((token, domain), fields)
+
+pub port-buffers is fn (port : BlockPort, domain : Int) -> BufferRequest
+  order-at (port, Prepared)
+    Inactive then NoBuffers
+    Current order then order-buffers (proposal order, (domain, command-frame (retained order)))
+
 # TK-DEC-763. Bind the reference at the table offset through the
 # buffer provider. Only the eight bytes at offset + 8 are ordinary data.
 pub DirectDescriptor is Union
@@ -1192,6 +1219,9 @@ pub reader-frame is fn (reader : BlockReader) -> Optional ((Int, Int, Int, Int, 
 
 pub reader-plan is fn (reader : BlockReader) -> Publication
   port-plan (active-port reader)
+
+pub reader-buffers is fn (reader : BlockReader, domain : Int) -> BufferRequest
+  port-buffers (active-port reader, domain)
 
 pub reader-descriptor is fn (
   reader : BlockReader, selection : ((Int, Int, Int, Int), Int)

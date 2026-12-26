@@ -1415,6 +1415,33 @@ operate on immutable data. The provider must still serialize access,
 enforce unique tickets and prove actual buffer ownership. Native
 resource bounds, live I/O, mounting and boot remain unverified.
 
+## Sizing the header and reply
+
+[TK-DEC-770](design/root-block.md#tk-virtio-port-001) derives two
+buffer requests from the same prepared order as the descriptors.
+The [comparisons](tools/device-tree/test_virtio_port.py) check
+the 16-byte header with alignment eight and these byte-aligned replies.
+
+| Request | Data bytes | Reply bytes |
+| --- | ---: | ---: |
+| Identity | 20 | 21 |
+| Read 17 sectors | 8704 | 8705 |
+| Each half of a read across a sector boundary | 512 | 513 |
+| Largest sector multiple below 2³² | 4294966784 | 4294966785 |
+
+The two halves keep ticket 11. The ordinal changes from one to two
+and the sector changes from 2048 to 2049. The test only compares
+sizes for the largest request. It allocates no such reply.
+
+The initial nested optional result passed both interpreters but
+the hosted compiler rejected the result shape at `-O0`. The named
+`BufferRequest` union now carries either the whole request or
+`NoBuffers`. Both interpreters and hosted x86-64 at `-O0` and `-O2`
+passed the buffer, descriptor, boundary and reader cases under
+512 MiB. The hosted tools were rebuilt from this checkout with
+Rust development optimization level two. These checks cover
+selection and sizing. They require no live buffer allocation.
+
 ## Encoding direct block descriptors
 
 [TK-DEC-763](design/root-block.md#tk-virtio-port-001) derives
