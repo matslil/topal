@@ -657,6 +657,21 @@ same partition view, including generation, unit and transfer limit.
 Neither a caller-supplied condition nor an independent directory
 observation may start this scan.
 
+TK-DEC-722 lets the serialized owner continue from a prepared directory
+into the first component of a [delegated open](#tk-ext4-open-001).
+Retain the unused part of the grant alongside the scan. Count each
+accepted additional descriptor exactly once. A wait spends nothing.
+The first possible lookup ticket is `first + 3 + groups`. Preserve
+the stop and byte budget. A preparation may finish with no tickets
+left. An open from it can issue no read.
+
+Require the current partition again and apply the existing grouped
+root decision to the exact request and root view. Pass the resulting
+walk and remaining grant directly to the [component reader](#tk-ext4-component-load-001).
+The caller cannot supply a different scan or ticket range here.
+Keep the final file grant separate. The owner must retire the
+preparation on handoff and prevent reuse of immutable snapshots.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

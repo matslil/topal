@@ -541,6 +541,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootPreparation.test_metadata_failures Ext4RootPreparation.test_group_failures
 ```
 
+Review the [directory records](test_ext4_directory.py) and [bitmap
+construction](test_ext4_blocks.py) before comparing the [remaining
+tickets](../../step-4-root-block.md#opening-a-name-with-the-remaining-root-tickets).
+The directory grant applies to the lookup. Only a separate file
+decision can bind the verified regular file.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_prepare.py -f -v \
+  Ext4RootPreparation.test_handoff Ext4RootPreparation.test_exhausted \
+  Ext4RootPreparation.test_single_handoff Ext4RootPreparation.test_open
+```
+
 ## Check the ext4 root metadata sequence
 
 Review the [root loader](../../kernel/filesystems/ext4.t),

@@ -2,10 +2,13 @@
 
 import unittest
 
+from test_crc32c import crc32c
 from test_device_tree import Some, display
 from test_ext4 import REGION, HeaderComparison
 from test_ext4_allocation import BITS, BITMAP_CRC
-from test_ext4_blocks import SMALL
+from test_ext4_blocks import ONES, SMALL, marked
+from test_ext4_descriptor import SEED
+from test_ext4_directory import DirectoryComparison, record, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
@@ -84,7 +87,8 @@ missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is 
 
 
 THREE = SMALL | CLEAN | {0: 192, 4: 186, 96: 0x242}
-ROOT_VIEW = display(Some((*REGION[:4], 2, GENERATION, 1024, 0o755, 2)))
+ROOT = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+ROOT_VIEW = display(Some(ROOT))
 START = """
 begin is filesystems ext4 prepare-root
 phase is filesystems ext4 root-preparation-phase
@@ -113,12 +117,23 @@ last is (waiting is false, delivered is Some (facts, 16, 2112, 32, two))
 next is accept (directory, first)
 done is accept (next, last)
 """
+OPEN = f"""
+start-open is filesystems ext4 prepared-root-open
+query is filesystems ext4 component-request
+advance is filesystems ext4 component-return
+status is filesystems ext4 component-phase
+retained is filesystems ext4 component-delegation
+root-id is {display(ROOT)}
+intent is (7, Some name, 1, false, false, true, 3)
+permit is Some (intent, root-id)
+authorization is (Some intent, permit)
+"""
 
 
 class Ext4RootPreparation(HeaderComparison):
     show_stages = True
 
-    def records(self, *, single=False, block_crc=0):
+    def records(self, *, single=False, block_crc=0, inode_crc=0):
         desc = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
         item = inode(mapping=leaf((0, 1, 25 if single else 100)), size=1024, sectors=2)
         setup = (self.bind("desc", desc) + self.bind("bits", BITS)
@@ -126,7 +141,7 @@ class Ext4RootPreparation(HeaderComparison):
         if single:
             return setup
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32, block_crc=block_crc)
-        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32)
+        two = descriptor(2, bitmap=43, allocation=44, start=45, width=32, bitmap_crc=inode_crc)
         return setup + self.bind("one", one) + self.bind("two", two) + ROWS
 
     def test_start(self):
@@ -224,6 +239,74 @@ conflict is (waiting is true, delivered is Some (facts, 15, 2080, 32, one))
 old is (7, 2, 1048576, 2097152, 512, 512)
 stale is (waiting is false, delivered is Some (old, 16, 2112, 32, two))
 stopped is accept (next, (waiting is false, delivered is Some (facts, 16, 2112, 32, overlap)))
+""", fields={"header": sealed(THREE)})
+
+    def test_handoff(self):
+        setup = (START.format(stop=18) + self.records() + self.bind("name", b"hello") + OPEN)
+        self.compare_headers([
+            ("query (start-open ((next, volume), authorization))", "None"),
+            ("query (start-open ((done, stale), authorization))", "None"),
+            ("query (start-open ((done, volume), (Some intent, changed)))", "None"),
+            ("query (start-open ((done, volume), (Some intent, prior)))", "None"),
+            ("query (start-open ((done, volume), authorization))", request(17, 25600, 1024)),
+            ("query (start-open ((resumed, volume), authorization))", request(17, 25600, 1024)),
+        ], setup + f"""
+stale is Some (7, 3, 1048576, 2097152, 512, 1024)
+changed is Some ((7, Some name, 2, false, false, true, 3), root-id)
+prior is Some (intent, {display((*ROOT[:5], GENERATION - 1, *ROOT[6:]))})
+resumed is accept (accept (next, waiting), last)
+""", fields={"header": sealed(THREE)})
+
+    def test_exhausted(self):
+        self.compare_headers([
+            ("phase done", "DirectoryPrepared"),
+            ("status opened", "ComponentUnavailable"),
+            ("query opened", "None"),
+        ], PREPARE + self.records() + self.bind("name", b"hello") + OPEN + """
+opened is start-open ((done, volume), authorization)
+""", fields={"header": sealed(THREE)})
+
+    def test_single_handoff(self):
+        setup = (START.format(stop=16) + self.records(single=True)
+                 + self.bind("name", b"hello") + OPEN)
+        self.compare_headers([
+            ("query (start-open ((directory, volume), authorization))", request(15, 3072, 1024)),
+        ], setup, fields={"header": sealed(SMALL | CLEAN)})
+
+    def test_open(self):
+        # The directory data belongs to group 1 and the file to group 2.
+        used = marked({65, 66, 100}, first=65)
+        occupied = marked({13, 64})
+        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(141, b"hello", 1, 988))
+        target = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
+        version = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
+        intent = (7, Some(b"hello"), 1, False, False, True, 3)
+        setup = (START.format(stop=21)
+                 + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED))
+                 + self.bind("name", b"hello") + OPEN + ONES + self.bind("prefix", used)
+                 + self.bind("allocated", occupied) + self.bind("object", target)
+                 + DirectoryComparison.bind_block(self, "page", page))
+        self.compare_headers([
+            ("query opened", request(17, 25600, 1024)),
+            ("query mapped", request(18, 102400, 1024)),
+            ("query found", request(19, 45056, 8)),
+            ("query selected", request(20, 49152, 256)),
+            ("retained selected", "None"),
+            ("status complete", "ComponentReady"),
+            ("retained complete", display(Some(intent))),
+            ("backing (opening (complete, permit))", "None"),
+            ("backing (opening (complete, file-grant))", display(Some((1, version, version)))),
+        ], setup + f"""
+opening is filesystems ext4 component-open
+backing is filesystems ext4 open-backing
+file-grant is Some (intent, {display(version)})
+mask is prefix concat (ones9 select-index (8 .. 1024))
+opened is start-open ((done, volume), authorization)
+mapped is advance (opened, (waiting is false, delivered is Some (facts, 17, 25600, 1024, mask)))
+found is advance (mapped, (waiting is false, delivered is Some (facts, 18, 102400, 1024, page)))
+selected is advance (found, (waiting is false, delivered is Some (facts, 19, 45056, 8, allocated)))
+complete is advance (selected, (waiting is false, delivered is Some (facts, 20, 49152, 256, object)))
 """, fields={"header": sealed(THREE)})
 
 

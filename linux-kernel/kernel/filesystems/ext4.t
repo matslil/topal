@@ -1558,10 +1558,10 @@ pub RootPreparation is Union
   NoRootGrant
   PreparingInode : (RootLoad, (Int, Int, Int))
   RejectedPrimary : RootCondition
-  PreparingGroups : ((Int, Int, Int, Int, Int, Int), GroupScan)
+  PreparingGroups : ((Int, Int, Int, Int, Int, Int), GroupScan, (Int, Int, Int))
   FailedPreparation
   CancelledPreparation
-  PreparedDirectory : ((Int, Int, Int, Int, Int, Int), GroupScan)
+  PreparedDirectory : ((Int, Int, Int, Int, Int, Int), GroupScan, (Int, Int, Int))
 
 pub PreparationPhase is Enum (PreparationRefused, ReadingRootInode, PrimaryRefused, ReadingGroups, PreparationFailed, PreparationCancelled, DirectoryPrepared)
 
@@ -1575,20 +1575,24 @@ pub root-preparation-phase is fn (state : RootPreparation) -> PreparationPhase
     CancelledPreparation then PreparationCancelled
     PreparedDirectory data then DirectoryPrepared
 
-prepare-groups is fn (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan) -> RootPreparation
+prepare-groups is fn (
+  (region : (Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int)), scan : GroupScan
+) -> RootPreparation
   groups-ready? scan
-    true then PreparedDirectory (region, scan)
-    false then pending-groups (region, scan)
+    true then PreparedDirectory (region, scan, grant)
+    false then pending-groups (region, scan, grant)
 
-pending-groups is fn (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan) -> RootPreparation
+pending-groups is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int))
+) -> RootPreparation
   group-scan-read scan
     None then FailedPreparation
-    Some request then PreparingGroups (region, scan)
+    Some request then PreparingGroups (region, scan, grant)
 
 prepare-entry is fn (
   (region : (Int, Int, Int, Int, Int, Int), entry : RootEntry), grant : (Int, Int, Int)
 ) -> RootPreparation
-  prepare-groups (region, group-scan (entry, grant))
+  prepare-groups ((region, grant), group-scan (entry, grant))
 
 prepare-load is fn (load : RootLoad, grant : (Int, Int, Int)) -> RootPreparation
   load
@@ -1608,7 +1612,7 @@ preparing-record is fn (
   root-load-request load
 
 preparing-row is fn (
-  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan)
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   group-scan-read scan
 
@@ -1677,13 +1681,16 @@ wait-for-group is fn (
     None then state
     Some fields then FailedPreparation
 
+after-group is fn ((ticket : Int, stop : Int, space : Int)) -> (Int, Int, Int)
+  (ticket + 1, stop, space)
+
 prepare-group-return is fn (
-  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan),
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> RootPreparation
   report waiting
-    false then prepare-groups (region, group-scan-return (scan, report delivered))
-    true then wait-for-group (PreparingGroups (region, scan), report delivered)
+    false then prepare-groups ((region, after-group grant), group-scan-return (scan, report delivered))
+    true then wait-for-group (PreparingGroups (region, scan, grant), report delivered)
 
 pub root-preparation-return is fn (
   state : RootPreparation,
@@ -1701,7 +1708,7 @@ pub cancel-root-preparation is fn (state : RootPreparation) -> RootPreparation
     otherwise state
 
 prepared-on is fn (
-  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan), source : (Int, Int, Int, Int, Int, Int)
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)), source : (Int, Int, Int, Int, Int, Int)
 ) -> GroupScan
   source = region
     true then scan
@@ -5065,6 +5072,22 @@ pub grouped-root-open is fn (
   grant
     None then UnavailableWalk
     Some permission then granted-grouped-root ((scan, request), permission)
+
+# TK-DEC-722. Start a delegated lookup with only the unused tickets.
+preparation-budget is fn (
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int))
+) -> (Int, Int, Int)
+  grant
+
+pub prepared-root-open is fn (
+  (state : RootPreparation, source : Optional (Int, Int, Int, Int, Int, Int)),
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> ComponentLoad
+  selected is prepared-groups (state, source)
+  state
+    PreparedDirectory data then component-load (grouped-root-open (selected, (request, permission)), preparation-budget data)
+    otherwise UnusableComponent
 
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.

@@ -227,7 +227,9 @@ request and delivery. The [root loader](step-4-root-block.md#loading-the-allocat
 schedules these four metadata reads on a pinned partition.
 [Root preparation](step-4-root-block.md#preparing-the-root-across-all-groups)
 also checks the primary condition, reserves tickets for every group
-and rechecks the partition on release. The
+and rechecks the partition on release. A [delegated open](step-4-root-block.md#opening-a-name-with-the-remaining-root-tickets)
+now carries the remaining tickets to a file in another group. This
+hosted comparison ends before installing a descriptor. The
 [queue comparison](step-4-root-block.md#following-one-queue-to-inode-2)
 uses the individual decoders through inode 2. A free inode causes
 no fifth transfer. The [ticket comparison](step-4-root-block.md#feeding-queue-reports-to-the-loader)

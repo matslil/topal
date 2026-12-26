@@ -86,6 +86,35 @@ case exposed unsupported equality on an optional six-field tuple.
 The reader now handles absence first and compares the six fields
 on a present source. No compiler change was needed.
 
+## Opening a name with the remaining root tickets
+
+[TK-DEC-722](design/root-block.md#tk-ext4-root-prepare-001)
+keeps the original exclusive end and capacity through the preceding
+sequence. The [handoff cases](tools/device-tree/test_ext4_root_prepare.py)
+select the first free ticket, 15 for one group and 17 for three.
+Waiting before the final descriptor still leaves 17 next. A grant
+ending at 17 suffices for preparation alone. An incomplete scan,
+a changed transfer limit, an older root version or a changed slot
+proposal permits no component request.
+
+The longer case grants tickets 11 through 20. The directory uses
+block 100 in group one. The name `hello` refers to inode 141 in
+group two. The independent file decision covers that inode alone.
+
+| Ticket | Byte offset | Count | Record |
+| ---: | ---: | ---: | --- |
+| 17 | 25600 | 1024 | Block bitmap for group one |
+| 18 | 102400 | 1024 | Root directory data |
+| 19 | 45056 | 8 | Inode bitmap for group two |
+| 20 | 49152 | 256 | Inode 141 |
+
+All four handoff cases passed both interpreter modes and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB. The opening decision retained
+the original request only after the final inode and refused the root
+grant in place of a file grant. This comparison ends at file identity.
+Descriptor installation, reading file contents and executing an
+application are separate steps.
+
 ## Loading the allocated root
 
 [TK-DEC-539](design/root-block.md#tk-ext4-root-load-001) puts the
