@@ -277,6 +277,9 @@ accepts the original ring bytes and preserves all three receipt tokens.
 The [Q35 comparison](step-4-root-block.md#using-ring-fields-from-identity-to-inode-2)
 checks synthetic used fields for all 39 submissions from identity
 to inode 2 and rejects the previous slot on the last read.
+The [systems model](step-4-root-block.md#checking-dma-fields-against-buffer-declarations)
+checks integer fields and full reference spans against declared DMA
+buffer sizes and alignment while retaining the sealed entropy profile.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

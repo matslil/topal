@@ -382,6 +382,22 @@ impl DmaBufferRequest {
             && self.alignment_bytes.is_power_of_two()
             && self.byte_count % self.alignment_bytes == 0
     }
+
+    const fn contains_bytes(self, offset: u64, count: u64) -> bool {
+        count != 0 && offset < self.byte_count && count <= self.byte_count - offset
+    }
+
+    const fn fits_field(self, offset: u64, width: u8) -> bool {
+        let bytes = width as u64;
+        matches!(width, 1 | 2 | 4 | 8)
+            && self.alignment_bytes >= bytes
+            && offset.is_multiple_of(bytes)
+            && self.contains_bytes(offset, bytes)
+    }
+
+    const fn fits_integer(self, offset: u64, width: u8, value: u64) -> bool {
+        self.fits_field(offset, width) && (width == 8 || value < (1_u64 << (width * 8)))
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -402,14 +418,36 @@ impl DmaBufferReferenceRequest {
         width_bytes: 8,
     };
 
+    /// Check the field shape for the initial profile's two page-sized buffers.
     #[must_use]
     pub const fn is_well_formed(self) -> bool {
+        let [control, payload] = DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG;
         self.destination_buffer_identity != 0
             && self.referenced_buffer_identity != 0
             && self.width_bytes == 8
-            && self.destination_offset_bytes <= 4096 - 8
-            && self.destination_offset_bytes.is_multiple_of(8)
-            && self.referenced_offset_bytes < 4096
+            && control.fits_field(self.destination_offset_bytes, self.width_bytes)
+            && payload.contains_bytes(self.referenced_offset_bytes, 1)
+    }
+
+    /// Check an eight-byte descriptor reference and its entire nonempty target.
+    /// The caller must separately establish disjoint storage and CPU ownership.
+    #[must_use]
+    pub const fn fits_distinct_buffers(
+        self,
+        destination: &DmaBufferRequest,
+        referenced: &DmaBufferRequest,
+        referenced_byte_count: u64,
+    ) -> bool {
+        destination.is_well_formed()
+            && referenced.is_well_formed()
+            && self.destination_buffer_identity == destination.buffer_identity
+            && self.referenced_buffer_identity == referenced.buffer_identity
+            && destination.buffer_identity != referenced.buffer_identity
+            && destination.device_identity == referenced.device_identity
+            && destination.translation_domain_identity == referenced.translation_domain_identity
+            && self.width_bytes == 8
+            && destination.fits_field(self.destination_offset_bytes, self.width_bytes)
+            && referenced.contains_bytes(self.referenced_offset_bytes, referenced_byte_count)
     }
 }
 
@@ -449,14 +487,23 @@ impl DmaBufferIntegerStoreRequest {
         },
     ];
 
+    /// Check the integer shape for the initial profile's control buffer.
     #[must_use]
     pub const fn is_well_formed(self) -> bool {
-        let width = self.width_bytes as u64;
         self.buffer_identity != 0
-            && matches!(self.width_bytes, 1 | 2 | 4 | 8)
-            && self.offset_bytes <= 4096 - width
-            && self.offset_bytes.is_multiple_of(width)
-            && (self.width_bytes == 8 || self.value < (1_u64 << (self.width_bytes * 8)))
+            && DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG[0].fits_integer(
+                self.offset_bytes,
+                self.width_bytes,
+                self.value,
+            )
+    }
+
+    /// Check layout and identity. CPU ownership is a separate precondition.
+    #[must_use]
+    pub const fn fits_buffer(self, buffer: &DmaBufferRequest) -> bool {
+        buffer.is_well_formed()
+            && self.buffer_identity == buffer.buffer_identity
+            && buffer.fits_integer(self.offset_bytes, self.width_bytes, self.value)
     }
 }
 
@@ -534,14 +581,23 @@ impl DmaBufferIntegerLoadRequest {
         },
     ];
 
+    /// Check the integer shape for the initial profile's control buffer.
     #[must_use]
     pub const fn is_well_formed(self) -> bool {
-        let width = self.width_bytes as u64;
         self.buffer_identity != 0
-            && matches!(self.width_bytes, 1 | 2 | 4 | 8)
-            && self.offset_bytes <= 4096 - width
-            && self.offset_bytes.is_multiple_of(width)
-            && (self.width_bytes == 8 || self.expected_value < (1_u64 << (self.width_bytes * 8)))
+            && DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG[0].fits_integer(
+                self.offset_bytes,
+                self.width_bytes,
+                self.expected_value,
+            )
+    }
+
+    /// Check layout and identity. CPU ownership is a separate precondition.
+    #[must_use]
+    pub const fn fits_buffer(self, buffer: &DmaBufferRequest) -> bool {
+        buffer.is_well_formed()
+            && self.buffer_identity == buffer.buffer_identity
+            && buffer.fits_integer(self.offset_bytes, self.width_bytes, self.expected_value)
     }
 }
 
@@ -1857,6 +1913,7 @@ include!("systems_model_storage_transitions.rs");
 
 #[cfg(test)]
 mod tests {
+    include!("systems_model_tests_dma.rs");
     include!("systems_model_tests_regions_and_contexts.rs");
     include!("systems_model_tests_memory_and_protocols.rs");
     include!("systems_model_tests_hierarchy_backing.rs");

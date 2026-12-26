@@ -467,6 +467,32 @@ passed. All 51 cases used both interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. The checks use invented ring fields
 and sectors. Live buffer binding, ordering and I/O remain unverified.
 
+## Checking DMA fields against buffer declarations
+
+[TK-DEC-769](design/root-block.md#tk-virtio-port-001) adds layout
+checks to the shared [systems model](../src/topal-semantics/src/systems.rs).
+The [construction rules](../spec/systems-profile.md#topal-systems-dma-construct-001--cpu-owned-dma-construction)
+apply to the full reference and each integer. Subtract the starting
+offset from the declared size only after checking the offset.
+This keeps the end comparison valid even for a count near the
+largest representable integer.
+
+The [four tests](../src/topal-semantics/src/systems_model_tests_dma.rs)
+cover all four integer widths, short and extended buffers, malformed
+declarations, offsets, values, identities and domains. A reference at
+8184 fits an 8192-byte table. At offset 512 of a 513-byte target
+only one byte fits. The initial entropy profile still requires its
+two page-sized buffers and exact sequence. Its [authority checks](../src/topal-semantics/src/systems_model_authority.rs)
+also check the 32-byte payload span, stores and used-ring reads
+against those declarations.
+
+All 267 semantic library tests passed under the 1455 MiB cap
+with swap disabled. Package formatting, the new test include and
+the Rust file limit passed. Direct rustfmt checks of the authority
+include reported the same differences as the previous revision.
+This verifies the shared predicates and the existing profile.
+The block driver still needs its own live provider.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

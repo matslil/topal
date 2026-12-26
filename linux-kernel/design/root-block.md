@@ -352,6 +352,16 @@ No address is a source value. These fields authorize no access.
 Reject indices outside the chain and stop selecting fields after
 publication, cancellation or failure.
 
+TK-DEC-769 checks the two parts of such a binding against the
+[declared buffers](../../src/topal-semantics/src/systems.rs).
+The table must accommodate an aligned eight-byte field. The other
+buffer must contain the entire nonempty descriptor span, including
+the case of a one-byte status at its last offset. Check both
+identities and the shared device and translation domain. Check
+integer fields against the buffer's guaranteed alignment, size and
+the width of the value. These tests of layout cannot prove allocation
+freshness, physical separation, authority or publication order.
+
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting
 at zero. Write the head to the slot for the current ordinal before
