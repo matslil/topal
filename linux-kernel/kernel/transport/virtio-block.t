@@ -318,6 +318,8 @@ Order is Union
 Progress is Union
   AwaitingPublication
   BuildingFields : ((Int, Int, Int, Int), Int, Int, Int)
+  CheckingFlags : (Int, Int, Int, Int)
+  SendingNotice : (Int, Int, Int, Int)
   AwaitingCompletion
   AwaitingReturn
   Returned : List Int
@@ -330,12 +332,14 @@ pub BlockPort is Union
   HeldPort : (Order, Progress)
   StoppedPort
 
-pub PortPhase is Enum (Unavailable, Idle, Prepared, Building, Posted, Used, Replied, Broken, Draining, Stopped)
+pub PortPhase is Enum (Unavailable, Idle, Prepared, Building, Published, Notifying, Posted, Used, Replied, Broken, Draining, Stopped)
 
 held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
   progress
     AwaitingPublication then Prepared
     BuildingFields data then Building
+    CheckingFlags controls then Published
+    SendingNotice controls then Notifying
     AwaitingCompletion then Posted
     AwaitingReturn then Used
     Returned bytes then Replied
@@ -984,7 +988,7 @@ advance-work is fn (
 ) -> BlockPort
   action
     NoOperation then HeldPort (order, Malformed)
-    PrepareAvailable label then HeldPort (order, AwaitingCompletion)
+    PrepareAvailable label then HeldPort (order, CheckingFlags controls)
     otherwise HeldPort (order, BuildingFields (controls, message, reply, index + 1))
 
 reported-work is fn (
@@ -1029,6 +1033,119 @@ pub port-confirm is fn (
   order-at (port, Building)
     Inactive then port
     Current order then confirm-work ((port, order, port-work (port, installation)), (observed, success))
+
+# TK-DEC-776. A provider observation of flags must follow index
+# visibility. No completion or CPU buffer authority follows from it.
+pub QueueNotice is Union
+  NoNotice
+  ReadSuppression : ((Int, Int, Int, Int), Int, Int, Int, Int)
+  NotifyQueue : ((Int, Int, Int, Int), Int, Int)
+
+select-notice is fn (
+  (order : Order, sending : Boolean), (domain : Int, table : Int, available : Int, used : Int)
+) -> QueueNotice
+  token is private-key (proposal order)
+  sending
+    false then ReadSuppression (token, domain, used, 0, 2)
+    true then NotifyQueue (token, domain, 0)
+
+current-notice is fn (
+  (order : Order, controls : (Int, Int, Int, Int), sending : Boolean),
+  current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  installed? ((order, controls), current)
+    false then NoNotice
+    true then select-notice ((order, sending), controls)
+
+held-notice is fn (
+  (order : Order, progress : Progress),
+  current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  progress
+    CheckingFlags controls then current-notice ((order, controls, false), current)
+    SendingNotice controls then current-notice ((order, controls, true), current)
+    otherwise NoNotice
+
+installed-notice is fn (
+  port : BlockPort, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  port
+    HeldPort data then held-notice (data, current)
+    otherwise NoNotice
+
+pub port-notice is fn (
+  port : BlockPort, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  installation
+    None then NoNotice
+    Some current then installed-notice (port, current)
+
+suppression is fn (
+  (order : Order, controls : (Int, Int, Int, Int)), bytes : List Int
+) -> BlockPort
+  empty : List Int is Empty
+  bytes = (empty append 0 append 0)
+    true then HeldPort (order, SendingNotice controls)
+    false then finish-notice (order, bytes = (empty append 1 append 0))
+
+finish-notice is fn (order : Order, accepted : Boolean) -> BlockPort
+  accepted
+    false then HeldPort (order, Malformed)
+    true then HeldPort (order, AwaitingCompletion)
+
+notice-result is fn ((order : Order, progress : Progress), bytes : List Int) -> BlockPort
+  progress
+    CheckingFlags controls then suppression ((order, controls), bytes)
+    SendingNotice controls then finish-notice (order, (entry-count bytes) = 0)
+    otherwise HeldPort (order, progress)
+
+flag-token is fn ((token : (Int, Int, Int, Int), domain : Int, used : Int, offset : Int, width : Int)) -> (Int, Int, Int, Int)
+  token
+
+notice-token is fn ((token : (Int, Int, Int, Int), domain : Int, queue : Int)) -> (Int, Int, Int, Int)
+  token
+
+unrelated-notice? is fn (order : Order, observed : QueueNotice) -> Boolean
+  observed
+    NoNotice then false
+    ReadSuppression fields then not (same-order? (order, flag-token fields))
+    NotifyQueue fields then not (same-order? (order, notice-token fields))
+
+check-notice is fn (
+  (order : Order, progress : Progress), (expected : QueueNotice, observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockPort
+  pending is held-phase (order, progress)
+  (pending = Published) or (pending = Notifying)
+    false then HeldPort (order, progress)
+    true then resolve-pending ((order, progress), (expected, observed, bytes, success))
+
+resolve-pending is fn (
+  (order : Order, progress : Progress), (expected : QueueNotice, observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockPort
+  expected
+    NoNotice then HeldPort (order, Malformed)
+    otherwise resolve-current ((order, progress), (unrelated-notice? (order, observed), success and (expected = observed), bytes))
+
+resolve-current is fn (
+  (order : Order, progress : Progress), (unrelated : Boolean, valid : Boolean, bytes : List Int)
+) -> BlockPort
+  unrelated
+    true then HeldPort (order, progress)
+    false then apply-notice ((order, progress), (valid, bytes))
+
+apply-notice is fn ((order : Order, progress : Progress), (valid : Boolean, bytes : List Int)) -> BlockPort
+  valid
+    false then HeldPort (order, Malformed)
+    true then notice-result ((order, progress), bytes)
+
+pub port-resolve is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockPort
+  port
+    HeldPort data then check-notice (data, (port-notice (port, installation), observed, bytes, success))
+    otherwise port
 
 pub ring-update is fn (completed : Int, size : Int) -> Optional (Int, List Int, Int, List Int)
   absent : Optional (Int, List Int, Int, List Int) is None
@@ -1745,6 +1862,20 @@ pub reader-confirm is fn (
 ) -> BlockReader
   read-progress reader
     ActiveRead data then waiting-read (port-confirm (reader-port reader, (installation, observed, success)), data)
+    otherwise reader
+
+pub reader-notice is fn (
+  reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueNotice
+  port-notice (active-port reader, installation)
+
+pub reader-resolve is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-resolve (reader-port reader, (installation, observed, bytes, success)), data)
     otherwise reader
 
 observed-port is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader

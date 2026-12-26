@@ -295,6 +295,9 @@ and retains the drain key even on failure after the index store.
 The [split reader](step-4-root-block.md#building-both-parts-of-a-split-read)
 applies that sequence twice and withholds the first part on failure
 or cancellation of the second.
+The [notification decision](step-4-root-block.md#resolving-notification-after-publication)
+checks synthetic suppression flags after publication and keeps a
+failed notification separate from a completed read.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

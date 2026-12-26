@@ -118,6 +118,23 @@ checking is work (building, installed)
 started is ack (building, (installed, checking, true))
 """
 
+NOTICE = """
+notice is transport virtio-block port-notice
+resolve is transport virtio-block port-resolve
+no-value : List Int is Empty
+enabled-flags is no-value append 0 append 0
+skip-flags is no-value append 1 append 0
+"""
+
+PUBLISHED = BUILD + NOTICE + """
+operations is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+in-progress is begin (inquiry, inquiry-buffers)
+ready-chain is operations fold in-progress { state, i } ack (state, (installed, work (state, installed), true))
+flags is notice (ready-chain, installed)
+sending is resolve (ready-chain, (installed, flags, enabled-flags, true))
+command is notice (sending, installed)
+"""
+
 
 def operation(index, action, key=(7, 3, 11, 2048, 17), token=(7, 3, 0, 1)):
     fields = display((token, key, (9, 31, 32, 33), 34, 35, index))
@@ -346,11 +363,14 @@ supplied is supply (Some (large, geometry, controls), (needs (high, 9), 34, 35))
                  for i, action in enumerate(actions)]
         self.compare_port(cases + [
             ("phase step31", "Building"),
-            ("phase step32", "Posted"),
+            ("phase step32", "Published"),
             ("work (step32, installed)", "NoWork"),
-            ("phase (ack (step32, (installed, checking, false)))", "Posted"),
-            ("phase (observe (step32, (tag, 1, entry)))", "Used"),
-        ], POST + BUILD + build_steps("building", 32))
+            ("phase (ack (step32, (installed, checking, false)))", "Published"),
+            ("phase (observe (step32, (tag, 1, entry)))", "Published"),
+            ("phase (observe (skipped, (tag, 1, entry)))", "Used"),
+        ], POST + BUILD + NOTICE + build_steps("building", 32) + """
+skipped is resolve (step32, (installed, notice (step32, installed), skip-flags, true))
+""")
 
     def test_build_failure(self):
         drain = display(Some(((7, 3, 0, 1), (7, 3, 11, 2048, 17))))
@@ -390,7 +410,7 @@ stopped-early is close started
         drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
         self.compare_port([
             ("phase part23", "Building"),
-            ("phase part24", "Posted"),
+            ("phase part24", "Published"),
             ("work (part22, installed)", operation(22, "StoreInteger (32, 2, 2, 1)", (7, 3, 55, 0, 0))),
             ("phase failed", "Broken"),
             ("drain failed", drain),
@@ -404,12 +424,55 @@ stopped-early is close started
             ("phase (ack (late, (installed, checking, false)))", "Building"),
         ], RECLAIM + CLOSE + BUILD + build_steps("begin (inquiry, inquiry-buffers)", 24, "part") + """
 failed is ack (part23, (installed, work (part23, installed), false))
-returned is observe (part24, (tag, 1, Some (0, 0, 21)))
+flags is transport virtio-block port-notice (part24, installed)
+skip-flags : List Int is Entry ( 1, Entry ( 0, Empty ) )
+skipped is transport virtio-block port-resolve (part24, (installed, flags, skip-flags, true))
+returned is observe (skipped, (tag, 1, Some (0, 0, 21)))
 completed is copy (returned, (tag, serial-data))
 released is release (completed, tag)
 another is send (released, ask pending)
 following is begin (another, supply (installed, (needs (another, 9), 34, 35)))
 late is ack (following, (installed, checking, true))
+""")
+
+    def test_notice(self):
+        self.compare_port([
+            ("notice (in-progress, installed)", "NoNotice"),
+            ("flags", "ReadSuppression ((7, 3, 0, 1), 9, 33, 0, 2)"),
+            ("phase sending", "Notifying"),
+            ("command", "NotifyQueue ((7, 3, 0, 1), 9, 0)"),
+            ("phase (observe (sending, (tag, 1, Some (0, 0, 21))))", "Notifying"),
+            ("phase sent", "Posted"),
+            ("phase skipped", "Posted"),
+            ("notice (sent, installed)", "NoNotice"),
+            ("notice (skipped, installed)", "NoNotice"),
+            ("phase (observe (sent, (tag, 1, Some (0, 0, 21))))", "Used"),
+            ("phase (observe (skipped, (tag, 1, Some (0, 0, 21))))", "Used"),
+        ], POST + PUBLISHED + """
+sent is resolve (sending, (installed, command, no-value, true))
+skipped is resolve (ready-chain, (installed, flags, skip-flags, true))
+""")
+
+    def test_notice_failure(self):
+        drain = display(Some(((7, 3, 0, 1), (7, 3, 55, 0, 0))))
+        cases = []
+        for values in [[], [0], [1, 0, 0], [2, 0], [0, 1], [256, -1], [-255, 1]]:
+            data = "(no-value" + "".join(f" append ({v})" for v in values) + ")"
+            cases.append((f"phase (resolve (ready-chain, (installed, flags, {data}, true)))", "Broken"))
+        self.compare_port(cases + [
+            ("phase (resolve (ready-chain, (installed, flags, skip-flags, false)))", "Broken"),
+            ("phase (resolve (ready-chain, (installed, command, no-value, true)))", "Broken"),
+            ("phase (resolve (sending, (installed, flags, enabled-flags, true)))", "Broken"),
+            ("phase (resolve (sending, (installed, command, skip-flags, true)))", "Broken"),
+            ("notice (sending, changed)", "NoNotice"),
+            ("phase failed", "Broken"),
+            ("phase lost", "Broken"),
+            ("transport virtio-block port-drain failed", drain),
+            ("transport virtio-block port-drain lost", drain),
+        ], PUBLISHED + """
+changed is Some (session, geometry, (9, 31, 32, 38))
+failed is resolve (sending, (installed, command, no-value, false))
+lost is resolve (sending, (changed, command, no-value, true))
 """)
 
     def test_bindings(self):

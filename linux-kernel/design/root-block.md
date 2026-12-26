@@ -414,7 +414,7 @@ reference binding and three integer stores in order. Prepare
 header and reply before the table. Write the available head,
 require visibility of the table and head before the index store,
 then require device visibility of the available ring. Only the
-last confirmation moves the port to posted. Notification and
+last confirmation establishes publication. Notification and
 completion remain separate.
 
 Keep the submission, command key, buffer identities, operation
@@ -425,6 +425,22 @@ breaks the queue. Close or failure retains the original drain key.
 The owner must keep the actual capabilities and completed prefix
 through recovery. Immutable receipts cannot revoke a copied state,
 authenticate a provider or prove that a hardware operation happened.
+
+TK-DEC-776 separates the published chain from the wait for
+completion. After incremental publication require one ordered
+[suppression observation](../knowledge/common/driver-frameworks.md#lk-driver-block-008--available-buffer-notification)
+from the installed used ring. Only an authorized provider with a
+valid observation mechanism can supply this evidence. A published
+chain grants no CPU access to a device-owned buffer.
+
+Require offset zero and two little-endian bytes. On one, skip
+notification. On zero, await a successful queue-zero notification.
+Hold the submission and installation through both decisions.
+Reject a malformed report or changed installation for the current
+order. A different token on a live installation leaves the decision
+pending. Only after resolving notification may the owner consume
+completion evidence. Providers reporting a whole publication
+through the older receipt must already have resolved notification.
 
 TK-DEC-764 returns the descriptor count and two [available ring fields](../knowledge/common/driver-frameworks.md#lk-driver-block-007--split-ring-fields)
 only for the prepared token. Use consecutive descriptors starting

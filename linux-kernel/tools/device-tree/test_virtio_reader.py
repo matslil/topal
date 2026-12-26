@@ -95,11 +95,18 @@ provide is transport virtio-block buffer-supply
 build is transport virtio-block reader-begin
 work is transport virtio-block reader-work
 confirm is transport virtio-block reader-confirm
+notice is transport virtio-block reader-notice
+resolve is transport virtio-block reader-resolve
+no-value : List Int is Empty
+enabled-flags is no-value append 0 append 0
+skip-flags is no-value append 1 append 0
 installed is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 33))
 initial is provide (installed, (needs (reading, 9), 34, 35))
 started is build (reading, initial)
 operations is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
-sent is operations fold started { state, i } confirm (state, (installed, work (state, installed), true))
+published is operations fold started { state, i } confirm (state, (installed, work (state, installed), true))
+first-flags is notice (published, installed)
+sent is resolve (published, (installed, first-flags, skip-flags, true))
 seen is advance (sent, observe (sample, Some (4, cell)))
 half is advance (seen, copy (first, left append 0))
 replacement is provide (installed, (needs (half, 9), 36, 37))
@@ -249,6 +256,7 @@ cancelled is advance (advance (cancel (posted, owner), accepted), reply)
         answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
         self.compare_reader([
             ("step started", "Building"),
+            ("step published", "Published"),
             ("step sent", "Posted"),
             ("step seen", "Used"),
             ("frame half", expected(2049)),
@@ -259,6 +267,9 @@ cancelled is advance (advance (cancel (posted, owner), accepted), reply)
                            "(9, 31, 32, 33), 36, 37, 23, PrepareAvailable 32)"),
             ("work (late, installed)", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
                                        "(9, 31, 32, 33), 36, 37, 23, PrepareAvailable 32)"),
+            ("step delayed", "Published"),
+            ("step sending", "Notifying"),
+            ("request", "NotifyQueue ((7, 3, 42, 2), 9, 0)"),
             ("step posted", "Posted"),
             ("work (posted, installed)", "NoWork"),
             ("step returned", "Used"),
@@ -268,7 +279,11 @@ cancelled is advance (advance (cancel (posted, owner), accepted), reply)
             ("phase (release (completed, owner))", "Idle"),
         ], CONSTRUCTION + """
 late is confirm (last, (installed, work (started, installed), true))
-posted is confirm (late, (installed, final-work, true))
+updated is confirm (late, (installed, final-work, true))
+delayed is resolve (updated, (installed, first-flags, skip-flags, true))
+sending is resolve (delayed, (installed, notice (delayed, installed), enabled-flags, true))
+request is notice (sending, installed)
+posted is resolve (sending, (installed, request, no-value, true))
 returned is advance (posted, observe (following, Some (12, cell)))
 completed is advance (returned, copy (second, right append 0))
 """)
@@ -279,6 +294,9 @@ completed is advance (returned, copy (second, right append 0))
             ("deliver (last, owner)", "None"),
             ("result (lost, owner)", "InvalidTransfer"),
             ("result (failed, owner)", "InvalidTransfer"),
+            ("result (unnotified, owner)", "InvalidTransfer"),
+            ("deliver (unnotified, owner)", "None"),
+            ("drain (release (unnotified, owner))", DRAIN),
             ("result (late, owner)", "InvalidTransfer"),
             ("deliver (late, owner)", "None"),
             ("phase (release (late, owner))", "Broken"),
@@ -294,6 +312,9 @@ completed is advance (returned, copy (second, right append 0))
 moved is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 38))
 lost is confirm (last, (moved, final-work, true))
 failed is confirm (last, (installed, final-work, false))
+updated is confirm (last, (installed, final-work, true))
+sending is resolve (updated, (installed, notice (updated, installed), enabled-flags, true))
+unnotified is resolve (sending, (installed, notice (sending, installed), no-value, false))
 late is confirm (failed, (installed, final-work, true))
 wrong-owner is cancel (last, (7, 3, 12))
 closed is cancel (wrong-owner, owner)

@@ -1350,7 +1350,7 @@ Observations are synthetic and use no device.
 [operation sequence](#confirming-each-queue-operation) twice to
 obtain five bytes starting two bytes before a sector boundary.
 Both transfers have ticket 11. The [reader](tools/device-tree/test_virtio_reader.py)
-requires 24 successful operations to post sector 2048. Only after
+requires 24 successful operations to publish sector 2048. Only after
 the used entry and separate buffer return does it retain bytes 11
 and 12 and ask for sector 2049.
 
@@ -1635,6 +1635,36 @@ In particular, activating a queue does not grant CPU access to
 device-owned controls. Without evidence for the first operation
 the provider must refuse. These invented acknowledgements do not
 qualify a live provider, notification, reset or device completion.
+
+## Resolving notification after publication
+
+[TK-DEC-776](design/root-block.md#tk-virtio-port-001) places a
+[suppression decision](knowledge/common/driver-frameworks.md#lk-driver-block-008--available-buffer-notification)
+between incremental publication and completion. The earlier
+whole-chain reports continue to represent completed submission.
+
+| Phase | Current provider request | Successful transition |
+| --- | --- | --- |
+| Published | Ordered observation of bytes 0 and 1 on used ring 33 in domain 9 | `[1, 0]` goes to Posted. `[0, 0]` goes to Notifying. |
+| Notifying | Notify queue zero for the same submission | Posted without a register readback |
+| Posted | Separate used index and entry evidence | Used only after a complete match |
+
+The [port checks](tools/device-tree/test_virtio_port.py) refuse
+early completion and a second notification. Missing, short,
+overlong, reserved and non-byte flag records break the port.
+So do an inconsistent action, synthetic notification readback,
+failed write or changed installation. The drain key remains
+available. In the [split read](tools/device-tree/test_virtio_reader.py)
+the first transfer skips notification. The second ignores a delayed
+flag report for the first, requests a notification and withholds
+the entire read on notification failure.
+
+Four port and three reader cases passed in both interpreters and
+hosted x86-64 at `-O0` and `-O2` under 512 MiB. Lint passed.
+These observations use synthetic data. A live provider must
+order the observation after index publication and prove that
+the observation is permitted while device writes remain possible.
+No CPU read of a device-owned buffer is authorized by this model.
 
 ## Encoding the available ring
 

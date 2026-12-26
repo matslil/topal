@@ -319,6 +319,26 @@ on the returned entry. [TK-DEC-764](../../design/root-block.md#tk-virtio-port-00
 keeps the two available writes separate. Revisit these rules for
 packed queues or changes to notification negotiation.
 
+## LK-DRIVER-BLOCK-008 — Available buffer notification
+
+Reviewed for the Linux 7.2.9 baseline and the Q35 modern split
+queue. [VIRTIO 1.2 sections 2.7.8, 2.7.10 and 2.7.13](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+put the device's suppression flags in the first two bytes of the
+used ring. Initialize them to zero at allocation. With event index
+unselected, order publication of the available index before
+sampling those flags. Zero requires a notification. One advises
+omitting it. The device may supply only those values.
+
+[Sections 4.1.4.4 and 4.1.5.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+specify a 16-bit queue index at the queue's notification field
+in the absence of both notification data features. For the
+[selected profile](../../design/root-block.md#tk-virtio-config-001)
+the value is zero. The [field displacement](#lk-driver-pci-virtio-002--modern-block-transport)
+and the [available index](#lk-driver-block-007--split-ring-fields)
+do not determine the written value.
+Revisit [TK-DEC-776](../../design/root-block.md#tk-virtio-port-001)
+when the negotiated features, queue format or transport change.
+
 ## LK-DRIVER-GPT-001 — Locating the root partition
 
 Reviewed for Linux 7.2.9 with [EFI partition support](../../labs/qemu/x86_64/reference-kernel.config).
