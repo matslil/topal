@@ -26,7 +26,7 @@ answer is observe ((done, Some 8), (grant, true))
 
 
 class GroupRootComparison(GroupVolume, LookupComparison):
-    def mounted(self, cases, extra="", **changes):
+    def mounted(self, cases, extra="", *, compatible=0x3C, **changes):
         # The mount observation has its own checked inode and descriptor
         # scan. No bitmap or page for the directory contents is supplied.
         fields = dict(size=1024, sectors=2, mapping=leaf((0, 1, 100)), uid=OWNER[0], gid=OWNER[1],
@@ -35,7 +35,7 @@ class GroupRootComparison(GroupVolume, LookupComparison):
         first = descriptor(1, bitmap=25, allocation=26, start=27, width=32)
         second = descriptor(2, bitmap=43, allocation=44, start=45, width=32)
         source = self.bind("directory", data) + self.bind("one", first) + self.bind("two", second)
-        self.volume(cases, source + SCAN + extra, physical=100)
+        self.volume(cases, source + SCAN + extra, physical=100, changes={92: compatible})
 
 
 class Ext4GroupRootStat(GroupRootComparison):

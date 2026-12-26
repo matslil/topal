@@ -388,6 +388,11 @@ runner reported signal 15 for its direct child before confirming
 the first compiled build. The cause and compiled answers are
 unknown. The parent and seed refusal cases did not run.
 
+The [indexed directory metadata checks](step-4-root-block.md#reading-indexed-directory-attributes)
+use the checked inode and volume without reading directory
+pages. Six new cases and seven regressions passed in all four
+modes. This leaves indexed iteration and live delivery open.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

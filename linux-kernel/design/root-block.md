@@ -2214,8 +2214,8 @@ the volume stable and serialize outstanding transfers.
 TK-DEC-560 extends the [stat result](#tk-ext4-stat-result-001) to
 [ordinary directory members](../knowledge/common/kernel-design.md#lk-core-ext4-016--directory-attributes).
 Require the checked member, stable attribute grant and matching request
-used for a regular file. Accept a directory with only the extents flag,
-positive length and allocated sectors. Keep the verified type with
+used for a regular file. A plain directory requires only the extents
+flag, positive length and allocated sectors. Keep the verified type with
 the view, including when another type could have identical permissions.
 Preserve the inode link count, ownership, size, allocation and times.
 No directory listing, read of a child, cursor or descriptor is needed.
@@ -2226,6 +2226,20 @@ directory. A remaining ordinary component still requires a separate
 descent grant. Keep mount-root observations and symbolic links outside
 this decision. The [mount owner](immutable-file-description.md#tk-vfs-path-stat-001)
 checks the type before constructing the visible mode.
+
+TK-DEC-716 also accepts metadata for a directory with exactly
+the extents and index flags. Recover the [volume format](#tk-ext4-directory-index-001)
+from the checked member allocation or the selected mount.
+Require the indexing feature and typed directory entries without
+extra data, at least two blocks and an exact whole-block length.
+Keep all ownership, time, identity, stability and allocation checks.
+[Mount roots](#tk-ext4-root-stat-001) use the same test for local
+and scanned observations.
+
+An inode observation requires no index, leaf or listing read.
+Its size need not fit the direct index reader. It cannot certify
+the contents, authorize traversal or supply directory cookies.
+An open listing retains the plain directory restriction.
 
 ## TK-EXT4-STAT-LINK-001
 
@@ -2329,8 +2343,8 @@ TK-DEC-561 observes the [allocated root](#tk-ext4-root-load-001) when
 the [namespace](boot-stat.md#tk-vfs-stat-link-001) selects a terminal
 external directory. Require the selected positive mount number, the
 same number and exact root view in the permission, and stable metadata.
-Use the retained checked directory inode with only the extents flag,
-as for [ordinary directory members](#tk-ext4-stat-directory-001).
+Use the same [plain or indexed inode requirements](#tk-ext4-stat-directory-001)
+as for ordinary directory members.
 Use the same ownership, sector and time checks as [other inodes](#tk-ext4-file-stat-001).
 
 Keep the mount number and root view together in the reply to the

@@ -5211,15 +5211,21 @@ root-stat-reply is fn (
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   Some ((owner, view), storage, times)
 
-directory-stat-flags? is fn (flags : Int) -> Boolean
-  flags = 524288
+# TK-DEC-716. Only a selected volume can explain an index
+# flag. A listing supplies no index format and stays plain.
+directory-stat-flags? is fn (
+  (length : Int, flags : Int), format : Optional (Int, Int, Int)
+) -> Boolean
+  format
+    None then flags = 524288
+    Some features then (flags = 524288) or (filesystems ext4-directory indexed-directory? (features, (length, flags)))
 
 root-stat-fields is fn (
   (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
-  selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  (selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), format : Optional (Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  directory-stat-flags? flags
+  directory-stat-flags? ((length, flags), format)
     false then absent
     true then root-stat-result (stat-checked-inode (inode, selection))
 
@@ -5232,14 +5238,9 @@ root-stat-result is fn (attributes : Optional (Int, (Int, Int, Int, Int, Int, In
 root-stat-entry is fn (
   (observation : InodeMap, directory : Root), selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  directory-stat-fields (directory, selection)
-
-directory-stat-fields is fn (
-  directory : Root, selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
-) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   directory
-    DirectoryRoot fields then root-stat-fields (fields, selection)
+    DirectoryRoot fields then root-stat-fields (fields, (selection, walk-format observation))
     otherwise absent
 
 # TK-DEC-711. Select the same stable positive mount and exact
@@ -5289,10 +5290,20 @@ pub grouped-mounted-root-stat is fn (
     None then absent
     Some selection then scanned-root-stat (scan, selection)
 
+observed-scan-stat is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  owner : Int
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  image is primary-directory-image (primary, (2, directory))
+  directory-image-stat (image, (owner, walk-group-format primary))
+
 scanned-root-stat is fn (
   scan : GroupScan, (owner : Int, allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  directory-image-stat (scan-directory-image (scan, 2), owner)
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  scan
+    InvalidGroups then absent
+    GroupRows fields then observed-scan-stat (fields, owner)
 
 file-stat is fn (
   (target : MemberTarget, id : Int, observed : (Int, Int, Int, Int, Int, Int, Int, Int, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int)),
@@ -5988,10 +5999,18 @@ stat-directory-inode? is fn (target : MemberTarget) -> Boolean
     VerifiedTarget fields then stat-directory-facts? fields
 
 stat-directory-facts? is fn ((record : MemberRecord, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))) -> Boolean
-  stat-directory-profile? facts
+  record
+    ChosenMember fields then stat-directory-profile? (facts, member-format fields)
 
-stat-directory-profile? is fn ((kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)) -> Boolean
-  (kind = 4) and ((length > 0) and (directory-stat-flags? flags))
+member-format is fn (
+  (site : MemberSite, observation : WalkMap, tickets : List Int, name : List Int, number : Int, hint : Int)
+) -> Optional (Int, Int, Int)
+  walk-format (walk-map observation)
+
+stat-directory-profile? is fn (
+  (kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int), format : Optional (Int, Int, Int)
+) -> Boolean
+  (kind = 4) and ((length > 0) and (directory-stat-flags? ((length, flags), format)))
 
 # TK-DEC-564. Only a terminal no-follow request can observe a link.
 # The checked member supplies the name, version and complete short text.
@@ -8380,8 +8399,13 @@ group-directory-image is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
   current : Int
 ) -> DirectoryImage
+  primary-directory-image (primary, (current, directory))
+
+primary-directory-image is fn (
+  primary : Primary, selection : (Int, (Int, Int, Int, List Int))
+) -> DirectoryImage
   primary
-    ChecksummedGeometry info then listing-primary (info, (current, directory))
+    ChecksummedGeometry info then listing-primary (info, selection)
     otherwise NoDirectoryImage
 
 scan-directory-image is fn (scan : GroupScan, number : Int) -> DirectoryImage
@@ -8478,32 +8502,33 @@ image-stat-view is fn (
     Some version then root-stat-result (stat-inode ((bytes, owner, version), context))
 
 image-stat-inode is fn (
-  (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), owner : Int),
+  (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), owner : Int, format : Optional (Int, Int, Int)),
   (length : Int, flags : Int, seed : Int, bytes : List Int)
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  directory-stat-flags? flags
+  directory-stat-flags? ((length, flags), format)
     false then absent
     true then image-stat-view ((owner, context, bytes), scanned-directory-version ((region, number), (length, flags, seed, bytes)))
 
 image-stat-fields is fn (
   (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), image : (Int, Int, Int, List Int)),
-  owner : Int
+  (owner : Int, format : Optional (Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
-  image-stat-inode ((region, number, context, owner), image)
+  image-stat-inode ((region, number, context, owner, format), image)
 
 directory-image-stat is fn (
-  directory : DirectoryImage, owner : Int
+  directory : DirectoryImage, selection : (Int, Optional (Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   directory
-    ListedDirectory fields then image-stat-fields (fields, owner)
+    ListedDirectory fields then image-stat-fields (fields, selection)
     NoDirectoryImage then absent
 
 listing-stat-inode is fn (
   (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : DirectoryImage)
 ) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
-  listing-stat-bind ((id, rows), directory-image-stat (directory, owner))
+  plain : Optional (Int, Int, Int) is None
+  listing-stat-bind ((id, rows), directory-image-stat (directory, (owner, plain)))
 
 pub listing-stat is fn (result : MemberOpen, stable : Boolean) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
   absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None

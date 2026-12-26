@@ -1260,6 +1260,20 @@ Check the original delegated metadata case with the plain child.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_group_path.Ext4GroupPath.test_stat
 ```
 
+Check [indexed directory metadata](../../step-4-root-block.md#reading-indexed-directory-attributes)
+for two mount observations and a named child.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_index_stat.py -f -v Ext4IndexStat.test_root Ext4IndexStat.test_feature Ext4IndexStat.test_partial_block Ext4IndexStat.test_extra_flag Ext4IndexMemberStat.test_directory
+```
+
+Check the metadata format, prior search decisions and plain
+directory observations through the shared code.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_index_search.Ext4IndexAdmission.test_metadata_format test_ext4_index_search.Ext4IndexAdmission.test_feature test_ext4_index_search.Ext4IndexSearch.test_first_leaf test_ext4_group_root_stat.Ext4GroupRootStat.test_mount test_ext4_group_root_stat.Ext4GroupRootStat.test_flags test_ext4_path_stat.Ext4PathStat.test_directory test_ext4_path_stat.Ext4PathStat.test_directory_flags test_ext4_group_listing.Ext4GroupListing.test_child
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

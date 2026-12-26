@@ -42,6 +42,23 @@ class Ext4IndexAdmission(DirectoryComparison):
             ("filesystems ext4-directory linear? ((1024, 60, 66), (2048, 528384))", "false"),
         ], self.bind("name", b"bin") + "accept is filesystems ext4-directory search-format?\n")
 
+    def test_metadata_format(self):
+        # The inode alone can supply metadata beyond the direct table size.
+        self.compare_directory([
+            ("metadata ((1024, 60, 66), (128000, 528384))", "true"),
+            ("search ((1024, 60, 66), (128000, 528384, name))", "false"),
+            ("metadata ((4096, 60, 194), (8192, 528384))", "true"),
+            ("metadata ((4096, 60, 194), (4096, 528384))", "false"),
+            ("metadata ((4096, 60, 194), (8193, 528384))", "false"),
+            ("metadata ((0, 60, 194), (8192, 528384))", "false"),
+            ("metadata ((1024, 28, 66), (2048, 528384))", "false"),
+            ("metadata ((1024, 60, 4162), (2048, 528384))", "false"),
+            ("metadata ((1024, 60, 66), (2048, 524288))", "false"),
+        ], self.bind("name", b"sh") + """
+metadata is filesystems ext4-directory indexed-directory?
+search is filesystems ext4-directory search-format?
+""")
+
 
 class Ext4IndexSearch(LookupComparison):
     show_stages = True

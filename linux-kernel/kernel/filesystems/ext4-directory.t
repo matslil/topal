@@ -547,18 +547,29 @@ pub searchable? is fn ((features : Int, flags : Int), name : List Int) -> Boolea
   words is ((features >= 0) and (features < 4294967296)) and ((flags >= 0) and (flags < 4294967296))
   words and ((plain? (features, flags)) and (ordinary-component? name))
 
+# TK-DEC-716. Metadata needs the checked inode and its volume
+# format. The direct search also bounds the root table below.
+pub indexed-directory? is fn (
+  (size : Int, compatible : Int, features : Int), (length : Int, flags : Int)
+) -> Boolean
+  words is ((compatible >= 0) and (compatible < 4294967296)) and ((features >= 0) and (features < 4294967296))
+  enabled is (compatible % 64) >= 32
+  format is words and (enabled and (typed-entries? features))
+  indexed is (format and (flags = 528384)) and (valid-size? size)
+  size = 0
+    true then false
+    false then indexed and ((length >= (2 * size)) and ((length % size) = 0))
+
 # Keep plain search and directory listing eligibility unchanged.
 # A direct index needs an entire block in addition to its leaves.
 pub search-format? is fn (
   (size : Int, compatible : Int, features : Int), (length : Int, flags : Int, name : List Int)
 ) -> Boolean
-  words is ((compatible >= 0) and (compatible < 4294967296)) and ((features >= 0) and (features < 4294967296))
-  enabled is (compatible % 64) >= 32
-  format is words and (enabled and (typed-entries? features))
-  bounded is (length >= (2 * size)) and ((length * 8) <= (size * (size - 32)))
+  format is (size, compatible, features)
+  bounded is (length * 8) <= (size * (size - 32))
   flags = 528384
     false then searchable? ((features, flags), name)
-    true then (format and bounded) and ((valid-size? size) and (ordinary-component? name))
+    true then (indexed-directory? (format, (length, flags))) and (bounded and (ordinary-component? name))
 
 search-hint is fn ((found : Boolean, number : Int, hint : Int)) -> Optional (Boolean, Int, Int)
   absent : Optional (Boolean, Int, Int) is None

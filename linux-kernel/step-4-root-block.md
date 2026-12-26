@@ -2368,6 +2368,40 @@ The existing [plain child stat case](tools/device-tree/test_ext4_group_path.py)
 passed separately with the default size and grant in all four modes.
 The comparison uses synthetic storage only.
 
+## Reading indexed directory attributes
+
+[TK-DEC-716](design/root-block.md#tk-ext4-stat-directory-001)
+checks the indexed inode using the [format of its own volume](kernel/filesystems/ext4.t).
+A terminal query on a scanned mount gets this from the same
+primary as the root image. A local mount or named child uses
+its retained allocation map. A listing cannot assert an
+index format.
+
+In the [metadata cases](tools/device-tree/test_ext4_index_stat.py)
+the local and scanned roots both report 2048 bytes, four
+sectors and the original high owner IDs and signed time. The
+1024-byte grant, a changed mount, unstable metadata and a
+partial scan cannot supply the record. A missing indexing
+feature, 2049-byte length or added encryption flag also
+withholds the result. A separate query for `bin///` returns the
+indexed directory at inode 11 after its slot read. No case
+supplies a directory page.
+
+The first root case passed both interpreters. At `-O0` the
+compiler required evidence that the divisor in the whole-block
+check was nonzero. The [format predicate](kernel/filesystems/ext4-directory.t)
+now checks zero explicitly before applying
+[integer modulo](../spec/numbers.md#topal-num-int-modulo-001--euclidean-integer-modulo).
+The [format comparison](tools/device-tree/test_ext4_index_search.py)
+also distinguishes a 125-block metadata query from a direct
+index search with only 123 leaf slots in a 1024-byte root.
+
+The five metadata cases, the format comparison and seven
+regressions passed in both interpreter modes and hosted x86-64
+at `-O0` and `-O2`. Topal lint passed. The inputs are synthetic.
+The comparison covers inode metadata independently of reading
+the index or listing its contents.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from
