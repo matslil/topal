@@ -150,6 +150,19 @@ extent, displacement and width. A register operation still needs
 the provider and the appropriate queue phase. Recheck the device
 configuration length against negotiated fields before using them.
 
+TK-DEC-781 selects a [single status byte](../knowledge/common/driver-frameworks.md#lk-driver-pci-virtio-003--pci-interrupt-status)
+only on evidence that MSI-X is disabled for this function and
+lifetime. Require a checked queue-zero notification field in the
+same layout. Return the controller, that field and the relative
+status field together so the board can match its installation.
+Use the gateway, BAR and extent with displacement zero and width
+one. Decode the provider's single observation into independent
+queue and configuration indications. Reject missing or additional
+bytes and reserved bits in this profile. A clear byte supplies
+neither indication. Never reread for confirmation. A provider
+must serialize this destructive read and retain the result for
+both consumers.
+
 TK-DEC-741 binds the selected block configuration extent to the
 [Q35 root function](#tk-x64-q35-root-001) before feature negotiation.
 Match the whole function observation again. Select segment zero

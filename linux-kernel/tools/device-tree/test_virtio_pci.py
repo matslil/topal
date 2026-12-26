@@ -148,6 +148,38 @@ class VirtioPCI(PublishedComparison):
             ("notify (wide-layout, (owner, 0, 65535))", None),
         ], LAYOUT + variant("shared", {124: 2, 128: 0}) + variant("wide", {128: 1 << 31}))
 
+    def test_interrupt_field(self):
+        source = (*OWNER, 4096)
+        notify = (132, 4, 12288, 4096, 4092, 2)
+        self.compare_pci([
+            ("interrupt (layout, line)", Some((source, notify, (132, 4, 4096, 4096, 0, 1)))),
+            ("interrupt (odd-layout, line)", Some((source, notify, (132, 4, 4097, 1, 0, 1)))),
+            ("interrupt (layout, absent)", None),
+            ("interrupt (layout, Some (owner, true, 1023))", None),
+            ("interrupt (layout, Some (stale, false, 1023))", None),
+            ("interrupt (layout, Some (owner, false, 1024))", None),
+            ("interrupt (short-layout, line)", None),
+            ("interrupt (outside-layout, line)", None),
+        ], LAYOUT + variant("odd", {88: 4097, 92: 1}) + variant("short", {92: 0})
+           + variant("outside", {88: 16384, 92: 1}) + """
+interrupt is transport virtio-pci block-interrupt
+absent : Optional ((Int, Int, Int, Int, Int, Int), Boolean, Int) is None
+line is Some (owner, false, 1023)
+""")
+
+    def test_interrupt_bits(self):
+        self.compare_pci([
+            ("bits (empty append 0)", Some((False, False))),
+            ("bits (empty append 1)", Some((True, False))),
+            ("bits (empty append 2)", Some((False, True))),
+            ("bits (empty append 3)", Some((True, True))),
+            ("bits empty", None), ("bits (empty append 1 append 0)", None),
+            *((f"bits (empty append ({value}))", None) for value in [-1, 4, 5, 255, 257]),
+        ], """
+bits is transport virtio-pci interrupt-bits
+empty : List Int is Empty
+""")
+
     def test_bad_regions(self):
         setup = LAYOUT
         cases = []

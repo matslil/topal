@@ -211,6 +211,9 @@ checks one supplied modern block function from ordered dwords.
 The [layout checks](step-4-root-block.md#selecting-the-block-register-regions)
 bind the register ranges to the supported BAR capacities and verify
 the whole notification field.
+The [interrupt status checks](step-4-root-block.md#selecting-the-interrupt-status-byte)
+require a current MSI-X mode observation and preserve simultaneous
+queue and configuration indications from one synthetic INTx byte.
 The [Q35 selection](step-4-root-block.md#selecting-the-root-controller)
 excludes the seed and carries the configuration length into negotiation
 and sampling. The [queue check](step-4-root-block.md#checking-the-root-queue)

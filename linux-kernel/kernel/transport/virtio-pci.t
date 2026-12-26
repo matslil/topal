@@ -362,9 +362,9 @@ config-length is fn ((position : Int, kind : Int, bar : Int, offset : Int, lengt
 controller is fn (
   (device : Int, lifetime : Int, segment : Int, bus : Int, slot : Int, function : Int),
   rows : List (Int, Int, Int, Int, Int, Int)
-) -> Optional (Int, Int, Int, Int, Int, Int, Int)
+) -> (Int, Int, Int, Int, Int, Int, Int)
   length is config-length (region-of (rows, 4))
-  Some (device, lifetime, segment, bus, slot, function, length)
+  (device, lifetime, segment, bus, slot, function, length)
 
 pub block-controller is fn (
   layout : BlockLayout, owner : (Int, Int, Int, Int, Int, Int)
@@ -372,7 +372,65 @@ pub block-controller is fn (
   absent : Optional (Int, Int, Int, Int, Int, Int, Int) is None
   layout-regions (layout, owner)
     None then absent
-    Some rows then controller (owner, rows)
+    Some rows then Some (controller (owner, rows))
+
+# TK-DEC-781. Bind the read-to-clear field to the same controller
+# and notification field. A capability alone cannot prove INTx mode.
+status-field is fn (
+  (position : Int, kind : Int, bar : Int, offset : Int, length : Int, scale : Int), gateway : Int
+) -> (Int, Int, Int, Int, Int, Int)
+  (gateway, bar, offset, length, 0, 1)
+
+interrupt-region is fn (
+  (owner : (Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  notify : Optional (Int, Int, Int, Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  gate is gate-position (region-of (rows, 5))
+  status is status-field (region-of (rows, 3), gate)
+  notify
+    None then absent
+    Some field then Some (controller (owner, rows), field, status)
+
+line-interrupt is fn (
+  layout : BlockLayout, (owner : (Int, Int, Int, Int, Int, Int), msix : Boolean, index : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  msix
+    true then absent
+    false then select-interrupt (layout, (owner, index))
+
+select-interrupt is fn (
+  layout : BlockLayout, (owner : (Int, Int, Int, Int, Int, Int), index : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  layout
+    NoLayout then absent
+    SelectedLayout data then interrupt-region (data, notification (data, (owner, 0, index)))
+
+pub block-interrupt is fn (
+  layout : BlockLayout, observation : Optional ((Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  observation
+    None then absent
+    Some fields then line-interrupt (layout, fields)
+
+# The two bits share one observation, including when both are set.
+decode-status is fn (value : Int) -> Optional (Boolean, Boolean)
+  absent : Optional (Boolean, Boolean) is None
+  value
+    = 0 then Some (false, false)
+    = 1 then Some (true, false)
+    = 2 then Some (false, true)
+    = 3 then Some (true, true)
+    otherwise absent
+
+pub interrupt-bits is fn (bytes : List Int) -> Optional (Boolean, Boolean)
+  absent : Optional (Boolean, Boolean) is None
+  (entry-count bytes) = 1
+    false then absent
+    true then decode-status (bytes fold 0 { previous, value } value)
 
 # TK-DEC-742. Keep the configuration extent and the queue observation
 # together. TK-DEC-752 also retains the checked relative notification

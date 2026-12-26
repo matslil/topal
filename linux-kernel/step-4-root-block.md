@@ -51,6 +51,31 @@ The source needed explicit grouping for Boolean operations and
 a fold to count matching BARs. These are relative bounds checks.
 They do not assign resources, map a BAR or issue a notification.
 
+## Selecting the interrupt status byte
+
+[TK-DEC-781](design/root-block.md#tk-virtio-pci-001) selects
+the [INTx field](knowledge/common/driver-frameworks.md#lk-driver-pci-virtio-003--pci-interrupt-status)
+through `block-interrupt`. The [PCI comparisons](tools/device-tree/test_virtio_pci.py)
+used gateway 132, BAR 4 and a 4096-byte region starting at 4096.
+An odd base of 4097 with just one byte was also valid. A zero
+extent, a byte past the BAR, an invalid notification offset,
+a stale lifetime, missing mode evidence or enabled MSI-X
+withheld the field.
+
+`interrupt-bits` decoded all four defined combinations from
+independent one-byte observations. Three gave both indications.
+Missing, overlong, reserved and out-of-byte values gave no
+decision. The caller must retain the result of the one read.
+Neither the capability list nor this test establishes the
+enabled interrupt mode on a real device.
+
+All twelve PCI cases and eleven root-controller regressions
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. Lint passed. High-risk self-review covered the
+mode evidence, clear-on-read semantics, simultaneous indications
+and retention of the original controller and notification field.
+All observations were synthetic.
+
 ## Selecting the root controller
 
 [TK-DEC-741](design/root-block.md#tk-virtio-pci-001) distinguishes

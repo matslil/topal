@@ -150,6 +150,24 @@ the two-byte notification starts at the reported queue offset times
 the capability multiplier, relative to the selected notification
 region. A zero multiplier shares the same location across queues.
 
+## LK-DRIVER-PCI-VIRTIO-003 — PCI interrupt status
+
+Reviewed for the Linux 7.2.9 baseline and the Q35 modern block
+function. [VIRTIO 1.2 sections 4.1.4.5 and 4.1.5.3 through 4.1.5.5](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+define the one-byte ISR field at the start of capability type 3's
+region. It may have an odd offset. Reading it acknowledges and
+clears the status. With MSI-X disabled, bit zero indicates queue
+activity and bit one indicates a configuration change. Both
+can be set together. Preserve both before acting on either.
+Inspect the queues for progress and recheck configuration when
+indicated. An interrupt grants no buffer access.
+
+[TK-DEC-781](../../design/root-block.md#tk-virtio-pci-001) handles
+this INTx case. The [board description](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set)
+alone cannot determine the enabled mode. MSI-X queue interrupts
+need a separate vector mapping and handling path. Revisit this
+decision for additional queues, modes or status bits.
+
 ## LK-DRIVER-BLOCK-001 — Partition reads over modern virtio
 
 Reviewed for Linux 7.2.9 and the [Step 3 devices](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set).

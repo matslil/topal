@@ -488,10 +488,14 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 Check the [relative layout](../../step-4-root-block.md#selecting-the-block-register-regions)
 with alternative capabilities, boundary offsets and zero or large
 notification multipliers. Keep the assigned capacities synthetic.
+For [interrupt status](../../step-4-root-block.md#selecting-the-interrupt-status-byte),
+vary the mode observation and the one-byte extent. Check both
+indications from the same byte, including a combined interrupt.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci.py -f -v \
   VirtioPCI.test_regions VirtioPCI.test_notification VirtioPCI.test_bad_regions \
+  VirtioPCI.test_interrupt_field VirtioPCI.test_interrupt_bits \
   VirtioPCI.test_preference VirtioPCI.test_gateway_limit
 ```
 
