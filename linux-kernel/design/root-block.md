@@ -1889,6 +1889,16 @@ a leaf. It can differ from Linux on damaged volumes with valid
 checksums and names in the wrong hash ranges. Validation of
 name placement and Linux recovery behavior remain open.
 
+TK-DEC-715 applies the same checks to a [grouped descent](#tk-ext4-descent-001).
+Use the selected child's full size, own seed, parent identity
+and complete extent map. Its index and leaves may occupy different
+groups. Keep both sets of allocation reads and all tickets in
+the same serialized operation. Match the original byte spelling
+for [metadata](#tk-ext4-stat-path-001) or [open](#tk-ext4-path-001)
+even when the stored path omits repeated separators. A regular
+file behind the child still needs an independent grant and
+[fresh data tickets](#tk-ext4-open-load-001).
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)

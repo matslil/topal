@@ -42,7 +42,8 @@ complete is accept (allocated, (waiting is false, delivered is Some (facts, 24, 
 
 
 class GroupPathComparison(GroupChildComparison):
-    def delegated(self, route, cases, extra="", *, stop=25, suffix=PATH, finish=FINISH, **options):
+    def delegated(self, route, cases, extra="", *, stop=25, suffix=PATH, finish=FINISH,
+                  folder_id=FOLDER, **options):
         setup = self.bind("suffix", suffix) + self.bind("normalized", b"bin/sh")
         self.tree(cases, setup + route + f"""
 load is filesystems ext4 component-load
@@ -52,7 +53,7 @@ phase is filesystems ext4 component-phase
 target is filesystems ext4 component-target
 path is filesystems ext4 target-path
 root-id is {display(ROOT)}
-folder-id is {display(FOLDER)}
+folder-id is {display(folder_id)}
 file-id is {display(FILE)}
 permit is Some (q, root-id)
 walk is start-path (done, (Some q, permit))

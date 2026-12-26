@@ -2332,6 +2332,42 @@ Topal lint passed. The inputs test coverage and exact name
 matching. They do not verify hash assignment, hash cookies,
 indirect index nodes or a live mount.
 
+## Crossing groups through an indexed child
+
+[TK-DEC-715](design/root-block.md#tk-ext4-directory-index-001)
+follows an [indexed child](tools/device-tree/test_ext4_index_path.py)
+after the [root selection](#checking-delegated-paths-across-groups).
+The synthetic volume places the index at block 150 in group 2
+and its one leaf at block 101 in group 1. Both use the seed
+of inode 141. The traversal grant must cover its full 2048 bytes.
+The older 1024-byte grant fails.
+
+| Tickets | Selected bytes |
+| --- | --- |
+| 17 to 20 | Parent directory and inode 141, including both allocation checks |
+| 21 and 22 | Group 2 bitmap at block 43 and index at block 150 |
+| 23 and 24 | Group 1 bitmap at block 25 and leaf at block 101 |
+| 25 and 26 | Group 1 inode bitmap and inode 75 at byte 30208 |
+| 27 and 28 | Fresh group 2 bitmap and file contents at block 151 |
+
+`Ext4IndexPath.test_stat` passed both interpreter modes and
+hosted x86-64 at `-O0` and `-O2`. The checked name is `bin/sh`
+and the grant still requires `bin//sh`. A five-byte regular file
+and the original query reached the metadata owner.
+
+In `Ext4IndexPath.test_open_read`, both interpreters confirmed
+the open, rejection of old tickets and completion of the five
+bytes `hello` from `helloTAIL`. The [bounded runner](../scripts/run_bounded.py)
+reported signal 15 for its direct child before the
+[comparison](tools/device-tree/test_compiled_policy.py) confirmed
+the first compiled build. The cause and both compiled answers
+are unknown. The wrong-parent and wrong-leaf-seed cases did
+not run. Leave this batch paused.
+
+The existing [plain child stat case](tools/device-tree/test_ext4_group_path.py)
+passed separately with the default size and grant in all four modes.
+The comparison uses synthetic storage only.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

@@ -1246,6 +1246,20 @@ Check the shared leaf decoder and the existing plain search restrictions.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_directory.Ext4Directory.test_checksum test_ext4_directory.Ext4Directory.test_format test_ext4_directory.Ext4Directory.test_profile test_ext4_search.Ext4SearchPolicy.test_feature test_ext4_search.Ext4Search.test_indexed test_ext4_search.Ext4Search.test_complete test_ext4_search.Ext4Search.test_duplicate
 ```
 
+Check [metadata through an indexed child](../../step-4-root-block.md#crossing-groups-through-an-indexed-child).
+Leave the interrupted open and read comparison and the rest of
+its batch paused.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_index_path.py -f -v Ext4IndexPath.test_stat
+```
+
+Check the original delegated metadata case with the plain child.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_group_path.Ext4GroupPath.test_stat
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

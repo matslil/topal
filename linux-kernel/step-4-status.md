@@ -381,6 +381,13 @@ checks every leaf before returning one match or miss. Ten
 synthetic cases and seven regressions passed in all four modes.
 Hash placement, indexed cookies and indirect nodes remain open.
 
+A [delegated metadata request through an indexed child](step-4-root-block.md#crossing-groups-through-an-indexed-child)
+and the plain child regression passed all four modes. Both
+interpreters confirmed the indexed open and file read. The
+runner reported signal 15 for its direct child before confirming
+the first compiled build. The cause and compiled answers are
+unknown. The parent and seed refusal cases did not run.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

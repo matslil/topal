@@ -57,7 +57,7 @@ def directory_page(current=141, parent=2, *, owner=141, number=75, name=b"sh", k
 class GroupChildComparison(GroupVolume):
     def tree(self, cases, extra, *, mapping=None, sectors=2, flags=0x80000,
              file_block=151, child_block=None, occupied=True, compatible=0x3C,
-             root_block=ROOT_PAGE):
+             root_block=ROOT_PAGE, directory_size=1024):
         # The root uses block 100 in group 1. By default 'bin' selects inode
         # 141 in group 2. That directory uses block 150 and names inode
         # 75 in group 1. All three groups keep their bitmaps in group 0.
@@ -71,7 +71,7 @@ class GroupChildComparison(GroupVolume):
                          bitmap_crc=crc32c(last_inodes, SEED), block_crc=crc32c(last, SEED))
         if mapping is None:
             mapping = leaf((0, 1, 150))
-        child = inode(141, size=1024, sectors=sectors, flags=flags, mapping=mapping)
+        child = inode(141, size=directory_size, sectors=sectors, flags=flags, mapping=mapping)
         item = inode(75, mode=0o100555, size=5, sectors=2, mapping=leaf((0, 1, file_block)))
         fields = {
             "one": one, "two": two, "middle-inodes": middle_inodes, "last-inodes": last_inodes,
