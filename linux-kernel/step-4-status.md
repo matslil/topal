@@ -379,7 +379,7 @@ both interpreter modes and both hosted x86-64 profiles.
 An [exact indexed search](step-4-root-block.md#searching-all-directly-indexed-leaves)
 checks every leaf before returning one match or miss. Ten
 synthetic cases and seven regressions passed in all four modes.
-Hash placement, indexed cookies and indirect nodes remain open.
+Hash placement and indexed cookies remain open.
 
 A [delegated metadata request through an indexed child](step-4-root-block.md#crossing-groups-through-an-indexed-child)
 and the plain child regression passed all four modes. Both
@@ -397,6 +397,12 @@ The [interior index checks](step-4-root-block.md#checking-one-interior-directory
 cover a depth-one root, inherited boundaries and disjoint
 child pointers. Five cases and ten regressions passed in both
 interpreters and both hosted x86-64 profiles.
+
+The [one-level indexed walk](step-4-root-block.md#searching-through-interior-directory-blocks)
+can now find a name even when its leaf precedes its parent
+in the directory file. Ten hosted cases passed in all four
+modes, including refusal of a checksummed but unreferenced
+leaf. Deeper indexes and live directory reads remain open.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
@@ -603,7 +609,7 @@ checks the supplied read grant and collects a bounded result.
 The [descriptor path](step-4-source-descriptors.md#reading-a-regular-root-member-through-a-descriptor)
 requires both an exact byte receipt and the matching target result
 before advancing an alias. Live permission
-checks, user copies, stable media, indexed directories,
+checks, user copies, stable media, indexed directory iteration,
 external directory extent nodes, multi-group path traversal, live
 partition discovery, queue operation, full filesystem validation
 and a live root mount remain open.

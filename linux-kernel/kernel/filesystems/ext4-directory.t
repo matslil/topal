@@ -526,7 +526,7 @@ append-body is fn (
 
 # TK-DEC-714. Only the two anchor records survive the index
 # check. Their starts are private to the pending name search.
-index-starts is fn (
+pub index-starts is fn (
   (current : Int, parent : Int), bytes : List Int
 ) -> Optional List (Int, Int, Int, List Int)
   empty : List Int is Empty
@@ -536,12 +536,28 @@ index-starts is fn (
   above is (parent, 12, little (bytes, 19, 1), dot append 46)
   Some (rows append here append above)
 
-index-first is fn (
+# TK-DEC-718. An empty set of interior ranges denotes a complete
+# direct root. A nonempty set fixes the role of each interior block.
+pub walk-index is fn (
   layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int, count : Int, features : Int)
-) -> Optional List (Int, Int, Int, List Int)
-  absent : Optional List (Int, Int, Int, List Int) is None
-  ((typed-entries? features) and (count = 0)) and (direct-index? (layout, (pair, bytes)))
-    true then index-starts (pair, bytes)
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  ((typed-entries? features) and (count = 0)) and ((entry-count bytes) >= 32)
+    true then root-depth (layout, (pair, bytes))
+    false then absent
+
+root-depth is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int)
+) -> Optional List (Int, Int, Int)
+  (little (bytes, 30, 1)) = 1
+    true then indirect-root (layout, (pair, bytes))
+    false then direct-ranges (direct-index? (layout, (pair, bytes)))
+
+direct-ranges is fn (valid : Boolean) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  valid
+    true then Some empty
     false then absent
 
 index-leaf is fn (
@@ -555,17 +571,7 @@ index-leaf is fn (
     false then absent
     true then append-body (leaf-tail ((size, seed), bytes), (logical * size, inodes, prior))
 
-indexed-page is fn (
-  (size : Int, features : Int, seed : Int, inodes : Int),
-  (logical : Int, length : Int, bytes : List Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int))
-) -> Optional List (Int, Int, Int, List Int)
-  layout is (size, length, seed, inodes)
-  logical = 0
-    true then index-first (layout, (pair, bytes, entry-count prior, features))
-    false then index-leaf (layout, (logical, pair, prior, bytes, features))
-
-# The owner admits the volume feature and query once, retains
-# the same inode and calls this in sequence from block zero.
+# The owner consumes index roots and interior blocks separately.
 pub append-walk is fn (
   (size : Int, features : Int, flags : Int, seed : Int),
   (inodes : Int, logical : Int, length : Int, bytes : List Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int))
@@ -573,7 +579,7 @@ pub append-walk is fn (
   context is (size, features, flags, seed)
   flags = 528384
     false then append-directory ((context, inodes, logical, bytes), (pair, prior))
-    true then indexed-page ((size, features, seed, inodes), (logical, length, bytes, pair, prior))
+    true then index-leaf ((size, length, seed, inodes), (logical, pair, prior, bytes, features))
 
 # The record scan has already restricted every active type to 0..7.
 linux-type is fn (kind : Int) -> Int
@@ -647,7 +653,7 @@ pub searchable? is fn ((features : Int, flags : Int), name : List Int) -> Boolea
   words and ((plain? (features, flags)) and (ordinary-component? name))
 
 # TK-DEC-716. Metadata needs the checked inode and its volume
-# format. The direct search also bounds the root table below.
+# format. Search also bounds the supported tree depth below.
 pub indexed-directory? is fn (
   (size : Int, compatible : Int, features : Int), (length : Int, flags : Int)
 ) -> Boolean
@@ -658,12 +664,13 @@ pub indexed-directory? is fn (
   indexed and (whole-directory? (size, length))
 
 # Keep plain search and directory listing eligibility unchanged.
-# A direct index needs an entire block in addition to its leaves.
+# A full root has (size - 40) / 8 slots. Each can name one
+# interior block with (size - 16) / 8 leaves.
 pub search-format? is fn (
   (size : Int, compatible : Int, features : Int), (length : Int, flags : Int, name : List Int)
 ) -> Boolean
   format is (size, compatible, features)
-  bounded is (length * 8) <= (size * (size - 32))
+  bounded is ((length - size) * 64) <= (size * (size - 40) * (size - 8))
   flags = 528384
     false then searchable? ((features, flags), name)
     true then (indexed-directory? (format, (length, flags))) and (bounded and (ordinary-component? name))

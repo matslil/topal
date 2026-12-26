@@ -2347,7 +2347,9 @@ a different name is available from the completed walk.
 A bad index stops before the first leaf. A missing allocation,
 changed final checksum, repeated name or extra dot invalidates
 the entire result. Feature and flag mismatches, malformed names
-and a directory too large for a direct root are ineligible.
+and directories beyond direct capacity were ineligible at
+this stage. The [one-level walk](#searching-through-interior-directory-blocks)
+can now accept a larger file after checking its actual depth.
 
 The linter rejected an initially nested tuple parameter. The
 first interpreter run caught an unbound name in a nested
@@ -2420,15 +2422,72 @@ compiler required evidence that the divisor in the whole-block
 check was nonzero. The [format predicate](kernel/filesystems/ext4-directory.t)
 now checks zero explicitly before applying
 [integer modulo](../spec/numbers.md#topal-num-int-modulo-001--euclidean-integer-modulo).
-The [format comparison](tools/device-tree/test_ext4_index_search.py)
-also distinguishes a 125-block metadata query from a direct
-index search with only 123 leaf slots in a 1024-byte root.
+The original [format comparison](tools/device-tree/test_ext4_index_search.py)
+distinguished a 125-block metadata query from a direct index
+search with only 123 leaf slots in a 1024-byte root. With one
+interior level, the search limit has moved to 15,622 blocks.
 
 The five metadata cases, the format comparison and seven
 regressions passed in both interpreter modes and hosted x86-64
 at `-O0` and `-O2`. Topal lint passed. The inputs are synthetic.
 The comparison covers inode metadata independently of reading
 the index or listing its contents.
+
+## Searching through interior directory blocks
+
+[TK-DEC-718](design/root-block.md#tk-ext4-directory-index-001)
+keeps the [checked interior ranges](#checking-one-interior-directory-level)
+on the [same walk](kernel/filesystems/ext4.t) as the exact
+component, ticket history and active names. No listing can
+select this format. Each search begins with a fresh index state.
+The owner discards it along with the rows on completion.
+
+The [six-block example](tools/device-tree/test_ext4_indirect_search.py)
+separates logical order, physical placement and index order.
+The root names nodes 4 and 2, in that order. The first file
+name precedes both nodes in storage. Each page requires an
+allocation check against the same bitmap before its read.
+
+| Logical block | Physical block | Contents | Data ticket |
+| --- | --- | --- | --- |
+| 0 | 25 | Index root | 16 |
+| 1 | 29 | `bin` at inode 11 | 18 |
+| 2 | 30 | Upper node pointing to 3 | 20 |
+| 3 | 31 | `shell` at inode 13 | 22 |
+| 4 | 32 | Lower node pointing to 1 and 5 | 24 |
+| 5 | 33 | `alias` at inode 13 | 26 |
+
+Until EOF a leaf can be present without a reference. Block 4
+can claim both blocks 1 and 5, but cannot claim block 3 again.
+If it claims only block 1, every page can pass its own checksum
+and still leave block 5 unaccounted for. The walk must reject
+that case before releasing a hit or miss. A complete walk can
+select the inode with ticket 27.
+
+The interpreter rejected a parameter that nested the directory
+entry inside a named tuple. Destructuring the parameters and
+selecting the first page from the logical number and flags made
+the decision explicit. The compiler rejected a union as the
+accumulator for the range search. The final fold records a
+match flag and two bounds before choosing a page role.
+
+All ten cases passed both interpreter modes and hosted x86-64
+at `-O0` and `-O2`. The two hits selected different inodes and
+`Bin` missed. The walk refused incomplete coverage, a shared
+leaf, an overlapping boundary, a leaf in place of a node, a
+damaged or unallocated node and a duplicate name at EOF.
+Topal lint passed on both changed filesystem modules.
+Eight regression cases passed in all four modes. They cover
+both admission predicates, a direct hit, a damaged root and
+late leaf, a plain two-page search, ordinary listing cookies
+and an opened child listing across groups.
+
+At 1 KiB the largest supported directory has one root and 123
+nodes with 126 leaves each. The admission test checks that bound
+and the next block. This does not measure large directory cost.
+The scan visits every block and compares new references with prior
+ones. The tests do not establish name placement by hash, support
+for deeper indexes, directory iteration or live storage.
 
 ## Mapping root data
 

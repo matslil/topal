@@ -2195,9 +2195,15 @@ WalkRead is Union
   DirectoryReady
   Searched : (List Int, (Boolean, Int, Int))
 
+# TK-DEC-718. Only the checked root assigns interior blocks.
+# Reserve them before the first leaf pointer can be accepted.
+WalkIndex is Union
+  LeafSequence
+  InteriorBlocks : (List (Int, Int, Int), List Int)
+
 pub RootWalk is Union
   UnavailableWalk
-  DirectoryWalk : (WalkEntry, Int, Int, List Int, List (Int, Int, Int, List Int), WalkRead)
+  DirectoryWalk : (WalkEntry, Int, Int, List Int, List (Int, Int, Int, List Int), WalkIndex, WalkRead)
 
 # Later reads must also be distinct from the original root inode
 # read. Retain all four metadata tickets from the first block plan.
@@ -2214,12 +2220,12 @@ walk-history is fn (
     false then prior
 
 walk-plan is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex),
   plan : BlockPlan
 ) -> RootWalk
   plan
-    MappedRootBlock fields then DirectoryWalk (entry, logical, length, walk-history (fields, tickets), starts, NeedMap plan)
-    GroupedRootBlock fields then DirectoryWalk (entry, logical, length, tickets, starts, NeedMap plan)
+    MappedRootBlock fields then DirectoryWalk (entry, logical, length, walk-history (fields, tickets), starts, index, NeedMap plan)
+    GroupedRootBlock fields then DirectoryWalk (entry, logical, length, tickets, starts, index, NeedMap plan)
     otherwise UnavailableWalk
 
 walk-features is fn (
@@ -2300,7 +2306,7 @@ begin-walk is fn ((observation : InodeMap, directory : Root), query : WalkQuery)
   entry is DirectoryAt (save-map observation, directory, root-path (2, ranges), query)
   walk-origin ((observation, directory), query-name query)
     None then UnavailableWalk
-    Some size then walk-plan ((entry, 0, size, tickets, rows), entry-block ((observation, directory), 0))
+    Some size then walk-plan ((entry, 0, size, tickets, rows, LeafSequence), entry-block ((observation, directory), 0))
 
 query-root is fn (entry : RootEntry, query : WalkQuery) -> RootWalk
   entry
@@ -2332,7 +2338,7 @@ group-start is fn (
 
 first-block is fn ((entry : WalkEntry, length : Int), history : List Int) -> RootWalk
   rows : List (Int, Int, Int, List Int) is Empty
-  resume-block (entry, 0, length, history, rows)
+  resume-block (entry, 0, length, history, rows, LeafSequence)
 
 # TK-DEC-684, TK-DEC-703. Start with the root and descriptor
 # tickets once. Each descent keeps the previous walk's history.
@@ -2372,7 +2378,7 @@ pub root-search is fn (entry : RootEntry, name : List Int) -> RootWalk
   query-root (entry, ExactName name)
 
 walk-request is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   (ticket : Int, space : Int)
 ) -> Selection
   tickets contains-entry ticket
@@ -2393,11 +2399,11 @@ pub root-walk-read is fn (
     otherwise selected-request NoSelection
 
 after-map is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex),
   result : BlockAllocation
 ) -> RootWalk
   result
-    AllocatedRootBlock checked then DirectoryWalk (entry, logical, length, tickets, starts, NeedData result)
+    AllocatedRootBlock checked then DirectoryWalk (entry, logical, length, tickets, starts, index, NeedData result)
     otherwise UnavailableWalk
 
 # The search consumes the same verified starts as the iterator.
@@ -2409,7 +2415,7 @@ finish-search is fn (
   empty : List (Int, Int, Int, List Int) is Empty
   result
     None then UnavailableWalk
-    Some found then DirectoryWalk (entry, next, length, tickets, empty, Searched (name, found))
+    Some found then DirectoryWalk (entry, next, length, tickets, empty, LeafSequence, Searched (name, found))
 
 # TK-DEC-509. This read belongs exclusively to the opening request.
 # Keep its rows private until the owner confirms that request.
@@ -2424,56 +2430,156 @@ finish-walk is fn (
 ) -> RootWalk
   query is entry-query entry
   query-name query
-    None then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), listing-end query)
+    None then DirectoryWalk (entry, next, length, tickets, filesystems ext4-directory with-cookies (rows, length), LeafSequence, listing-end query)
     Some name then finish-search ((entry, next, length, tickets, name), filesystems ext4-directory search-starts (rows, name))
+
+all-referenced? is fn ((ranges : List (Int, Int, Int), seen : List Int), last : Int) -> Boolean
+  (entry-count seen) = last
+
+walk-covered? is fn (index : WalkIndex, last : Int) -> Boolean
+  index
+    LeafSequence then true
+    InteriorBlocks blocks then all-referenced? (blocks, last)
+
+finish-covered is fn (
+  (entry : WalkEntry, next : Int, length : Int, tickets : List Int),
+  (rows : List (Int, Int, Int, List Int), covered : Boolean)
+) -> RootWalk
+  covered
+    false then UnavailableWalk
+    true then finish-walk ((entry, next, length, tickets), rows)
 
 advance-walk is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int),
-  rows : List (Int, Int, Int, List Int)
+  (rows : List (Int, Int, Int, List Int), index : WalkIndex)
 ) -> RootWalk
   next is logical + 1
   (next * size) = length
-    true then finish-walk ((entry, next, length, tickets), rows)
-    false then DirectoryWalk (entry, next, length, tickets, rows, NextBlock)
+    false then DirectoryWalk (entry, next, length, tickets, rows, index, NextBlock)
+    true then finish-covered ((entry, next, length, tickets), (rows, walk-covered? (index, logical)))
 
 after-leaf is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int),
-  rows : Optional List (Int, Int, Int, List Int)
+  (rows : Optional List (Int, Int, Int, List Int), index : WalkIndex)
 ) -> RootWalk
   rows
     None then UnavailableWalk
-    Some active then advance-walk ((entry, logical, length, tickets, size), active)
+    Some active then advance-walk ((entry, logical, length, tickets, size), (active, index))
+
+reserve-interiors is fn (ranges : List (Int, Int, Int)) -> WalkIndex
+  empty : List Int is Empty
+  ranges
+    Empty then LeafSequence
+    Entry (first, rest) then InteriorBlocks (ranges, ranges fold empty { seen, (number, low, high) } seen append number)
+
+after-index-root is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int),
+  (pair : (Int, Int), bytes : List Int, checked : Optional List (Int, Int, Int))
+) -> RootWalk
+  checked
+    None then UnavailableWalk
+    Some ranges then after-leaf ((entry, logical, length, tickets, size), (filesystems ext4-directory index-starts (pair, bytes), reserve-interiors ranges))
+
+PageRole is Union
+  IndexRootPage
+  InteriorPage : (Int, Int)
+  NamePage
+
+select-interior is fn (
+  (logical : Int, prior : (Boolean, Int, Int)), (number : Int, low : Int, high : Int)
+) -> (Boolean, Int, Int)
+  number = logical
+    true then (true, low, high)
+    false then prior
+
+selected-role is fn ((found : Boolean, low : Int, high : Int)) -> PageRole
+  found
+    true then InteriorPage (low, high)
+    false then NamePage
+
+interior-at is fn ((ranges : List (Int, Int, Int), seen : List Int), logical : Int) -> PageRole
+  selected-role (ranges fold (false, 0, 0) { prior, row } select-interior ((logical, prior), row))
+
+page-role is fn (index : WalkIndex, (logical : Int, flags : Int)) -> PageRole
+  index
+    LeafSequence then first-role (logical, flags)
+    InteriorBlocks blocks then interior-at (blocks, logical)
+
+first-role is fn (logical : Int, flags : Int) -> PageRole
+  (logical = 0) and (flags = 528384)
+    true then IndexRootPage
+    false then NamePage
+
+after-interior is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int, rows : List (Int, Int, Int, List Int)),
+  (ranges : List (Int, Int, Int), result : Optional List Int)
+) -> RootWalk
+  result
+    None then UnavailableWalk
+    Some seen then advance-walk ((entry, logical, length, tickets, size), (rows, InteriorBlocks (ranges, seen)))
+
+check-interior is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int, rows : List (Int, Int, Int, List Int), seed : Int, bytes : List Int, low : Int, high : Int),
+  (ranges : List (Int, Int, Int), seen : List Int)
+) -> RootWalk
+  result is filesystems ext4-directory indirect-node ((size, length, seed, bytes), (low, high, seen))
+  after-interior ((entry, logical, length, tickets, size, rows), (ranges, result))
+
+walk-interior is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, size : Int, rows : List (Int, Int, Int, List Int), seed : Int, bytes : List Int, index : WalkIndex),
+  (low : Int, high : Int)
+) -> RootWalk
+  index
+    LeafSequence then UnavailableWalk
+    InteriorBlocks blocks then check-interior ((entry, logical, length, tickets, size, rows, seed, bytes, low, high), blocks)
+
+walk-page is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex),
+  (size : Int, features : Int, flags : Int, seed : Int, inodes : Int, bytes : List Int)
+) -> RootWalk
+  state is (entry, logical, length, tickets, size)
+  pair is anchor-pair (entry-path entry)
+  context is (size, features, flags, seed)
+  layout is (size, length, seed, inodes)
+  input is (inodes, logical, length, bytes, pair, starts)
+  page-role (index, (logical, flags))
+    IndexRootPage then after-index-root (state, (pair, bytes, filesystems ext4-directory walk-index (layout, (pair, bytes, entry-count starts, features))))
+    InteriorPage bounds then walk-interior ((entry, logical, length, tickets, size, starts, seed, bytes, index), bounds)
+    NamePage then after-leaf (state, (filesystems ext4-directory append-walk (context, input), index))
+
+walk-delivery is fn (
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, inodes : Int, bytes : List Int),
+  (size : Int, features : Int, flags : Int, seed : Int)
+) -> RootWalk
+  walk-page ((entry, logical, length, tickets, starts, index), (size, features, flags, seed, inodes, bytes))
+
+walk-source is fn (
+  (entry : WalkEntry, expected : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, context : (Int, Int, Int, Int)),
+  (inodes : Int, logical : Int, bytes : List Int)
+) -> RootWalk
+  logical = expected
+    false then UnavailableWalk
+    true then walk-delivery ((entry, logical, length, tickets, starts, index, inodes, bytes), context)
 
 walk-leaf is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex),
   (context : (Int, Int, Int, Int), source : (Int, Int, List Int))
 ) -> RootWalk
-  state is (entry, logical, length, tickets, leaf-size context)
-  pair is anchor-pair (entry-path entry)
-  after-leaf (state, accumulate-leaf (source, (context, length, pair, starts)))
-
-leaf-size is fn ((size : Int, features : Int, flags : Int, seed : Int)) -> Int
-  size
-
-accumulate-leaf is fn (
-  (inodes : Int, logical : Int, bytes : List Int),
-  (context : (Int, Int, Int, Int), length : Int, pair : (Int, Int), starts : List (Int, Int, Int, List Int))
-) -> Optional List (Int, Int, Int, List Int)
-  filesystems ext4-directory append-walk (context, (inodes, logical, length, bytes, pair, starts))
+  walk-source ((entry, logical, length, tickets, starts, index, context), source)
 
 after-data is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int)),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex),
   leaf : LeafInput
 ) -> RootWalk
   leaf
     NoLeaf then UnavailableWalk
-    ReadyLeaf fields then walk-leaf ((entry, logical, length, tickets, starts), fields)
+    ReadyLeaf fields then walk-leaf ((entry, logical, length, tickets, starts, index), fields)
 
 consume-walk is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   (seed : Int, ticket : Int, bytes : List Int)
 ) -> RootWalk
-  state is (entry, logical, length, tickets append ticket, starts)
+  state is (entry, logical, length, tickets append ticket, starts, index)
   info is (seed, ticket, bytes)
   action
     NeedMap plan then after-map (state, block-receipt (plan, info))
@@ -2481,10 +2587,10 @@ consume-walk is fn (
     otherwise UnavailableWalk
 
 accept-walk is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> RootWalk
-  pending is (entry, logical, length, tickets, starts, action)
+  pending is (entry, logical, length, tickets, starts, index, action)
   selection is walk-request (pending, input)
   matched-block (selection, delivery)
     None then UnavailableWalk
@@ -2493,19 +2599,19 @@ accept-walk is fn (
 # Leave the decoder before entering the extent lookup for the next
 # block. The intermediate position is internal to one return.
 resume-block is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int))
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex)
 ) -> RootWalk
   entry
-    DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts), walk-block (fields, logical))
-    GroupedDirectory scan then walk-plan ((entry, logical, length, tickets, starts), grouped-root-block (walk-scan scan, logical))
+    DirectoryAt fields then walk-plan ((entry, logical, length, tickets, starts, index), walk-block (fields, logical))
+    GroupedDirectory scan then walk-plan ((entry, logical, length, tickets, starts, index), grouped-root-block (walk-scan scan, logical))
     GroupedMember fields then UnavailableWalk
 
 resume-position is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead)
 ) -> RootWalk
   action
-    NextBlock then resume-block (entry, logical, length, tickets, rows)
-    otherwise DirectoryWalk (entry, logical, length, tickets, rows, action)
+    NextBlock then resume-block (entry, logical, length, tickets, rows, index)
+    otherwise DirectoryWalk (entry, logical, length, tickets, rows, index, action)
 
 resume-walk is fn (walk : RootWalk) -> RootWalk
   walk
@@ -2521,7 +2627,7 @@ pub root-walk-return is fn (
     otherwise UnavailableWalk
 
 walk-rows is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead)
 ) -> Optional List (Int, Int, Int, List Int)
   absent : Optional List (Int, Int, Int, List Int) is None
   action
@@ -2711,7 +2817,7 @@ lookup-local is fn (
     Some found then choose-member ((entry, tickets, name), found)
 
 lookup-walk is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   name : List Int
 ) -> RootLookup
   action
@@ -2731,7 +2837,7 @@ select-search is fn (
     otherwise choose-member ((entry, tickets, name), result)
 
 completed-search is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead)
 ) -> RootLookup
   action
     Searched result then select-search ((entry, tickets), result)
@@ -3011,12 +3117,12 @@ schedule-block is fn (walk : RootWalk, (ticket : Int, stop : Int, space : Int)) 
     true then schedule-component ((walk, SearchBlocks, stop), root-walk-read (walk, (ticket, space)))
 
 start-component is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   grant : (Int, Int, Int)
 ) -> ComponentLoad
   query-name (entry-query entry)
     None then UnusableComponent
-    Some name then schedule-block (DirectoryWalk (entry, logical, length, tickets, rows, action), grant)
+    Some name then schedule-block (DirectoryWalk (entry, logical, length, tickets, rows, index, action), grant)
 
 pub component-load is fn (walk : RootWalk, grant : (Int, Int, Int)) -> ComponentLoad
   walk
@@ -3076,10 +3182,10 @@ finish-component is fn ((walk : RootWalk, remaining : (Int, Int, Int)), inode : 
 # Carry the original EOF position and name result into the slot
 # phase. Only the verified map and ticket history have changed.
 allocated-search is fn (
-  (prior : WalkEntry, logical : Int, length : Int, history : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  (prior : WalkEntry, logical : Int, length : Int, history : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   (entry : WalkEntry, tickets : List Int)
 ) -> RootWalk
-  DirectoryWalk (entry, logical, length, tickets, rows, action)
+  DirectoryWalk (entry, logical, length, tickets, rows, index, action)
 
 mapped-search is fn (
   walk : RootWalk, (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int)
@@ -4474,7 +4580,7 @@ check-child is fn (
   entry is DirectoryAt (save-map observation, directory, path, query)
   filesystems ext4-extents directory-ranges (bounds, (containing-map entry, ranges))
     None then UnavailableWalk
-    Some checked then walk-plan ((entry, 0, size, tickets, empty), plan)
+    Some checked then walk-plan ((entry, 0, size, tickets, empty, LeafSequence), plan)
 
 reserve-parent is fn (
   (parent : WalkEntry, observation : InodeMap, directory : Root, number : Int, tickets : List Int, name : List Int),
@@ -5880,7 +5986,7 @@ stat-query is fn (query : WalkQuery, result : (List Int, (Boolean, Int, Int))) -
     otherwise absent
 
 stat-walk-request is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead)
 ) -> Optional (Int, List Int, Boolean, Int)
   absent : Optional (Int, List Int, Boolean, Int) is None
   action
@@ -7936,9 +8042,9 @@ pub open-continuation is fn (
 # directory state. Retain the earlier reads even across a mount change.
 retain-reads is fn (
   prior : List Int,
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead)
 ) -> RootWalk
-  DirectoryWalk (entry, logical, length, prior concat tickets, rows, action)
+  DirectoryWalk (entry, logical, length, prior concat tickets, rows, index, action)
 
 carry-reads is fn (prior : List Int, fresh : RootWalk) -> RootWalk
   fresh
@@ -8290,7 +8396,7 @@ missing-query is fn (
     otherwise absent
 
 missing-request is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead)
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead)
 ) -> Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)
   absent : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
   action
@@ -8454,7 +8560,7 @@ listing-query is fn (
     otherwise NoMemberOpen
 
 completed-listing is fn (
-  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), action : WalkRead),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, rows : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   pending : (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), Optional Int)
 ) -> MemberOpen
   action

@@ -1862,8 +1862,8 @@ increasing unsigned bounds, permitting equal odd continuation
 bounds. A complete map allows checking every leaf in logical
 order without trusting the index to skip a block. This check
 alone supplies no names, lookup result or listing positions.
-Indirect nodes, hash routing and indexed iteration are separate
-obligations.
+The one-level extension below uses a separate depth check.
+Hash routing and indexed iteration remain separate obligations.
 
 TK-DEC-714 adds a separate [exact search](#tk-ext4-search-001)
 for that layout. The volume must support directory indexing and
@@ -1915,6 +1915,25 @@ boundaries. Each logical pointer must fit 28 bits, be positive,
 be within the file and be fresh across all tables. A table check
 by itself supplies neither a name nor a complete coverage result.
 
+TK-DEC-718 binds the verified ranges and accumulated logical block
+numbers to the same walk as the lookup, including while waiting for
+allocation and data. Before reading the root, bound the file by the
+maximum number of blocks a full depth-one tree can describe. Use
+the actual depth and count for the tighter root check. Reject any
+unsupported depth. Continue to forbid indexed iteration.
+
+Visit the entire file in logical order. The root alone assigns
+the interior role. Check every other non-root block as a leaf,
+including leaves that occur before their referring table. A node
+contributes pointers only. Keep the two dot entries and the active
+names private until exact EOF. At that point require the number
+of distinct reserved pointers, including the root's children, to
+equal the number of blocks following the root. Since every pointer
+is in range and every block was checked in its assigned role, this
+proves complete coverage. Discard the reservations and return only
+the exact search result. Missing coverage, a malformed late block
+or a duplicate name invalidates the whole walk.
+
 ## TK-EXT4-SEARCH-001
 
 TK-DEC-495 separates [one exact name](../knowledge/common/kernel-design.md#lk-core-ext4-012--lookup-and-iteration)
@@ -1940,8 +1959,8 @@ Each descent explicitly selects a new name or a listing. Never inherit
 the parent's query. Preserve the checked allocation, ancestor exclusions,
 freshness and grant conditions across the transition. A successful
 search selects the same inode request as a listing lookup, with the
-same tickets and target checks. Neither result grants access. Indexed
-nodes, hash cookies and namespace changes remain separate obligations.
+same tickets and target checks. Neither result grants access. Deeper
+indexes, hash cookies and namespace changes remain separate obligations.
 
 TK-DEC-687 binds the [grouped root walk](#tk-ext4-iteration-001)
 to one exact component before the first block request. Apply the
@@ -2253,7 +2272,7 @@ Keep all ownership, time, identity, stability and allocation checks.
 and scanned observations.
 
 An inode observation requires no index, leaf or listing read.
-Its size need not fit the direct index reader. It cannot certify
+Its size need not fit the supported search depth. It cannot certify
 the contents, authorize traversal or supply directory cookies.
 An open listing retains the plain directory restriction.
 

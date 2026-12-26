@@ -1248,6 +1248,14 @@ through block allocation and inode selection.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_index_search.py -f -v Ext4IndexAdmission.test_feature Ext4IndexSearch.test_first_leaf Ext4IndexSearch.test_last_leaf Ext4IndexSearch.test_absent Ext4IndexSearch.test_no_feature Ext4IndexSearch.test_bad_index Ext4IndexSearch.test_unallocated Ext4IndexSearch.test_late_checksum Ext4IndexSearch.test_duplicate Ext4IndexSearch.test_repeated_dot
 ```
 
+Check [lookups through interior blocks](../../step-4-root-block.md#searching-through-interior-directory-blocks)
+with six synthetic pages and the bitmap and inode requests.
+The caller uses the CRC, ext4, directory and extent modules.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indirect_search.py -f -v Ext4IndirectSearch.test_early Ext4IndirectSearch.test_last Ext4IndirectSearch.test_missing Ext4IndirectSearch.test_unreferenced Ext4IndirectSearch.test_cross_node_alias Ext4IndirectSearch.test_range Ext4IndirectSearch.test_wrong_role Ext4IndirectSearch.test_bad_node Ext4IndirectSearch.test_free_node Ext4IndirectSearch.test_duplicate
+```
+
 Check the shared leaf decoder and the existing plain search restrictions.
 
 ```sh

@@ -38,15 +38,20 @@ class Ext4IndexAdmission(DirectoryComparison):
             ("accept ((1024, 60, 66), (2048, 530432, name))", "false"),
             ("accept ((1024, 60, 66), (1024, 528384, name))", "false"),
             ("accept ((1024, 60, 66), (126976, 528384, name))", "true"),
-            ("accept ((1024, 60, 66), (128000, 528384, name))", "false"),
+            ("accept ((1024, 60, 66), (128000, 528384, name))", "true"),
+            # One root with 123 nodes of up to 126 leaves each.
+            ("accept ((1024, 60, 66), (15996928, 528384, name))", "true"),
+            ("accept ((1024, 60, 66), (15997952, 528384, name))", "false"),
             ("filesystems ext4-directory linear? ((1024, 60, 66), (2048, 528384))", "false"),
         ], self.bind("name", b"bin") + "accept is filesystems ext4-directory search-format?\n")
 
     def test_metadata_format(self):
-        # The inode alone can supply metadata beyond the direct table size.
+        # Metadata does not need the walk's limit of one interior level.
         self.compare_directory([
             ("metadata ((1024, 60, 66), (128000, 528384))", "true"),
-            ("search ((1024, 60, 66), (128000, 528384, name))", "false"),
+            ("search ((1024, 60, 66), (128000, 528384, name))", "true"),
+            ("metadata ((1024, 60, 66), (15997952, 528384))", "true"),
+            ("search ((1024, 60, 66), (15997952, 528384, name))", "false"),
             ("metadata ((4096, 60, 194), (8192, 528384))", "true"),
             ("metadata ((4096, 60, 194), (4096, 528384))", "false"),
             ("metadata ((4096, 60, 194), (8193, 528384))", "false"),
