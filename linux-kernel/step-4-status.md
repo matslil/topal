@@ -206,6 +206,10 @@ passed both interpreters. The bounded runner reported signal 15 for
 its direct child before confirming the first hosted build. Leave
 the combined test paused. Both compiled results remain open.
 
+The [PCI capability walk](step-4-root-block.md#following-the-block-capability-list)
+checks one supplied modern block function from ordered dwords.
+Its observations are synthetic. Live PCI access remains open.
+
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits
 reads and verifies completion before supplying filesystem bytes.

@@ -15,6 +15,24 @@ checks those records as data. The [selector](kernel/arch/x86_64/board/q35-root.t
 requires matching device and generation observations and partition one.
 The seed slot fails even with a matching serial and capacity.
 
+## Following the block capability list
+
+[TK-DEC-739](design/root-block.md#tk-virtio-pci-001) takes a
+single function supplied by the bus owner. The [Topal walker](kernel/transport/virtio-pci.t)
+asks for offsets 0, 4, 12 and 52, then follows the capability head.
+The [synthetic block function](tools/device-tree/test_virtio_pci.py)
+links from 152 to 132, 112, 96, 80 and 64. The configuration
+gateway at 132 needs no data-window read. The notification region
+at 112 needs its multiplier at 128. Only the complete list exposes
+the regions in preference order.
+
+The initial source used unsupported decision matchers. The corrected
+source matches the field or a checked condition. The hosted compiler
+also rejected a test fold with a walk as its accumulator. The fixture
+now supplies one observation per call. All five cases passed the two
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+This tests neither live PCI access nor the layout of a running VM.
+
 ## Reserving tickets on one device
 
 [TK-DEC-631](design/root-block.md#tk-block-tickets-001) keeps an

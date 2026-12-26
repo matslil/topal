@@ -123,6 +123,26 @@ negotiated device protocol, typed virtqueues, and functional publication. No
 feature-dependent queue or configuration access is legal before negotiation;
 reset/removal invalidates the session and every derived queue capability.
 
+## LK-DRIVER-PCI-VIRTIO-002 — Modern block transport
+
+The [Q35 manifest](../../labs/qemu/x86_64/manifest.json) selects
+non-transitional PCI block devices. [VIRTIO 1.2](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+sections 4.1.2, 4.1.4 and 5 give vendor `0x1af4` and device
+`0x1040 + 2` for this transport. That pair identifies the protocol.
+The [board](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set)
+must still distinguish the root disk from the seed.
+
+The [PCI header fields](https://github.com/torvalds/linux/blob/master/include/uapi/linux/pci_regs.h)
+include a capability flag in status and a list pointer at byte
+`0x34` for a normal function. Follow each link in list order.
+The [virtio definitions](https://github.com/torvalds/linux/blob/master/include/uapi/linux/virtio_pci.h)
+describe vendor capabilities for common registers, notification,
+interrupt status, device registers and configuration access. The
+last structure provides an access mechanism. Its mutable fields
+cannot establish a BAR assignment. Use the first supported instance
+of each required type. Ignore reserved types and BAR numbers and
+allow extensions beyond the required prefix.
+
 ## LK-DRIVER-BLOCK-001 — Partition reads over modern virtio
 
 Reviewed for Linux 7.2.9 and the [Step 3 devices](../x86_64/platform-and-board.md#lk-x64-virtio-001--qualified-initial-virtual-device-set).

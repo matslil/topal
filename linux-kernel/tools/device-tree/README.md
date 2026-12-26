@@ -405,6 +405,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioRoot.test_queue_to_ext4
 ```
 
+## Check modern PCI block capabilities
+
+The [PCI checks](test_virtio_pci.py) feed invented configuration
+words to the [Topal walker](../../kernel/transport/virtio-pci.t).
+Check each [link](../../step-4-root-block.md#following-the-block-capability-list),
+the pending offset and the order of returned regions. A stale
+lifetime, wrong function, overlap, malformed length or cycle must
+invalidate the walk. No PCI device is accessed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_pci.py -f -v \
+  VirtioPCI.test_walk VirtioPCI.test_owner VirtioPCI.test_headers \
+  VirtioPCI.test_links VirtioPCI.test_extensions
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

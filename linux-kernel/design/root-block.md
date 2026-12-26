@@ -100,6 +100,33 @@ Bind the reply to its original range before returning a byte position
 to the portable reader. Preserve the three defined outcomes separately.
 Unexpected status or missing status for a returned operation is invalid.
 
+## TK-VIRTIO-PCI-001
+
+TK-DEC-739 walks the [modern PCI capabilities](../knowledge/common/driver-frameworks.md#lk-driver-pci-virtio-002--modern-block-transport)
+of one supplied function. Keep its positive device identity and
+lifetime with the segment, bus, slot and function. Match every
+little-endian dword to the pending offset and original owner.
+Check the block identity, status capability flag and normal header
+before following the low byte of the list pointer. Use aligned
+links in the conventional 256-byte header area starting at byte 64.
+Reject a repeated or overlapping structure and an extent past the
+end. Count the header dword for unknown non-vendor capabilities and
+the full declared extent for vendor capabilities. Reserve the full
+twelve bytes of an MSI-X capability without inspecting its payload.
+
+Follow the links in order, even when offsets decrease. Read only
+the standard prefix of supported region capabilities and the extra
+notification multiplier. Record the gateway position without reading
+its data window. Skip unrelated capabilities and reserved BARs.
+An invalid word, unsupported identity, mismatched response or extra
+input after completion invalidates the walk. A zero link ends the
+list. Partial results cannot identify a layout.
+
+This is [source policy](../../docs/systems-profile.md#devices-and-dma)
+over observations. A provider must own the function, guarantee a
+stable lifetime and serialize the actual transactions. This does
+not change the pinned entropy device discovery protocol.
+
 ## TK-VIRTIO-CONFIG-001
 
 TK-DEC-522 selects the read protocol from a modern PCI block
