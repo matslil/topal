@@ -186,6 +186,10 @@ leave the stack budget and live transfer open.
 
 ## Hosted comparisons
 
+The [range file collection](step-4-source-descriptors.md#keeping-several-range-descriptions)
+retains multiple confirmed regular file opens. A live slot reference
+selects one description even when two opens name the same inode.
+
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits
 reads and verifies completion before supplying filesystem bytes.

@@ -2047,6 +2047,77 @@ pub range-installed is fn (transition : RangeTransition, confirmed : Optional (I
     None then NoRangeFile
     Some reference then installed-range (transition, reference)
 
+# TK-DEC-732. One entry per installed description. Other providers
+# may hold intervening identities. Closing never lowers the last id.
+pub RangeFiles is Union
+  RangeOwners : (Int, List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int))
+
+pub RangeUpdate is Union
+  UnchangedRanges : RangeFiles
+  ChangedRanges : RangeFiles
+
+pub empty-ranges is fn () -> RangeFiles
+  rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int) is Empty
+  RangeOwners (0, rows)
+
+pub ranges-changed? is fn (update : RangeUpdate) -> Boolean
+  update
+    UnchangedRanges files then false
+    ChangedRanges files then true
+
+pub ranges-result is fn (update : RangeUpdate) -> RangeFiles
+  update
+    UnchangedRanges files then files
+    ChangedRanges files then files
+
+find-range is fn (
+  (prior : RangeDescription, reference : (Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> RangeDescription
+  range-reference? ((id, live), reference)
+    false then prior
+    true then LiveRange (id, view, position, next, live, maximum, quantum)
+
+find-owner is fn (
+  (last : Int, rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)),
+  reference : (Int, Int)
+) -> RangeDescription
+  rows fold NoRangeFile { prior, row } find-range ((prior, reference), row)
+
+range-owner is fn (files : RangeFiles, reference : (Int, Int)) -> RangeDescription
+  files
+    RangeOwners data then find-owner (data, reference)
+
+pub ranges-file is fn (files : RangeFiles, selected : Optional (Int, Int)) -> RangeDescription
+  selected
+    None then NoRangeFile
+    Some reference then range-owner (files, reference)
+
+append-owner is fn (
+  (last : Int, rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)),
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> RangeUpdate
+  row is (id, view, position, next, live, maximum, quantum)
+  id > last
+    false then UnchangedRanges (RangeOwners (last, rows))
+    true then ChangedRanges (RangeOwners (id, rows append row))
+
+install-range is fn (files : RangeFiles, state : RangeDescription) -> RangeUpdate
+  state
+    NoRangeFile then UnchangedRanges files
+    LiveRange row then add-owner (files, row)
+
+add-owner is fn (
+  files : RangeFiles, row : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)
+) -> RangeUpdate
+  files
+    RangeOwners data then append-owner (data, row)
+
+pub ranges-install is fn (
+  files : RangeFiles, (transition : RangeTransition, confirmed : Optional (Int, Int))
+) -> RangeUpdate
+  install-range (files, range-installed (transition, confirmed))
+
 # TK-DEC-489. Preserve the decoded invocation through every provider
 # piece. The proposed transition stays private until target acceptance.
 pub RangeReceipt is Union

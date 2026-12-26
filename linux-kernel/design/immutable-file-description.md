@@ -372,6 +372,30 @@ assembly has neither. Keep the failed call so later input cannot
 restart it. A receipt acknowledges storage only. The copy and
 target decision below still govern publication and file position.
 
+## TK-VFS-RANGE-FILES-001
+
+TK-DEC-732 gives one serialized descriptor table a collection of its
+live [range descriptions](#tk-vfs-range-descriptor-001). Keep one
+entry for each successful open, even when two opens name exactly
+the same file version. Other providers can occupy intervening
+description identities. The slot number and inode number cannot
+select an entry on their own.
+
+Start empty with the table. Install only the result of the
+[first reference check](source-boot-open.md#tk-vfs-open-install-001).
+Require an identity greater than every one previously installed in
+this collection. Preserve that bound across closes. Keep the complete
+description including current position, live serials, next serial and
+transfer limits together. Require both the identity and a live serial
+on lookup. Absence, an unrelated reference or an expired serial
+selects no owner.
+
+Publish the successor collection with the descriptor table only on
+agreement. A rejected update preserves the entire input collection
+and cannot authorize the corresponding table change. The caller
+must use the current table and collection together, pin the backing
+for every installed description and retain only the successor.
+
 ## TK-VFS-RANGE-SEEK-001
 
 TK-DEC-551 applies the [three arithmetic origins](#tk-vfs-immutable-seek-001)

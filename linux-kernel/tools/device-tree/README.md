@@ -3274,6 +3274,20 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4FileLoad.test_unallocated Ext4FileLoad.test_collection Ext4FileLoad.test_series
 ```
 
+## Check several open file descriptions
+
+The [collection comparisons](test_range_files.py) use the
+[x86-64 argument adapter](../../kernel/arch/x86_64/vfs/descriptor-arguments.t),
+[descriptor table](../../kernel/vfs/descriptors.t) and
+[file owner](../../kernel/vfs/immutable-file.t) with synthetic values.
+Compare two [opens of the same view](../../step-4-source-descriptors.md#keeping-several-range-descriptions).
+Only matching first references can add new descriptions.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_files.py -f -v \
+  RangeFiles.test_install RangeFiles.test_refused
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a

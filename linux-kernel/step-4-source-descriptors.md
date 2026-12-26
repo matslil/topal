@@ -582,6 +582,26 @@ leave live permission checks, actual copying, concurrent access,
 partial transfers, terminal erasure and a fresh kernel boot open.
 No guest was built or run for these checks.
 
+## Keeping several range descriptions
+
+[TK-DEC-732](design/immutable-file-description.md#tk-vfs-range-files-001)
+keeps live regular file owners together. The
+[comparison](tools/device-tree/test_range_files.py) starts from
+four inherited slots. Opening inode 13 twice gives slot 4 reference
+`(5, 1)` and slot 5 reference `(6, 1)`. The same five bytes,
+mode and link count are visible through both. The
+[collection](kernel/vfs/immutable-file.t) finds each description
+from the [table's reference](kernel/vfs/descriptors.t). Neither
+reference identifies the other open.
+
+A missing backing, changed slot flag, mismatched first reference,
+alias serial, repeated identity or older installation leaves the
+collection unchanged. Both cases passed both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB after renaming a test
+binding shared with the seek fixture. These checks use synthetic
+tables and file views. A serialized process owner must still keep
+the table, descriptions and backing storage together.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
