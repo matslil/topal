@@ -243,7 +243,9 @@ Even with unchanged limits, [replacing queue buffers](step-4-root-block.md#rejec
 or the translation domain invalidates the old assignment.
 The [accepted features](step-4-root-block.md#retaining-negotiated-features)
 and [notification field](step-4-root-block.md#retaining-the-pci-notification-field)
-must also match at scan entry and publication.
+must also match at scan entry and publication. The board compares
+the [original device words](step-4-root-block.md#retaining-device-limits-before-clipping)
+even when the queue or mapping limits hide a change.
 The [board scan](step-4-root-block.md#binding-a-scan-to-its-assignment)
 retains the original assignment and identity evidence through both
 the table handoff and partition selection.

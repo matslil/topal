@@ -275,6 +275,24 @@ preserves the transport interface. All four scan cases passed
 both interpreters and hosted x86-64 at `-O0` and `-O2` under
 512 MiB. The tests use invented observations.
 
+## Retaining device limits before clipping
+
+[TK-DEC-784](design/root-block.md#tk-x64-q35-root-001) keeps the
+validated device words in the [board assignment](kernel/arch/x86_64/board/q35-storage.t).
+The [scan comparison](tools/device-tree/test_q35_storage_scan.py)
+first reproduced an incorrect match. A device reporting 255 segments
+continued an assignment made for 254. Both counts yield 254 usable
+segments on this queue. The same ambiguity occurs when mapping limits
+clip segment sizes of 2048 and 4096 bytes, or when zero and one both
+yield a single usable segment.
+
+The board now rejects all three substitutions. A fresh assignment
+can use the changed device. A scan completed under the original
+assignment cannot publish a partition after the segment count changes.
+All eight scan cases passed in both interpreters and hosted x86-64
+at `-O0` and `-O2` under 512 MiB. The observations are synthetic.
+The provider still has to observe changes on a running device.
+
 ## Retaining the PCI notification field
 
 [TK-DEC-752](design/root-block.md#tk-virtio-pci-001) keeps the

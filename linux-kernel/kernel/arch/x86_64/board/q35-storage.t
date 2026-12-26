@@ -7,19 +7,22 @@ use library transport (version is v0.1)
 # The bus and device providers supply observations, never a ready disk.
 # TK-DEC-751. The binding pairs the negotiated feature words with
 # the domain and buffer labels from the corresponding population.
+# TK-DEC-784. Keep the device words before mapping and ring limits
+# clip them. Different devices can have identical queue budgets.
 pub RootStorage is Union
   StorageAbsent
-  ActiveStorage : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int)))
+  ActiveStorage : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 
 # TK-DEC-750. Include the provider domain and buffer labels in the
 # identity checked before scanning and again before publication.
 keep-storage is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int, Int), features : (Int, Int), labels : List Int,
+    field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int)),
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int))
 ) -> RootStorage
   (entry-count labels) = 4
     false then StorageAbsent
-    true then ActiveStorage (source, session, budget, (features, labels, field))
+    true then ActiveStorage (source, session, budget, (features, labels, field, words))
 
 # TK-DEC-752. Keep the notification field from the same observation
 # that supplied the chosen queue. It is relative to the selected BAR.
@@ -30,20 +33,25 @@ notification-field is fn (
 
 confirmed-storage is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), report : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
-  (features : (Int, Int), labels : List Int, layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)))
+  (features : (Int, Int), labels : List Int, words : List (Int, Int), layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)))
 ) -> RootStorage
   layout
     None then StorageAbsent
-    Some fields then keep-storage ((source, features, labels, notification-field report), fields)
+    Some fields then keep-storage ((source, features, labels, notification-field report, words), fields)
 
 accepted-storage is fn (
   (candidate : Optional ((Int, Int, Int, Int, Int, Int, Int), ((Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))),
-    acceptance : (Int, Int, Int, Int, Int), labels : List Int),
+    acceptance : (Int, Int, Int, Int, Int), labels : List Int, words : List (Int, Int)),
   layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
 ) -> RootStorage
   candidate
     None then StorageAbsent
-    Some fields then confirmed-storage (fields, (feature-words acceptance, labels, layout))
+    Some fields then confirmed-storage (fields, (feature-words acceptance, labels, words, layout))
+
+sample-words is fn (
+  (device : Int, lifetime : Int, status : Int, before : Int, after : Int, values : List (Int, Int))
+) -> List (Int, Int)
+  values
 
 # Only pci-confirm on this exact acceptance can produce a ready layout.
 feature-words is fn ((device : Int, lifetime : Int, low : Int, high : Int, status : Int)) -> (Int, Int)
@@ -71,10 +79,10 @@ pub root-storage is fn (
   confirmed is transport virtio-config pci-queue-enabled (populated, enabled)
   running is transport virtio-config queue-ready (confirmed, ready)
   labels is transport virtio-config queue-installation populated
-  accepted-storage ((candidate, acceptance, labels), transport virtio-config active-layout running)
+  accepted-storage ((candidate, acceptance, labels, sample-words sample), transport virtio-config active-layout running)
 
 port-layout is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int)))
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   Some (session, budget)
 
@@ -90,17 +98,17 @@ pub storage-layout is fn (
 # the subsequent inquiry or partition scan fails.
 pub StorageAssignment is Union
   NoAssignment : (Int, Int, Int, Int)
-  AssignedStorage : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))), (Int, Int, Int, Int, Int), Int, Optional Int)
+  AssignedStorage : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))), (Int, Int, Int, Int, Int), Int, Optional Int)
 
 storage-request is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   need : ((Int, Int, Int, Int), Int, Int)
 ) -> Optional (Int, Int, Int, Int, Int)
   board q35-root root-request ((source, session), need)
 
 reserve-request is fn (
   (supply : (Int, Int, Int, Int), space : Int, slots : Optional Int),
-  (fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))), request : (Int, Int, Int, Int, Int))
+  (fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))), request : (Int, Int, Int, Int, Int))
 ) -> StorageAssignment
   assigned is drivers block-tickets reserve-on-device (supply, Some request)
   assigned receipt
@@ -108,7 +116,7 @@ reserve-request is fn (
     Some receipt then checked-assignment ((assigned remaining, fields, request, space, slots), receipt)
 
 checked-assignment is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     request : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int), receipt : (Int, Int, Int, Int, Int)
 ) -> StorageAssignment
   request = receipt
@@ -116,7 +124,7 @@ checked-assignment is fn (
     true then AssignedStorage (remaining, fields, receipt, space, slots)
 
 assign-storage is fn (
-  fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   (supply : (Int, Int, Int, Int), count : Int, space : Int, slots : Optional Int)
 ) -> StorageAssignment
   need is (supply, count, space)
@@ -143,7 +151,7 @@ startup-table-cost is fn (
     false then drivers gpt discovery-tickets (unit, slots)
 
 reserve-sized is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   (supply : (Int, Int, Int, Int), slots : Int, reads : Int, space : Int)
 ) -> StorageAssignment
   fields is (source, session, budget, binding)
@@ -159,7 +167,7 @@ pub reserve-startup is fn (
     ActiveStorage fields then reserve-sized (fields, (supply, slots, reads, space))
 
 reserved-limit is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> Optional Int
   slots
@@ -171,7 +179,7 @@ pub storage-limit is fn (assignment : StorageAssignment) -> Optional Int
     AssignedStorage data then reserved-limit data
 
 remaining-supply is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> (Int, Int, Int, Int)
   remaining
@@ -182,7 +190,7 @@ pub storage-remaining is fn (assignment : StorageAssignment) -> (Int, Int, Int, 
     AssignedStorage data then remaining-supply data
 
 reserved-layout is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   port-layout fields
@@ -196,7 +204,7 @@ pub assigned-layout is fn (
     AssignedStorage data then reserved-layout data
 
 select-inquiry is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   (receipt : (Int, Int, Int, Int, Int), space : Int)
 ) -> Optional ((Int, Int, Int, Int, Int), Int)
   controller is board q35-root root-controller (Some source)
@@ -206,7 +214,7 @@ select-inquiry is fn (
   board q35-root root-inquiry probe
 
 assigned-inquiry is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int)
 ) -> Optional ((Int, Int, Int, Int, Int), Int)
   select-inquiry (fields, (receipt, space))
@@ -220,7 +228,7 @@ pub storage-inquiry is fn (assignment : StorageAssignment) -> Optional ((Int, In
 # TK-DEC-748. Check the original session and its queue budget.
 # The board also verifies the ticket, capacity and exact serial.
 identified-storage is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   (receipt : (Int, Int, Int, Int, Int), space : Int, observed : (Int, Int, Int, Int, Int),
     actual : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
@@ -230,7 +238,7 @@ identified-storage is fn (
     true then Some (source, session, receipt, space, identity)
 
 confirmed-inquiry is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int),
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), identity : (Int, Int, Int, List Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int))
@@ -393,8 +401,8 @@ pub scan-partition is fn (
 # TK-DEC-749. A current queue with different bounds cannot complete
 # an earlier scan, even if its geometry and disk identity still match.
 same-storage is fn (
-  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
-  current : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int)))
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  current : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   current = (source, session, budget, binding)
@@ -402,7 +410,7 @@ same-storage is fn (
     true then Some session
 
 check-storage is fn (
-  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (remaining : (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
     receipt : (Int, Int, Int, Int, Int), space : Int, slots : Optional Int), storage : RootStorage
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
@@ -419,13 +427,13 @@ pub storage-current is fn (assignment : StorageAssignment, storage : RootStorage
 # TK-DEC-773. The population records the domain, table, available
 # and used labels in that order. Keep the queue bounds with them.
 installed-labels is fn (
-  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int))
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
 ) -> (Int, Int, Int, Int)
   labels fold (0, 0, 0, 0) { (first, second, third, fourth), label } (second, third, fourth, label)
 
 installed-storage is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
-    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int)))
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   Some (session, budget, installed-labels binding)
 
@@ -460,13 +468,13 @@ current-domain? is fn ((domain : Int, table : Int, available : Int, used : Int),
   domain = expected
 
 notice-field is fn (
-  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int))
+  (features : (Int, Int), labels : List Int, field : (Int, Int, Int, Int, Int, Int), words : List (Int, Int))
 ) -> (Int, Int, Int, Int, Int, Int)
   field
 
 select-write is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
-    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   (token : (Int, Int, Int, Int), domain : Int, queue : Int)
 ) -> Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int)
   absent : Optional ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), Int) is None
@@ -552,7 +560,7 @@ layout-interrupt is fn (
 
 active-interrupt is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
-    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
   (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
 ) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None

@@ -80,6 +80,11 @@ read-only is configure (protected, receipts)
 platform is configure (translated, receipts)
 same is configure (reduced, receipts)
 """
+CLIPPED = """
+capacity is empty append (0, 25165824) append (4, 0)
+counts : Function is { n } (7, 3, 11, 42, 42, capacity append (12, n) append (20, 512))
+more-segments is configure ((source, candidate, offer, acceptance, counts 255, resources), receipts)
+"""
 MOVED = """
 shift is report (layout, (owner, 1, 0, 1022, 256, 0))
 moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
@@ -151,6 +156,31 @@ class Q35StorageScan(GptComparison):
             ("live (assigned, same)", Some(SESSION)),
             ("scan ((assigned, same), answer)", Some((DISK, 1, 56, 74, 1024))),
         ], FEATURES)
+
+    def test_device_limits(self):
+        cases = self.replacement_cases(("more-segments",))
+        for state in ("limited", "larger"):
+            cases.append((f"resources-of {state}", Some((SESSION, BUDGET))))
+        self.compare_scan(cases + [
+            ("live (original, limited)", Some(SESSION)),
+            ("live (original, larger)", None),
+            ("board q35-storage storage-installation (original, larger)", None),
+            ("live (reserve (larger, (supply, 19, 1024)), larger)", Some(SESSION)),
+            ("resources-of zero", Some(((7, 3, 25165824, 512, 512), (42, 256, 512, 1, 1025)))),
+            ("resources-of one", Some(((7, 3, 25165824, 512, 512), (42, 256, 512, 1, 1025)))),
+            ("live (single, zero)", Some((7, 3, 25165824, 512, 512))),
+            ("live (single, one)", None),
+        ], CLIPPED + """
+zero is configure ((source, candidate, offer, acceptance, counts 0, resources), receipts)
+one is configure ((source, candidate, offer, acceptance, counts 1, resources), receipts)
+single is reserve (zero, (supply, 19, 1024))
+with-size is (7, 3, 3, 70, 1, false)
+chosen is (7, 3, 70, 1, 11)
+sizes : Function is { n } (7, 3, 11, 42, 42, capacity append (8, n) append (12, 254) append (20, 512))
+limited is configure ((source, candidate, with-size, chosen, sizes 2048, resources), receipts)
+larger is configure ((source, candidate, with-size, chosen, sizes 4096, resources), receipts)
+original is reserve (limited, (supply, 19, 1024))
+""")
 
     def test_notification(self):
         cases = self.replacement_cases(("moved", "resized", "left"))
@@ -229,10 +259,10 @@ partition is publish ((plan, storage), handed)
             ("publish ((plan, storage), finish (scan3, origin (plan, storage)))", None),
             ("publish ((plan, same), handed)", Some((VOLUME, 59, 74, 1024))),
             *((f"publish ((plan, {state}), handed)", None)
-              for state in ("changed", "lost", "new-table", "switched", "read-only", "platform", "moved")),
+              for state in ("changed", "lost", "new-table", "switched", "read-only", "platform", "moved", "more-segments")),
             *((f"publish (({attempt}, storage), handed)", None)
               for attempt in ("shorter", "refused", "absent", "later")),
-        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED + ATTEMPTS + """
+        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED + ATTEMPTS + CLIPPED + """
 larger is admit ((fund (storage, (supply, 5, 14, 1024)), storage), answer)
 """)
 

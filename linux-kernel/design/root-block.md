@@ -760,6 +760,16 @@ access mode invalidates the assignment even when the queue has
 the same capacity and limits. Differences in unselected offer
 bits have no effect. The provider still owns lifetime changes.
 
+TK-DEC-784 retains the complete ordered [configuration sample](#tk-virtio-config-001)
+with the accepted features, generation, control buffers and
+notification field. Save the original device words after successful
+startup and compare them as part of the assignment at every use.
+The provider's mapping limit can hide a change to the device's
+segment size. Queue depth can hide a change to the device's
+segment count. Even zero and one can give the same effective count.
+Equal transfer limits therefore cannot establish an unchanged
+device configuration.
+
 TK-DEC-753 gives the [board](../kernel/arch/x86_64/board/q35-storage.t)
 one scan value. Admit it only after matching the assignment, current
 storage and consumed identity. Retain the assignment, evidence for the
