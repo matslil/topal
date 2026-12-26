@@ -801,6 +801,26 @@ the provider report to match the currently selected transaction
 before acknowledging success. A stale board or absent transaction
 cannot confirm a write.
 
+TK-DEC-782 ties one [INTx observation](#tk-virtio-pci-001)
+to a pending [signal step](#tk-virtio-port-001). Retain the
+submission token, queue zero, domain, all five buffer labels and collection
+operation number. Require the current assignment and match its
+controller and notification field to the current checked layout.
+The owner must keep the original layout and mode stable through
+use. A replacement needs new discovery. Select only the first
+byte of the status region on the same gateway.
+
+On receipt, reselect the planned transaction from the current
+evidence and compare the entire reported identity before decoding
+the recorded byte. This comparison performs no second read.
+On queue activity alone the owner may confirm the matching signal
+step. A clear byte does not confirm it. A configuration indication
+requires revalidation before proceeding, even when accompanied by
+queue activity. Retain the queue indication during that check.
+On an invalid or expired observation, withhold success and retain
+the outstanding order for recovery. The provider owns the bounded
+wait and the single destructive observation.
+
 TK-DEC-778 uses the same [publication protocol](#tk-virtio-port-001)
 for identity, the last GPT page and all four initial ext4 metadata
 reads. Preserve the ordinal and the independent filesystem ticket

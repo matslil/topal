@@ -515,3 +515,106 @@ pub storage-notified? is fn (
   storage-notification ((assignment, storage), request)
     None then false
     Some fields then same-write? (fields, observed)
+
+# TK-DEC-782. A read clears the status. Select once and check that
+# same observation against the live assignment before using either bit.
+interrupt-field? is fn (
+  (gateway : Int, bar : Int, base : Int, size : Int, displacement : Int, width : Int),
+  (access : Int, other : Int, offset : Int, length : Int, delta : Int, span : Int)
+) -> Boolean
+  location is (gateway = access) and ((bar >= 0) and (bar <= 5))
+  fits is (base >= 0) and ((size > 0) and ((base + size) <= 4294967296))
+  separate is (not (bar = other)) or (((base + size) <= offset) or ((offset + length) <= base))
+  (location and fits) and (separate and ((displacement, width) = (0, 1)))
+
+status-request is fn (
+  (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int, Int), status : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  Some (token, controls, step, source, status)
+
+matching-interrupt? is fn (
+  (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int)),
+  (owner : (Int, Int, Int), current : (Int, Int, Int, Int))
+) -> Boolean
+  matches is (current-token? (token, owner)) and (controls = current)
+  matches and (transport virtio-block signal-buffers? (controls, step))
+
+layout-interrupt is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), source : (Int, Int, Int, Int, Int, Int, Int), field : (Int, Int, Int, Int, Int, Int)),
+  (observed : (Int, Int, Int, Int, Int, Int, Int), notification : (Int, Int, Int, Int, Int, Int), status : (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  current is (source = observed) and (field = notification)
+  current and (interrupt-field? (status, field))
+    false then absent
+    true then status-request (request, (source, status))
+
+active-interrupt is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int),
+    binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int))),
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  matching-interrupt? (request, (notice-owner (session, budget), installed-labels binding))
+    false then absent
+    true then layout-interrupt ((request, source, notice-field binding), layout)
+
+selected-interrupt is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))), layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  layout
+    None then absent
+    Some fields then installed-interrupt (storage, (request, fields))
+
+installed-interrupt is fn (
+  storage : RootStorage, (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then active-interrupt (fields, (request, layout))
+
+assigned-interrupt is fn (
+  (storage : RootStorage, request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))),
+  layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  request
+    None then absent
+    Some fields then selected-interrupt ((storage, fields), layout)
+
+pub storage-interrupt is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then assigned-interrupt ((storage, request), layout)
+
+reported-status is fn (
+  expected : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+  (observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), bytes : List Int)
+) -> Optional (Boolean, Boolean)
+  absent : Optional (Boolean, Boolean) is None
+  expected = observed
+    false then absent
+    true then transport virtio-pci interrupt-bits bytes
+
+pub storage-indications is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)),
+    observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), bytes : List Int)
+) -> Optional (Boolean, Boolean)
+  absent : Optional (Boolean, Boolean) is None
+  storage-interrupt ((assignment, storage), (request, layout))
+    None then absent
+    Some expected then reported-status (expected, (observed, bytes))
+
+# Retain the original indications for configuration handling.
+pub queue-signal? is fn (indications : Optional (Boolean, Boolean)) -> Boolean
+  indications
+    None then false
+    Some flags then flags = (true, false)

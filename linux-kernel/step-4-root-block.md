@@ -547,6 +547,37 @@ interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 Lint passed. The owner must use the pending request, serialize the
 write and retain the actual provider result. No register was accessed.
 
+## Matching the Q35 interrupt to a wait
+
+[TK-DEC-782](design/root-block.md#tk-x64-q35-root-001) uses
+`signal-request` only at the signal step of [ordered completion](#collecting-one-submission-in-order).
+The [board](kernel/arch/x86_64/board/q35-storage.t) selects a
+transaction through `storage-interrupt` and compares its receipt
+through `storage-indications`. The latter retains both bits from
+the [status byte](#selecting-the-interrupt-status-byte). Only
+the queue indication alone allows immediate acknowledgement
+through `queue-signal?`. Keep both bits for the owner when a
+configuration recheck is needed.
+
+The [comparisons](tools/device-tree/test_q35_storage.py) checked
+an unchanged used index. The wait advanced from operation zero
+to four. The earlier receipt could no longer match. Changing
+any of the 25 transaction fields independently withheld both
+indications. The board also rejected a shifted notification
+field, another function, overlapping regions, a wrong read
+width, enabled MSI-X, a nonzero queue and aliased buffers.
+
+The first hosted build rejected a nested integer triple in an
+optional request. That triple uses a specialized representation.
+The source now includes the queue number with the header, reply
+and operation number and checks queue zero explicitly.
+
+All three new cases and 13 board regressions passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Lint passed. High-risk self-review covered the clear-on-read
+boundary, the current installation, stale signals and mixed
+indications. The tests used synthetic observations only.
+
 ## Checking publication across the partition boundary
 
 [TK-DEC-778](design/root-block.md#tk-x64-q35-root-001) exercises

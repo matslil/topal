@@ -90,11 +90,12 @@ shift is report (layout, (owner, 1, 0, 1022, 256, 0))
 moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
 board-state is (assigned, storage)
 """
-NOTIFIED_POST = IDENTITY_START + NOTIFY + """
+NOTIFY_BUFFERS = IDENTITY_START + NOTIFY + """
 installation is board q35-storage storage-installation (assigned, storage)
 needs is transport virtio-block port-buffers (order, 9)
 buffers is transport virtio-block buffer-supply (installation, (needs, 34, 35))
-started is transport virtio-block port-begin (order, buffers)
+"""
+NOTIFY_STEPS = """
 work is transport virtio-block port-work
 ack is transport virtio-block port-confirm
 steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
@@ -112,9 +113,37 @@ receipt is Some (tag, 9, (7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2
 success is confirmed (board-state, (wanted, receipt))
 posted is resolve (sending, (installation, send, no-value, success))
 """
+NOTIFIED_POST = NOTIFY_BUFFERS + "started is transport virtio-block port-begin (order, buffers)" + NOTIFY_STEPS
 NOTIFIED_IDENTITY = NOTIFIED_POST + """
 seen is used (posted, (tag, 1, Some (0, 0, 21)))
 """ + IDENTITY_RETURN
+
+INTERRUPT = """
+select-line is transport virtio-pci block-interrupt
+interrupt is board q35-storage storage-interrupt
+indications is board q35-storage storage-indications
+line is select-line (layout, Some (owner, false, 1023))
+controls is (9, 31, 32, 33)
+observed is (tag, controls, (0, 34, 35, 0), (7, 3, 0, 0, 3, 0, 4096), (132, 4, 4096, 4096, 0, 1))
+clear : List Int is Empty
+queue-byte is clear append 1
+"""
+STATUS = ((7, 3, 42, 1), (9, 31, 32, 33), (0, 34, 35, 0),
+          (7, 3, 0, 0, 3, 0, 4096), (132, 4, 4096, 4096, 0, 1))
+FIXED_STATUS = NOTIFY + "tag is (7, 3, 42, 1)\n" + INTERRUPT + """
+pending is Some (tag, controls, (0, 34, 35, 0))
+"""
+ORDERED_POST = (NOTIFY_BUFFERS + "started is transport virtio-block port-begin-ordered (order, buffers)"
+                + NOTIFY_STEPS + INTERRUPT + """
+collecting is transport virtio-block port-collection
+accept is transport virtio-block port-collected
+signal is transport virtio-block signal-request
+call is collecting (posted, installation)
+pending is signal call
+bits is indications (board-state, (pending, line, observed, queue-byte))
+queue-only is board q35-storage queue-signal?
+signalled is accept (posted, (installation, call, no-value, queue-only bits))
+""")
 
 
 class Q35Storage(PublishedComparison):
@@ -309,6 +338,65 @@ tag is (7, 3, 42, 1)
 wanted is Some (tag, 9, 0)
 missing is transaction ((assigned, moved), wanted)
 """)
+
+    def test_interrupt(self):
+        self.compare_storage([
+            ("signal (work (started, installation))", None),
+            ("signal (collecting (sending, installation))", None),
+            ("pending", Some(STATUS[:3])),
+            ("interrupt (board-state, (pending, line))", Some(STATUS)),
+            ("bits", Some((True, False))),
+            ("signal (collecting (signalled, installation))", None),
+            ("signal (collecting (resumed, installation))", Some((*STATUS[:2], (0, 34, 35, 4)))),
+            ("indications (board-state, (later, line, observed, queue-byte))", None),
+        ], ORDERED_POST + """
+control is accept (signalled, (installation, collecting (signalled, installation), no-value, true))
+unchanged is accept (control, (installation, collecting (control, installation), no-value append 0 append 0, true))
+resumed is accept (unchanged, (installation, collecting (unchanged, installation), no-value, true))
+later is signal (collecting (resumed, installation))
+""")
+
+    def test_interrupt_assignment(self):
+        cases = []
+        for request in [
+                ((7, 3, 42, 0), STATUS[1], STATUS[2]), ((7, 3, 43, 1), STATUS[1], STATUS[2]),
+                (STATUS[0], (10, 31, 32, 33), STATUS[2]), (STATUS[0], (9, 31, 32, 38), STATUS[2]),
+                (STATUS[0], STATUS[1], (0, 34, 34, 0)), (STATUS[0], STATUS[1], (0, 33, 35, 0)),
+                (STATUS[0], STATUS[1], (0, 34, 35, -1)), (STATUS[0], STATUS[1], (1, 34, 35, 0))]:
+            cases.append((f"interrupt (board-state, ({display(Some(request))}, line))", None))
+        self.compare_storage(cases + [
+            ("interrupt (board-state, (pending, line))", Some(STATUS)),
+            ("interrupt ((assigned, moved), (pending, line))", None),
+            ("interrupt (board-state, (pending, msix))", None),
+            ("interrupt (board-state, (pending, shifted))", None),
+            ("interrupt (board-state, (pending, other))", None),
+            ("interrupt (board-state, (pending, wrong-width))", None),
+            ("interrupt (board-state, (pending, overlap))", None),
+        ], FIXED_STATUS + SEED + """
+msix is select-line (layout, Some (owner, true, 1023))
+shifted is select-line (layout, Some (owner, false, 1022))
+other is select-line (seed-layout, Some (seed, false, 1023))
+wrong-width is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132, 4, 4096, 4096, 0, 2))
+overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132, 4, 12288, 4096, 0, 1))
+""")
+
+    def test_interrupt_receipt(self):
+        cases = []
+        for i, row in enumerate(STATUS):
+            for j, value in enumerate(row):
+                changed = (*row[:j], value + 1, *row[j + 1:])
+                actual = (*STATUS[:i], changed, *STATUS[i + 1:])
+                cases.append((f"indications (board-state, (pending, line, {display(actual)}, queue-byte))", None))
+        self.compare_storage(cases + [
+            ("indications (board-state, (pending, line, observed, clear append 0))", Some((False, False))),
+            ("indications (board-state, (pending, line, observed, queue-byte))", Some((True, False))),
+            ("indications (board-state, (pending, line, observed, clear append 2))", Some((False, True))),
+            ("indications (board-state, (pending, line, observed, clear append 3))", Some((True, True))),
+            ("indications (board-state, (pending, line, observed, clear append 5))", None),
+            ("indications ((assigned, moved), (pending, line, observed, queue-byte))", None),
+            *((f"board q35-storage queue-signal? (indications (board-state, (pending, line, observed, clear append {byte})))",
+               byte == 1) for byte in range(5)),
+        ], FIXED_STATUS)
 
     def test_identity(self):
         serial = (7, 3, 55, b"topal-root")

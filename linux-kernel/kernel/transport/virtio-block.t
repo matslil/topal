@@ -1475,6 +1475,28 @@ pub port-collection is fn (
     None then NoWork
     Some current then installed-collection (port, current)
 
+# TK-DEC-782. A later signal wait on the same submission has a
+# different operation number, even though its PCI field is unchanged.
+pub signal-buffers? is fn (
+  controls : (Int, Int, Int, Int), (queue : Int, message : Int, reply : Int, index : Int)
+) -> Boolean
+  ((queue = 0) and (index >= 0)) and (distinct-storage? (controls, (message, reply)))
+
+pending-signal is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
+    message : Int, reply : Int, index : Int, action : QueueOperation)
+) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  action
+    ConfirmSignal then Some (token, controls, (0, message, reply, index))
+    otherwise absent
+
+pub signal-request is fn (work : QueueWork) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  work
+    NoWork then absent
+    Perform data then pending-signal data
+
 continue-collection is fn (
   (order : Order, index : Int), (next : ReturnStep, valid : Boolean)
 ) -> BlockPort

@@ -575,11 +575,16 @@ to fail and a fresh assignment to identify the new installation.
 For the [Q35 notification](../../step-4-root-block.md#selecting-the-q35-notification-write)
 use the original PCI field with queue index zero. Vary each part
 of the receipt and move the field before acknowledgement.
+For the [Q35 interrupt](../../step-4-root-block.md#matching-the-q35-interrupt-to-a-wait),
+reuse the same synthetic byte for the two indications. Compare
+the transaction fields independently and reject the first signal
+receipt after the owner has returned to the wait.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
   Q35Storage.test_installation Q35Storage.test_identity Q35Storage.test_acknowledgement Q35Storage.test_binding \
-  Q35Storage.test_notification Q35Storage.test_notification_receipt
+  Q35Storage.test_notification Q35Storage.test_notification_receipt \
+  Q35Storage.test_interrupt Q35Storage.test_interrupt_assignment Q35Storage.test_interrupt_receipt
 ```
 
 Check the [partition handoff](test_q35_storage_scan.py) using

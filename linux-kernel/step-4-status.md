@@ -316,6 +316,10 @@ serial. Aggregate receipts cannot advance that completion.
 The [ordered byte reader](step-4-root-block.md#collecting-both-sectors-of-a-read)
 keeps that choice across sector boundaries. Failure on the
 second copy withholds the entire result.
+The [Q35 signal check](step-4-root-block.md#matching-the-q35-interrupt-to-a-wait)
+compares the operation number as well as the queue, buffers,
+controller and field. A combined indication needs a configuration
+recheck. Live handling of that change remains open.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps
