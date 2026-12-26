@@ -669,11 +669,15 @@ and stop at the first failure. Expect a changed generation to discard
 all words. Require the exact selected offsets, including both capacity
 halves. Check that the calculated segment product, available space and
 protocol length each constrain the data independently.
+For the [enabled queue](../../step-4-root-block.md#checking-an-enabled-queue),
+vary every field in the sample, including each bracketing status
+and generation. A startup status cannot confirm a running queue.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_config.py -f -v \
   VirtioConfig.test_choice VirtioConfig.test_offer VirtioConfig.test_confirmation \
   VirtioConfig.test_offsets VirtioConfig.test_capacity VirtioConfig.test_generation \
+  VirtioConfig.test_running_plan VirtioConfig.test_running \
   VirtioConfig.test_words VirtioConfig.test_logical_blocks VirtioConfig.test_transfer \
   VirtioConfig.test_queue VirtioConfig.test_budget VirtioConfig.test_chain \
   VirtioConfig.test_activation VirtioConfig.test_readback VirtioConfig.test_segments

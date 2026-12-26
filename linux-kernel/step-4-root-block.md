@@ -596,6 +596,28 @@ Lint passed. High-risk self-review covered the clear-on-read
 boundary, the current installation, stale signals and mixed
 indications. The tests used synthetic observations only.
 
+## Checking an enabled queue
+
+[TK-DEC-785](design/root-block.md#tk-virtio-config-001) derives
+the [running read sequence](kernel/transport/virtio-config.t) from
+the saved configuration. Status 11 still belongs to setup. For an
+active queue the first and last status must be 15. The two generation
+bytes must agree with the saved generation. The queue selector
+precedes the queue fields, and the feature choices determine which
+device words follow. Only a complete ordered match returns a
+notification offset. The PCI owner must check its effective field.
+
+The [comparisons](tools/device-tree/test_virtio_config.py) covered
+capacity alone and every optional field, a short region, changes
+at every position, missing, reordered and extra reads, and both
+ends of the notification offset range. Both interpreters and hosted
+x86-64 at `-O0` and `-O2` passed all 18 cases under 512 MiB.
+The native compiler lacks direct equality for lists of four-field
+records. The driver requires equal lengths and consumes a record
+only when it matches the next expected row. One mismatch leaves
+at least one row outstanding. These synthetic checks cannot establish
+freshness or serialization on a real device.
+
 ## Keeping the queue indication through revalidation
 
 [TK-DEC-783](design/root-block.md#tk-virtio-port-001) accepts both

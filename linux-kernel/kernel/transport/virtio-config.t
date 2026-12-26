@@ -15,6 +15,12 @@ required-high is fn (platform : Boolean) -> Int
     true then 3
     false then 1
 
+selected-low is fn (low : Int) -> Int
+  # Retain low bits 1 and 2 for limits and 5 and 6 for disk properties.
+  limits is (low % 8) - (low % 2)
+  properties is (low % 128) - (low % 32)
+  limits + properties
+
 pub block-choice is fn (
   (device : Int, lifetime : Int, kind : Int, status : Int),
   (low : Int, high : Int, platform : Boolean)
@@ -23,12 +29,9 @@ pub block-choice is fn (
   identified is (kind = 2) and (status = 3)
   words is (word? low) and (word? high)
   required is required-high platform
-  # Retain low bits 1 and 2 for limits and 5 and 6 for disk properties.
-  limits is (low % 8) - (low % 2)
-  properties is (low % 128) - (low % 32)
   (bound and identified) and (words and ((high % 4) = required))
     false then NoFeatures
-    true then Proposed (device, lifetime, limits + properties, required)
+    true then Proposed (device, lifetime, selected-low low, required)
 
 pub selected-features is fn (features : BlockFeatures) -> Optional (Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int) is None
@@ -240,6 +243,94 @@ pub config-changed? is fn (limits : BlockLimits) -> Boolean
   limits
     ChangedConfig then true
     otherwise false
+
+# TK-DEC-785. Recheck the running single queue without reusing
+# startup observations. Keep the original words before clipping.
+pub RunningCheck is Union
+  NoCheck
+  Checking : (Int, Int, List (Int, Int))
+
+checked-words is fn (
+  (revision : Int, entries : Int, words : List (Int, Int)), limits : BlockLimits
+) -> RunningCheck
+  limits
+    StableLimits data then Checking (revision, entries, words)
+    otherwise NoCheck
+
+chosen-words is fn (
+  (chosen : (Int, Int, Int, Int), length : Int, revision : Int, entries : Int), words : List (Int, Int)
+) -> RunningCheck
+  planned-fields (chosen, length)
+    None then NoCheck
+    Some offsets then checked-words ((revision, entries, words), exact-fields ((chosen, revision, offsets), words))
+
+pub running-check is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int, length : Int, revision : Int, entries : Int), words : List (Int, Int)
+) -> RunningCheck
+  owner is (device > 0) and (lifetime > 0)
+  accepted is ((low >= 0) and (low = (selected-low low))) and ((high = 1) or (high = 3))
+  stable is (revision >= 0) and (revision < 256)
+  depth is (entries >= 4) and (power? (entries, 32768))
+  (owner and accepted) and (stable and depth)
+    false then NoCheck
+    true then chosen-words (((device, lifetime, low, high), length, revision, entries), words)
+
+# Region, displacement, width and little-endian value. The queue
+# notification offset must still select the installed PCI field.
+running-sequence is fn (
+  (revision : Int, entries : Int, words : List (Int, Int)), index : Int
+) -> List (Int, Int, Int, Int)
+  empty : List (Int, Int, Int, Int) is Empty
+  before is empty append (1, 20, 1, 15) append (1, 21, 1, revision)
+  queue is before append (1, 18, 2, 1) append (1, 22, 2, 0) append (1, 24, 2, entries)
+  active is queue append (1, 28, 2, 1) append (1, 30, 2, index)
+  sample is words fold active { result, (offset, value) } result append (4, offset, 4, value)
+  sample append (1, 21, 1, revision) append (1, 20, 1, 15)
+
+pub running-reads is fn (check : RunningCheck) -> List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  check
+    NoCheck then empty
+    Checking data then (running-sequence (data, 0)) fold empty { result, (kind, offset, width, value) } result append (kind, offset, width)
+
+read-index is fn (previous : Int, (kind : Int, offset : Int, width : Int, value : Int)) -> Int
+  (kind, offset, width) = (1, 30, 2)
+    true then value
+    false then previous
+
+remaining-reads is fn (
+  (first : (Int, Int, Int, Int), rest : List (Int, Int, Int, Int)),
+  (expected : List (Int, Int, Int, Int), row : (Int, Int, Int, Int))
+) -> List (Int, Int, Int, Int)
+  first = row
+    true then rest
+    false then expected
+
+consume-read is fn (
+  expected : List (Int, Int, Int, Int), row : (Int, Int, Int, Int)
+) -> List (Int, Int, Int, Int)
+  expected
+    Empty then expected
+    Entry (first, rest) then remaining-reads ((first, rest), (expected, row))
+
+matching-index is fn (
+  data : (Int, Int, List (Int, Int)), observed : List (Int, Int, Int, Int)
+) -> Optional Int
+  absent : Optional Int is None
+  index is observed fold -1 { previous, row } read-index (previous, row)
+  expected is running-sequence (data, index)
+  # With equal lengths, even one unmatched row leaves a nonempty tail.
+  exact is (entry-count observed) = (entry-count expected)
+  rest is observed fold expected { pending, row } consume-read (pending, row)
+  ((index >= 0) and (index < 65536)) and (exact and (empty? rest))
+    true then Some index
+    false then absent
+
+pub running-index is fn (check : RunningCheck, observed : List (Int, Int, Int, Int)) -> Optional Int
+  absent : Optional Int is None
+  check
+    NoCheck then absent
+    Checking data then matching-index (data, observed)
 
 # TK-DEC-524. Bound a direct chain in exact bytes. Only the data
 # and status use writable space. The header counts toward the chain.

@@ -222,6 +222,20 @@ one for a reported zero count, as Linux does. An absent byte limit
 leaves the provider and protocol bounds in force. A negotiated
 zero byte limit cannot carry a read.
 
+TK-DEC-785 checks a [running queue](../knowledge/common/driver-frameworks.md#lk-driver-block-003--negotiating-a-storage-session)
+without repeating negotiation or enabling it again. Derive the
+read sequence from the selected features, region length and original
+device words. Require status 15 and the original generation before
+and after the sample. In between, check that the only queue is
+selected, unchanged in size and enabled. Obtain its notification
+offset and read exactly the negotiated device fields. Match each
+region, displacement, width and value in order. Only a complete
+match can supply the 16-bit notification offset for separate
+[field comparison](#tk-virtio-pci-001). The provider must serialize
+queue selection and report fresh, ordered little-endian reads for
+the current function and lifetime. Abandon the check on a failed
+read or changed prerequisite. No part of a failed sample is reusable.
+
 TK-DEC-524 plans queue zero from an initially disabled split queue.
 Reserve two entries for the 16-byte header and status. Cap the
 number of data segments by both remaining entries and the device

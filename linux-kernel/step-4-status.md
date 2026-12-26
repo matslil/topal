@@ -323,7 +323,9 @@ compares the operation number as well as the queue, buffers,
 controller and field. The [combined signal](step-4-root-block.md#keeping-the-queue-indication-through-revalidation)
 retains queue activity through a synthetic configuration recheck
 before the identity request can advance to partition discovery.
-Live configuration changes remain open.
+The [running configuration check](step-4-root-block.md#checking-an-enabled-queue)
+requires the exact queue and device fields between two matching
+generation bytes. Live configuration changes remain open.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

@@ -240,6 +240,16 @@ on both sides of the observations. Even the capacity alone can
 span two accesses. The generation is an eight-bit consistency
 indicator, separate from a driver session's lifetime.
 
+For a running Q35 queue, [VIRTIO 1.2 sections 2.1, 2.5, 3.1 and 4.1.4.3](https://docs.oasis-open.org/virtio/virtio/v1.2/virtio-v1.2.html)
+distinguish driver readiness from feature acceptance. The common
+configuration has byte fields for status at 20 and generation at 21.
+The 16-bit fields at 18, 22, 24, 28 and 30 give the queue count,
+selector, size, enable state and notification offset respectively.
+The selector determines which queue the following fields describe.
+The [Topal running check](../../design/root-block.md#tk-virtio-config-001)
+requires the original generation, the exact device words and status
+15 on both sides as a conservative continuation policy.
+
 | Offset in device configuration | Little-endian value | Feature bit |
 | ---: | --- | ---: |
 | 0, 4 | Low and high halves of capacity in 512-byte sectors | Always |
