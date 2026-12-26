@@ -1239,6 +1239,7 @@ pub reader-consumed is fn (reader : BlockReader, current : (Int, Int, Int)) -> B
 pub ReaderEvent is Union
   PublishedRead : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
   ObservedRead : ((Int, Int, Int, Int), Int, Optional (Int, Int, Int))
+  ObservedFields : (((Int, Int, Int, Int), Int, List Int), Optional (Int, List Int))
   ReclaimedRead : ((Int, Int, Int, Int), List Int)
 
 pub reader-posted is fn (
@@ -1251,6 +1252,17 @@ pub reader-used is fn (
 ) -> ReaderEvent
   ObservedRead report
 
+# TK-DEC-766. Keep the two control observations on the current port.
+pub reader-used-index is fn (
+  reader : BlockReader, sample : ((Int, Int, Int, Int), Int, List Int)
+) -> UsedStep
+  port-used-index (active-port reader, sample)
+
+pub reader-used-fields is fn (
+  sample : ((Int, Int, Int, Int), Int, List Int), entry : Optional (Int, List Int)
+) -> ReaderEvent
+  ObservedFields (sample, entry)
+
 pub reader-reclaimed is fn (receipt : ((Int, Int, Int, Int), List Int)) -> ReaderEvent
   ReclaimedRead receipt
 
@@ -1258,6 +1270,7 @@ observe-port is fn (port : BlockPort, event : ReaderEvent) -> BlockPort
   event
     PublishedRead receipt then port-posted (port, receipt)
     ObservedRead report then port-used (port, report)
+    ObservedFields fields then port-used-fields (port, fields)
     ReclaimedRead receipt then port-reclaimed (port, receipt)
 
 request-count is fn ((ticket : Int, offset : Int, count : Int, space : Int)) -> Int

@@ -444,6 +444,13 @@ count and complete bytes to the matching owner. Never expose a prefix.
 Keep the port unavailable to other callers until the owner takes the
 result. Preserve I/O failure and unsupported status separately.
 
+TK-DEC-766 permits the reader to take [used ring fields](#tk-virtio-port-001)
+directly. Select an entry only on the active transfer. Route the
+observed fields through the same port that holds the command and
+prefix. Advancing to the next transfer changes the token and slot,
+even when head, length and reader ticket are unchanged. A failure
+on the second transfer must withhold the bytes of the first.
+
 TK-DEC-533 makes cancellation and broken observations terminal for
 the whole operation. Discard gathered bytes and preserve the port's
 drain obligation. A complete device error reply can be consumed

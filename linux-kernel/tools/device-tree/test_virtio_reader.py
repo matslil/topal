@@ -1,5 +1,6 @@
 """TK-VIRTIO-READER-001. One synthetic byte request across queue transfers."""
 
+from struct import pack
 import unittest
 
 from published_directory import PublishedComparison
@@ -68,6 +69,22 @@ offer is (first, (0, 1, 0), shape)
 control is (first, 1, Some (0, 0, 513))
 buffer is (first, left append 0)
 receipts is (offer, control, buffer)
+"""
+RING = KEYS + f"""
+inspect-index is transport virtio-block reader-used-index
+observe is transport virtio-block reader-used-fields
+one : List Int is {display(pack("<H", 1))}
+two : List Int is {display(pack("<H", 2))}
+cell : List Int is {display(pack("<II", 0, 513))}
+sample is (first, 2, one)
+following is (second, 2, two)
+sent is advance (reading, post (first, (0, 1, 0), shape))
+seen is advance (sent, observe (sample, Some (4, cell)))
+half is advance (seen, copy (first, left append 0))
+posted is advance (half, post (second, (1, 2, 0), shape))
+accepted is observe (following, Some (12, cell))
+returned is advance (posted, accepted)
+reply is copy (second, right append 0)
 """
 
 
@@ -168,6 +185,43 @@ following is begin (free, Some (region, (12, 0, 512, 512)))
             ("phase (release (done, owner))", "Idle"),
             ("plan following", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
         ], DONE + "following is begin (release (done, owner), Some (region, (12, 7, 1, 1)))\n")
+
+    def test_used_fields(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("inspect-index (reading, sample)", "NoUsedStep"),
+            ("inspect-index (sent, sample)", "ReadUsedEntry (4, 8)"),
+            ("step seen", "Used"),
+            ("deliver (half, owner)", "None"),
+            ("inspect-index (posted, sample)", "NoUsedStep"),
+            ("inspect-index (posted, (second, 2, one))", "WaitForUsed"),
+            ("inspect-index (posted, following)", "ReadUsedEntry (12, 8)"),
+            ("step stale", "Posted"), ("step waiting", "Posted"),
+            ("step returned", "Used"), ("deliver (returned, owner)", "None"),
+            ("deliver (done, owner)", display(answer)),
+            ("inspect-index (done, following)", "NoUsedStep"),
+            ("phase (release (done, owner))", "Idle"),
+        ], RING + """
+stale is advance (posted, observe (sample, Some (4, cell)))
+waiting is advance (stale, observe ((second, 2, one), Some (4, cell)))
+done is advance (advance (waiting, accepted), reply)
+""")
+
+    def test_used_failure(self):
+        self.compare_reader([
+            ("result (broken, owner)", "InvalidTransfer"),
+            ("result (late, owner)", "InvalidTransfer"),
+            ("deliver (late, owner)", "None"),
+            ("phase (release (late, owner))", "Broken"),
+            ("drain (release (late, owner))", DRAIN),
+            ("result (cancelled, owner)", "CancelledRead"),
+            ("deliver (cancelled, owner)", "None"),
+            ("drain (release (cancelled, owner))", DRAIN),
+        ], RING + CLOSE + """
+broken is advance (posted, observe (following, Some (4, cell)))
+late is advance (advance (broken, accepted), reply)
+cancelled is advance (advance (cancel (posted, owner), accepted), reply)
+""")
 
     def test_transfer(self):
         answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))

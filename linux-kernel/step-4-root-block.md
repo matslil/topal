@@ -1234,6 +1234,26 @@ of the report with the successor. The new comparison, three report
 cases and the combined transfer case passed both interpreters and
 hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 
+## Checking both transfers of a logical read
+
+[TK-DEC-766](design/root-block.md#tk-virtio-reader-001) routes
+[used fields](#checking-the-used-ring-bytes) through the active
+[reader](kernel/transport/virtio-block.t). Both transfers in the
+[five-byte comparison](tools/device-tree/test_virtio_reader.py)
+use a zero head and a return length of 513. The first entry
+starts at byte 4 and the second at byte 12. The two bytes from
+the first sector stay private until the second buffer returns.
+
+An earlier token cannot advance the second transfer. At an unchanged
+index the reader ignores the stale slot. After progress, a receipt
+at offset 4 instead of 12 breaks the operation, discards the prefix
+and retains the second transfer to drain. Neither failure nor
+cancellation permits a late reply to release any bytes.
+
+Both new cases and four controls passed both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB. Driver lint passed.
+Observations are synthetic and use no device.
+
 ## Completing a logical read
 
 [TK-DEC-530 to 533](design/root-block.md#tk-virtio-reader-001)
