@@ -1977,6 +1977,38 @@ search, ticket reuse, private storage and the indexed member
 comparison passed in the same modes. These checks use synthetic
 replies. They do not read a live filesystem or follow links.
 
+## Checking delegated paths across groups
+
+[TK-DEC-704](design/root-block.md#tk-ext4-component-continue-001)
+uses the same [child walk](#following-a-directory-across-groups)
+for a delegated open and a metadata query. The [path cases](tools/device-tree/test_ext4_group_path.py)
+begin with `bin//sh`. Each grant must name that exact request.
+The checked target path is `bin/sh`. Spelling the grant that
+way fails both at the directory and at the final member.
+The two requests remain distinct throughout the walk.
+
+Tickets 17 through 20 select the directory. Tickets 21 through
+24 cover its bitmap, block, the selected inode's bitmap and
+its slot. The open file reader can check its block bitmap on
+25. An interval with exclusive end 24 cannot finish the selection.
+A confirmed miss
+can end on 22 and report `-2` for the matching stat query.
+An unallocated inode leaves the result unavailable.
+
+The longer path `bin//tools///sh` selects two directories using
+the same inode bitmap. The second requires a fresh read of that
+bitmap and its own grant. Its directory data comes from group 1.
+The final metadata reply keeps the original query and allowance.
+The inputs are synthetic and use no symlinks.
+
+The seven one-directory cases passed both interpreter modes
+and hosted x86-64 at `-O0` and `-O2`. For
+`Ext4GroupPath.test_two_directories` both interpreter answers
+matched. The [bounded runner](../scripts/run_bounded.py) reported
+signal 15 for its direct child before the [first build confirmation](tools/device-tree/test_compiled_policy.py).
+The cause and both compiled answers remain unknown. Leave this
+comparison paused.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

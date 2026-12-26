@@ -316,7 +316,10 @@ or report a missing name. The [grouped VFS read](step-4-root-block.md#reading-a-
 retains the original 256-byte ticket and returns the five bytes
 of the synthetic file through release. A [grouped child search](step-4-root-block.md#following-a-directory-across-groups)
 now reads `bin/sh` across groups and retains the parent’s block
-reservations and earlier tickets. The separate local
+reservations and earlier tickets. [Delegated open and stat](step-4-root-block.md#checking-delegated-paths-across-groups)
+retain the exact request across that descent. The two-directory
+stat case passed both interpreters. Both compiled results remain
+open after signal 15. The separate local
 `Ext4PathStat.test_program_file` regression passed both
 interpreters. Both compiled results remain open after signal 15.
 

@@ -2261,6 +2261,21 @@ A failed continuation cannot supply a missing-name result or a
 descriptor. The serialized owner still verifies its pending proposal,
 pins the mount and retires outstanding reads.
 
+TK-DEC-704 applies [grouped descent](#tk-ext4-descent-001) to
+[delegated opens](#tk-ext4-path-001) and [metadata queries](#tk-ext4-stat-path-001).
+Require a new directory decision bound to the exact original
+request and the checked child. Match the next component using
+the verified prefix. Retain the request's spelling, including
+repeated separators, and leave the link allowance unchanged.
+
+Keep the remaining ticket interval through the directory bitmap,
+directory block, inode bitmap and inode slot. A complete miss
+can end the request after the directory block. A hit cannot
+supply a completed target until both inode reads have succeeded.
+Exhaustion or a missing allocation cannot establish absence.
+Only the final member decision can authorize opening the file
+or returning its attributes.
+
 ## TK-EXT4-LINK-001
 
 TK-DEC-498 reads [short link text](../knowledge/common/kernel-design.md#lk-core-ext4-013--short-symbolic-links)
@@ -2393,8 +2408,8 @@ the separate [member decision](#tk-ext4-open-001) before opening
 the file. An independent search carries no delegation. A miss
 requires a complete search and the original proposal under the
 [ordinary miss rules](#tk-ext4-miss-001). No allocation failure
-or incomplete read establishes absence. This entry point adds
-neither grouped child traversal nor permission to follow a link.
+or incomplete read establishes absence. The [next directory](#tk-ext4-component-continue-001)
+requires its own decision. A root grant cannot authorize a link.
 
 ## TK-EXT4-MISS-001
 

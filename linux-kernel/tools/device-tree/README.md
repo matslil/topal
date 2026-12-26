@@ -1126,6 +1126,14 @@ private storage and indexed file selection after the change.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_path_stat.Ext4PathStat.test_observe test_ext4_groups.Ext4Groups.test_member_tickets test_ext4_groups.Ext4Groups.test_search test_ext4_groups.Ext4Groups.test_grouped_storage test_ext4_groups.Ext4Groups.test_index_member
 ```
 
+Check [delegated paths](../../step-4-root-block.md#checking-delegated-paths-across-groups)
+for a single child directory. Keep the interrupted two-directory
+comparison out of this selection.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_path.py -f -v Ext4GroupPath.test_stat Ext4GroupPath.test_open Ext4GroupPath.test_stat_grants Ext4GroupPath.test_open_grants Ext4GroupPath.test_stat_miss Ext4GroupPath.test_stat_free Ext4GroupPath.test_open_interval
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57
