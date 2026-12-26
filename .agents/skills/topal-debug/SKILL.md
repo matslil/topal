@@ -23,6 +23,10 @@ description: Choose evidence before reproducing a Topal failure or resuming afte
 1. State the question, authorized target and smallest useful observation.
    Read the owning rule, source and saved results first. If they explain
    the mismatch, move to the fix and its regression test.
+   Before capturing evidence, choose a private temporary or ignored location
+   for traces, compressed logs, executables and VM images. Keep a concise
+   text result and reproduction steps. Follow the [text-only staging
+   procedure](../topal-verify/SKILL.md#check-for-binary-files) for those files.
 2. For sensitive or interrupted work, record the proposed input, actual
    effects, stopping point and remaining gap before scheduling anything.
    Ask whether the answer would still be useful if the paused operation
