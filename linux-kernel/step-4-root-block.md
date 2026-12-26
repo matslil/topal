@@ -1910,6 +1910,41 @@ matched all 97 existing methods after extracting the shared
 These tests model the request and supplied replies without
 accessing a filesystem or executing a guest application.
 
+## Reading a grouped program file through the VFS
+
+[TK-DEC-702](design/root-block.md#tk-ext4-program-acquire-001)
+follows the [grouped namespace request](#starting-a-program-search-at-the-grouped-root)
+through the VFS choice and the startup permission decision.
+The [acquisition checks](tools/device-tree/test_ext4_group_acquire.py)
+use the same [provider setup](tools/device-tree/test_ext4_program_acquire.py)
+as the local file. Only the starting ticket and exclusive stop
+change. The namespace maps inode 141 to object 101. The owner
+grants private description 41 for the five-byte file with mode
+`0555`. The reader retains the submitted `/tmp/shell` spelling,
+the delegation of `shell` to mount 7 and the complete inode view.
+
+An unconfirmed slot, changed caller generation, altered delegation
+or unstable medium cannot acquire storage. The root's view
+fails even when both the provider and storage confirmation use
+it. A grant starting at 20 reuses the slot ticket. A grant
+starting at 10 and stopping at 23 includes earlier tickets in
+its interior. Both fail.
+
+The VFS submits ticket `(6, 101, 41, 0, 256)`. Its provider
+window requests five bytes. The scan selects block 43 on ticket
+21 for the allocation bitmap and block 150 on ticket 22 for
+data. The VFS confirms exactly `hello` with the original ticket.
+The following `TAIL` bytes in the supplied block remain outside
+the file. Storage returns to idle. The completed VFS reader
+withholds its binding until the caller retires the answer.
+Closing the reader releases the main reference.
+
+Both grouped comparisons and the two [local acquisition cases](tools/device-tree/README.md#check-the-main-file-from-lookup-to-storage)
+passed both interpreter modes and hosted x86-64 at `-O0` and
+`-O2`. These tests use synthetic metadata, permissions and block
+replies. They do not execute the file or establish live mount
+and device behavior.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

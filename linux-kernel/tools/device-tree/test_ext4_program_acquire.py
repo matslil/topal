@@ -22,7 +22,7 @@ selected is accept (searched, (waiting is false, delivered is Some (facts, 17, 1
 """
 
 
-def root_file(*, stop=20):
+def root_file(*, first=18, stop=20):
     return f"""details is filesystems ext4 program-search-member ((selected, requested), (Some file-id, true))
 pin is vfs immutable-file range-pin-member
 member is pin (details, Some (task origin, q, 8, file-id, 101))
@@ -40,7 +40,7 @@ readers is single-file (acquire ((member, approved), owner))
 provider is vfs immutable-file range-program-provider
 binding is provider (readers, 41)
 reserve is filesystems ext4 program-search-storage
-grant is (confirmed is Some (101, 41, file-id), stable is true, first is 18, stop is {stop}, capacity is 1024)
+grant is (confirmed is Some (101, 41, file-id), stable is true, first is {first}, stop is {stop}, capacity is 1024)
 storage is reserve ((selected, requested), (binding, grant))
 """
 

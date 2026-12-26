@@ -1103,6 +1103,14 @@ and the ordinary grouped name lookup with the shared fixture.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_program_search.Ext4ProgramSearch.test_request test_ext4_program_search.Ext4ProgramSearch.test_missing test_ext4_groups.Ext4Groups.test_search
 ```
 
+Check [a grouped program file through the VFS](../../step-4-root-block.md#reading-a-grouped-program-file-through-the-vfs)
+from the caller's pathname to the original ticket, five bytes of
+file data and release. The fixture supplies the storage replies.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_acquire.py -f -v Ext4GroupAcquire.test_binding Ext4GroupAcquire.test_read
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57
@@ -1336,10 +1344,15 @@ inputs](test_ext4_blocks.py) and the [open control](test_ext4_open.py).
 These hosted callers use the checksum, ext4, directory and extent
 modules on synthetic records and text bytes. Check the [ticket
 sequence, private receipts and refusals](../../step-4-root-block.md#reading-a-private-program-from-the-completed-search).
+The separate `Ext4PathStat.test_program_file` regression stopped
+after both interpreter checks. Keep [both compiled results](../../step-4-root-block.md#reading-metadata-at-the-grouped-root)
+open and leave that comparison aside. The [local](#check-the-main-file-from-lookup-to-storage)
+and [grouped VFS tests](test_ext4_group_acquire.py) check
+different callers.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
-  Ext4PathStat.test_program_file Ext4PathStat.test_program_nofollow \
+  Ext4PathStat.test_program_nofollow \
   Ext4PathStat.test_program_directory Ext4PathStat.test_program_trailing
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_path_stat.py -f -v \
   Ext4PathStat.test_observe

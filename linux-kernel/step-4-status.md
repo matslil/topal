@@ -312,10 +312,12 @@ checks both readers' lookup tickets, preserves the file across
 renewal and uses its retained map for a second read. A
 [program search at the grouped root](step-4-root-block.md#starting-a-program-search-at-the-grouped-root)
 can receive a namespace delegation and select the checked file
-or report a missing name. Binding the grouped selection to the
-VFS reader and grouped child traversal still require work.
-The local private read regression passed both interpreters.
-Both compiled results remain open after signal 15.
+or report a missing name. The [grouped VFS read](step-4-root-block.md#reading-a-grouped-program-file-through-the-vfs)
+retains the original 256-byte ticket and returns the five bytes
+of the synthetic file through release. Grouped child traversal
+still requires work. The separate local `Ext4PathStat.test_program_file`
+regression passed both interpreters. Both compiled results
+remain open after signal 15.
 
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before

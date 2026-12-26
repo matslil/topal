@@ -2054,6 +2054,17 @@ No application descriptor is involved. The owner must still protect
 the media, enforce permission and serialize ticket allocation and
 release across searches and readers.
 
+TK-DEC-702 checks this handoff after a [grouped program
+search](#tk-ext4-program-search-001). Use the same namespace
+choice, permission decision and [idle VFS provider](interpreter-file.md#tk-vfs-program-provider-001)
+as for a local file. Keep the original positional ticket across
+a [read clipped at EOF](#tk-ext4-program-storage-001). The
+provider window covers only the available bytes. Select the
+physical group's bitmap and data through the retained scan,
+then check the VFS receipt before returning idle storage. The
+completed reader must retire its answer before it can supply
+another provider binding.
+
 ## TK-EXT4-PROGRAM-ATTACH-001
 
 TK-DEC-610 joins the interpreter's [completed search](#tk-ext4-program-acquire-001)
