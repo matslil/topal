@@ -1726,6 +1726,27 @@ waiting-read is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) ->
     Broken then finish-read (port, (range, InvalidTransfer))
     otherwise Reader (port, ActiveRead (range, prefix))
 
+# TK-DEC-775. Construction never delivers bytes. A broken submission
+# ends the entire read even if an earlier transfer filled its prefix.
+pub reader-begin is fn (reader : BlockReader, supply : BufferSupply) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-begin (reader-port reader, supply), data)
+    otherwise reader
+
+pub reader-work is fn (
+  reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port-work (active-port reader, installation)
+
+pub reader-confirm is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, success : Boolean)
+) -> BlockReader
+  read-progress reader
+    ActiveRead data then waiting-read (port-confirm (reader-port reader, (installation, observed, success)), data)
+    otherwise reader
+
 observed-port is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
   reply-at port
     ReadyReply reply then accept-piece (reply, (range, prefix))

@@ -70,7 +70,7 @@ control is (first, 1, Some (0, 0, 513))
 buffer is (first, left append 0)
 receipts is (offer, control, buffer)
 """
-RING = KEYS + f"""
+RING_FIELDS = KEYS + f"""
 inspect-index is transport virtio-block reader-used-index
 observe is transport virtio-block reader-used-fields
 one : List Int is {display(pack("<H", 1))}
@@ -78,6 +78,8 @@ two : List Int is {display(pack("<H", 2))}
 cell : List Int is {display(pack("<II", 0, 513))}
 sample is (first, 2, one)
 following is (second, 2, two)
+"""
+RING = RING_FIELDS + """
 sent is advance (reading, post (first, (0, 1, 0), shape))
 seen is advance (sent, observe (sample, Some (4, cell)))
 half is advance (seen, copy (first, left append 0))
@@ -85,6 +87,26 @@ posted is advance (half, post (second, (1, 2, 0), shape))
 accepted is observe (following, Some (12, cell))
 returned is advance (posted, accepted)
 reply is copy (second, right append 0)
+"""
+
+CONSTRUCTION = RING_FIELDS + """
+needs is transport virtio-block reader-buffers
+provide is transport virtio-block buffer-supply
+build is transport virtio-block reader-begin
+work is transport virtio-block reader-work
+confirm is transport virtio-block reader-confirm
+installed is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 33))
+initial is provide (installed, (needs (reading, 9), 34, 35))
+started is build (reading, initial)
+operations is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+sent is operations fold started { state, i } confirm (state, (installed, work (state, installed), true))
+seen is advance (sent, observe (sample, Some (4, cell)))
+half is advance (seen, copy (first, left append 0))
+replacement is provide (installed, (needs (half, 9), 36, 37))
+resumed is build (half, replacement)
+prefix is operations select-index (0 .. 23)
+last is prefix fold resumed { state, i } confirm (state, (installed, work (state, installed), true))
+final-work is work (last, installed)
 """
 
 
@@ -221,6 +243,60 @@ done is advance (advance (waiting, accepted), reply)
 broken is advance (posted, observe (following, Some (4, cell)))
 late is advance (advance (broken, accepted), reply)
 cancelled is advance (advance (cancel (posted, owner), accepted), reply)
+""")
+
+    def test_construction(self):
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        self.compare_reader([
+            ("step started", "Building"),
+            ("step sent", "Posted"),
+            ("step seen", "Used"),
+            ("frame half", expected(2049)),
+            ("step (build (half, initial))", "Prepared"),
+            ("step resumed", "Building"),
+            ("step last", "Building"),
+            ("final-work", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                           "(9, 31, 32, 33), 36, 37, 23, PrepareAvailable 32)"),
+            ("work (late, installed)", "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                                       "(9, 31, 32, 33), 36, 37, 23, PrepareAvailable 32)"),
+            ("step posted", "Posted"),
+            ("work (posted, installed)", "NoWork"),
+            ("step returned", "Used"),
+            ("deliver (returned, owner)", "None"),
+            ("deliver (completed, owner)", display(answer)),
+            ("deliver (build (completed, initial), owner)", display(answer)),
+            ("phase (release (completed, owner))", "Idle"),
+        ], CONSTRUCTION + """
+late is confirm (last, (installed, work (started, installed), true))
+posted is confirm (late, (installed, final-work, true))
+returned is advance (posted, observe (following, Some (12, cell)))
+completed is advance (returned, copy (second, right append 0))
+""")
+
+    def test_construction_failure(self):
+        self.compare_reader([
+            ("result (last, owner)", "Receiving"),
+            ("deliver (last, owner)", "None"),
+            ("result (lost, owner)", "InvalidTransfer"),
+            ("result (failed, owner)", "InvalidTransfer"),
+            ("result (late, owner)", "InvalidTransfer"),
+            ("deliver (late, owner)", "None"),
+            ("phase (release (late, owner))", "Broken"),
+            ("drain (release (late, owner))", DRAIN),
+            ("drain (release (lost, owner))", DRAIN),
+            ("step wrong-owner", "Building"),
+            ("result (closed, owner)", "CancelledRead"),
+            ("work (closed, installed)", "NoWork"),
+            ("deliver (closed, owner)", "None"),
+            ("phase (release (closed, owner))", "Draining"),
+            ("drain (release (closed, owner))", DRAIN),
+        ], CONSTRUCTION + CLOSE + """
+moved is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 38))
+lost is confirm (last, (moved, final-work, true))
+failed is confirm (last, (installed, final-work, false))
+late is confirm (failed, (installed, final-work, true))
+wrong-owner is cancel (last, (7, 3, 12))
+closed is cancel (wrong-owner, owner)
 """)
 
     def test_ring_transfer(self):

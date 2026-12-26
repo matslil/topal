@@ -292,6 +292,9 @@ inode reads. Changing the queue bounds withholds all three proposals.
 The [construction phase](step-4-root-block.md#confirming-each-queue-operation)
 checks each operation from CPU access through index visibility
 and retains the drain key even on failure after the index store.
+The [split reader](step-4-root-block.md#building-both-parts-of-a-split-read)
+applies that sequence twice and withholds the first part on failure
+or cancellation of the second.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

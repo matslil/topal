@@ -1344,6 +1344,34 @@ Both new cases and four controls passed both interpreters and hosted
 x86-64 at `-O0` and `-O2` under 512 MiB. Driver lint passed.
 Observations are synthetic and use no device.
 
+## Building both parts of a split read
+
+[TK-DEC-775](design/root-block.md#tk-virtio-reader-001) uses the
+[operation sequence](#confirming-each-queue-operation) twice to
+obtain five bytes starting two bytes before a sector boundary.
+Both transfers have ticket 11. The [reader](tools/device-tree/test_virtio_reader.py)
+requires 24 successful operations to post sector 2048. Only after
+the used entry and separate buffer return does it retain bytes 11
+and 12 and ask for sector 2049.
+
+The second transfer refuses the first supply. With a new supply
+it ignores a late receipt for submission one and remains at
+operation 23 until the provider confirms the available ring.
+The used entry alone releases no bytes. After ownership returns,
+the caller receives bytes 11 through 15 together and an idle port.
+
+Replacing the used ring or refusing the final handoff invalidates
+the read. Cancelling for ticket 12 has no effect. Cancelling for
+ticket 11 withholds the prefix and preserves submission two for
+draining. Both failures also retain submission two, ticket 11 and
+sector 2049. Neither a late acknowledgement nor cancellation can
+turn the failure into a successful read.
+
+Both construction cases and four used-ring regressions passed
+in the directory and file interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
+fields and sectors were synthetic.
+
 ## Submitting the three transfer receipts together
 
 [TK-DEC-767](design/root-block.md#tk-virtio-reader-001) lets an

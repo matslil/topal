@@ -330,10 +330,14 @@ For [successive used entries](../../step-4-root-block.md#checking-both-transfers
 check the two slot offsets and the drain key after failure or cancellation.
 When [all receipts are present](../../step-4-root-block.md#submitting-the-three-transfer-receipts-together),
 compare both control representations and each stale token position.
+For [incremental publication](../../step-4-root-block.md#building-both-parts-of-a-split-read),
+acknowledge 24 operations on each transfer. Withhold the last
+acknowledgement on the second and check cancellation and failure.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
   VirtioReader.test_used_fields VirtioReader.test_used_failure \
+  VirtioReader.test_construction VirtioReader.test_construction_failure \
   VirtioReader.test_ring_transfer VirtioReader.test_ring_keys \
   VirtioReader.test_transfer VirtioReader.test_transfer_keys \
   VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order

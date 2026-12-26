@@ -560,6 +560,15 @@ requires drain. No receipt in the group can apply to a second command,
 which can first become prepared on the last event. The provider must
 still establish actual publication, completion and return separately.
 
+TK-DEC-775 lets the reader use [incremental publication](#tk-virtio-port-001)
+on each transfer. Keep the range and accumulated prefix private
+while building. A new sector needs its own buffer supply even if
+the application ticket is unchanged. After the final confirmation,
+accept the used fields and ownership return through their ordinary
+events. A build failure invalidates the logical read and discards
+its prefix. Cancellation still requires the current read owner.
+In both cases keep the affected submission for the drain protocol.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.
