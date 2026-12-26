@@ -258,6 +258,33 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Checking a prepared buffer
+
+TK-DEC-807 separates preparation from publication in
+[queue configuration](kernel/transport/virtio-config.t).
+For the third part of the example, the provider has received a
+request for 2054 usable bytes aligned to four bytes. It reports
+that it cleared the part and prepared it for device ownership
+under label 33. The reference proposal contains the original
+queue key, role 3, label 33 and offset zero. The population still
+requires the third publication. Even this last preparation cannot
+produce the first activation operation.
+
+The [comparisons](tools/device-tree/test_virtio_activation.py)
+exercise all three roles. They vary each member of the queue key,
+the length, alignment, role, label, order and both preparation
+observations. The interpreter rejected an initial nested parameter
+containing the queue union. The function now unpacks the installed
+parts directly. High-risk self-review covered the shared part check,
+label reuse and the distinction between proposing a reference and
+confirming its publication. Only the [device provider](../docs/systems-profile.md#devices-and-dma)
+can establish actual ownership, visibility and disjointness.
+
+Topal lint passed. Both interpreters and hosted x86-64 at `-O0`
+and `-O2` passed five preparation and activation cases and 19
+configuration cases under 512 MiB. Both isolated transfer arithmetic
+checks passed LLVM verification under 1,455 MiB.
+
 ## From activation through the first interrupt
 
 TK-DEC-806 follows one [hosted application](tools/device-tree/test_q35_storage.py)

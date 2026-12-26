@@ -18,6 +18,8 @@ ACTIVATION = [
     (44, 22, 2, False, 0), (45, 24, 2, False, 256), (46, 28, 2, False, 1),
     (47, 21, 1, False, 42), (48, 20, 1, False, 15),
 ]
+KEY = (7, 3, 42, 0, 256, 9)
+REFERENCES = [(KEY, 1, 31, 0), (KEY, 2, 32, 0), (KEY, 3, 33, 0)]
 BUFFERS = """
 resources is (512, 1025, 9)
 identity is (7, 3, 42, 0, 256, 9)
@@ -42,6 +44,14 @@ receipts is partial append returned
 population is populate (inputs, (selected, resources, receipts))
 a0 : List (Int, Int, Int, Boolean, Int) is Empty
 """ + prefixes(ACTIVATION, "a")
+PREPARATION = """
+prepare is transport virtio-config prepared-reference
+needed is transport virtio-config queue-needed
+installed is transport virtio-config queue-installation
+initial is populate (inputs, (selected, resources, none-yet))
+one is populate (inputs, (selected, resources, none-yet append table))
+two is populate (inputs, (selected, resources, partial))
+"""
 
 
 class VirtioActivation(PublishedComparison):
@@ -51,6 +61,43 @@ class VirtioActivation(PublishedComparison):
         calls, expected = zip(*cases, strict=True)
         body = SETUP + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, TRANSPORT, [CONFIG], display(expected), check_file=True)
+
+    def test_preparation(self):
+        cases = []
+        for i, (state, name, size, alignment) in enumerate([
+                ("initial", "table", 4096, 16), ("one", "available", 518, 2),
+                ("two", "returned", 2054, 4)]):
+            cases.extend([
+                (f"prepare ({state}, ({name}, true, true))", Some(REFERENCES[i])),
+                (f"prepare ({state}, ({name}, false, true))", None),
+                (f"prepare ({state}, ({name}, true, false))", None),
+                (f"needed {state}", Some((KEY, i + 1, size, alignment))),
+                (f"installed {state}", []),
+                (f"request (activate ({state}, a0))", None),
+            ])
+        self.compare_activation(cases + [
+            ("prepare (population, (returned, true, true))", None),
+            ("installed population", [9, 31, 32, 33]),
+        ], PREPARATION)
+
+    def test_preparation_mismatch(self):
+        cases = []
+        for i in range(len(KEY)):
+            other = list(KEY)
+            other[i] += 1
+            part = ((tuple(other), 3, 2054, 4), 33)
+            cases.append((f"prepare (two, ({display(part)}, true, true))", None))
+        for role, size, alignment, label in [
+                (2, 2054, 4, 33), (3, 2053, 4, 33), (3, 2055, 4, 33),
+                (3, 2054, 2, 33), (3, 2054, 4, 0), (3, 2054, 4, -1),
+                (3, 2054, 4, 31), (3, 2054, 4, 32)]:
+            part = ((KEY, role, size, alignment), label)
+            cases.append((f"prepare (two, ({display(part)}, true, true))", None))
+        self.compare_activation(cases + [
+            ("prepare (initial, (available, true, true))", None),
+            ("prepare (one, (returned, true, true))", None),
+            ("prepare (broken, (returned, true, true))", None),
+        ], PREPARATION + "broken is populate (inputs, (selected, resources, partial append table))\n")
 
     def test_prefixes(self):
         cases = []

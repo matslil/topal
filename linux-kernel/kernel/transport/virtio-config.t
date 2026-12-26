@@ -778,22 +778,55 @@ pub queue-needed is fn (population : QueuePopulation) -> Optional ((Int, Int, In
     NoPopulation then absent
     Installing data then next-part data
 
-accept-part is fn (
-  (queue : BlockQueue, domain : Int, labels : List Int), (matches : Boolean, label : Int)
-) -> QueuePopulation
+part-matches? is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int),
+  (reported : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), label : Int)
+) -> Boolean
   fresh is (label > 0) and (not (labels contains-entry label))
-  matches and fresh
-    false then NoPopulation
-    true then Installing (queue, domain, labels append label)
+  next-part (queue, domain, labels)
+    None then false
+    Some expected then fresh and (expected = reported)
+
+# TK-DEC-807. Preparation permits a proposal only. The provider keeps
+# the device-owned buffer and supplies its reference privately.
+part-reference is fn (
+  (key : (Int, Int, Int, Int, Int, Int), role : Int, size : Int, alignment : Int), label : Int
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  Some (key, role, label, 0)
+
+prepared-part is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int),
+  (reported : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), label : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  part-matches? ((queue, domain, labels), (reported, label))
+    false then absent
+    true then part-reference (reported, label)
+
+match-preparation is fn (
+  population : QueuePopulation, part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  population
+    NoPopulation then absent
+    Installing data then prepared-part (data, part)
+
+pub prepared-reference is fn (
+  population : QueuePopulation,
+  (part : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), cleared : Boolean, device-owned : Boolean)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  cleared and device-owned
+    false then absent
+    true then match-preparation (population, part)
 
 report-part is fn (
   (queue : BlockQueue, domain : Int, labels : List Int),
   (reported : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), label : Int)
 ) -> QueuePopulation
-  data is (queue, domain, labels)
-  next-part data
-    None then NoPopulation
-    Some expected then accept-part (data, (expected = reported, label))
+  part-matches? ((queue, domain, labels), (reported, label))
+    false then NoPopulation
+    true then Installing (queue, domain, labels append label)
 
 pub queue-installed is fn (
   population : QueuePopulation, receipt : (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int)

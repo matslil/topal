@@ -247,6 +247,9 @@ uses those reports for the queue and device sample through the
 identity inquiry and partition handoff.
 The [surveyed buffer requests](step-4-root-block.md#requesting-storage-after-the-survey)
 now use the same calculation and receipt checks as queue activation.
+The [preparation check](step-4-root-block.md#checking-a-prepared-buffer)
+requires a fresh label and confirmation of clearing and device
+ownership before proposing any queue reference.
 The [block activation checks](step-4-root-block.md#confirming-block-queue-activation)
 derive enablement and readiness from individual reports. The owner
 must preserve all three buffers through any failed readback.

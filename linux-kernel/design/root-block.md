@@ -353,6 +353,15 @@ enablement. An out-of-order, duplicate, mismatched or extra receipt
 invalidates the population. Only the complete sequence can proceed
 to the enable readback. A failure cannot authorize buffer reuse.
 
+TK-DEC-807 checks a [prepared buffer](../step-4-root-block.md#checking-a-prepared-buffer)
+before proposing publication. Require the exact next requirement,
+a fresh positive label and confirmation of zero initialization and
+device ownership after preparation. These are separate observations.
+Keep the queue key, role, label and offset zero within that part.
+The three parts use distinct buffers. Only a subsequent publication
+receipt can advance the population. The provider retains the actual
+buffer and its ownership on a missing or inconsistent report.
+
 These labels distinguish observations in the hosted model. Only
 the [device provider](../../docs/systems-profile.md#devices-and-dma)
 can establish actual disjoint storage, zero initialization, ownership,
