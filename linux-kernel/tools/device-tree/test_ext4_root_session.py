@@ -2,11 +2,11 @@
 
 import unittest
 
-from test_device_tree import display
+from test_device_tree import Some, display
 from test_ext4 import REGION
 from test_ext4_integrity import sealed
 from test_ext4_root_load import request
-from test_ext4_root_prepare import OPEN, ROOT, START, THREE, PreparedFixture
+from test_ext4_root_prepare import MEMBER, OPEN, ROOT, START, THREE, PreparedFixture
 
 
 SESSION = """
@@ -36,6 +36,24 @@ proposal is propose (owner, needed)
 allocated is reserve ((7, 3, 29, 40), proposal)
 renewed is renew (owner, (needed, allocated receipt))
 """
+STAT = """
+inspect is filesystems ext4 root-session-stat
+inspected is filesystems ext4 component-stat-request
+metadata is filesystems ext4 component-stat
+attributes is filesystems ext4 path-stat-fields
+path is (7, name, false, 3)
+access is (Some path, Some (path, root-id))
+"""
+
+
+def deliveries(label, first):
+    rows = [(25600, 1024, "mask"), (102400, 1024, "page"),
+            (45056, 8, "allocated"), (49152, 256, "object")]
+    return "".join(
+        f"{label}{i+1} is advance ({label}{i}, (waiting is false, delivered is "
+        f"Some (facts, {first+i}, {offset}, {length}, {data})))\n"
+        for i, (offset, length, data) in enumerate(rows)
+    )
 
 
 class Ext4RootSession(PreparedFixture):
@@ -166,6 +184,72 @@ final-session is renew (next-owner, (amount, final-reservation receipt))
 refused is reserve ((7, 4, 29, 40), proposal)
 stale is (remaining, (7, Some (7, 4, 1048576, 2097152, 512, 512)))
 """, tickets=True)
+
+    def test_stat_access(self):
+        self.compare_session([
+            ("query (reader denied)", "None"),
+            ("budget (successor denied, live)", BEFORE),
+            ("query (reader wrong)", "None"),
+            ("query (reader absent)", "None"),
+            ("query (reader stale)", "None"),
+            ("query (reader started)", request(17, 25600, 1024)),
+            ("budget (successor started, live)", AFTER),
+            ("inspected (reader started)", "None"),
+        ], STAT + """
+other is (8, name, false, 3)
+missing-request : Optional (Int, List Int, Boolean, Int) is None
+denied is inspect (prefix, (Some path, Some ((7, name, true, 3), root-id)))
+wrong is inspect (prefix, (Some other, Some (other, root-id)))
+absent is inspect (prefix, (missing-request, Some (path, root-id)))
+stale is inspect ((session, Some (7, 4, 1048576, 2097152, 512, 512), 17, 21), access)
+started is inspect (prefix, access)
+""")
+
+    def test_short_prefix(self):
+        self.compare_headers([
+            ("query a1", request(18, 102400, 1024)),
+            ("status a2", "ComponentUnavailable"),
+            ("inspected a2", "None"),
+            ("query a2", "None"),
+            ("budget (successor short, live)", "Some (19, 25, 1024)"),
+            ("query b0", request(19, 25600, 1024)),
+            ("status crossed", "ComponentUnavailable"),
+            ("query crossed", "None"),
+        ], self.member_records(25) + SESSION + STAT + """
+short is inspect ((session, volume, 17, 19), access)
+a0 is reader short
+prior is (waiting is false, delivered is Some (facts, 17, 25600, 1024, mask))
+a1 is advance (a0, prior)
+a2 is advance (a1, (waiting is false, delivered is Some (facts, 18, 102400, 1024, page)))
+b0 is reader (issue ((successor short, volume, 19, 23), authorization))
+crossed is advance (b0, prior)
+""", fields={"header": sealed(THREE)})
+
+    def test_stat_then_open(self):
+        path = (7, b"hello", False, 3)
+        info = (path, 8, MEMBER, (0, 0, 1024, 2), (0,) * 6)
+        setup = self.member_records(25) + SESSION + STAT + f"""
+first-issue is inspect (prefix, access)
+a0 is reader first-issue
+file-id is {display(MEMBER)}
+""" + deliveries("a", 17) + """
+answer is metadata ((a4, Some path), (Some file-id, true))
+second-issue is issue ((successor first-issue, volume, 21, 25), authorization)
+b0 is reader second-issue
+""" + deliveries("b", 21)
+        self.compare_headers([
+            ("inspected a4", display(Some(path))),
+            ("retained a4", "None"),
+            ("attributes answer", display(Some(info))),
+            ("backing (opening (a4, file-grant))", "None"),
+            ("query b0", request(21, 25600, 1024)),
+            ("query b3", request(24, 49152, 256)),
+            ("inspected b4", "None"),
+            ("attributes (metadata ((b4, Some path), (Some file-id, true)))", "None"),
+            ("backing (opening (b4, permit))", "None"),
+            ("backing (opening (b4, file-grant))", display(Some((1, MEMBER, MEMBER)))),
+            ("budget (successor second-issue, live)", EMPTY),
+        ], setup, fields={"header": sealed(THREE)})
 
 
 if __name__ == "__main__":

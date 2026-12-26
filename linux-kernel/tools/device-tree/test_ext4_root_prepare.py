@@ -88,6 +88,7 @@ missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is 
 
 THREE = SMALL | CLEAN | {0: 192, 4: 186, 96: 0x242}
 ROOT = (*REGION[:4], 2, GENERATION, 1024, 0o755, 2)
+MEMBER = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
 ROOT_VIEW = display(Some(ROOT))
 START = """
 begin is filesystems ext4 prepare-root
@@ -143,6 +144,24 @@ class PreparedFixture(HeaderComparison):
         one = descriptor(1, bitmap=25, allocation=26, start=27, width=32, block_crc=block_crc)
         two = descriptor(2, bitmap=43, allocation=44, start=45, width=32, bitmap_crc=inode_crc)
         return setup + self.bind("one", one) + self.bind("two", two) + ROWS
+
+    def member_records(self, stop):
+        # The directory data belongs to group 1 and the file to group 2.
+        used = marked({65, 66, 100}, first=65)
+        occupied = marked({13, 64})
+        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(141, b"hello", 1, 988))
+        target = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
+        return (START.format(stop=stop)
+                + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED))
+                + self.bind("name", b"hello") + OPEN + ONES + self.bind("bitmap-prefix", used)
+                + self.bind("allocated", occupied) + self.bind("object", target)
+                + DirectoryComparison.bind_block(self, "page", page) + f"""
+opening is filesystems ext4 component-open
+backing is filesystems ext4 open-backing
+file-grant is Some (intent, {display(MEMBER)})
+mask is bitmap-prefix concat (ones9 select-index (8 .. 1024))
+""")
 
 
 class Ext4RootPreparation(PreparedFixture):
@@ -306,19 +325,7 @@ opened is start-open ((done, volume), authorization)
         ], setup, fields={"header": sealed(SMALL | CLEAN)})
 
     def test_open(self):
-        # The directory data belongs to group 1 and the file to group 2.
-        used = marked({65, 66, 100}, first=65)
-        occupied = marked({13, 64})
-        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
-                           + record(141, b"hello", 1, 988))
-        target = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
-        version = (*REGION[:4], 141, GENERATION, 5, 0o755, 2)
         intent = (7, Some(b"hello"), 1, False, False, True, 3)
-        setup = (START.format(stop=21)
-                 + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED))
-                 + self.bind("name", b"hello") + OPEN + ONES + self.bind("prefix", used)
-                 + self.bind("allocated", occupied) + self.bind("object", target)
-                 + DirectoryComparison.bind_block(self, "page", page))
         self.compare_headers([
             ("query opened", request(17, 25600, 1024)),
             ("query mapped", request(18, 102400, 1024)),
@@ -328,12 +335,8 @@ opened is start-open ((done, volume), authorization)
             ("status complete", "ComponentReady"),
             ("retained complete", display(Some(intent))),
             ("backing (opening (complete, permit))", "None"),
-            ("backing (opening (complete, file-grant))", display(Some((1, version, version)))),
-        ], setup + f"""
-opening is filesystems ext4 component-open
-backing is filesystems ext4 open-backing
-file-grant is Some (intent, {display(version)})
-mask is prefix concat (ones9 select-index (8 .. 1024))
+            ("backing (opening (complete, file-grant))", display(Some((1, MEMBER, MEMBER)))),
+        ], self.member_records(21) + """
 opened is start-open ((done, volume), authorization)
 mapped is advance (opened, (waiting is false, delivered is Some (facts, 17, 25600, 1024, mask)))
 found is advance (mapped, (waiting is false, delivered is Some (facts, 18, 102400, 1024, page)))

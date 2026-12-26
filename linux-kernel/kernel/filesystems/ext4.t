@@ -6494,6 +6494,34 @@ pub grouped-root-stat is fn (
     None then UnavailableWalk
     Some permission then stat-granted-group ((scan, request), permission)
 
+# TK-DEC-730. A metadata search consumes its own prefix of the
+# same mount supply. It carries no descriptor proposal.
+session-stat is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (first : Int, end : Int, request : (Int, List Int, Boolean, Int),
+   permission : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootIssue
+  walk is grouped-root-stat (scan, (Some request, permission))
+  issue-prefix ((mount, region, scan, walk, first, end), grant)
+
+stat-on-mount is fn (
+  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int,
+   permission : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
+  (mount : Int, path : List Int, follow : Boolean, links : Int)
+) -> RootIssue
+  live-session (state, (mount, source))
+    NoRootSession then RefusedRootIssue state
+    RetainedRoot data then session-stat (data, (first, end, (mount, path, follow, links), permission))
+
+pub root-session-stat is fn (
+  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int),
+  (request : Optional (Int, List Int, Boolean, Int),
+   permission : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootIssue
+  request
+    None then RefusedRootIssue state
+    Some intent then stat-on-mount ((state, source, first, end, permission), intent)
+
 stat-searched is fn (
   (name : List Int, request : (Int, List Int, Boolean, Int)),
   (searched : List Int, found : (Boolean, Int, Int))

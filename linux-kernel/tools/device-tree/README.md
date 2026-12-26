@@ -213,6 +213,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4RootSession.test_renew Ext4RootSession.test_proposal Ext4RootSession.test_receipt
 ```
 
+The [stat admission and short-prefix comparisons](../../step-4-root-block.md#sharing-the-root-between-stat-and-open)
+select the four original filesystem and checksum modules. Check the
+grant and the boundary with a subsequent operation.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
+  Ext4RootSession.test_stat_access Ext4RootSession.test_short_prefix
+```
+
+Leave `Ext4RootSession.test_stat_then_open` paused. The combined
+case passed both interpreters before the bounded runner reported
+signal 15 for its direct child. Neither compiled build was confirmed.
+
 ## Check partition discovery
 
 Review the [scheduler](../../kernel/drivers/gpt.t), [reader](../../kernel/transport/virtio-block.t),

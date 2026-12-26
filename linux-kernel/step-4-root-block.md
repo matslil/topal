@@ -401,6 +401,34 @@ All three renewal comparisons passed both interpreter modes and
 hosted x86-64 at `-O0` and `-O2` under 512 MiB. The driver and
 filesystem ran in the same application on invented supplies.
 
+## Sharing the root between stat and open
+
+[TK-DEC-730](design/root-block.md#tk-ext4-root-session-001)
+assigns a [stat search](kernel/filesystems/ext4.t) and an open
+separate prefixes of one interval. The [comparisons](tools/device-tree/test_ext4_root_session.py)
+use the same three groups and file as the [single lookup](#opening-a-name-with-the-remaining-root-tickets).
+The metadata request for `hello` uses tickets 17–20. Only its
+completed file grant can supply the attributes of inode 141.
+The open requires a fresh directory decision and tickets 21–24.
+It can bind description 1 only with the separate file grant.
+Neither operation accepts the other's result for the same inode.
+
+A shorter interval ending at 19 covers the directory but leaves
+no ticket for the member bitmap. That search supplies no metadata.
+The next open takes ticket 19. A reply for the same directory
+bitmap on ticket 17 fails. Changing the follow choice, mount or
+generation at admission also prevents a stat read.
+
+The admission and short-prefix cases passed both interpreter
+modes and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+For `Ext4RootSession.test_stat_then_open` the last confirmed stage
+was the successful single-file interpreter result following the
+directory result. The bounded runner reported `direct child terminated
+by signal 15` before confirming the first compiled build. The cause
+is unknown. Both compiled comparisons remain open. Leave this
+combined workload paused. The earlier preparation assignment and
+single-open cases passed all four modes with the shared fixture.
+
 ## Looking up a file on the original queue
 
 [TK-DEC-727](design/root-block.md#tk-ext4-root-prepare-001)

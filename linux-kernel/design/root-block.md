@@ -776,6 +776,14 @@ session unchanged. Never roll back an accepted driver reservation,
 even when the session refuses its receipt. Keep the reservation,
 receipt and successor private to the serialized owner.
 
+TK-DEC-730 uses the same prefix allocation for a [stat search](#tk-ext4-stat-path-001)
+and a subsequent open. The stat request identifies the mount, suffix,
+follow choice and link allowance. Verify its own directory decision.
+Keep the stat query on that reader alone. Require another delegation
+and permission for an open, even when both searches resolve the same
+inode. Never let a reader borrow the next ticket outside its assigned
+prefix. A miss or exhausted read authority cannot grant file access.
+
 ## TK-EXT4-GROUPS-001
 
 TK-DEC-681 derives a half-open group interval and the first block

@@ -225,6 +225,10 @@ The [reusable root session](step-4-root-block.md#reusing-the-prepared-root-for-s
 retains the directory across lookups and assigns a separate ticket
 interval to each reader. A [fresh reservation](step-4-root-block.md#renewing-the-root-ticket-range)
 can replace a short tail without repeating the metadata scan.
+Both interpreters confirmed [stat and open](step-4-root-block.md#sharing-the-root-between-stat-and-open)
+on one scan with independent permission checks and tickets.
+Signal 15 interrupted the combined comparison before the first
+confirmed build. The cause and both compiled answers remain unknown.
 Serialization and mount stability remain the responsibility of the owner.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled
