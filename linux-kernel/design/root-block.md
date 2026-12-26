@@ -2270,6 +2270,25 @@ no new read or ticket. It cannot establish that the descriptor is live.
 The [directory owner](directory-description.md#tk-vfs-directory-stat-001)
 must still confirm the reference, listing and grant before delivery.
 
+TK-DEC-707 applies the [listing permission](#tk-ext4-open-dir-001)
+to a [scanned root](#tk-ext4-groups-001) and its verified children.
+Require the whole scan and an exact root decision for a request
+without a suffix. A named member requires a separate decision
+for the selected directory. Retain the same cookie restrictions,
+including rejection of a single block with the directory index
+feature. Keep listing rows private until completion and matching
+proposal confirmation.
+
+Keep the checked directory bytes, current inode number, volume
+identity and inode decoding context with the listing. For the
+grouped walk, obtain that number from the verified path and the
+bytes from its current directory. For a local walk take them from
+the retained directory inode. A child must not inherit inode 2
+or use the first row as evidence of its identity. Apply the same
+extents flag check, storage and timestamp decoding as for a
+directory attribute request. Only stable metadata can supply
+the result. This projection performs no further block reads.
+
 ## TK-EXT4-COMPONENT-CONTINUE-001
 
 TK-DEC-544 carries the [component loader](#tk-ext4-component-load-001)
@@ -2506,6 +2525,10 @@ page and advance only after delivery. The owner still serializes
 the operation and holds the mount, credentials, rights and storage
 stable. Live directory changes, deferred enumeration, hash cookies
 and native transfers require separate work.
+
+For a complete group scan, apply the [grouped listing
+rule](#tk-ext4-listing-stat-001). Keep the directory's own
+checked inode with the rows through descriptor selection.
 
 ## TK-EXT4-OPEN-RESTART-001
 

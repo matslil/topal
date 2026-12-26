@@ -56,7 +56,7 @@ def directory_page(current=141, parent=2, *, owner=141, number=75, name=b"sh", k
 
 class GroupChildComparison(GroupVolume):
     def tree(self, cases, extra, *, mapping=None, sectors=2, flags=0x80000,
-             file_block=151, child_block=None, occupied=True):
+             file_block=151, child_block=None, occupied=True, compatible=0x3C):
         # The root uses block 100 in group 1. Its 'bin' selects inode
         # 141 in group 2. That directory uses block 150 and names inode
         # 75 in group 1. All three groups keep their bitmaps in group 0.
@@ -85,7 +85,7 @@ next is finish (start, Some (facts, 15, 2080, 32, one))
 done is finish (next, Some (facts, 16, 2112, 32, two))
 middle-bitmap is middle-prefix concat (ones9 select-index (8 .. 1024))
 last-bitmap is last-prefix concat (ones9 select-index (8 .. 1024))
-""" + extra, physical=100)
+""" + extra, physical=100, changes={92: compatible})
 
 
 class Ext4GroupChild(GroupChildComparison):

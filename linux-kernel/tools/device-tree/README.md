@@ -1157,6 +1157,20 @@ link continuation.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_stat_follow.Ext4StatFollow.test_target test_ext4_follow.Ext4Follow.test_child
 ```
 
+Check [grouped directory listings](../../step-4-root-block.md#retaining-directory-attributes-across-groups)
+with distinct root and child metadata, exact grants and cookie rules.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_listing.py -f -v Ext4GroupListing.test_root Ext4GroupListing.test_child Ext4GroupListing.test_grants Ext4GroupListing.test_child_grants Ext4GroupListing.test_hash_order
+```
+
+Check the local root and child, an independent walk and a
+two-block grouped listing.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_open_directory.DirectorySelection.test_request test_ext4_open_directory.DirectorySelection.test_child test_ext4_open_directory.DirectorySelection.test_independent test_ext4_groups.Ext4Groups.test_walk
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57

@@ -2069,6 +2069,45 @@ stale grants and the untouched `///tool` suffix. The local
 [child open](tools/device-tree/test_ext4_follow.py) regressions
 passed in all four modes. All inputs were synthetic.
 
+## Retaining directory attributes across groups
+
+[TK-DEC-707](design/root-block.md#tk-ext4-listing-stat-001)
+lets a caller open the scanned mount itself with an exact grant
+and no suffix. A child needs its own grant. The [reader](kernel/filesystems/ext4.t)
+keeps the inode from the directory that supplied the rows. It
+gets the inode number from the checked path on a grouped walk
+and the inode record on a local walk. A stable listing can then
+answer a metadata request without consuming another ticket.
+
+The [synthetic volume](tools/device-tree/test_ext4_group_listing.py)
+puts the root in inode 2 and its directory block in group 1.
+The child `bin` uses inode 141 and block 150 in group 2. Both
+directories have the same size, mode, link count and generation.
+Only the child has UID 65542, GID 131081 and three nonzero
+timestamps. Each selected listing supplies its own cookies and
+metadata. An unstable observation supplies no attributes.
+
+The cases also check an unfinished scan, an outdated generation,
+a changed request or proposal, a present empty suffix, missing
+or mismatched grants and private rows. With the directory index
+feature enabled, the same single-block directories still support
+a name lookup but neither supplies linear cookies.
+
+Both interpreter modes accepted the initial root case. The first
+hosted build rejected the `MemberOpen` classifier. The [compiler
+parser](../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+reads a leading `List` in a tuple field before trying a named
+type. Renaming the private `ListingInode` to `DirectoryImage`
+resolved the error without changing the compiler.
+
+All five grouped cases passed both interpreter entry points and
+hosted x86-64 at `-O0` and `-O2`. The [local root, child and
+independent listing](tools/device-tree/test_ext4_open_directory.py)
+and [two-block grouped walk](tools/device-tree/test_ext4_groups.py)
+regressions passed in the same four modes. This covers synthetic
+observations. Live descriptor ownership and changes on disk remain
+open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

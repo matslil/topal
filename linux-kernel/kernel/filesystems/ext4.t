@@ -4638,15 +4638,15 @@ pub root-view is fn (entry : RootEntry) -> Optional (Int, Int, Int, Int, Int, In
 
 # TK-DEC-698. The scan starts from checked inode 2 and keeps its
 # original bytes, size and region. No second root is supplied.
-scanned-root-version is fn (
-  region : (Int, Int, Int, Int, Int, Int), (length : Int, flags : Int, seed : Int, bytes : List Int)
+scanned-directory-version is fn (
+  (region : (Int, Int, Int, Int, Int, Int), number : Int), (length : Int, flags : Int, seed : Int, bytes : List Int)
 ) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
-  partition-view (region, (2, word (bytes, 100), length, little (bytes, 0, 2), little (bytes, 26, 2)))
+  partition-view (region, (number, word (bytes, 100), length, little (bytes, 0, 2), little (bytes, 26, 2)))
 
 volume-root-view is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, blocks : Int, directory : (Int, Int, Int, List Int))
 ) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
-  scanned-root-version (region, directory)
+  scanned-directory-version ((region, 2), directory)
 
 pub grouped-root-view is fn (scan : GroupScan) -> Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int) is None
@@ -4781,6 +4781,34 @@ pub open-root-listing is fn (
     None then UnavailableWalk
     Some permission then list-mount ((entry, request), permission)
 
+# TK-DEC-707. Only a request for the mount itself can list the root.
+# Recheck the root version and the entire delegated request first.
+list-grouped-mount is fn (
+  (scan : GroupScan, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootWalk
+  mount : Optional List Int is None
+  matching-view? (grouped-root-view scan, allowed)
+    false then UnavailableWalk
+    true then list-scanned ((scan, mount, expected), filesystems ext4-directory listing-id ((mount, request), expected))
+
+list-scanned is fn (
+  (scan : GroupScan, mount : Optional List Int, expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
+  selected : Optional Int
+) -> RootWalk
+  selected
+    None then UnavailableWalk
+    Some id then grouped-query (scan, OpeningDirectory (mount, expected))
+
+pub grouped-root-listing is fn (
+  scan : GroupScan,
+  (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+   grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootWalk
+  grant
+    None then UnavailableWalk
+    Some permission then list-grouped-mount ((scan, request), permission)
+
 list-child is fn (
   (target : MemberTarget, path : List Int, request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), allowed : (Int, Int, Int, Int, Int, Int, Int, Int, Int))
@@ -4908,6 +4936,12 @@ pub link-reply is fn (
 LinkStep is Union
   Followed : ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), List Int, List Int)
 
+# TK-DEC-707. Both forms of listing retain the checked region,
+# current inode number, decoding context and directory image.
+DirectoryImage is Union
+  NoDirectoryImage
+  ListedDirectory : ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int), (Int, Int, Int, List Int))
+
 # TK-DEC-501. Keep the two views for the range owner. A selection
 # alone never supplies a reference or changes the descriptor table.
 pub MemberOpen is Union
@@ -4915,7 +4949,7 @@ pub MemberOpen is Union
   MemberNotDirectory
   MemberLinkLimit
   MemberFile : (MemberTarget, Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
-  MemberListing : (Int, List (Int, Int, Int, List Int), Int, Root)
+  MemberListing : (Int, List (Int, Int, Int, List Int), Int, DirectoryImage)
   MemberRedirect : (WalkEntry, Int, List Int, (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), LinkStep)
   MemberAbsolute : (List Int, LinkStep)
 
@@ -5177,12 +5211,15 @@ root-stat-reply is fn (
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   Some ((owner, view), storage, times)
 
+directory-stat-flags? is fn (flags : Int) -> Boolean
+  flags = 524288
+
 root-stat-fields is fn (
   (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int),
   selection : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  flags = 524288
+  directory-stat-flags? flags
     false then absent
     true then root-stat-result (stat-checked-inode (inode, selection))
 
@@ -5936,7 +5973,7 @@ stat-directory-facts? is fn ((record : MemberRecord, inode : Inode, facts : (Int
   stat-directory-profile? facts
 
 stat-directory-profile? is fn ((kind : Int, mode : Int, links : Int, length : Int, flags : Int, generation : Int)) -> Boolean
-  (kind = 4) and ((length > 0) and (flags = 524288))
+  (kind = 4) and ((length > 0) and (directory-stat-flags? flags))
 
 # TK-DEC-564. Only a terminal no-follow request can observe a link.
 # The checked member supplies the name, version and complete short text.
@@ -8207,18 +8244,69 @@ listing-owner is fn (
 ) -> Int
   owner
 
+# TK-DEC-707. Project the checked local table or the saved scan
+# to the same observation. No read ticket or allocation is invented.
+listing-table is fn (
+  (region : (Int, Int, Int, Int, Int, Int), identity : (Int, Int, Int), slots : (Int, Int, Int), context : (Int, Int, Int, Int)),
+  (number : Int, image : (Int, Int, Int, List Int))
+) -> DirectoryImage
+  ListedDirectory (region, number, context, image)
+
+listing-record is fn (
+  (table : InodeTable, number : Int, ticket : Int, seed : Int, bytes : List Int),
+  (length : Int, flags : Int)
+) -> DirectoryImage
+  table
+    ReadyTable fields then listing-table (fields, (number, (length, flags, seed, bytes)))
+    otherwise NoDirectoryImage
+
+listing-fields is fn (
+  (inode : Inode, mode : Int, links : Int, length : Int, sectors : Int, flags : Int, generation : Int)
+) -> DirectoryImage
+  inode
+    ChecksummedInode fields then listing-record (fields, (length, flags))
+    otherwise NoDirectoryImage
+
 listing-directory is fn (
   (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
-) -> Root
+) -> DirectoryImage
   directory
+    DirectoryRoot fields then listing-fields fields
+    otherwise NoDirectoryImage
 
-listing-inode is fn (entry : WalkEntry) -> Root
+listing-geometry is fn (
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, size : Int, blocks : Int, first : Int, groups : Int, span : Int, per-group : Int, width : Int, descriptor : Int, compatible : Int, incompatible : Int, readonly : Int),
+  (seed : Int, number : Int, image : (Int, Int, Int, List Int))
+) -> DirectoryImage
+  ListedDirectory (region, number, (size, incompatible, readonly, seed), image)
+
+listing-primary is fn (
+  (facts : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), seed : Int, creator : Int, reserved : Int, bounds : (Int, Int, Int, Int, Int, Int)),
+  (number : Int, image : (Int, Int, Int, List Int))
+) -> DirectoryImage
+  listing-geometry (facts, (seed, number, image))
+
+listing-group is fn (
+  (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
+  (current : Int, parent : Int)
+) -> DirectoryImage
+  primary
+    ChecksummedGeometry info then listing-primary (info, (current, directory))
+    otherwise NoDirectoryImage
+
+listing-scan is fn (saved : WalkGroups) -> DirectoryImage
+  walk-scan saved
+    InvalidGroups then NoDirectoryImage
+    GroupRows fields then listing-group (fields, anchor-pair (group-path saved))
+
+listing-inode is fn (entry : WalkEntry) -> DirectoryImage
   entry
     DirectoryAt fields then listing-directory fields
-    otherwise UnavailableRoot
+    GroupedDirectory saved then listing-scan saved
+    GroupedMember fields then NoDirectoryImage
 
 listing-selection is fn (
-  (id : Optional Int, proposed : Optional Int, owner : Int, directory : Root),
+  (id : Optional Int, proposed : Optional Int, owner : Int, directory : DirectoryImage),
   rows : List (Int, Int, Int, List Int)
 ) -> MemberOpen
   id
@@ -8226,7 +8314,7 @@ listing-selection is fn (
     Some number then matched-listing (proposed = (Some number), (number, rows, owner, directory))
 
 matched-listing is fn (
-  same : Boolean, (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)
+  same : Boolean, (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : DirectoryImage)
 ) -> MemberOpen
   same
     true then MemberListing (id, rows, owner, directory)
@@ -8235,7 +8323,7 @@ matched-listing is fn (
 confirm-listing is fn (
   (path : Optional List Int, expected : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int)),
   (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), proposed : Optional Int,
-   rows : List (Int, Int, Int, List Int), directory : Root)
+   rows : List (Int, Int, Int, List Int), directory : DirectoryImage)
 ) -> MemberOpen
   selected is filesystems ext4-directory listing-id ((path, request), expected)
   listing-selection ((selected, proposed, listing-owner expected, directory), rows)
@@ -8263,11 +8351,11 @@ pub listing-open is fn (
     DirectoryWalk fields then completed-listing (fields, pending)
     otherwise NoMemberOpen
 
-listing-id is fn ((id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)) -> Optional Int
+listing-id is fn ((id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : DirectoryImage)) -> Optional Int
   Some id
 
 listing-rows is fn (
-  (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)
+  (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : DirectoryImage)
 ) -> Optional List (Int, Int, Int, List Int)
   Some rows
 
@@ -8288,21 +8376,36 @@ listing-stat-bind is fn (
     Some fields then Some (id, rows, fields)
 
 listing-stat-view is fn (
-  (owner : Int, directory : Root),
+  (owner : Int, context : (Int, Int, Int, Int), bytes : List Int),
   view : Optional (Int, Int, Int, Int, Int, Int, Int, Int, Int)
 ) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
   view
     None then absent
-    Some version then directory-stat-fields (directory, (owner, version))
+    Some version then root-stat-result (stat-inode ((bytes, owner, version), context))
+
+listing-stat-image is fn (
+  (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), owner : Int),
+  (length : Int, flags : Int, seed : Int, bytes : List Int)
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  directory-stat-flags? flags
+    false then absent
+    true then listing-stat-view ((owner, context, bytes), scanned-directory-version ((region, number), (length, flags, seed, bytes)))
+
+listing-stat-fields is fn (
+  (region : (Int, Int, Int, Int, Int, Int), number : Int, context : (Int, Int, Int, Int), image : (Int, Int, Int, List Int)),
+  owner : Int
+) -> Optional ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  listing-stat-image ((region, number, context, owner), image)
 
 listing-stat-inode is fn (
-  (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : Root)
+  (id : Int, rows : List (Int, Int, Int, List Int), owner : Int, directory : DirectoryImage)
 ) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
   absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None
   directory
-    DirectoryRoot fields then listing-stat-bind ((id, rows), listing-stat-view ((owner, directory), root-version fields))
-    otherwise absent
+    ListedDirectory fields then listing-stat-bind ((id, rows), listing-stat-fields (fields, owner))
+    NoDirectoryImage then absent
 
 pub listing-stat is fn (result : MemberOpen, stable : Boolean) -> Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
   absent : Optional (Int, List (Int, Int, Int, List Int), ((Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))) is None

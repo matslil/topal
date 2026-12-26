@@ -335,6 +335,12 @@ confirming the first compiled build. Both compiled results
 remain open for each case. Four grouped boundary cases and two
 local regressions passed both interpreters and hosted profiles.
 
+A [grouped listing](step-4-root-block.md#retaining-directory-attributes-across-groups)
+can open the scanned mount or a selected child and report
+the attributes of that directory. Five synthetic cases and four
+regressions passed both interpreters and hosted x86-64 profiles.
+Live descriptor and device checks remain open.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)
