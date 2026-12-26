@@ -207,6 +207,29 @@ zero is capacity append (12, 0)
             cases.append((f"transport virtio-config transfer-fits? {display(parts)}", fits))
         self.compare_config(cases)
 
+    def test_transfer_limit(self):
+        # TK-DEC-793. Check maximality against both byte budgets and the
+        # full segment product. The device's geometry is checked separately.
+        chain = 2**32
+        wide = 2**64 - 1
+        cases = []
+        for parts in [
+                (512, 512, 1, 513), (512, 512, 1, 512), (512, 512, 1, 0),
+                (512, 256, 2, 513), (512, 255, 2, 513), (512, 300, 6, 1024),
+                (512, 300, 6, 1025), (512, 300, 6, 2049), (4096, 2048, 2, 4097),
+                (0, 512, 1, 513), (-1, 512, 1, 513), (512, -512, -1, 513),
+                (512, 512, 0, 513), (1, 1, 1, 2), (1, wide, wide, wide),
+                (chain - 17, wide, 1, chain), (chain - 16, wide, 1, chain),
+                (512, wide, wide, wide), (wide, wide, wide, wide)]:
+            unit, segment, slots, space = parts
+            limit = 0
+            if min(parts) > 0:
+                blocks = min((chain - 17) // unit, (space - 1) // unit,
+                             segment * slots // unit)
+                limit = blocks * unit
+            cases.append((f"transport virtio-config transfer-limit {display(parts)}", limit))
+        self.compare_config(cases)
+
     def test_queue(self):
         cases = [("budget queue", Some((256, 254, 4096, 65536)))]
         for i, bad in [(0, 8), (1, 4), (2, 1), (3, 0), (3, 2), (3, 255), (3, 65536),

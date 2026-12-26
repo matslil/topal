@@ -2222,6 +2222,27 @@ order publication and device access, manage the buffers, establish
 quiescence and revoke old state. No disk, image, VM or device was
 used. Boot and native queue operation remain open.
 
+## Choosing the largest whole transfer
+
+TK-DEC-793 uses [one calculation](kernel/transport/virtio-config.t)
+for the maximum reported by the queue and retained by the session.
+The [19 examples](tools/device-tree/test_virtio_config.py) compare
+rounding the tightest byte budget with counting whole blocks in
+each budget separately. Six 300-byte segments allow 1536 bytes.
+With 1024 writable bytes only 512 fit after reserving status.
+One more writable byte raises the limit to 1024. With full-width
+segment and slot counts, the chain limit still caps one-byte units
+at 4294967279 bytes.
+
+Topal lint and ten configuration tests passed under 512 MiB with
+swap disabled. Both interpreters and hosted x86-64 at `-O0` and
+`-O2` agreed on the limit, fit, queue, budget, chain, storage,
+activation, readback, segments and logical sizes. High-risk
+self-review checked that admission still needs a 20-byte identity
+segment, that zero means no complete block and that a negative slot
+count cannot cancel a negative segment size. These checks use
+synthetic values and perform no device access.
+
 ## Deriving the disk session
 
 [TK-DEC-522 to 525](design/root-block.md#tk-virtio-config-001)

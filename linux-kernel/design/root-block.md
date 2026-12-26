@@ -258,6 +258,14 @@ for checking each request. Represent a split as the number of full
 segments before a final nonempty segment, their size and the final
 size. A multiple ends with a full segment.
 
+TK-DEC-793 makes `transfer-limit` the queue's single calculation
+of that whole-block maximum. Given a block size, segment size,
+data slot count and writable space, return zero if one block fails
+`transfer-fits?`. Otherwise take the smallest byte budget and round
+down. The queue checks the separate identity requirement even when
+the product of smaller segments would hold a block. This calculation
+alone cannot validate negotiated geometry or authorize a transfer.
+
 TK-DEC-744 derives the [three storage requirements](../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
 from the selected queue depth. Keep device, lifetime, configuration
 generation, queue zero, depth and positive translation domain

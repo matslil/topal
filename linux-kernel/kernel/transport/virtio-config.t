@@ -364,6 +364,18 @@ rounded is fn (bytes : Int, unit : Int) -> Int
     true then 0
     false then bytes - (bytes % unit)
 
+# TK-DEC-793. Reserve one writable status byte before rounding.
+payload-room is fn (space : Int) -> Int
+  space > 0
+    false then 0
+    true then space - 1
+
+pub transfer-limit is fn ((unit : Int, segment : Int, slots : Int, space : Int)) -> Int
+  ceiling is minimum (4294967279, payload-room space)
+  transfer-fits? (unit, segment, slots, space)
+    false then 0
+    true then rounded (minimum (ceiling, segment * slots), unit)
+
 pub BlockQueue is Union
   NoQueue
   PlannedQueue : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int))
@@ -374,11 +386,10 @@ bounded-queue is fn (
   (device : Int, lifetime : Int, low : Int, high : Int),
   (revision : Int, entries : Int, capacity : Int, unit : Int, segment : Int, slots : Int, space : Int)
 ) -> BlockQueue
-  ceiling is minimum (4294967279, space - 1)
-  maximum is rounded (minimum (ceiling, segment * slots), unit)
+  maximum is transfer-limit (unit, segment, slots, space)
   session is (device, lifetime, capacity, unit, maximum)
   budget is (revision, entries, segment, slots, space)
-  (segment >= 20) and (transfer-fits? (unit, segment, slots, space))
+  (segment >= 20) and (maximum > 0)
     false then NoQueue
     true then PlannedQueue (session, budget, (low, high))
 

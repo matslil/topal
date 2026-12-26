@@ -694,6 +694,9 @@ and stop at the first failure. Expect a changed generation to discard
 all words. Require the exact selected offsets, including both capacity
 halves. Check that the calculated segment product, available space and
 protocol length each constrain the data independently.
+Compare the [whole-block maximum](../../step-4-root-block.md#choosing-the-largest-whole-transfer)
+against independent block counts, including the last writable byte
+and a product wider than either operand.
 For the [enabled queue](../../step-4-root-block.md#checking-an-enabled-queue),
 vary every field in the sample, including each bracketing status
 and generation. A startup status cannot confirm a running queue.
@@ -704,6 +707,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioConfig.test_offsets VirtioConfig.test_capacity VirtioConfig.test_generation \
   VirtioConfig.test_running_plan VirtioConfig.test_running \
   VirtioConfig.test_words VirtioConfig.test_logical_blocks VirtioConfig.test_transfer \
+  VirtioConfig.test_transfer_limit \
   VirtioConfig.test_queue VirtioConfig.test_budget VirtioConfig.test_chain \
   VirtioConfig.test_activation VirtioConfig.test_readback VirtioConfig.test_segments
 ```

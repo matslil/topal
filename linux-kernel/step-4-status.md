@@ -219,6 +219,8 @@ excludes the seed and carries the configuration length into negotiation
 and sampling. The [queue check](step-4-root-block.md#checking-the-root-queue)
 requires the same controller, a usable notification field and the
 manifest's single 256-entry queue before planning transfers.
+The [transfer limit](step-4-root-block.md#choosing-the-largest-whole-transfer)
+rounds the tightest of the three byte budgets to whole logical blocks.
 The [storage planner](step-4-root-block.md#sizing-the-split-queue)
 sizes the three queue buffers independently of the payload limit.
 The [PCI setup](step-4-root-block.md#requiring-the-three-queue-references)
