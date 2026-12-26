@@ -872,6 +872,17 @@ population and readback checks. The ordered path accepts no separate
 offer, acceptance, notification field or queue budget. An incomplete
 or invalid exchange cannot reserve identity tickets.
 
+TK-DEC-801 uses the [ordered configuration survey](#tk-virtio-config-001)
+on the retained controller after feature acceptance. The board
+returns the next [bound PCI field](#tk-virtio-pci-001) or a change
+indication requiring a new sample. Only the complete sequence can
+provide the queue and device observations together. Keep the
+confirmed negotiation through publication. Resolve the notification
+offset, validate the manifest queue, decode the geometry and require
+all three publication receipts and both readbacks as before. No
+separate queue, device word list or generation can replace the
+observations in this path.
+
 TK-DEC-747 derives the root ticket request from the retained function
 and session, a serialized [supply](#tk-block-tickets-001), requested
 ticket count and table workspace. Check the same board constraints

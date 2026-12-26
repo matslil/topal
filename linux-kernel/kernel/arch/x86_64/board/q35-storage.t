@@ -183,6 +183,90 @@ pub negotiated-storage is fn (
     Negotiated fields then finish-negotiation (fields, observations)
     otherwise StorageAbsent
 
+# TK-DEC-801. Neither queue geometry nor device words are supplied
+# separately on this path. Both come from the same retained site.
+pub StorageSurvey is Union
+  NoSurvey
+  RepeatSurvey
+  AwaitingField : ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  Surveyed : (StorageNegotiation, ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, List (Int, Int)))
+
+survey-sample is fn (
+  (device : Int, lifetime : Int, low : Int, high : Int, status : Int),
+  (revision : Int, words : List (Int, Int))
+) -> (Int, Int, Int, Int, Int, List (Int, Int))
+  (device, lifetime, status, revision, revision, words)
+
+retained-survey is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean), acceptance : (Int, Int, Int, Int, Int)),
+  (revision : Int, entries : Int, offset : Int, words : List (Int, Int))
+) -> StorageSurvey
+  queue is (site-source site, 1, 0, offset, entries, 0)
+  sample is survey-sample (acceptance, (revision, words))
+  Surveyed (Negotiated (site, offer, acceptance), queue, sample)
+
+waiting-survey is fn (
+  changed : Boolean, field : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+) -> StorageSurvey
+  field
+    Some operation then AwaitingField operation
+    None then ended-survey changed
+
+ended-survey is fn (changed : Boolean) -> StorageSurvey
+  changed
+    true then RepeatSurvey
+    false then NoSurvey
+
+survey-at is fn (
+  (site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), offer : (Int, Int, Int, Int, Int, Boolean), acceptance : (Int, Int, Int, Int, Int)),
+  reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> StorageSurvey
+  controller is board q35-root root-controller (Some (site-source site))
+  features is transport virtio-config pci-setup (controller, offer)
+  accepted is transport virtio-config pci-confirm (features, acceptance)
+  rows is transport virtio-pci survey-words (site, reports)
+  survey is transport virtio-config queue-survey (accepted, rows)
+  operation is transport virtio-config survey-operation survey
+  field is transport virtio-pci survey-field (site, operation)
+  transport virtio-config survey-result survey
+    None then waiting-survey (transport virtio-config survey-changed? survey, field)
+    Some result then retained-survey ((site, offer, acceptance), result)
+
+pub storage-survey is fn (
+  state : StorageNegotiation,
+  reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> StorageSurvey
+  state
+    Negotiated fields then survey-at (fields, reports)
+    otherwise NoSurvey
+
+pub storage-field is fn (
+  state : StorageSurvey
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  state
+    AwaitingField operation then Some operation
+    otherwise absent
+
+pub storage-changed? is fn (state : StorageSurvey) -> Boolean
+  state
+    RepeatSurvey then true
+    otherwise false
+
+activate-survey is fn (
+  (selection : StorageNegotiation, queue : ((Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int), sample : (Int, Int, Int, Int, Int, List (Int, Int))),
+  (resources : (Int, Int, Int), receipts : ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int)))
+) -> RootStorage
+  negotiated-storage (selection, (queue, sample, resources, receipts))
+
+pub surveyed-storage is fn (
+  state : StorageSurvey,
+  publication : ((Int, Int, Int), ((((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int), ((Int, Int, Int, Int, Int, Int), Int)))
+) -> RootStorage
+  state
+    Surveyed data then activate-survey (data, publication)
+    otherwise StorageAbsent
+
 port-layout is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))

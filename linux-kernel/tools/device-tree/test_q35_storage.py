@@ -10,24 +10,23 @@ from test_device_tree import Some, display
 from test_gpt import GPT
 from test_virtio_config import CONFIG
 from test_virtio_message import field
-from test_virtio_pci import CONTROLLER, EXCHANGE, FEATURES, LAYOUT, PCI, SETUP, variant
+from test_virtio_pci import (
+    CONTROLLER, DISCOVERY, EXCHANGE, FEATURES, LAYOUT, PCI, QUEUE_REPORTS, SETUP, variant,
+)
 from test_virtio_pci_root import SEED
 
 
 STORAGE = BOARD.with_name("q35-storage.t")
 SESSION = (7, 3, 25165824, 512, 1024)
 BUDGET = (42, 256, 512, 254, 1025)
-NEGOTIATION = FEATURES + """
+FEATURE_SETUP = FEATURES + """
 negotiate is board q35-storage storage-negotiation
 operation is board q35-storage storage-operation
-activate is board q35-storage negotiated-storage
 resources-of is board q35-storage storage-layout
 observed is collect-features (layout, (owner, f15))
 confirmed is negotiate (false, observed)
-controller is (7, 3, 0, 0, 3, 0, 4096)
-queue is (controller, 1, 0, 1023, 256, 0)
-words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
-sample is (7, 3, 11, 42, 42, words)
+"""
+PUBLICATION = """
 resources is (512, 1025, 9)
 identity is (7, 3, 42, 0, 256, 9)
 table is ((identity, 1, 4096, 16), 31)
@@ -35,8 +34,8 @@ available is ((identity, 2, 518, 2), 32)
 returned is ((identity, 3, 2054, 4), 33)
 key is (7, 3, 42, 0, 256, 1)
 receipts is (table, available, returned, (key, 11), (key, 15))
-details is (queue, sample, resources, receipts)
-storage is activate (confirmed, details)
+"""
+RESERVATION = """
 reserve is board q35-storage reserve-storage
 remaining is board q35-storage storage-remaining
 inquiry is board q35-storage storage-inquiry
@@ -47,6 +46,24 @@ location is transport virtio-pci block-controller (layout, owner)
 ready-port is transport virtio-block open-port (reserved assigned, (0, 0))
 identity-order is transport virtio-block selected-identity (ready-port, inquiry assigned)
 """
+NEGOTIATION = FEATURE_SETUP + PUBLICATION + """
+activate is board q35-storage negotiated-storage
+controller is (7, 3, 0, 0, 3, 0, 4096)
+queue is (controller, 1, 0, 1023, 256, 0)
+words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
+sample is (7, 3, 11, 42, 42, words)
+details is (queue, sample, resources, receipts)
+storage is activate (confirmed, details)
+""" + RESERVATION
+SURVEYED = FEATURE_SETUP + QUEUE_REPORTS + PUBLICATION + """
+inspect is board q35-storage storage-survey
+requested is board q35-storage storage-field
+changed? is board q35-storage storage-changed?
+activate is board q35-storage surveyed-storage
+complete-survey is inspect (confirmed, q14)
+publication is (resources, receipts)
+storage is activate (complete-survey, publication)
+""" + RESERVATION
 READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
@@ -258,7 +275,7 @@ def running_reply(values):
 class Q35Storage(PublishedComparison):
     show_stages = True
 
-    def compare_negotiation(self, cases, extra=""):
+    def compare_negotiation(self, cases, extra="", *, startup=NEGOTIATION):
         # No aggregate offer, acceptance, session or notification field.
         # Select every participating module in the caller, including the
         # board's dependencies (TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001).
@@ -271,11 +288,62 @@ class Q35Storage(PublishedComparison):
                               ("drivers gpt discovery-tickets (512, 128)", Some(34)),
                               ("next remaining", (7, 3, 82, 90)),
                               *cases, strict=True)
-        setup = SETUP + LAYOUT + NEGOTIATION + FOLLOWING + "name-empty : List Int is Empty\n"
+        setup = SETUP + LAYOUT + startup + FOLLOWING + "name-empty : List Int is Empty\n"
         body = setup + extra + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
                           display(expected), check_file=True)
+
+    def test_survey(self):
+        cases = []
+        for i, (owner, step, field, write, _) in enumerate(DISCOVERY):
+            expected = Some((owner, step, field, Some(0) if write else None))
+            cases.append((f"requested (inspect (confirmed, q{i}))", expected))
+        self.compare_negotiation(cases + [
+            ("requested complete-survey", None),
+            ("changed? complete-survey", False),
+            ("resources-of storage", Some((SESSION, BUDGET))),
+            ("remaining assigned", (7, 3, 74, 90)),
+            ("resources-of (activate (complete-survey, (resources, early)))", None),
+        ], "early is (table, available, returned, (key, 11), (key, 11))\n", startup=SURVEYED)
+
+    def test_survey_identity(self):
+        self.compare_negotiation([
+            ("answer", Some((SESSION, BUDGET, (7, 3, 55, b"topal-root")))),
+            ("first", Some((DISK, 1, 56, 74, 1024))),
+            ("observe-id (consume (successor result, (selected, tag)))", None),
+        ], IDENTITY, startup=SURVEYED)
+
+    def test_survey_loss(self):
+        cases = []
+        for name in ("early", "partial", "changed", "stale-source", "other", "late"):
+            cases.extend([(f"changed? {name}", name == "changed"),
+                          (f"resources-of (activate ({name}, publication))", None),
+                          (f"remaining (reserve (activate ({name}, publication), (supply, 19, 1024)))",
+                           (7, 3, 55, 90))])
+            if name != "partial":
+                cases.append((f"requested {name}", None))
+        self.compare_negotiation(cases, """
+partial-offer is negotiate (false, collect-features (layout, (owner, f14)))
+early is inspect (partial-offer, q0)
+partial is inspect (confirmed, q13)
+source is (7, 3, 0, 0, 3, 0, 4096)
+old is (7, 2, 0, 0, 3, 0, 4096)
+changed is inspect (confirmed, q12 append (source, 28, (132, 4, 0, 4096, 21, 1), false, 43))
+stale-source is inspect (confirmed, q13 append (old, 29, (132, 4, 0, 4096, 20, 1), false, 11))
+other is inspect (confirmed, q13 append (source, 29, (132, 4, 8192, 4096, 20, 1), false, 11))
+late is inspect (confirmed, q14 append (source, 30, (132, 4, 0, 4096, 20, 1), false, 11))
+""", startup=SURVEYED)
+
+    def test_survey_geometry(self):
+        cases = []
+        setup = ""
+        for step, value in [(21, 128), (23, 1024), (24, 0), (27, 513)]:
+            i = step - 16
+            changed = [(*DISCOVERY[i][:-1], value), *DISCOVERY[i + 1:]]
+            setup += f"bad{step} is q{i}" + "".join(f" append {display(row)}" for row in changed) + "\n"
+            cases.append((f"resources-of (activate (inspect (confirmed, bad{step}), publication))", None))
+        self.compare_negotiation(cases, setup, startup=SURVEYED)
 
     def test_negotiation(self):
         cases = []

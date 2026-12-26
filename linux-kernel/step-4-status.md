@@ -242,6 +242,9 @@ one generation. A change discards the entire sample.
 The [PCI field check](step-4-root-block.md#binding-the-initial-queue-fields)
 distinguishes the selector write from readback and checks the common
 and device regions separately.
+The [Q35 survey path](step-4-root-block.md#from-queue-selection-to-the-first-partition-ticket)
+uses those reports for the queue and device sample through the
+identity inquiry and partition handoff.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

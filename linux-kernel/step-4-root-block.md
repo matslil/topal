@@ -258,6 +258,30 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## From queue selection to the first partition ticket
+
+TK-DEC-801 takes the [retained controller](kernel/arch/x86_64/board/q35-storage.t)
+from feature acceptance into [queue discovery](#discovering-the-disabled-queue).
+The [Q35 caller](tools/device-tree/test_q35_storage.py) supplies
+individual reports through operation 29. It supplies neither a
+queue description nor a separate device sample. With matching
+publication and readiness observations it obtains the 1024-byte
+limit and reserves ticket 55 for identity. Partition discovery
+starts at ticket 56 after the matching serial reply.
+
+The board reports a changed generation separately. Partial
+negotiation, a missing final status, a stale controller, a crossed
+region or an extra report cannot consume a ticket. Depth 128 passes
+the transport's power-of-two check but fails the board profile.
+Notification offset 1024, zero capacity and a 513-byte block also
+withhold the layout. High-risk self-review covered the original
+site, order, retention across publication and refusal paths.
+
+Topal lint, four new cases and four feature regressions passed
+under 512 MiB in both interpreters and hosted x86-64 at `-O0`
+and `-O2`. These checks use synthetic reports. The provider still
+owns device access, storage and synchronization.
+
 ## From ordered features to partition discovery
 
 TK-DEC-798 connects the [feature fields](#locating-the-feature-fields)

@@ -580,6 +580,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_incomplete_exchange Q35Storage.test_negotiated_queue
 ```
 
+For [ordered queue discovery](../../step-4-root-block.md#from-queue-selection-to-the-first-partition-ticket)
+review the same inputs and the [queue reports](test_virtio_pci.py).
+Check operations 16 through 29, the separate generation change
+indication and the first partition ticket after a complete sample.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
+  Q35Storage.test_survey Q35Storage.test_survey_identity Q35Storage.test_survey_loss Q35Storage.test_survey_geometry
+```
+
 Review the [board sequence](../../kernel/arch/x86_64/board/q35-storage.t)
 and [invented observations](test_q35_storage.py). Check that a
 valid layout still accepts identity after refusing a stale read.
