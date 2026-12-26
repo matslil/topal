@@ -2117,6 +2117,16 @@ group, even when the file's inode belongs to another group.
 Keep the original positional request through EOF clipping,
 receipt and release.
 
+TK-DEC-710 checks [acquisition after an absolute program
+link](#tk-ext4-program-restart-001). Use the same namespace
+view before and after the link. Retain the submitted name and
+caller for the permission request. Use the final delegation
+and regular inode for the mount mapping and provider. Even
+on a shared volume, a report for the first mount cannot open
+the target. The fresh storage interval must exclude both
+the link inode read and every destination descriptor ticket.
+Keep this binding through the read, receipt and release.
+
 ## TK-EXT4-PROGRAM-ATTACH-001
 
 TK-DEC-610 joins the interpreter's [completed search](#tk-ext4-program-acquire-001)

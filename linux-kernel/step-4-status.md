@@ -353,6 +353,14 @@ The destination needs a fresh grant and a smaller remaining
 allowance. Four cases with synthetic namespace decisions and
 one local interpreter lookup passed in all four modes.
 
+The [two-mount program lookup](step-4-root-block.md#acquiring-a-program-through-a-second-mount)
+now uses the namespace for both decisions. The VFS binding
+passed all four modes. Both interpreter modes confirmed the
+clipped read and release. The runner reported signal 15 for
+its direct child before confirming the first compiled build
+of the read case. The cause and both compiled answers remain
+unknown.
+
 The [root block reader](step-4-root-block.md#mapping-root-data)
 checks inode-resident extents and group zero allocation before
 accepting one full synthetic directory block. The [directory reader](step-4-root-block.md#checking-the-first-directory-block)

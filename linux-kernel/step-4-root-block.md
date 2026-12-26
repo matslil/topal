@@ -2180,6 +2180,39 @@ regression passed both interpreter entry points and hosted
 x86-64 at `-O0` and `-O2`. These synthetic comparisons stop at
 selection. They do not execute the selected file.
 
+## Acquiring a program through a second mount
+
+[TK-DEC-710](design/root-block.md#tk-ext4-program-acquire-001)
+connects the [scanned restart](#restarting-a-program-search-at-a-scanned-root)
+to the [namespace](kernel/vfs/namespace.t) and [private reader](kernel/vfs/immutable-file.t).
+The [hosted comparison](tools/device-tree/test_ext4_group_program_mount.py)
+uses two names for the same invented volume. The namespace
+chooses both delegations, with 40 expansions at `/tmp` and
+39 left at `/usr`. The execution permission request retains
+`/tmp/shell`. Provider 41 keeps that original name with mount
+8, `busybox`, object 101 and inode 142.
+
+The original request or a provider for the old delegation cannot
+acquire storage. Intervals covering the source link read or the
+second descriptor scan fail. The fresh interval [56, 58) succeeds.
+`Ext4GroupProgramMount.test_binding` passed both interpreter
+modes and both hosted x86-64 builds, manifests and exact results
+at `-O0` and `-O2`.
+
+In `Ext4GroupProgramMount.test_window`, the provider received
+a three-byte request for a 256-byte read at offset two. Ticket
+56 selected bitmap block 43 and 57 selected block 151. Both
+interpreter modes returned `llo` from `helloTAIL` with the
+original ticket. The provider was unavailable before retirement,
+retained the same binding afterwards and released the main file.
+
+The [bounded runner](../scripts/run_bounded.py) reported signal
+15 for its direct child before [confirming the first compiled
+build](tools/device-tree/test_compiled_policy.py) of the window
+case. The cause and both compiled answers remain unknown. Leave
+that comparison paused. These cases use fixed file bytes and a
+synthetic approval. Live device and permission checks remain open.
+
 ## Mapping root data
 
 [TK-EXT4-BLOCK-001](design/root-block.md#tk-ext4-block-001) starts from

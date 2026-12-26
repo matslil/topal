@@ -1198,6 +1198,13 @@ Check the local interpreter lookup through the shared restart.
 rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_interpreter_search.Ext4InterpreterSearch.test_absolute
 ```
 
+Check [program selection through two mounts](../../step-4-root-block.md#acquiring-a-program-through-a-second-mount).
+Leave the interrupted `Ext4GroupProgramMount.test_window` comparison paused.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_group_program_mount.py -f -v Ext4GroupProgramMount.test_binding
+```
+
 The [allocation and read cases](test_ext4_blocks.py) reuse the
 [synthetic root](#check-a-root-allocation). Check the staged source
 files and the expected replies first. In the 1 KiB example, bits 57
