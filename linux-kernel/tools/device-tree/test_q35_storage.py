@@ -90,7 +90,7 @@ shift is report (layout, (owner, 1, 0, 1022, 256, 0))
 moved is configure ((source, shift, offer, acceptance, sample, resources), receipts)
 board-state is (assigned, storage)
 """
-NOTIFIED_IDENTITY = IDENTITY_START + NOTIFY + """
+NOTIFIED_POST = IDENTITY_START + NOTIFY + """
 installation is board q35-storage storage-installation (assigned, storage)
 needs is transport virtio-block port-buffers (order, 9)
 buffers is transport virtio-block buffer-supply (installation, (needs, 34, 35))
@@ -111,6 +111,8 @@ write is transaction (board-state, wanted)
 receipt is Some (tag, 9, (7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), 0)
 success is confirmed (board-state, (wanted, receipt))
 posted is resolve (sending, (installation, send, no-value, success))
+"""
+NOTIFIED_IDENTITY = NOTIFIED_POST + """
 seen is used (posted, (tag, 1, Some (0, 0, 21)))
 """ + IDENTITY_RETURN
 

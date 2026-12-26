@@ -621,10 +621,14 @@ the retained drain key if the same bytes arrive at offset 300.
 Compare message, descriptor and available stores at submissions 36
 and 39 with their frames. Change the budget before the final
 proposal and check that all three selections are withheld.
+The [publication comparison](../../step-4-root-block.md#checking-publication-across-the-partition-boundary)
+also requires the original PCI receipt on the final read. The
+recorded root comparison stopped after its hosted `-O0` result.
+Leave that interrupted workload aside under the
+[diagnostic guidance](../../../.agents/skills/topal-debug/references/toolchain.md#unexpected-hosted-exit).
 
-```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_root
-```
+The affected case is `Q35StorageVolume.test_root`. Its optimized
+build, artifact check and result remain unverified.
 
 ## Check virtio configuration and readiness
 

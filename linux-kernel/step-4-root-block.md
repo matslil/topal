@@ -522,6 +522,48 @@ interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 Lint passed. The owner must use the pending request, serialize the
 write and retain the actual provider result. No register was accessed.
 
+## Checking publication across the partition boundary
+
+[TK-DEC-778](design/root-block.md#tk-x64-q35-root-001) exercises
+the [Q35 notification field](#selecting-the-q35-notification-write)
+and [incremental publication](#confirming-each-queue-operation)
+in the [volume comparison](tools/device-tree/test_q35_storage_volume.py).
+Submissions 2 through 34 retain their existing whole-publication
+receipts. The other six use 148 individual acknowledgements.
+
+| Submission | Ticket | Selection | Operations | Notification |
+| ---: | ---: | --- | ---: | --- |
+| 1 | 55 | Identity | 24 | Queue zero |
+| 35 | 89 | Last GPT page | 24 | Queue zero |
+| 36 | 90 | Superblock | 28 | Queue zero |
+| 37 | 91 | Group descriptor | 24 | Suppressed |
+| 38 | 92 | Inode bitmap | 24 | Suppressed |
+| 39 | 93 | Inode 2 | 24 | Queue zero |
+
+The final GPT page rejects the identity write receipt. On the
+last inode read the same PCI field and queue value with the
+superblock token cannot complete notification. The filesystem
+receives no root and the drain key retains ticket 93 and sector
+6160. Returning the previous used slot after a successful
+notification independently produces the same recovery obligation.
+
+Under 512 MiB with swap disabled, the table comparison passed
+both interpreters and hosted x86-64 at `-O0` and `-O2`.
+`Q35StorageVolume.test_root` passed both interpreters and the
+`-O0` build, artifact and result checks. The runner reported
+signal 15 for its direct child before a confirmed `-O2` build.
+The cause and optimized result are unknown. Leave this interrupted
+comparison aside. All data and provider receipts were synthetic.
+
+All 34 [port](tools/device-tree/test_virtio_port.py), 25
+[reader](tools/device-tree/test_virtio_reader.py) and 13
+[board](tools/device-tree/test_q35_storage.py) regressions passed
+in both interpreters and hosted x86-64 at both optimization levels
+under the same limits. The reader status case checks two replies
+in separate workspaces. High-risk self-review covered the order of
+ownership transfers, crossed provider receipts, stale installations,
+early completion and drain obligations.
+
 ## Checking DMA fields against buffer declarations
 
 [TK-DEC-769](design/root-block.md#tk-virtio-port-001) adds layout

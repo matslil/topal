@@ -748,6 +748,14 @@ the provider report to match the currently selected transaction
 before acknowledging success. A stale board or absent transaction
 cannot confirm a write.
 
+TK-DEC-778 uses the same [publication protocol](#tk-virtio-port-001)
+for identity, the last GPT page and all four initial ext4 metadata
+reads. Preserve the ordinal and the independent filesystem ticket
+across that boundary. Each transfer needs fresh header and reply
+storage. The read can advance only after its own notification
+decision, matching used entry and return of CPU ownership. The
+owner must keep the original assignment live through the sequence.
+
 Keep the partition and unused interval together across the board
 boundary. [Root preparation](#tk-ext4-root-prepare-001) takes both
 from this selection and checks its own minimum budget. Never supply
