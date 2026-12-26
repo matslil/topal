@@ -188,6 +188,39 @@ confirmed-only is recheck (only, (refreshed, check-only, only-receipt))
 """
 
 
+RESET_SOURCE = (7, 3, 0, 0, 3, 0, 4096)
+RESET_FIELD = (132, 4, 0, 4096, 20, 1)
+
+
+def reset_request(index):
+    return (STATUS[0], (7, 3, 55, 0, 0), STATUS[1], (0, 34, 35, index), True, 2 if index < 2 else 1)
+
+
+RESET = """
+select-reset is board q35-storage storage-reset
+record-reset is board q35-storage storage-reset-result
+reset-location is transport virtio-pci running-site
+reset-site is reset-location (layout, owner)
+function is (7, 3, 0, 0, 3, 0, 4096)
+register is (132, 4, 0, 4096, 20, 1)
+request0 is (tag, (7, 3, 55, 0, 0), controls, (0, 34, 35, 0), true, 2)
+request1 is (tag, (7, 3, 55, 0, 0), controls, (0, 34, 35, 1), true, 2)
+request2 is (tag, (7, 3, 55, 0, 0), controls, (0, 34, 35, 2), true, 1)
+write-report is (request0, function, register)
+read-report is (request1, function, register)
+last-report is (request2, function, register)
+cleared is clear append 0
+busy is clear append 15
+"""
+
+
+CHANGED_LIMIT = """
+different is capacity append (word (12, 255)) append (word (20, 512)) append generation append running
+denied is match (board-state, (review check-joint, site, (joint-key, controller, different)))
+altered is recheck (joint, (refreshed, check-joint, denied))
+"""
+
+
 def running_reply(values):
     return f"match (board-state, (Some joint-key, site, (joint-key, controller, {values})))"
 
@@ -447,6 +480,86 @@ overlap is Some ((7, 3, 0, 0, 3, 0, 4096), (132, 4, 12288, 4096, 4092, 2), (132,
                byte == 1) for byte in range(5)),
         ], FIXED_STATUS)
 
+    def test_reset_field(self):
+        cases = [(f"select-reset (board-state, (Some request{i}, reset-site))",
+                  Some((reset_request(i), RESET_SOURCE, RESET_FIELD))) for i in range(3)]
+        for i, value in [(1, (7, 4, 55, 0, 0)), (1, (7, 3, 0, 0, 0)), (2, (9, 33, 32, 31)),
+                         (3, (0, 34, 33, 1)), (3, (1, 34, 35, 1)), (3, (0, 34, 35, -1)), (5, 0)]:
+            request = list(reset_request(1))
+            request[i] = value
+            cases.append((f"select-reset (board-state, (Some {display(tuple(request))}, reset-site))", None))
+        self.compare_storage(cases + [
+            ("select-reset ((assigned, moved), (Some request0, reset-site))", None),
+            ("select-reset (board-state, (Some request0, reset-location (layout, stale)))", None),
+            ("select-reset (board-state, (Some request0, reset-location (seed-layout, seed)))", None),
+            ("select-reset (board-state, (Some request0, reset-location (small-layout, owner)))", None),
+        ], FIXED_STATUS + RESET + SEED + variant("small", {108: 24}))
+
+    def test_reset_result(self):
+        cases = []
+        for i, row in enumerate((RESET_SOURCE, RESET_FIELD)):
+            for j, value in enumerate(row):
+                changed = (*row[:j], value + 1, *row[j + 1:])
+                actual = [reset_request(1), RESET_SOURCE, RESET_FIELD]
+                actual[i + 1] = changed
+                cases.append((f"record-reset (board-state, (Some request1, reset-site, {display(tuple(actual))}, cleared))", None))
+        for i, report, data, value in [
+                (0, "write-report", "cleared", 0), (0, "write-report", "busy", None),
+                (0, "read-report", "cleared", None), (1, "write-report", "cleared", None),
+                (1, "read-report", "busy", 15), (1, "read-report", "cleared", 0),
+                (1, "read-report", "clear", None), (1, "read-report", "cleared append 0", None),
+                (1, "read-report", "clear append 256", None), (1, "read-report", "clear append (-1)", None),
+                (2, "read-report", "cleared", None), (2, "last-report", "cleared", 0)]:
+            expected = None if value is None else Some((reset_request(i), value))
+            cases.append((f"record-reset (board-state, (Some request{i}, reset-site, {report}, {data}))", expected))
+        self.compare_storage(cases + [
+            ("record-reset ((assigned, moved), (Some request1, reset-site, read-report, cleared))", None),
+        ], FIXED_STATUS + RESET)
+
+    def test_reset_inquiry(self):
+        drain = Some((STATUS[0], (7, 3, 55, 0, 0)))
+        self.compare_storage([
+            ("phase altered", "Broken"),
+            ("reset-key (cleanup p0)", None),
+            *((f"select-reset (board-state, (reset-key w{i}, reset-site))",
+               Some((reset_request(i), RESET_SOURCE, RESET_FIELD))) for i in range(3)),
+            ("phase premature", "Broken"),
+            ("drain premature", drain),
+            ("reset-key (cleanup-failure premature)", Some(reset_request(2))),
+            ("reset-key (cleanup p4)", None),
+            ("drain released-rings", drain),
+            ("drain before-header", drain),
+            ("phase finished", "Stopped"),
+            ("drain finished", None),
+            ("observe-id (consume (finished, (selected, tag)))", None),
+        ], RECHECK + CHANGED_LIMIT + RESET + """
+cleanup is transport virtio-block port-cleanup
+cleanup-failure is transport virtio-block port-cleanup-failure
+retire is transport virtio-block port-retire
+done is transport virtio-block port-cleaned
+reset-key is transport virtio-block reset-request
+confirm-reset is transport virtio-block port-reset
+p0 is retire (altered, 2)
+p1 is done (p0, (cleanup p0, true))
+w0 is cleanup p1
+written is record-reset (board-state, (reset-key w0, reset-site, write-report, cleared))
+p2 is confirm-reset (p1, (w0, written))
+w1 is cleanup p2
+waiting is record-reset (board-state, (reset-key w1, reset-site, read-report, busy))
+p3 is confirm-reset (p2, (w1, waiting))
+w2 is cleanup p3
+premature is confirm-reset (p3, (w2, waiting))
+ready-now is record-reset (board-state, (reset-key w2, reset-site, last-report, cleared))
+p4 is confirm-reset (p3, (w2, ready-now))
+drained is done (p4, (cleanup p4, true))
+settled is done (drained, (cleanup drained, true))
+released-used is done (settled, (cleanup settled, true))
+released-rings is done (released-used, (cleanup released-used, true))
+released-table is done (released-rings, (cleanup released-rings, true))
+before-header is done (released-table, (cleanup released-table, true))
+finished is done (before-header, (cleanup before-header, true))
+""")
+
     def test_running_queue(self):
         fields = [(132, 4, 0, 4096, offset, width) for offset, width in
                   [(20, 1), (21, 1), (18, 2), (22, 2), (24, 2), (28, 2), (30, 2)]]
@@ -523,14 +636,11 @@ shifted is shifted-size append (word (12, 254)) append (word (20, 512)) append g
             ("phase altered", "Broken"),
             ("drain altered", drain),
             ("phase (transport virtio-block close-port joint)", "Draining"),
-        ], RECHECK + """
+        ], RECHECK + CHANGED_LIMIT + """
 old is Some (tag, controls, (0, 34, 35, 0), true)
 failed is recheck (joint, (refreshed, check-joint, review call))
 lost is board q35-storage storage-installation (assigned, moved)
 replaced is recheck (joint, (lost, check-joint, joint-receipt))
-different is capacity append (word (12, 255)) append (word (20, 512)) append generation append running
-denied is match (board-state, (review check-joint, site, (joint-key, controller, different)))
-altered is recheck (joint, (refreshed, check-joint, denied))
 """)
 
     def test_interrupt_inquiry(self):

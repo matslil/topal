@@ -691,6 +691,30 @@ The owner must still bound waits, repeat real configuration
 observations with the required ordering, handle any change and
 retain the installation until the outstanding order is drained.
 
+## Stopping the Q35 inquiry after a change
+
+[TK-DEC-791](design/root-block.md#tk-x64-q35-root-001) takes a
+[rejected configuration sample](#rechecking-the-running-q35-queue)
+through [ordered retirement](#retiring-an-ordered-submission). The
+[board](kernel/arch/x86_64/board/q35-storage.t) selects one common
+status byte at offset 20 on gateway 132, BAR 4, region start zero.
+This is distinct from the read-to-clear interrupt byte and the
+four-byte logical size at offset 20 in the device region.
+
+The [inquiry](tools/device-tree/test_q35_storage.py) failed when
+the segment count changed. The write of zero, a read of 15 and
+a read of zero each required its own controller, field and request.
+Reusing the first read during the second failed the pending step
+and preserved the original drain identity. On the successful path
+ticket 55 remained in the drain key until the final header release.
+No serial was delivered. Loss of the original controller prevents
+the owner from using the seed or a new installation for reset.
+
+Ten distinct board cases passed in both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB. Lint passed. These checks
+use synthetic reports. They leave live signal masking, PCI reset,
+DMA quiescence and actual storage release unverified.
+
 ## Rechecking the running Q35 queue
 
 [TK-DEC-788](design/root-block.md#tk-x64-q35-root-001) replaces

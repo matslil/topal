@@ -524,16 +524,25 @@ pub storage-notified? is fn (
     None then false
     Some fields then same-write? (fields, observed)
 
-# TK-DEC-782. A read clears the status. Select once and check that
-# same observation against the live assignment before using either bit.
-interrupt-field? is fn (
+# The common and interrupt regions must both be separate from
+# notification storage and reachable through the original gateway.
+separate-region? is fn (
   (gateway : Int, bar : Int, base : Int, size : Int, displacement : Int, width : Int),
   (access : Int, other : Int, offset : Int, length : Int, delta : Int, span : Int)
 ) -> Boolean
   location is (gateway = access) and ((bar >= 0) and (bar <= 5))
   fits is (base >= 0) and ((size > 0) and ((base + size) <= 4294967296))
   separate is (not (bar = other)) or (((base + size) <= offset) or ((offset + length) <= base))
-  (location and fits) and (separate and ((displacement, width) = (0, 1)))
+  (location and fits) and separate
+
+# TK-DEC-782. A read clears the status. Select once and check that
+# same observation against the live assignment before using either bit.
+interrupt-field? is fn (
+  (gateway : Int, bar : Int, base : Int, size : Int, displacement : Int, width : Int),
+  notification : (Int, Int, Int, Int, Int, Int)
+) -> Boolean
+  field is (gateway, bar, base, size, displacement, width)
+  (separate-region? (field, notification)) and ((displacement, width) = (0, 1))
 
 status-request is fn (
   (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int)),
@@ -541,7 +550,7 @@ status-request is fn (
 ) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   Some (token, controls, step, source, status)
 
-matching-interrupt? is fn (
+matching-request? is fn (
   (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int)),
   (owner : (Int, Int, Int), current : (Int, Int, Int, Int))
 ) -> Boolean
@@ -564,7 +573,7 @@ active-interrupt is fn (
   (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int)), layout : ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)))
 ) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
-  matching-interrupt? (request, (notice-owner (session, budget), installed-labels binding))
+  matching-request? (request, (notice-owner (session, budget), installed-labels binding))
     false then absent
     true then layout-interrupt ((request, source, notice-field binding), layout)
 
@@ -657,7 +666,7 @@ review-target? is fn (
   (token : (Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int), pending : Boolean),
   (owner : (Int, Int, Int), labels : (Int, Int, Int, Int))
 ) -> Boolean
-  (after-signal? step) and (matching-interrupt? ((token, controls, step), (owner, labels)))
+  (after-signal? step) and (matching-request? ((token, controls, step), (owner, labels)))
 
 review-site is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
@@ -754,3 +763,126 @@ pub storage-rechecked is fn (
   storage-review ((assignment, storage), (request, site))
     NoReview then absent
     Reviewing data then reviewed (data, report)
+
+# TK-DEC-791. The cleanup owner retains this installation when
+# normal admission stops. Never borrow another controller's status.
+reset-owner? is fn (
+  (device : Int, lifetime : Int, ticket : Int, sector : Int, count : Int),
+  (source : Int, epoch : Int, revision : Int)
+) -> Boolean
+  ((device, lifetime) = (source, epoch)) and (ticket > 0)
+
+reset-target? is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int), broken : Boolean, remaining : Int),
+  (owner : (Int, Int, Int), labels : (Int, Int, Int, Int))
+) -> Boolean
+  current is matching-request? ((token, controls, step), (owner, labels))
+  current and ((remaining > 0) and (reset-owner? (key, owner)))
+
+reset-register is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), source : (Int, Int, Int, Int, Int, Int, Int), notification : (Int, Int, Int, Int, Int, Int)),
+  fields : List (Int, Int, Int, Int, Int, Int)
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  fields
+    Empty then absent
+    Entry (field, rest) then selected-reset ((request, source, notification), field)
+
+selected-reset is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), source : (Int, Int, Int, Int, Int, Int, Int), notification : (Int, Int, Int, Int, Int, Int)),
+  (gateway : Int, bar : Int, base : Int, size : Int, displacement : Int, width : Int)
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  field is (gateway, bar, base, size, displacement, width)
+  common is ((base % 4) = 0) and (size >= 56)
+  common and (separate-region? (field, notification))
+    false then absent
+    true then Some (request, source, field)
+
+reset-site is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), binding : ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))),
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), observed : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  current is reset-target? (request, (notice-owner (session, budget), installed-labels binding))
+  empty : List (Int, Int, Int) is Empty
+  fields is transport virtio-pci running-fields (Some (observed, rows), empty append (1, 20, 1))
+  current and (source = observed)
+    false then absent
+    true then reset-register ((request, source, notice-field binding), fields)
+
+reset-storage is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int)), (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int))
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  storage
+    StorageAbsent then absent
+    ActiveStorage fields then reset-site (fields, (request, source, rows))
+
+reset-layout is fn (
+  (storage : RootStorage, request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int)), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  site
+    None then absent
+    Some fields then reset-storage ((storage, request), fields)
+
+assigned-reset is fn (
+  (storage : RootStorage, site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int))), request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int)
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  request
+    None then absent
+    Some fields then reset-layout ((storage, fields), site)
+
+pub storage-reset is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)))
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int))
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then assigned-reset ((storage, site), request)
+
+reset-index is fn ((queue : Int, message : Int, reply : Int, index : Int)) -> Int
+  index
+
+reset-write? is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), step : (Int, Int, Int, Int), broken : Boolean, remaining : Int)
+) -> Boolean
+  (reset-index step) = 0
+
+reset-report is fn (
+  request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (value : Int, tail : List Int)
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int)
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int) is None
+  byte is (value >= 0) and (value < 256)
+  valid is (not (reset-write? request)) or (value = 0)
+  (empty? tail) and (byte and valid)
+    false then absent
+    true then Some (request, value)
+
+status-byte is fn (request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), bytes : List Int) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int)
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int) is None
+  bytes
+    Empty then absent
+    Entry (value, tail) then reset-report (request, (value, tail))
+
+checked-status is fn (
+  (request : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), source : (Int, Int, Int, Int, Int, Int, Int), field : (Int, Int, Int, Int, Int, Int)),
+  (observed : (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), bytes : List Int)
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int)
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int) is None
+  observed = (request, source, field)
+    false then absent
+    true then status-byte (request, bytes)
+
+pub storage-reset-result is fn (
+  (assignment : StorageAssignment, storage : RootStorage),
+  (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)),
+    observed : (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int)), bytes : List Int)
+) -> Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int)
+  absent : Optional (((Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean, Int), Int) is None
+  storage-reset ((assignment, storage), (request, site))
+    None then absent
+    Some expected then checked-status (expected, (observed, bytes))

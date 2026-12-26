@@ -927,6 +927,22 @@ ordering, the stable layout and exclusive access to the selector.
 Never replay startup or read the interrupt byte again to complete
 the check.
 
+TK-DEC-791 selects one [device status byte](../knowledge/common/driver-frameworks.md#lk-driver-pci-virtio-004--stopping-a-live-block-queue)
+for an [ordered reset request](#tk-virtio-port-001). Use the
+common configuration at offset 20 through the original gateway.
+Require the owner to retain the original installation and stable PCI
+layout under exclusive control even after an invalid configuration
+sample. Do not select a replacement device. If the owner loses this
+access, withhold the transaction and keep the drain obligation.
+
+At index zero the provider reports the byte written. Each positive
+index identifies one read of the same field. Before returning a
+receipt, compare the complete request, controller and relative field
+against the current selection and check the single byte. This policy
+performs no read or write. The provider must invalidate the old
+session for ordinary I/O, keep its cleanup authority separate and
+use a fresh lifetime for any later discovery.
+
 TK-DEC-778 uses the same [publication protocol](#tk-virtio-port-001)
 for identity, the last GPT page and all four initial ext4 metadata
 reads. Preserve the ordinal and the independent filesystem ticket

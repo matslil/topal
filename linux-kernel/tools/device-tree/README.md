@@ -600,6 +600,10 @@ Compare two offsets with both a shared and a displaced notification
 field. Keep the generation unchanged when changing the segment count.
 Keep the signal and configuration operations distinct. Confirm
 that a replaced assignment or failed recheck preserves the drain key.
+For [Q35 shutdown](../../step-4-root-block.md#stopping-the-q35-inquiry-after-a-change),
+vary every controller and register field. From the rejected segment
+count follow two status reads and check ticket 55 before the last
+release. A crossed read must preserve the failed operation.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage.py -f -v \
@@ -607,6 +611,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_notification Q35Storage.test_notification_receipt \
   Q35Storage.test_interrupt Q35Storage.test_interrupt_assignment Q35Storage.test_interrupt_receipt \
   Q35Storage.test_running_queue Q35Storage.test_running_reports \
+  Q35Storage.test_reset_field Q35Storage.test_reset_result Q35Storage.test_reset_inquiry \
   Q35Storage.test_interrupt_recheck Q35Storage.test_interrupt_inquiry
 ```
 

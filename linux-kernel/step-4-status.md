@@ -337,8 +337,10 @@ configuration changes remain open.
 keeps the original request and all five buffer labels until separate
 reset, drain, owner and retirement confirmations. The
 [numbered status reads](step-4-root-block.md#distinguishing-reset-reads-from-the-write)
-cannot use the write acknowledgement as a result. Live queue ownership
-and device I/O remain open.
+cannot use the write acknowledgement as a result. The
+[failed inquiry](step-4-root-block.md#stopping-the-q35-inquiry-after-a-change)
+now checks the Q35 reset field through the last buffer release.
+Live queue ownership, reset and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps
 the whole session with the serial through the board decision.
