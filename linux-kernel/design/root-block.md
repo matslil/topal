@@ -880,6 +880,13 @@ media require separate evidence.
 
 ## TK-EXT4-ROOT-PREPARE-001
 
+TK-DEC-759 follows a completed [GPT scan](#tk-gpt-discovery-001)
+into read-only root preparation. Carry the returned port across
+the boundary and keep its submission numbers separate from the
+filesystem tickets. Use the partition and remaining interval together.
+When releasing the directory, select the partition again against
+current board readiness and require the original assignment.
+
 TK-DEC-720 checks whether the primary permits further read-only root
 preparation. Keep the [metadata reader](#tk-ext4-root-load-001) available
 for inspection. Derive the condition from the same exact delivery

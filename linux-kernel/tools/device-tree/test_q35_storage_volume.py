@@ -1,4 +1,4 @@
-"""TK-DEC-758. One synthetic Q35 queue through a full primary GPT."""
+"""TK-DEC-758/759. One synthetic Q35 queue through GPT and ext4 inode 2."""
 
 import unittest
 from zlib import crc32
@@ -6,12 +6,21 @@ from zlib import crc32
 from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
 from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
+from test_crc32c import CRC
 from test_device_tree import Some, display
+from test_ext4 import DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, header_bytes
+from test_ext4_allocation import BITS, BITMAP_CRC
+from test_ext4_blocks import SMALL
+from test_ext4_extents import leaf
+from test_ext4_inode import GENERATION, descriptor, inode
+from test_ext4_integrity import sealed
+from test_ext4_root_prepare import CLEAN
 from test_gpt import GPT, PAD, GptComparison, header, mbr
 from test_gpt_read import table
 from test_q35_storage import DISK, IDENTITY, READY, STORAGE
-from test_q35_storage_scan import BEGIN, VOLUME, frame
+from test_q35_storage_scan import BEGIN, CHANGED, VOLUME, frame
 from test_virtio_config import CONFIG
+from test_virtio_message import expected as frame_bytes
 from test_virtio_pci import LAYOUT, PCI, SETUP
 
 
@@ -49,6 +58,23 @@ last-return is collect-read (transfer (last-read, sector-reply (35, last-page)),
 finished is take-page (table-of before-last, last-return)
 handed is finish (table-of finished, origin (plan, storage))
 partition is publish ((plan, storage), handed)
+"""
+ROOT = """
+prepare is filesystems ext4 prepare-selected-root
+ask-root is filesystems ext4 root-preparation-request
+receive-root is filesystems ext4 root-preparation-return
+release-groups is filesystems ext4 selected-root-groups
+root-view is filesystems ext4 grouped-root-view
+phase-root is filesystems ext4 root-preparation-phase
+port-state is transport virtio-block port-phase
+note is transport virtio-block handoff-report
+channel is transport virtio-block handoff-port
+state35 is prepare partition
+port35 is port-of finished
+primary-token is (7, 3, 42, 36)
+primary-post is (primary-token, (35, 36, 0), (1, 512, 512))
+primary-used is (primary-token, 36, Some (35, 0, 1025))
+primary-reply is (primary-post, primary-used, (primary-token, superblock append 0))
 """
 
 
@@ -88,6 +114,53 @@ rejected is finish (table-of damaged, origin (plan, storage))
         body = self.records() + bad + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, MODULES,
                           display(expected), check_file=True)
+
+    def test_root(self):
+        # A single group fits exactly in the reserved four tickets. Inode
+        # two occupies the second half of the first inode table sector.
+        primary = header_bytes(sealed(SMALL | CLEAN))
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
+        item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
+        setup = (self.records() + CHANGED + self.bind("superblock", primary)
+                 + self.bind("row-block", row.ljust(512, b"\0"))
+                 + self.bind("bitmap-block", BITS.ljust(512, b"\0"))
+                 + self.bind("inode-block", bytes(256) + item) + ROOT)
+        replies = ("primary-reply", "sector-reply (37, row-block)",
+                   "sector-reply (38, bitmap-block)", "sector-reply (39, inode-block)")
+        for i, reply in enumerate(replies, 36):
+            setup += f"""
+query{i} is ask-root state{i-1}
+read{i} is reader (port{i-1}, query{i})
+return{i} is collect-read (transfer (read{i}, {reply}), query{i})
+state{i} is receive-root (state{i-1}, note return{i})
+port{i} is channel return{i}
+"""
+        root = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
+        cases = [
+            ("checksums crc32 crc32 (0, z0)", display(Some(crc32(bytes(1))))),
+            ("checksums crc32c crc32c (0, z0)", "Some 0"),
+            ("filesystems ext4-directory inspect ((1024, 66, 524288, 0), z0)", "InvalidBlock"),
+            ("filesystems ext4-extents initialized ((2, 8, 0), z0)", "None"),
+            ("choice", display(Some((7, 3, 68, 1)))), ("frame stale-read", "None"),
+            ("following remaining", display((7, 3, 100, 100))),
+            ("query36", display(Some((VOLUME, (90, 1024, 1024, 1024))))),
+            ("read-frame read36", frame_bytes(6146, 2, ticket=90)),
+            ("read-frame read37", frame_bytes(6148, ticket=91)),
+            ("read-frame read38", frame_bytes(6152, ticket=92)),
+            ("read-frame read39", frame_bytes(6160, ticket=93)),
+            ("phase-root state39", "DirectoryPrepared"), ("ask-root state39", "None"),
+            ("port-state port39", "Idle"),
+            ("root-view (release-groups (state39, partition))", display(Some(root))),
+            ("root-view (release-groups (state39, publish ((plan, lost), handed)))", "None"),
+            (f"root-view (release-groups (state39, Some ({display(VOLUME)}, 90, 95, 1024)))", "None"),
+        ]
+        calls, expected = zip(*cases, strict=True)
+        body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
+        libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
+        modules = [BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT,
+                   EXT4, DIRECTORY, EXTENTS, VIRTIO, CONFIG, PCI]
+        self.compare_text(body, libraries, modules, "(" + ", ".join(expected) + ")",
+                          check_file=True)
 
 
 if __name__ == "__main__":

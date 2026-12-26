@@ -551,6 +551,16 @@ publication even though the root slot is on the first page.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_table
 ```
 
+For the [continuation into ext4](../../step-4-root-block.md#from-the-final-gpt-page-to-inode-2),
+also review the synthetic superblock, descriptor, allocation bits and
+inode constructors. The case builds its own table and uses no disk.
+Check tickets 90 through 93, the idle final port and refusal to release
+the root after readiness or the assignment changes.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_root
+```
+
 ## Check virtio configuration and readiness
 
 Review the [configuration module](../../kernel/transport/virtio-config.t),

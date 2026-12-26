@@ -375,6 +375,27 @@ functions directly and uses folds for the repeated pages. Both
 interpreters and hosted x86-64 at `-O0` and `-O2` passed under
 512 MiB. This checks invented sectors, without opening a disk.
 
+## From the final GPT page to inode 2
+
+[TK-DEC-759](design/root-block.md#tk-ext4-root-prepare-001) continues
+the [128-slot comparison](#scanning-128-slots-on-one-queue) on the port
+returned by submission 35. The [application](tools/device-tree/test_q35_storage_volume.py)
+supplies bytes for one clean ext4 group. Topal chooses each read,
+translates the partition offset and returns the port for the next one.
+
+| Submission | Ticket | Disk sectors | Bytes consumed by ext4 |
+| --- | --- | --- | --- |
+| 36 | 90 | 6146–6147 | 1024-byte superblock |
+| 37 | 91 | 6148 | 32-byte group descriptor |
+| 38 | 92 | 6152 | 8-byte inode bitmap |
+| 39 | 93 | 6160 | 256-byte root inode in the second half |
+
+The grant ends at 94. The port is idle, no further request is pending
+and the original selection releases inode 2. Losing board readiness
+or changing the end to 95 withholds the result. Both interpreters and
+hosted x86-64 at `-O0` and `-O2` passed under 512 MiB. This checks
+synthetic metadata only. It stops before reading directory entries.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects
