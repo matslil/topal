@@ -281,6 +281,24 @@ pub scan-request is fn (scan : StorageScan) -> Optional ((Int, Int, Int, Int, In
     NoScan then absent
     Scanning fields then scan-start fields
 
+# TK-DEC-756. Supply the limit and request to selected-discovery
+# together. A manual assignment has no funded entry limit.
+funded-table is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  storage-limit assignment
+    None then (absent, 0)
+    Some slots then (Some start, slots)
+
+pub scan-table is fn (scan : StorageScan) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int) is None
+  scan
+    NoScan then (absent, 0)
+    Scanning fields then funded-table fields
+
 pub storage-discovery is fn (
   (assignment : StorageAssignment, storage : RootStorage),
   observation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int))
@@ -302,6 +320,38 @@ pub scan-source is fn (scan : StorageScan, storage : RootStorage) -> (Optional (
     NoScan then (absent, 1)
     Scanning fields then table-source (fields, storage)
 
+# Check the number of tickets spent against the original disk unit.
+fits-estimate? is fn (
+  (device : Int, lifetime : Int, base : Int, size : Int, unit : Int, maximum : Int),
+  (slots : Int, spent : Int)
+) -> Boolean
+  drivers gpt discovery-tickets (unit, slots)
+    None then false
+    Some allowed then spent <= allowed
+
+within-table? is fn (
+  (disk : (Int, Int, Int, Int, Int, Int), slot : Int, first : Int, stop : Int, space : Int),
+  (slots : Int, next : Int)
+) -> Boolean
+  fits-estimate? (disk, (slots, next - first))
+
+check-spending is fn (
+  (start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), slots : Int),
+  (volume : (Int, Int, Int, Int, Int, Int), next : Int, end : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  within-table? (start, (slots, next))
+    false then absent
+    true then Some (volume, next, end, space)
+
+funded-volume is fn (
+  budget : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int), Int),
+  selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  selection
+    None then selection
+    Some fields then check-spending (budget, fields)
+
 select-volume is fn (
   (assignment : StorageAssignment,
     evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
@@ -309,7 +359,10 @@ select-volume is fn (
   (storage : RootStorage, result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int)))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
   plan is board q35-root storage-plan evidence
-  board q35-root root-selection ((plan, storage-current (assignment, storage)), result)
+  selected is board q35-root root-selection ((plan, storage-current (assignment, storage)), result)
+  storage-limit assignment
+    None then selected
+    Some slots then funded-volume ((start, slots), selected)
 
 pub scan-partition is fn (
   (scan : StorageScan, storage : RootStorage),

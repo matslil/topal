@@ -332,6 +332,24 @@ slot limit. The actual group count still needs checking after the
 ext4 primary arrives. All ten storage cases passed both interpreters
 and hosted x86-64 at `-O0` and `-O2` under 512 MiB. The board passed lint.
 
+## Preserving the filesystem allowance
+
+[TK-DEC-756](design/root-block.md#tk-x64-q35-root-001) passes
+the [board's](kernel/arch/x86_64/board/q35-storage.t) saved
+entry limit and table request directly to `selected-discovery`.
+The [comparisons](tools/device-tree/test_q35_storage_scan.py)
+use the same 19 tickets twice. Four slots leave 15 filesystem
+reads. Five slots need a second page and leave 14. A five-slot
+header can request entries only under the second limit.
+
+The board also checks the returned cursor. Starting at ticket 56,
+only the second budget can accept a cursor of 60. Both can accept
+59 after a four-slot table. The deliberately altered cursor tests
+the board independently of the GPT decoder. It does not establish
+an actual fourth read. All seven scan cases and ten storage cases
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. The board passed lint.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects

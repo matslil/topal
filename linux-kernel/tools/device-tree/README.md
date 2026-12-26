@@ -513,11 +513,14 @@ invented primary GPT sectors. Expect the first read on submission
 two and the first unused ticket after scanning to be 59. Change
 the segment limit without changing the transfer size and check
 that the board withholds publication.
+Compare two [entry limits](../../step-4-root-block.md#preserving-the-filesystem-allowance)
+on one interval. A fifth slot requires a second 512-byte page.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
   Q35StorageScan.test_change Q35StorageScan.test_buffers Q35StorageScan.test_features \
-  Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_partition
+  Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_limit \
+  Q35StorageScan.test_partition
 ```
 
 In the [replacement cases](../../step-4-root-block.md#rejecting-replacement-buffers),

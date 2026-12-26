@@ -17,7 +17,7 @@ from test_virtio_pci_root import SEED
 STORAGE = BOARD.with_name("q35-storage.t")
 SESSION = (7, 3, 25165824, 512, 1024)
 BUDGET = (42, 256, 512, 254, 1025)
-OBSERVATIONS = """
+READY = """
 observe is transport virtio-pci block-controller
 report is transport virtio-pci block-queue-source
 configure is board q35-storage root-storage
@@ -51,9 +51,11 @@ remaining is board q35-storage storage-remaining
 inquiry is board q35-storage storage-inquiry
 reserved is board q35-storage assigned-layout
 supply is (7, 3, 55, 90)
-assigned is reserve (storage, (supply, 19, 1024))
+"""
+FOLLOWING = """
 next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 74, 82, 90))
 """
+OBSERVATIONS = READY + "assigned is reserve (storage, (supply, 19, 1024))\n" + FOLLOWING
 DISK = (7, 3, 0, 12 * 1024**3, 512, 1024)
 IDENTITY = field("name", b"topal-root" + bytes(10)) + """
 issue is transport virtio-block selected-identity

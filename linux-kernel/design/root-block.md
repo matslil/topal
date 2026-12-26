@@ -504,6 +504,15 @@ Apply the same supply, lifetime and workspace checks as a manual
 reservation. Keep the table limit with the assignment. Any refusal
 preserves the original supply.
 
+TK-DEC-756 returns the funded slot limit together with the scan
+request for [discovery](#tk-gpt-discovery-001). A manual assignment
+still requires the owner to supply its limit separately. At volume
+selection check that the number of tickets spent since the table
+started fits the funded limit on this disk. A shorter table leaves
+its unused tickets available for the filesystem. The scanner still
+checks the exact count and checksum. The board cannot infer the
+count from the number of pages alone.
+
 TK-DEC-749 retains the board plan across the [GPT scan](#tk-gpt-discovery-001).
 Match the identity reply to the reserved session and budget before
 forming the plan. Check the current controller, session and full

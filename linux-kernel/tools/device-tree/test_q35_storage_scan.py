@@ -10,12 +10,16 @@ from test_crc32 import CHECKSUMS, CRC32
 from test_device_tree import Some, display
 from test_gpt import GPT, PAD, GptComparison, header, mbr
 from test_gpt_read import table
-from test_q35_storage import BUDGET, DISK, IDENTITY, OBSERVATIONS, SESSION, STORAGE
+from test_q35_storage import BUDGET, DISK, FOLLOWING, IDENTITY, READY, SESSION, STORAGE
 from test_virtio_config import CONFIG
 from test_virtio_pci import LAYOUT, PCI, SETUP, variant
 
 
 VOLUME = (7, 3, 6144 * 512, 4096 * 512, 512, 1024)
+FUNDED = """
+fund is board q35-storage reserve-startup
+assigned is fund (storage, (supply, 4, 15, 1024))
+"""
 BEGIN = """
 admit is board q35-storage begin-scan
 plan is admit (active-assignment, answer)
@@ -25,6 +29,7 @@ discover is board q35-storage scan-request
 origin is board q35-storage scan-source
 publish is board q35-storage scan-partition
 start-table is drivers gpt selected-discovery
+table-request is board q35-storage scan-table
 ask-table is drivers gpt discovery-request
 advance is drivers gpt discovery-return
 finish is drivers gpt discovery-handoff
@@ -35,7 +40,7 @@ delivery is transport virtio-block reader-report
 release is transport virtio-block reader-acknowledged
 port1 is successor result
 start is discover plan
-scan1 is start-table (start, 128)
+scan1 is start-table (table-request plan)
 """
 CHANGED = """
 different is (source, candidate, offer, acceptance, sample, (1024, 1025, 9))
@@ -100,7 +105,7 @@ class Q35StorageScan(GptComparison):
                     ("choice", Some((7, 3, 68, 1))), ("frame stale-read", None),
                     ("next remaining", (7, 3, 82, 90))]
         calls, expected = zip(*controls, *cases, strict=True)
-        setup = PAD + SETUP + LAYOUT + OBSERVATIONS + IDENTITY + BEGIN + extra
+        setup = PAD + SETUP + LAYOUT + READY + FUNDED + FOLLOWING + IDENTITY + BEGIN + extra
         body = setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
@@ -161,6 +166,28 @@ class Q35StorageScan(GptComparison):
             ("remaining assigned", (7, 3, 74, 90)),
         ], CHANGED + ATTEMPTS)
 
+    def test_limit(self):
+        primary = header(count=5)
+        self.compare_scan([
+            ("table-request plan", (Some((DISK, 1, 56, 74, 1024)), 4)),
+            ("table-request shorter", (None, 0)),
+            ("table-request refused", (None, 0)),
+            ("ask-table (start-table (table-request shorter))", None),
+            ("ask-table after-mbr", Some((DISK, (57, 512, 512, 1024)))),
+            ("ask-table too-many", None),
+            ("finish (too-many, origin (plan, storage))", None),
+            ("ask-table fits", Some((DISK, (58, 1024, 512, 1024)))),
+        ], CHANGED + ATTEMPTS + self.bind("protective", mbr()) + self.bind("primary", primary) + f"""
+region is {display(DISK)}
+mbr-result is (waiting is false, delivered is Some (region, 56, 0, 512, protective))
+header-result is (waiting is false, delivered is Some (region, 57, 512, 512, primary))
+after-mbr is advance (scan1, mbr-result)
+too-many is advance (after-mbr, header-result)
+wide-plan is admit ((fund (storage, (supply, 5, 14, 1024)), storage), answer)
+wide-scan is start-table (table-request wide-plan)
+fits is advance (advance (wide-scan, mbr-result), header-result)
+""")
+
     def records(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         primary = header(count=4, checksum=crc32(entries))
@@ -182,11 +209,15 @@ partition is publish ((plan, storage), handed)
 """
 
     def test_partition(self):
+        overrun = display(Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 60, 74, 1024))))
         self.compare_scan([
             ("read-frame read2", frame(56, 0)), ("read-frame read3", frame(57, 1)),
             ("read-frame read4", frame(58, 2)),
             ("handed", Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 59, 74, 1024)))),
             ("partition", Some((VOLUME, 59, 74, 1024))),
+            (f"publish ((plan, storage), {overrun})", None),
+            (f"publish ((larger, storage), {overrun})", Some((VOLUME, 60, 74, 1024))),
+            ("publish ((larger, storage), handed)", Some((VOLUME, 59, 74, 1024))),
             ("finish (scan3, origin (plan, storage))", None),
             ("finish (scan4, origin (plan, changed))", None),
             ("publish ((plan, storage), finish (scan3, origin (plan, storage)))", None),
@@ -195,7 +226,9 @@ partition is publish ((plan, storage), handed)
               for state in ("changed", "lost", "new-table", "switched", "read-only", "platform", "moved")),
             *((f"publish (({attempt}, storage), handed)", None)
               for attempt in ("shorter", "refused", "absent", "later")),
-        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED + ATTEMPTS)
+        ], self.records() + CHANGED + REPLACED + FEATURES + MOVED + ATTEMPTS + """
+larger is admit ((fund (storage, (supply, 5, 14, 1024)), storage), answer)
+""")
 
 
 if __name__ == "__main__":
