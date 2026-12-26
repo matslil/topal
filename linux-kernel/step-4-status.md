@@ -206,6 +206,8 @@ and 4096-byte logical blocks led to the same synthetic byte range.
 A [bounded discovery attempt](step-4-root-block.md#scheduling-partition-discovery)
 now assigns the read tickets, checks the complete page budget and
 selects the partition used for the first filesystem request.
+The [completed scan](step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
+retains the original grant and first unused ticket with that partition.
 One [compiled application](step-4-root-block.md#from-disk-identity-to-ext4-in-one-application)
 now follows the same queue through identification, the scheduled
 GPT reads and both ext4 transfers. Only the second transfer supplied

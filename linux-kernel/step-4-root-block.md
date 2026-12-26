@@ -330,6 +330,24 @@ and no intermediate step can start a second command. The [checks](tools/device-t
 establish the source decisions on invented values. Actual device
 ownership, ordered access to buffers, mounting and boot remain open.
 
+## Returning the remaining tickets with a partition
+
+[TK-DEC-723](design/root-block.md#tk-gpt-discovery-001) keeps the
+assignment with the completed [scan](kernel/drivers/gpt.t).
+The [five-entry case](tools/device-tree/test_gpt_discovery.py)
+uses tickets 61 and 62 for the protective record and primary header,
+63 for four entries, and 64 for the last 128 bytes. It returns slot
+one with `[65, 77)` and the original 2048-byte capacity. Waiting on
+the last page or repeating a completion leaves the same cursor.
+Changing only the disk transfer limit or the requested slot hides
+both the location and the remaining tickets.
+
+Exactly enough tickets leave an empty interval at 65 for 512-byte
+blocks and at 64 for 4096-byte blocks. A damaged final page returns
+no assignment. All nine discovery tests passed both interpreters
+and hosted x86-64 at `-O0` and `-O2` under 512 MiB. The caller still
+owns exclusive use of the interval and the pinned device lifetime.
+
 ## Scheduling partition discovery
 
 [TK-DEC-534 to 537](design/root-block.md#tk-gpt-discovery-001)

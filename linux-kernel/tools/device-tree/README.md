@@ -146,13 +146,15 @@ The protective record and primary header spend two tickets. Five
 128-byte entries require two more tickets on a 512-byte disk, one
 on a 4096-byte disk. With only three tickets, the smaller unit must
 stop before the first entry request. Check that the selected slot
-stays private through the final checksum.
+stays private through the final checksum. The [handoff](../../step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
+must preserve the starting ticket, next unused ticket, exclusive end
+and byte budget together with the verified location.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_gpt_discovery.py -f -v \
   GptDiscovery.test_start GptDiscovery.test_admission GptDiscovery.test_pages \
   GptDiscovery.test_grant GptDiscovery.test_empty_page GptDiscovery.test_logical_block \
-  GptDiscovery.test_invalid GptDiscovery.test_cancel
+  GptDiscovery.test_invalid GptDiscovery.test_cancel GptDiscovery.test_handoff
 ```
 
 In the [report tests](test_virtio_reader.py) a different view covers

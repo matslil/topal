@@ -431,6 +431,17 @@ using the port for the next one. Only the board can turn a completed
 partition into the region used for the [ext4 read](#tk-ext4-primary-001).
 Neither partition offsets nor reader tickets come from queue replies.
 
+TK-DEC-723 lets a board supply one disk, slot and grant to discovery.
+Keep the original first ticket alongside the advancing cursor. On
+success retain the partition and `(first, next, stop, space)` together.
+Only a completed scan for the same disk and slot can return this pair.
+The [owner](#tk-block-tickets-001) may continue with `[next, stop)`,
+including an empty interval. The result capacity stays unchanged.
+A wait consumes nothing, a short final page spends one ticket and
+late reports cannot advance the cursor. Neither invalid metadata nor
+cancellation produces a partition or a remaining grant. Existing
+location-only consumers may still select just the partition.
+
 ## TK-EXT4-PRIMARY-001
 
 TK-DEC-454 carries the original partition, ticket, relative start and
