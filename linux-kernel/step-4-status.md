@@ -310,6 +310,9 @@ case aside. The optimized result and cause remain unknown.
 The [ordered completion checks](step-4-root-block.md#collecting-one-submission-in-order)
 retain buffer labels from construction through copying the
 serial. Aggregate receipts cannot advance that completion.
+The [ordered byte reader](step-4-root-block.md#collecting-both-sectors-of-a-read)
+keeps that choice across sector boundaries. Failure on the
+second copy withholds the entire result.
 Live queue ownership and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

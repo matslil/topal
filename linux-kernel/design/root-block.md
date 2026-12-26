@@ -613,6 +613,18 @@ events. A build failure invalidates the logical read and discards
 its prefix. Cancellation still requires the current read owner.
 In both cases keep the affected submission for the drain protocol.
 
+TK-DEC-780 selects [ordered completion](#tk-virtio-port-001)
+for the entire byte request at admission. Use the same selection,
+geometry, bounds and empty-read rules as the aggregate reader.
+Every sector window must start with a fresh matching supply.
+Withhold both individual and grouped aggregate events even while
+the next command is only prepared. Recheck every collection
+receipt on the current port. Only the matching final copy can
+contribute bytes to the private prefix or finish the read.
+Discard the prefix on any failure or cancellation. Keep device
+errors distinct from a broken queue. Only a terminal result for
+the matching selection can release the successor.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.

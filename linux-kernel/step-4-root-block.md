@@ -1439,6 +1439,35 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Collecting both sectors of a read
+
+[TK-DEC-780](design/root-block.md#tk-virtio-reader-001) keeps
+the completion choice with the admitted byte range. The
+[reader](kernel/transport/virtio-block.t) accepts an ordered
+request through `ordered-reader`. Use the usual construction
+and notification operations, then `reader-collection` and
+`reader-collected` for the eleven [completion operations](#collecting-one-submission-in-order)
+on each successful transfer.
+
+The [comparisons](tools/device-tree/test_virtio_reader.py) start
+at offset 510 and request five bytes. Copying 513 bytes from buffer
+35 retained bytes 11 and 12 and selected sector 2049. The next
+head and length were at offsets 12 and 16 of the same used ring.
+A late copy from 35 did nothing. Only the exact second copy from
+37 with success status released bytes 11 through 15 together.
+
+Both forms of aggregate transfer and individual publication
+events left the next sector prepared. A short copy or a changed
+available ring broke the queue. Cancellation kept the same drain
+key. A device error withheld every byte and returned an idle port.
+High-risk self-review covered the second reservation, wrong owners,
+failed copies, prefix disposal and release of the original port.
+
+All three ordered cases and 25 reader regressions passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Lint passed. The tests supplied sector bytes and provider reports
+as data. Actual ownership transitions remain unverified.
+
 ## Submitting the three transfer receipts together
 
 [TK-DEC-767](design/root-block.md#tk-virtio-reader-001) lets an

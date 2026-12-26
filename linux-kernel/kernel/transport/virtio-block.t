@@ -1793,6 +1793,7 @@ pub port-stopped is fn (
 # Only a finished reader can return the port after admission.
 ReadRange is Union
   ChosenRange : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  OrderedRange : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 
 pub ReaderResult is Union
   UnrelatedRead
@@ -1834,6 +1835,7 @@ reader-port is fn (reader : BlockReader) -> BlockPort
 selected is fn (range : ReadRange) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   range
     ChosenRange fields then Some fields
+    OrderedRange fields then Some fields
 
 read-label is fn (
   (device : Int, lifetime : Int, base : Int, size : Int, unit : Int, maximum : Int),
@@ -1844,6 +1846,7 @@ read-label is fn (
 label is fn (range : ReadRange) -> (Int, Int, Int)
   range
     ChosenRange fields then read-label fields
+    OrderedRange fields then read-label fields
 
 matches-region? is fn (
   (device : Int, lifetime : Int, sectors : Int, unit : Int, maximum : Int),
@@ -1897,6 +1900,24 @@ pub selected-reader is fn (
   selection
     None then decline port
     Some fields then start-reader (port, fields)
+
+# TK-DEC-780. Set the policy at admission. A new prepared command
+# on the same logical read must still use all completion steps.
+ordered-range is fn (range : ReadRange) -> ReadRange
+  range
+    ChosenRange fields then OrderedRange fields
+    otherwise range
+
+require-collection is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -> BlockReader
+  Reader (port, ActiveRead (ordered-range range, prefix))
+
+pub ordered-reader is fn (
+  port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BlockReader
+  reader is selected-reader (port, selection)
+  read-progress reader
+    ActiveRead data then require-collection (reader-port reader, data)
+    otherwise reader
 
 # A filesystem can select a relative range before its backing region
 # is available. The same admission checks apply in either order.
@@ -2029,6 +2050,7 @@ requested-size is fn (
 range-size is fn (range : ReadRange) -> Int
   range
     ChosenRange fields then requested-size fields
+    OrderedRange fields then requested-size fields
 
 more is fn ((port : BlockPort, range : ReadRange), gathered : List Int) -> BlockReader
   next is drivers block-read block-piece (selected range, entry-count gathered)
@@ -2061,9 +2083,14 @@ waiting-read is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) ->
 
 # TK-DEC-775. Construction never delivers bytes. A broken submission
 # ends the entire read even if an earlier transfer filled its prefix.
+begin-range is fn ((port : BlockPort, supply : BufferSupply), (range : ReadRange, prefix : List Int)) -> BlockReader
+  range
+    OrderedRange fields then waiting-read (port-begin-ordered (port, supply), (range, prefix))
+    ChosenRange fields then waiting-read (port-begin (port, supply), (range, prefix))
+
 pub reader-begin is fn (reader : BlockReader, supply : BufferSupply) -> BlockReader
   read-progress reader
-    ActiveRead data then waiting-read (port-begin (reader-port reader, supply), data)
+    ActiveRead data then begin-range ((reader-port reader, supply), data)
     otherwise reader
 
 pub reader-work is fn (
@@ -2099,8 +2126,32 @@ observed-port is fn (port : BlockPort, (range : ReadRange, prefix : List Int)) -
     ReadyReply reply then accept-piece (reply, (range, prefix))
     NoReply then waiting-read (port, (range, prefix))
 
-pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReader
+pub reader-collection is fn (
+  reader : BlockReader, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> QueueWork
+  port-collection (active-port reader, installation)
+
+pub reader-collected is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    observed : QueueWork, bytes : List Int, success : Boolean)
+) -> BlockReader
   read-progress reader
+    ActiveRead data then observed-port (port-collected (reader-port reader, (installation, observed, bytes, success)), data)
+    otherwise reader
+
+aggregate-progress is fn ((range : ReadRange, prefix : List Int)) -> ReadProgress
+  range
+    ChosenRange fields then ActiveRead (range, prefix)
+    OrderedRange fields then DeclinedRead
+
+aggregate-read is fn (reader : BlockReader) -> ReadProgress
+  read-progress reader
+    ActiveRead data then aggregate-progress data
+    otherwise DeclinedRead
+
+pub reader-event is fn (reader : BlockReader, event : ReaderEvent) -> BlockReader
+  aggregate-read reader
     ActiveRead data then observed-port (observe-port (reader-port reader, event), data)
     otherwise reader
 
@@ -2132,7 +2183,7 @@ transfer-read is fn (
    buffer : ((Int, Int, Int, Int), List Int))
 ) -> BlockReader
   receipts is (publication, control, buffer)
-  read-progress reader
+  aggregate-read reader
     ActiveRead data then observed-port (transfer-events (reader-port reader, receipts), data)
     otherwise reader
 
@@ -2162,6 +2213,7 @@ deliver is fn (
 ) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
   range
     ChosenRange fields then delivery (fields, bytes)
+    OrderedRange fields then delivery (fields, bytes)
 
 answer-delivery is fn (
   range : ReadRange, answer : ReaderResult
@@ -2219,6 +2271,7 @@ selected-by? is fn (
 ) -> Boolean
   range
     ChosenRange fields then matches-selection? (fields, selection)
+    OrderedRange fields then matches-selection? (fields, selection)
 
 empty-report is fn (
   waiting : Boolean
