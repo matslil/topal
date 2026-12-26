@@ -353,6 +353,36 @@ and `-O2` under 512 MiB. The hosted caller selects the block
 range dependency explicitly. Without that reference the first
 compiler run stopped at the partition validator.
 
+## From one reservation to the first ext4 request
+
+[TK-DEC-725](design/root-block.md#tk-x64-q35-root-001) keeps one
+[Q35 plan](kernel/arch/x86_64/board/q35-root.t) while the same
+queue supplies identity and the partition table. The [caller](tools/device-tree/test_q35_root_load.py)
+supplies invented sectors and separate queue receipts. It never
+sets the ext4 ticket or partition offset. The table puts slot one
+at sector 6144, so the first half of the 1024-byte primary starts at
+sector 6146. The earlier discovery comparisons used a separate grant
+for that request.
+
+| Table | Assigned tickets | First unused after GPT | Result |
+| --- | --- | ---: | --- |
+| Four entries | `[55, 74)` | 59 | Primary on ticket 59 |
+| Five entries | `[55, 74)` | 60 | Primary on ticket 60 |
+| Five entries, damaged final page | `[55, 74)` | Withheld | Idle port, no filesystem request |
+| Five entries | `[55, 63)` | 60 | Three tickets left, no filesystem request |
+
+The [board cases](tools/device-tree/test_q35_root_plan.py) check
+the current session again at publication. They reject changed budget
+fields, a cursor before the minimum table end or beyond the grant,
+a crossed slot or lifetime and an extent past the end of the disk.
+The [filesystem](kernel/filesystems/ext4.t) accepts the region,
+next ticket, end and capacity as one optional value. The original
+nested three-integer grant passed the interpreters but the compiler
+could not return that shape. Keeping its three fields beside the
+region preserves the same all-or-nothing selection.
+All four board cases and four queue handoff cases passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ## Returning the remaining tickets with a partition
 
 [TK-DEC-723](design/root-block.md#tk-gpt-discovery-001) keeps the

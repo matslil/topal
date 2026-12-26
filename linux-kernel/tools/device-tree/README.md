@@ -146,7 +146,20 @@ identity even when the device, generation, ticket and name match.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_root_plan.py -f -v \
-  Q35RootPlan.test_identity Q35RootPlan.test_assignment Q35RootPlan.test_session
+  Q35RootPlan.test_identity Q35RootPlan.test_assignment Q35RootPlan.test_session Q35RootPlan.test_return
+```
+
+For the [complete handoff](../../step-4-root-block.md#from-one-reservation-to-the-first-ext4-request),
+review the [table and queue inputs](test_q35_root_load.py),
+[sector receipts](test_virtio_message.py), [GPT scheduler](../../kernel/drivers/gpt.t)
+and [ext4 reader](../../kernel/filesystems/ext4.t).
+The fifth table entry needs a second sector. Expect the same first
+ext4 sector with a later ticket. Check that the corrupted table
+and insufficient remaining grant each prevent the filesystem read.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_root_load.py -f -v \
+  Q35RootLoad.test_primary Q35RootLoad.test_short_page Q35RootLoad.test_bad_table Q35RootLoad.test_short_budget
 ```
 
 ## Check partition discovery

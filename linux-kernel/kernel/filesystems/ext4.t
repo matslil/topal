@@ -1606,6 +1606,20 @@ pub prepare-root is fn (
 ) -> RootPreparation
   prepare-load (root-load (volume, (first, stop, space)), (first + 4, stop, space))
 
+# TK-DEC-725. A board hands off one partition with its exact
+# remaining interval. Do not supply another ticket or capacity.
+prepare-selection is fn (
+  (region : (Int, Int, Int, Int, Int, Int), first : Int, stop : Int, space : Int)
+) -> RootPreparation
+  prepare-root (Some region, (first, stop, space))
+
+pub prepare-selected-root is fn (
+  selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> RootPreparation
+  selection
+    None then NoRootGrant
+    Some fields then prepare-selection fields
+
 preparing-record is fn (
   (load : RootLoad, grant : (Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))

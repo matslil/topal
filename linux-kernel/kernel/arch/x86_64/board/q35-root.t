@@ -230,3 +230,77 @@ pub root-discovery is fn (plan : RootPlan) -> Optional ((Int, Int, Int, Int, Int
   plan
     NoRootPlan then absent
     PlannedRoot data then table-selection data
+
+# TK-DEC-725. Recheck the live session on both sides of publication.
+current-plan is fn (
+  (binding : RootBinding, disk : (Int, Int, Int, Int, Int, Int), first : Int, end : Int, space : Int),
+  (device : Int, generation : Int, sectors : Int, unit : Int, limit : Int)
+) -> RootPlan
+  session is (device, generation, sectors, unit, limit)
+  whole is transport virtio-block virtio-partition (session, (device, generation, 0, sectors))
+  same-region? (whole, disk)
+    false then NoRootPlan
+    true then PlannedRoot (binding, disk, first, end, space)
+
+check-plan is fn (plan : RootPlan, current : (Int, Int, Int, Int, Int)) -> RootPlan
+  plan
+    NoRootPlan then NoRootPlan
+    PlannedRoot data then current-plan (data, current)
+
+live-plan is fn (plan : RootPlan, current : Optional (Int, Int, Int, Int, Int)) -> RootPlan
+  current
+    None then NoRootPlan
+    Some session then check-plan (plan, session)
+
+planned-source is fn (
+  (binding : RootBinding, disk : (Int, Int, Int, Int, Int, Int), first : Int, end : Int, space : Int)
+) -> (Optional (Int, Int, Int, Int, Int, Int), Int)
+  (Some disk, 1)
+
+pub root-table-source is fn (
+  plan : RootPlan, current : Optional (Int, Int, Int, Int, Int)
+) -> (Optional (Int, Int, Int, Int, Int, Int), Int)
+  absent : Optional (Int, Int, Int, Int, Int, Int) is None
+  live-plan (plan, current)
+    NoRootPlan then (absent, 1)
+    PlannedRoot data then planned-source data
+
+remaining-reads? is fn (
+  (first : Int, end : Int, space : Int), (start : Int, next : Int, stop : Int, capacity : Int)
+) -> Boolean
+  matches is (first = start) and ((end = stop) and (space = capacity))
+  matches and (((next - start) >= 3) and (next <= end))
+
+select-grant is fn (
+  volume : Optional (Int, Int, Int, Int, Int, Int), (first : Int, next : Int, end : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  volume
+    None then absent
+    Some region then Some (region, next, end, space)
+
+select-partition is fn (
+  (binding : RootBinding, disk : (Int, Int, Int, Int, Int, Int), first : Int, end : Int, space : Int),
+  (partition : ((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), grant : (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  remaining-reads? ((first, end, space), grant)
+    false then absent
+    true then select-grant (bound-root (binding, Some partition), grant)
+
+assigned-partition is fn (
+  plan : RootPlan, result : (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  plan
+    NoRootPlan then absent
+    PlannedRoot data then select-partition (data, result)
+
+pub root-selection is fn (
+  (plan : RootPlan, current : Optional (Int, Int, Int, Int, Int)),
+  result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  result
+    None then absent
+    Some fields then assigned-partition (live-plan (plan, current), fields)

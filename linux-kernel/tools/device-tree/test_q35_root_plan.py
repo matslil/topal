@@ -8,17 +8,17 @@ from test_device_tree import Some, display
 from test_gpt import GptComparison
 from test_virtio_message import field
 from test_virtio_port import INQUIRY
-from test_virtio_root import DISK
+from test_virtio_root import DISK, PARTITION
 
 
 SESSION = (7, 3, 25165824, 512, 512)
 REQUEST = (7, 3, 55, 74, 90)
 SCAN = display(Some((DISK, 1, 56, 74, 1024)))
-PROBE = f"""
-session is {display(SESSION)}
+PROBE_TEMPLATE = """
+session is {session}
 address is (0, 3, 0)
 source is (Some session, address)
-proposal is {display(REQUEST)}
+proposal is {request}
 reserve is drivers block-tickets reserve-on-device
 assignment is reserve ((7, 3, 55, 90), Some proposal)
 begin is board q35-root root-probe
@@ -33,6 +33,7 @@ probe is begin (source, grant)
 selection is choose probe
 order is identify (port, selection)
 """
+PROBE = PROBE_TEMPLATE.format(session=display(SESSION), request=display(REQUEST))
 REPLY = field("name", b"topal-root".ljust(20, b"\0")) + """
 submit is transport virtio-block port-posted
 used is transport virtio-block port-used
@@ -48,6 +49,11 @@ reclaimed is copy (seen, (tag, name append 0))
 answer is observation (reclaimed, selection)
 bound is bind (probe, answer)
 port1 is release (reclaimed, tag)
+"""
+PUBLISH = """
+select-source is board q35-root root-table-source
+publish is board q35-root root-selection
+active is (bound, Some session)
 """
 
 
@@ -116,6 +122,29 @@ absent : Optional (Int, Int, Int, Int, Int) is None
 wide is (7, 3, 25165824, 4096, 4096)
 changed is begin ((Some (7, 3, 25165824, 512, 1024), address), grant)
 missing : Optional ((Int, Int, Int, Int, Int), Int) is None
+""")
+
+    def test_return(self):
+        location = (7, 3, 6144, 4096)
+        partition = (DISK, 1, location)
+        grant = (56, 59, 74, 1024)
+        cases = []
+        for limits in [(55, 59, 74, 1024), (56, 58, 74, 1024), (56, 75, 74, 1024),
+                       (56, 59, 90, 1024), (56, 59, 74, 2048)]:
+            cases.append((f"publish (active, {display(Some((partition, limits)))})", "None"))
+        for altered in [(DISK, 2, location), (DISK, 1, (7, 4, 6144, 4096)),
+                        (DISK, 1, (7, 3, 25165823, 2)), ((*DISK[:-1], 1024), 1, location)]:
+            cases.append((f"publish (active, {display(Some((altered, grant)))})", "None"))
+        self.compare_plan(cases + [
+            ("select-source active", display((Some(DISK), 1))),
+            ("select-source stale", "(None, 1)"),
+            ("publish (stale, result)", "None"),
+            ("publish ((bound, absent), result)", "None"),
+            ("publish (active, result)", display(Some((PARTITION, 59, 74, 1024)))),
+        ], REPLY + PUBLISH + f"""
+result is {display(Some((partition, grant)))}
+absent : Optional (Int, Int, Int, Int, Int) is None
+stale is (bound, Some (7, 3, 25165824, 512, 1024))
 """)
 
 

@@ -350,6 +350,22 @@ serial before offering slot one to the [partition scanner](#tk-gpt-discovery-001
 It starts at the next ticket with the same assignment end and capacity.
 The owner serializes the reservation and retires it even on failure.
 
+TK-DEC-725 rechecks the identified session when publishing a primary
+partition. Select the same whole disk and slot one. Validate the
+returned disk, slot and sector extent through the existing root binding.
+Require the [table handoff](#tk-gpt-discovery-001) to carry the
+assigned first table ticket, exclusive split and byte budget. The
+cursor must have passed at least three reads without crossing the
+split. The scanner owns the exact entry count and page calculation.
+Only the serialized owner may supply the actual completed scan for
+this attempt. These values cannot authenticate an invented completion.
+
+Keep the partition and unused interval together across the board
+boundary. [Root preparation](#tk-ext4-root-prepare-001) takes both
+from this selection and checks its own minimum budget. Never supply
+a replacement partition offset, new first ticket or larger limit
+when the table uses more pages than expected.
+
 The live owners must still discover and bind devices, validate partition
 tables and queue limits, assign fresh tickets, transfer and reclaim
 buffers, handle reset and cancellation, and discard private bytes on
