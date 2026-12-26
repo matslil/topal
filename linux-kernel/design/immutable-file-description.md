@@ -396,6 +396,23 @@ and cannot authorize the corresponding table change. The caller
 must use the current table and collection together, pin the backing
 for every installed description and retain only the successor.
 
+TK-DEC-733 prepares a [duplicate, replacement or close](source-descriptors.md#tk-vfs-descriptor-001)
+privately. Acquire the new reference first when copying. Retire
+the proposed releases in slot order against the intermediate
+collection. Check the actual finality of every close. A replacement
+between aliases of the same description must keep the new alias.
+On the last close remove the description and preserve every other
+entry and the upper bound on identities.
+
+Return the acquisition and ordered releases together only on
+success. Use this operation when the affected references all belong
+to this collection. A missing owner or incorrect finality invalidates
+the whole report. For descriptor calls the table must confirm the
+returned number, complete resulting state and original assignment or
+close. Publish the collection only after matching that confirmation
+to the whole report. Never release a file for a failed or withheld
+operation. The unchanged self-target of `dup2` requires no edit.
+
 ## TK-VFS-RANGE-SEEK-001
 
 TK-DEC-551 applies the [three arithmetic origins](#tk-vfs-immutable-seek-001)

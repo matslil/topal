@@ -3282,10 +3282,13 @@ The [collection comparisons](test_range_files.py) use the
 [file owner](../../kernel/vfs/immutable-file.t) with synthetic values.
 Compare two [opens of the same view](../../step-4-source-descriptors.md#keeping-several-range-descriptions).
 Only matching first references can add new descriptions.
+Exercise duplicate, close and replacement with the same collection.
+Check the source and finality of each release before publication.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_files.py -f -v \
-  RangeFiles.test_install RangeFiles.test_refused
+  RangeFiles.test_install RangeFiles.test_refused RangeFiles.test_copy_close \
+  RangeFiles.test_replacement RangeFiles.test_edit_refusal
 ```
 
 ## Check a root member through a descriptor

@@ -2118,6 +2118,114 @@ pub ranges-install is fn (
 ) -> RangeUpdate
   install-range (files, range-installed (transition, confirmed))
 
+# TK-DEC-733. The caller retains the original table while the file
+# owners acquire an alias and then close any displaced references.
+pub RangeEdit is Union
+  NoRangeEdit : RangeFiles
+  EditingRanges : (RangeFiles, RangeFiles, Optional (Int, Int), List (Int, Int, Int, Boolean))
+
+owner-number is fn (
+  (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int)
+) -> Int
+  id
+
+keep-range is fn (
+  (last : Int, rows : List (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, List Int, Int, Int)),
+  (id : Int, replacement : RangeDescription)
+) -> RangeFiles
+  others is rows select { row } not ((owner-number row) = id)
+  replacement
+    NoRangeFile then RangeOwners (last, others)
+    LiveRange row then RangeOwners (last, others append row)
+
+replace-range is fn (files : RangeFiles, (id : Int, replacement : RangeDescription)) -> RangeFiles
+  files
+    RangeOwners data then keep-range (data, (id, replacement))
+
+drop-reference is fn (
+  files : RangeFiles, (fd : Int, id : Int, serial : Int, final : Boolean)
+) -> RangeUpdate
+  pair is (id, serial)
+  closed is range-close (range-owner (files, pair), pair)
+  (fd >= 0) and ((range-released closed) = (Some final))
+    false then UnchangedRanges files
+    true then ChangedRanges (replace-range (files, (id, range-state closed)))
+
+drop-next is fn (prior : RangeUpdate, row : (Int, Int, Int, Boolean)) -> RangeUpdate
+  prior
+    UnchangedRanges files then prior
+    ChangedRanges files then drop-reference (files, row)
+
+prepare-releases is fn (
+  (original : RangeFiles, files : RangeFiles, acquired : Optional (Int, Int)), releases : List (Int, Int, Int, Boolean)
+) -> RangeEdit
+  start is ChangedRanges files
+  done is releases fold start { prior, row } drop-next (prior, row)
+  done
+    UnchangedRanges partial then NoRangeEdit original
+    ChangedRanges updated then EditingRanges (original, updated, acquired, releases)
+
+prepare-copy is fn (
+  (files : RangeFiles, releases : List (Int, Int, Int, Boolean)), (id : Int, serial : Int)
+) -> RangeEdit
+  pair is (id, serial)
+  shared is range-duplicate (range-owner (files, pair), pair)
+  range-acquired shared
+    None then NoRangeEdit files
+    Some reference then prepare-releases ((files, replace-range (files, (id, range-state shared)), Some reference), releases)
+
+prepare-closes is fn (files : RangeFiles, releases : List (Int, Int, Int, Boolean)) -> RangeEdit
+  absent : Optional (Int, Int) is None
+  empty? releases
+    true then NoRangeEdit files
+    false then prepare-releases ((files, files, absent), releases)
+
+pub ranges-prepare is fn (
+  files : RangeFiles, (source : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> RangeEdit
+  source
+    None then prepare-closes (files, releases)
+    Some pair then prepare-copy ((files, releases), pair)
+
+edit-report is fn (
+  (original : RangeFiles, files : RangeFiles, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+  (valid is true, acquired is acquired, releases is releases)
+
+pub ranges-report is fn (edit : RangeEdit) -> Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+  absent : Optional (Int, Int) is None
+  rows : List (Int, Int, Int, Boolean) is Empty
+  edit
+    NoRangeEdit files then (valid is false, acquired is absent, releases is rows)
+    EditingRanges data then edit-report data
+
+match-release is fn (
+  (left : List (Int, Int, Int, Boolean), valid : Boolean), row : (Int, Int, Int, Boolean)
+) -> (List (Int, Int, Int, Boolean), Boolean)
+  left
+    Empty then (left, false)
+    Entry (head, rest) then (rest, valid and (head = row))
+
+all-released? is fn ((left : List (Int, Int, Int, Boolean), valid : Boolean)) -> Boolean
+  valid and (empty? left)
+
+finish-edit is fn (
+  (original : RangeFiles, files : RangeFiles, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean)),
+  confirmation : Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> RangeUpdate
+  matched is (confirmation releases) fold (releases, true) { prior, row } match-release (prior, row)
+  same is same-read-reference? (acquired, confirmation acquired)
+  (confirmation valid) and (same and (all-released? matched))
+    false then UnchangedRanges original
+    true then ChangedRanges files
+
+pub ranges-finish is fn (
+  edit : RangeEdit, confirmation : Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> RangeUpdate
+  edit
+    NoRangeEdit files then UnchangedRanges files
+    EditingRanges data then finish-edit (data, confirmation)
+
 # TK-DEC-489. Preserve the decoded invocation through every provider
 # piece. The proposed transition stays private until target acceptance.
 pub RangeReceipt is Union

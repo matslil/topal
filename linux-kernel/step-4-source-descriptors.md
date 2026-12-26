@@ -602,6 +602,21 @@ binding shared with the seek fixture. These checks use synthetic
 tables and file views. A serialized process owner must still keep
 the table, descriptions and backing storage together.
 
+[TK-DEC-733](design/immutable-file-description.md#tk-vfs-range-files-001)
+duplicates slot 4 into 6 and closes the original and the alias in
+turn. Replacing slot 5 twice first removes description 6 and then
+replaces one alias of description 5 with another. The next open
+uses description 7. A wrong source, stale serial, changed flag,
+wrong finality, incomplete release or crossed confirmation cannot
+publish the proposed edit.
+
+The interpreter needed a destructured pair. The hosted compiler
+needed a report with an explicit validity field and named intermediate
+results. With those changes all five collection cases and the four
+earlier installation, slot and reuse comparisons passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Mixed providers and process teardown remain separate obligations.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

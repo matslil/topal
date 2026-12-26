@@ -189,6 +189,9 @@ leave the stack budget and live transfer open.
 The [range file collection](step-4-source-descriptors.md#keeping-several-range-descriptions)
 retains multiple confirmed regular file opens. A live slot reference
 selects one description even when two opens name the same inode.
+Duplicates and closes now apply only after the table confirms the
+acquisition and all releases. Replacing a slot can retire one
+description while adding an alias to another.
 
 The [root partition reader](step-4-root-block.md) selects the Q35
 root device separately from the seed, checks partition bounds, splits

@@ -1153,6 +1153,35 @@ pub slots-return is fn ((current : DescriptorTable, plan : SlotPlan, report : Sl
     false then WithheldSlot current
     true then confirmed-result ((current, slots-finish (current, (plan, report))), codes)
 
+# TK-DEC-733. A missing owner report cannot confirm an operation
+# with no acquisition. Preserve the difference from a valid close.
+pub slots-range-report is fn (
+  report : Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+) -> SlotReport
+  report valid
+    false then InvalidReport
+    true then Recorded (report acquired, report releases)
+
+returned-alias? is fn ((fd : Int, owner : Int, serial : Int), value : Optional Int) -> Boolean
+  (serial > 1) and (value = (Some fd))
+
+returned-edit? is fn (reply : SlotReply, value : Optional Int) -> Boolean
+  reply
+    Assigned fields then returned-alias? (fields, value)
+    SlotClosed then value = (Some 0)
+    otherwise false
+
+pub slots-range-confirm is fn (
+  plan : SlotPlan, completion : SlotCompletion
+) -> Record (valid : Boolean, acquired : Optional (Int, Int), releases : List (Int, Int, Int, Boolean))
+  absent : Optional (Int, Int) is None
+  rows : List (Int, Int, Int, Boolean) is Empty
+  same is matches-origin? (slots-return-state completion, slots-state plan)
+  reply is slots-reply plan
+  same and (returned-edit? (reply, slots-return-value completion))
+    false then (valid is false, acquired is absent, releases is rows)
+    true then (valid is true, acquired is expected-reference reply, releases is slots-releases plan)
+
 # TK-VFS-OPEN-RESULT-001. A read may fail after slot selection.
 # On any failure keep the current table and require an empty receipt.
 number-count is fn (value : Optional Int) -> Int
