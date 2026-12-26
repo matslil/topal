@@ -5,6 +5,7 @@ import unittest
 from published_directory import PublishedComparison
 from test_block_read import TRANSPORT, VIRTIO
 from test_device_tree import Some, display
+from test_virtio_negotiation import REPORTS, prefixes
 
 
 PCI = VIRTIO.with_name("virtio-pci.t")
@@ -29,6 +30,13 @@ CHAIN = [
 ROWS = [(132, 5, 0, 0, 0, 0), (112, 2, 4, 12288, 4096, 4),
         (96, 4, 4, 8192, 4096, 0), (80, 3, 4, 4096, 4096, 0),
         (64, 1, 4, 0, 4096, 0)]
+CONTROLLER = (*OWNER, 4096)
+EXCHANGE = [(CONTROLLER, step, (132, 4, 0, 4096, delta, width), write, value)
+            for step, delta, width, write, value in REPORTS]
+FEATURES = """
+collect-features is transport virtio-pci feature-sample
+f0 : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
+""" + prefixes(EXCHANGE, "f")
 
 
 def walk(label, words, start="initial", source="owner"):
@@ -147,6 +155,52 @@ class VirtioPCI(PublishedComparison):
             ("notify (shared-layout, (owner, 0, -1))", None),
             ("notify (wide-layout, (owner, 0, 65535))", None),
         ], LAYOUT + variant("shared", {124: 2, 128: 0}) + variant("wide", {128: 1 << 31}))
+
+    def test_feature_fields(self):
+        setup = LAYOUT + """
+location is transport virtio-pci feature-field
+site is ((7, 3, 0, 0, 3, 0, 4096), selected)
+read : Optional Int is None
+"""
+        selected = "selected-empty : List (Int, Int, Int, Int, Int, Int) is Empty\n"
+        selected += "selected is selected-empty" + "".join(f" append {row}" for row in ROWS) + "\n"
+        cases = []
+        for owner, step, field, write, value in EXCHANGE:
+            output = f"Some {value}" if write else "read"
+            request = f"Some ({step}, {field[4]}, {field[5]}, {output})"
+            expected = Some((owner, step, field, Some(value) if write else None))
+            cases.append((f"location (site, {request})", expected))
+        for invalid in ["0, 20, 1, read", "16, 20, 1, read", "1, 20, 2, read",
+                        "2, 20, 1, Some 0", "6, 0, 4, read", "6, 0, 4, Some 2",
+                        "7, 4, 4, Some 1", "7, 21, 1, read", "11, 12, 4, read",
+                        "11, 12, 4, Some 4294967296", "11, 16, 4, Some 0"]:
+            cases.append((f"location (site, Some ({invalid}))", None))
+        self.compare_pci(cases, selected + setup)
+
+    def test_feature_reports(self):
+        def sample(rows):
+            return Some(((CONTROLLER, ROWS), rows))
+
+        rejected = (0, 0, 0, False, 0)
+        cases = [
+            ("collect-features (layout, (owner, f0))", sample([])),
+            ("collect-features (layout, (owner, f15))", sample(REPORTS)),
+            ("collect-features (layout, (stale, f0))", None),
+            ("collect-features (layout, (owner, extra))", sample([rejected])),
+        ]
+        owner, step, field, write, value = EXCHANGE[1]
+        wrong = []
+        for part in (owner, field):
+            for index in range(len(part)):
+                changed = list(part)
+                changed[index] += 1
+                wrong.append((tuple(changed), field) if part == owner else (owner, tuple(changed)))
+        for source, target in wrong + [(owner, (132, 4, 8192, 4096, 20, 1))]:
+            row = (source, step, target, write, value)
+            reports = f"f1 append {display(row)} append {display(EXCHANGE[2])}"
+            cases.append((f"collect-features (layout, (owner, {reports}))",
+                          sample([REPORTS[0], rejected, REPORTS[2]])))
+        self.compare_pci(cases, LAYOUT + FEATURES + f"extra is f15 append {display(EXCHANGE[-1])}\n")
 
     def test_running_fields(self):
         common = [(1, 20, 1), (1, 21, 1), (1, 18, 2), (1, 22, 2),

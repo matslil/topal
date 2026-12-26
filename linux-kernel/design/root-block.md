@@ -185,6 +185,15 @@ and still lack a negotiated optional field. Withhold the entire
 sample in that case. No device name or disk capacity follows from
 PCI selection alone.
 
+TK-DEC-797 binds the [ordered exchange](#tk-virtio-config-001) to
+one selected PCI layout. Take the controller, common region and
+configuration gateway from the same function and lifetime. Keep
+the ordinal and full relative field for every operation. Permit
+only byte status access, selector writes, device word reads and
+driver word writes. Preserve invalid reports as a failed exchange,
+never as a shorter prefix. A relative field alone cannot establish
+which operation is due or authorize it.
+
 TK-DEC-742 checks queue discovery against the same PCI layout
 before sizing the transfer. Require a usable notification field
 on the reported queue. Keep the controller and configuration extent

@@ -231,6 +231,8 @@ requires all three publication receipts in order before accepting
 the enable readback. Live buffer ownership remains unverified.
 The [feature exchange](step-4-root-block.md#checking-the-feature-exchange)
 checks each common field from reset confirmation to feature acceptance.
+The [field mapping](step-4-root-block.md#locating-the-feature-fields)
+retains the selected controller and PCI region through each report.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

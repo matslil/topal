@@ -174,6 +174,25 @@ under 512 MiB. The changed Topal modules passed lint. These
 reports are synthetic. Provider ownership, actual buffer
 initialization, publication and teardown require separate evidence.
 
+## Locating the feature fields
+
+TK-DEC-797 uses the [selected PCI layout](kernel/transport/virtio-pci.t)
+to bind each step to the controller and the complete common field.
+The [comparisons](tools/device-tree/test_virtio_pci.py) check all
+15 proposals. A status write of zero cannot be requested here.
+It would reset the device. An out-of-range selector or driver word,
+a write to a device feature word and a read from a selector also
+produce no field.
+
+Changing any one of the seven controller components or six field
+components invalidates the second report without shifting the third.
+Substituting the device configuration region at displacement 20
+also fails. The exchange rejects ordinal zero at every position.
+High-risk self-review covered the shared gateway, direction,
+width, lifetime and position checks. Topal lint and nine PCI cases
+passed under 512 MiB in both interpreters and hosted x86-64 at
+`-O0` and `-O2`. These field comparisons use synthetic observations.
+
 ## Checking the feature exchange
 
 TK-DEC-796 checks the [15 operations](kernel/transport/virtio-config.t)

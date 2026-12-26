@@ -473,6 +473,101 @@ pub running-words is fn (
   regions is (gate-position (region-of (rows, 5)), region-of (rows, 1), region-of (rows, 4))
   reports fold empty { result, row } result append (reported-word (regions, row))
 
+# TK-DEC-797. Use the same common region in both directions. Only
+# the configuration policy knows which operation is due next.
+feature-width? is fn ((delta : Int, width : Int, write : Boolean)) -> Boolean
+  delta
+    = 20 then width = 1
+    = 4 then (width = 4) and (not write)
+    = 0 then (width = 4) and write
+    = 8 then (width = 4) and write
+    = 12 then (width = 4) and write
+    otherwise false
+
+feature-location is fn (
+  rows : List (Int, Int, Int, Int, Int, Int),
+  (position : Int, kind : Int, bar : Int, base : Int, length : Int, scale : Int)
+) -> (Int, Int, Int, Int)
+  (gate-position (region-of (rows, 5)), bar, base, length)
+
+feature-row is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), location : (Int, Int, Int, Int)),
+  (observed : (Int, Int, Int, Int, Int, Int, Int), step : Int, field : (Int, Int, Int, Int, Int, Int), write : Boolean, value : Int)
+) -> (Int, Int, Int, Boolean, Int)
+  source = observed
+    true then feature-value ((location, step, write, value), field)
+    false then (0, 0, 0, false, 0)
+
+feature-value is fn (
+  (location : (Int, Int, Int, Int), step : Int, write : Boolean, value : Int),
+  (gate : Int, bar : Int, base : Int, length : Int, delta : Int, width : Int)
+) -> (Int, Int, Int, Boolean, Int)
+  current is (gate, bar, base, length) = location
+  fits is (delta + width) <= length
+  (current and fits) and (feature-width? (delta, width, write))
+    true then (step, delta, width, write, value)
+    false then (0, 0, 0, false, 0)
+
+# Keep the position of a rejected report. Ordinal zero always fails
+# the exchange, even when the remaining rows would form a valid prefix.
+validated-features is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int)
+) -> List (Int, Int, Int, Boolean, Int)
+  empty : List (Int, Int, Int, Boolean, Int) is Empty
+  location is feature-location (rows, region-of (rows, 1))
+  (entry-count reports) <= 15
+    false then empty append (0, 0, 0, false, 0)
+    true then reports fold empty { result, row } result append (feature-row ((source, location), row))
+
+pub feature-sample is fn (
+  layout : BlockLayout,
+  (owner : (Int, Int, Int, Int, Int, Int), reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int))
+) -> Optional (((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), List (Int, Int, Int, Boolean, Int))
+  absent : Optional (((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), List (Int, Int, Int, Boolean, Int)) is None
+  running-site (layout, owner)
+    None then absent
+    Some site then Some (site, validated-features (site, reports))
+
+feature-output? is fn (delta : Int, value : Int) -> Boolean
+  delta
+    = 20 then (value = 1) or ((value = 3) or (value = 11))
+    = 12 then (value >= 0) and (value < 4294967296)
+    otherwise (value = 0) or (value = 1)
+
+feature-access? is fn ((delta : Int, width : Int, value : Optional Int)) -> Boolean
+  value
+    None then feature-width? (delta, width, false)
+    Some word then (feature-width? (delta, width, true)) and (feature-output? (delta, word))
+
+feature-target is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), location : (Int, Int, Int, Int)),
+  (step : Int, delta : Int, width : Int, output : Optional Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  valid is (step >= 1) and (step <= 15)
+  valid and (feature-access? (delta, width, output))
+    false then absent
+    true then bounded-feature ((source, step, delta, width, output), location)
+
+bounded-feature is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), step : Int, delta : Int, width : Int, output : Optional Int),
+  (gate : Int, bar : Int, base : Int, length : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  (gate > 0) and ((delta + width) <= length)
+    false then absent
+    true then Some (source, step, (gate, bar, base, length, delta, width), output)
+
+pub feature-field is fn (
+  (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
+  operation : Optional (Int, Int, Int, Optional Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Optional Int) is None
+  operation
+    None then absent
+    Some fields then feature-target ((source, feature-location (rows, region-of (rows, 1))), fields)
+
 # TK-DEC-781. Bind the read-to-clear field to the same controller
 # and notification field. A capability alone cannot prove INTx mode.
 status-field is fn (
