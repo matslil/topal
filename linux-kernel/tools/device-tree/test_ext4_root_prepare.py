@@ -255,6 +255,34 @@ supplied is Some (facts, 11, 17, 1024)
 absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 """, fields={"header": sealed(THREE)})
 
+    def test_selected_requests(self):
+        requests = [
+            ("initial", 11, 1024, 1024), ("row", 12, 2048, 32),
+            ("bitmap", 13, 4096, 8), ("slot", 14, 8448, 256),
+            ("directory", 15, 2080, 32), ("next", 16, 2112, 32),
+        ]
+        cases = [(f"select-read ({state}, supplied)", request(ticket, offset, length))
+                 for state, ticket, offset, length in requests]
+        # Check both sides of the transition from inode to group reads,
+        # including a scan that has already consumed one additional row.
+        stale = (REGION[0], REGION[1] + 1, *REGION[2:])
+        crossed = [(REGION, 10, 17, 1024), (REGION, 11, 18, 1024),
+                   (REGION, 11, 17, 2048), (stale, 11, 17, 1024)]
+        for state in ("slot", "directory", "next"):
+            cases.append((f"select-read ({state}, absent)", "None"))
+            cases.extend((f"select-read ({state}, {display(Some(change))})", "None")
+                         for change in crossed)
+        self.compare_headers(cases + [
+            ("select-read (accept (next, waiting), supplied)", request(16, 2112, 32)),
+            ("select-read (cancel next, supplied)", "None"),
+            ("select-read (accept (next, failure), supplied)", "None"),
+            ("select-read (done, supplied)", "None"),
+        ], PREPARE + self.records() + """
+select-read is filesystems ext4 selected-root-request
+supplied is Some (facts, 11, 17, 1024)
+absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+""", fields={"header": sealed(THREE)})
+
     def test_metadata_failures(self):
         self.compare_headers([
             ("phase repeated", "PreparationFailed"),

@@ -492,6 +492,36 @@ case exposed unsupported equality on an optional six-field tuple.
 The reader now handles absence first and compares the six fields
 on a present source. No compiler change was needed.
 
+## Checking the selection before each read
+
+[TK-DEC-760](design/root-block.md#tk-ext4-root-prepare-001) adds
+`selected-root-request` to the [reader](kernel/filesystems/ext4.t).
+Pass the original preparation and the current board selection. Check
+the partition and unchanged grant before returning a request. The
+lower-level `root-preparation-request` still describes a saved state.
+
+The [three-group case](tools/device-tree/test_ext4_root_prepare.py)
+checks each of the six requests above. It changes the generation,
+first ticket, exclusive end or byte budget and withdraws the selection
+entirely at the root inode and at both additional descriptors. None
+of these changes may expose the next request. Waiting preserves
+ticket 16. Cancellation, failure and completion stop selection.
+
+Descriptor zero is already counted when the scan starts. With
+`count` accepted descriptors, the cursor must be `first + 3 + count`.
+The entire group count must fit below the exclusive end. At release
+`groups-ready?` additionally requires equality between the accepted
+and advertised counts, preserving the previous completion test.
+
+The [Q35 comparison](tools/device-tree/test_q35_storage_volume.py)
+selects the partition again before each of the four reads on the
+same queue. Loss of readiness after the primary and a resource change
+before the inode each withhold the next read. An initial nested
+parameter pattern failed lint. The final implementation separates
+the completion check and passes lint. The five preparation cases
+and this Q35 comparison passed both interpreters and hosted x86-64
+at `-O0` and `-O2` under 512 MiB.
+
 ## Opening a name with the remaining root tickets
 
 [TK-DEC-722](design/root-block.md#tk-ext4-root-prepare-001)

@@ -1740,18 +1740,20 @@ pub prepared-groups is fn (
     None then InvalidGroups
     Some region then prepared-at (state, region)
 
-# TK-DEC-726. Retain the identity of the complete assignment even
-# when two attempts refer to the same partition.
+# TK-DEC-726, TK-DEC-760. Both the next read and final release need
+# the original assignment. Only a complete scan can release a root.
 assigned-rows? is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int)),
   (first : Int, stop : Int, space : Int, remaining : (Int, Int, Int))
 ) -> Boolean
   count is entry-count rows
+  groups is group-count grant
   next is (first + 3) + count
   initial is tickets = (first, first + 1, first + 2, first + 3)
-  scan is (count > 0) and (grant = (first + 4, count, space))
-  tail is (next <= stop) and (remaining = (next, stop, space))
-  initial and (scan and tail)
+  scan is (count > 0) and (grant = (first + 4, groups, space))
+  progress is count <= groups
+  tail is (((first + 3) + groups) <= stop) and (remaining = (next, stop, space))
+  (initial and scan) and (progress and tail)
 
 assigned-scan? is fn (scan : GroupScan, bounds : (Int, Int, Int, (Int, Int, Int))) -> Boolean
   scan
@@ -1766,11 +1768,16 @@ selected-groups is fn (
     true then scan
     false then InvalidGroups
 
+completed-groups is fn (scan : GroupScan) -> GroupScan
+  groups-ready? scan
+    true then scan
+    false then InvalidGroups
+
 assigned-groups is fn (
   state : RootPreparation, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
 ) -> GroupScan
   state
-    PreparedDirectory data then selected-groups (data, selected)
+    PreparedDirectory data then completed-groups (selected-groups (data, selected))
     otherwise InvalidGroups
 
 pub selected-root-groups is fn (
@@ -1779,6 +1786,43 @@ pub selected-root-groups is fn (
   selection
     None then InvalidGroups
     Some fields then assigned-groups (state, fields)
+
+# The inode loader keeps its partition with the request. Its saved
+# tail starts after the four fixed tickets until the group scan begins.
+assigned-record is fn (
+  (record : RootRecord, region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), expected : (Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  (region = source) and (grant = expected)
+    true then Some (region, request)
+    false then absent
+
+assigned-inode-read is fn (
+  (load : RootLoad, grant : (Int, Int, Int)),
+  (source : (Int, Int, Int, Int, Int, Int), first : Int, stop : Int, space : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  load
+    ReadingRoot data then assigned-record (data, (source, grant, (first + 4, stop, space)))
+    otherwise absent
+
+assigned-root-read is fn (
+  state : RootPreparation, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  state
+    PreparingInode data then assigned-inode-read (data, selected)
+    PreparingGroups data then group-scan-read (selected-groups (data, selected))
+    otherwise absent
+
+pub selected-root-request is fn (
+  state : RootPreparation, selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  selection
+    None then absent
+    Some fields then assigned-root-read (state, fields)
 
 # TK-DEC-470. This mapping is a candidate for an allocation check.
 # Keep the four read tickets, group dimensions, local metadata ranges,

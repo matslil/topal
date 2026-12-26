@@ -167,10 +167,14 @@ review the [primary fixture](test_ext4_root_prepare.py), [descriptor
 and inode](test_ext4_inode.py) and [map](test_ext4_allocation.py).
 Compare all three slices of the shared descriptor sector. Reject a
 changed assignment even when the partition is unchanged.
+Check the [selection before each read](../../step-4-root-block.md#checking-the-selection-before-each-read)
+as well as at release. Run the synthetic metadata cases separately
+from the queue comparison.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_prepare.py -f -v \
-  Ext4RootPreparation.test_assignment
+  Ext4RootPreparation.test_selected_requests Ext4RootPreparation.test_assignment \
+  Ext4RootPreparation.test_schedule Ext4RootPreparation.test_single Ext4RootPreparation.test_group_failures
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_root_load.py -f -v \
   Q35RootLoad.test_recovery Q35RootLoad.test_directory
 ```
@@ -554,8 +558,9 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 For the [continuation into ext4](../../step-4-root-block.md#from-the-final-gpt-page-to-inode-2),
 also review the synthetic superblock, descriptor, allocation bits and
 inode constructors. The case builds its own table and uses no disk.
-Check tickets 90 through 93, the idle final port and refusal to release
-the root after readiness or the assignment changes.
+Check tickets 90 through 93, refusal to read after a readiness or
+resource change, the idle final port and refusal to release the root
+after readiness or the assignment changes.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_volume.py -f -v Q35StorageVolume.test_root

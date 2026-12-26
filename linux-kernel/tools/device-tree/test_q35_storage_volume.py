@@ -61,7 +61,7 @@ partition is publish ((plan, storage), handed)
 """
 ROOT = """
 prepare is filesystems ext4 prepare-selected-root
-ask-root is filesystems ext4 root-preparation-request
+ask-root is filesystems ext4 selected-root-request
 receive-root is filesystems ext4 root-preparation-return
 release-groups is filesystems ext4 selected-root-groups
 root-view is filesystems ext4 grouped-root-view
@@ -129,7 +129,7 @@ rejected is finish (table-of damaged, origin (plan, storage))
                    "sector-reply (38, bitmap-block)", "sector-reply (39, inode-block)")
         for i, reply in enumerate(replies, 36):
             setup += f"""
-query{i} is ask-root state{i-1}
+query{i} is ask-root (state{i-1}, publish ((plan, storage), handed))
 read{i} is reader (port{i-1}, query{i})
 return{i} is collect-read (transfer (read{i}, {reply}), query{i})
 state{i} is receive-root (state{i-1}, note return{i})
@@ -148,7 +148,9 @@ port{i} is channel return{i}
             ("read-frame read37", frame_bytes(6148, ticket=91)),
             ("read-frame read38", frame_bytes(6152, ticket=92)),
             ("read-frame read39", frame_bytes(6160, ticket=93)),
-            ("phase-root state39", "DirectoryPrepared"), ("ask-root state39", "None"),
+            ("ask-root (state36, publish ((plan, lost), handed))", "None"),
+            ("ask-root (state38, publish ((plan, changed), handed))", "None"),
+            ("phase-root state39", "DirectoryPrepared"), ("ask-root (state39, partition)", "None"),
             ("port-state port39", "Idle"),
             ("root-view (release-groups (state39, partition))", display(Some(root))),
             ("root-view (release-groups (state39, publish ((plan, lost), handed)))", "None"),

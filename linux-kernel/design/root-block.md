@@ -887,6 +887,16 @@ filesystem tickets. Use the partition and remaining interval together.
 When releasing the directory, select the partition again against
 current board readiness and require the original assignment.
 
+TK-DEC-760 checks the current selection before each read as well.
+Use `selected-root-request` for a board-selected partition. A missing
+or changed selection gives no request. During the four inode reads,
+compare the saved partition and the tail starting at `first + 4`.
+During the group scan, check the original four tickets and the cursor
+after each accepted descriptor. Require space for all groups through
+the original exclusive end. The prepared root still requires exactly
+one accepted descriptor per group. A refused selection cannot retire
+an outstanding transfer. The owner remains responsible for that work.
+
 TK-DEC-720 checks whether the primary permits further read-only root
 preparation. Keep the [metadata reader](#tk-ext4-root-load-001) available
 for inspection. Derive the condition from the same exact delivery

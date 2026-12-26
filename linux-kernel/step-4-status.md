@@ -281,6 +281,8 @@ The [128-slot comparison](step-4-root-block.md#scanning-128-slots-on-one-queue)
 follows 34 reads on the identity port, including the final checksum.
 The [next four reads](step-4-root-block.md#from-the-final-gpt-page-to-inode-2)
 use the same synthetic queue to verify inode 2 and exhaust the grant.
+The [ext4 request check](step-4-root-block.md#checking-the-selection-before-each-read)
+requires the original selection throughout inode and group reads.
 The [completed scan](step-4-root-block.md#returning-the-remaining-tickets-with-a-partition)
 retains the original grant and first unused ticket with that partition.
 The [Q35 handoff](step-4-root-block.md#from-one-reservation-to-the-first-ext4-request)
