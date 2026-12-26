@@ -502,6 +502,13 @@ assignment even with identical limits. The provider must assign
 fresh identities and serialize replacement. The labels convey
 no addresses or ownership.
 
+TK-DEC-751 keeps both [accepted feature words](#tk-virtio-config-001)
+alongside the buffer identities. Compare them on scan entry and
+partition publication. A different read-only setting or platform
+access mode invalidates the assignment even when the queue has
+the same capacity and limits. Differences in unselected offer
+bits have no effect. The provider still owns lifetime changes.
+
 TK-DEC-725 rechecks the identified session when publishing a primary
 partition. Select the same whole disk and slot one. Validate the
 returned disk, slot and sector extent through the existing root binding.

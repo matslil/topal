@@ -511,13 +511,17 @@ that the board withholds publication.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
-  Q35StorageScan.test_change Q35StorageScan.test_buffers Q35StorageScan.test_partition
+  Q35StorageScan.test_change Q35StorageScan.test_buffers Q35StorageScan.test_features \
+  Q35StorageScan.test_partition
 ```
 
 In the [replacement cases](../../step-4-root-block.md#rejecting-replacement-buffers),
 confirm that the replacement has the same session and queue limits
 before checking that the old assignment fails. Otherwise the test
 could pass just because the new queue never became ready.
+For [feature changes](../../step-4-root-block.md#retaining-negotiated-features),
+also check a fresh assignment and an offer that differs only in
+unselected bits.
 
 ## Check virtio configuration and readiness
 

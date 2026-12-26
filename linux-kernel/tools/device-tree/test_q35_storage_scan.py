@@ -61,6 +61,14 @@ other-available is ((other-key, 2, 518, 2), 32)
 other-used is ((other-key, 3, 2054, 4), 33)
 switched is configure (other-domain, (other-table, other-available, other-used, enabled, ready))
 """
+FEATURES = """
+protected is (source, candidate, (7, 3, 3, 4196, 5, false), (7, 3, 100, 1, 11), sample, resources)
+translated is (source, candidate, (7, 3, 3, 4164, 7, true), (7, 3, 68, 3, 11), sample, resources)
+reduced is (source, candidate, (7, 3, 3, 68, 1, false), acceptance, sample, resources)
+read-only is configure (protected, receipts)
+platform is configure (translated, receipts)
+same is configure (reduced, receipts)
+"""
 
 
 def frame(ticket, sector):
@@ -102,6 +110,20 @@ class Q35StorageScan(GptComparison):
             ])
         self.compare_scan(cases + [("current", Some(SESSION))], REPLACED)
 
+    def test_features(self):
+        cases = []
+        for state in ("read-only", "platform"):
+            cases.extend([
+                (f"resources-of {state}", Some((SESSION, (42, 256, 512, 254, 1025)))),
+                (f"live (assigned, {state})", None),
+                (f"scan ((assigned, {state}), answer)", None),
+                (f"live (reserve ({state}, (supply, 19, 1024)), {state})", Some(SESSION)),
+            ])
+        self.compare_scan(cases + [
+            ("live (assigned, same)", Some(SESSION)),
+            ("scan ((assigned, same), answer)", Some((DISK, 1, 56, 74, 1024))),
+        ], FEATURES)
+
     def records(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         primary = header(count=4, checksum=crc32(entries))
@@ -134,7 +156,10 @@ partition is publish ((plan, current), handed)
             ("publish ((plan, missing), handed)", None),
             ("publish ((plan, live (assigned, new-table)), handed)", None),
             ("publish ((plan, live (assigned, switched)), handed)", None),
-        ], self.records() + CHANGED + REPLACED)
+            ("publish ((plan, live (assigned, read-only)), handed)", None),
+            ("publish ((plan, live (assigned, platform)), handed)", None),
+            ("publish ((plan, live (assigned, same)), handed)", Some((VOLUME, 59, 74, 1024))),
+        ], self.records() + CHANGED + REPLACED + FEATURES)
 
 
 if __name__ == "__main__":

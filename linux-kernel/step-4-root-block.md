@@ -232,6 +232,24 @@ under 512 MiB. The four changed Topal modules passed lint.
 The synthetic labels do not establish device ownership or address
 translation on a running system.
 
+## Retaining negotiated features
+
+[TK-DEC-751](design/root-block.md#tk-x64-q35-root-001) keeps the
+two words from the exact feature acceptance used to start the
+[queue](kernel/arch/x86_64/board/q35-storage.t). The board saves
+them only after the ready readback. The [scan tests](tools/device-tree/test_q35_storage_scan.py)
+change the read-only bit or platform access bit independently.
+Each queue supports a fresh assignment with the same limits.
+Neither can continue the old assignment. Removing unselected
+offer bits leaves both discovery and publication intact.
+
+The interpreter rejected a nested union parameter and the hosted
+compiler rejected an optional result carrying the extra feature
+pair. Keeping the checked words in the board's existing tuple
+preserves the transport interface. All four scan cases passed
+both interpreters and hosted x86-64 at `-O0` and `-O2` under
+512 MiB. The tests use invented observations.
+
 ## From PCI selection to partition discovery
 
 [TK-DEC-743](design/root-block.md#tk-x64-q35-root-001) connects
