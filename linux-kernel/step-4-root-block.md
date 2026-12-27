@@ -695,6 +695,36 @@ stopped the batch. The exact grant ran separately. Both optimized
 results later passed with the [shared file geometry](#keeping-one-file-geometry-across-allocation-groups).
 Live storage remains unverified.
 
+## Reading across a hole with one VFS call
+
+TK-DEC-845 joins the [mounted reader](kernel/filesystems/ext4.t)
+to the [VFS call](kernel/vfs/immutable-file.t). The owner stages
+an available piece on the current mount. The [collector](kernel/filesystems/ext4-vfs.t)
+derives the proposal from the call and the piece, returns it to
+the reader and advances the same call with the checked reply.
+The owner must keep both returned values together and serialize
+the operation. Staging alone gives no receipt.
+
+The [synthetic positional read](tools/device-tree/test_ext4_mount_transfer.py)
+requests five bytes at 1022. The two zeros at the end of the hole
+require no storage. The call now needs three bytes at 1024 and
+has no transfer yet. Ticket 21 requests the bitmap at 44032 and
+ticket 22 requests the data at 153600. Confirming `abc` completes
+the original request with `00 00 61 62 63`. The mount retains
+tickets 23 through 25.
+
+A fresh request for the same three bytes cannot claim the original
+request's suffix. Changing the assignment during collection or
+staging on the wrong mount also withholds the transfer. Neither
+user memory nor a live device participates in this comparison.
+
+Topal lint and both interpreter comparisons passed. The first
+hosted build exposed a [compiler type matching error](#distinguishing-rangecall-from-range-call).
+After the compiler correction, the unchanged case passed both
+interpreters again. The wrapper reported signal 15 before a confirmed
+`-O0` build. The cause and both compiled answers are unknown.
+Leave `Ext4MountTransfer.test_crossing` paused.
+
 ## Confirming mounted bytes with the VFS
 
 TK-DEC-824 keeps the [mount assignment](design/root-block.md#tk-ext4-root-session-001)

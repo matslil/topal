@@ -7009,6 +7009,25 @@ pub RootCollection is Union
   NoRootCollection
   CollectedRootFile : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), FileCollection)
 
+# TK-DEC-845. A staged offer retains the checked cursor and mount.
+# It has neither a receipt nor the map for a subsequent window.
+stage-root-offer is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootCollection
+  selected is bound-read ((owner, load), current)
+  file is index-load-file selected
+  file-load-piece file
+    None then NoRootCollection
+    Some piece then CollectedRootFile (owner, unconfirmed-file file)
+
+pub root-read-offer is fn (
+  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootCollection
+  read
+    NoRootRead then NoRootCollection
+    ReadingRootFile fields then stage-root-offer (fields, current)
+
 collect-bound-read is fn (
   (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad),
   (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),

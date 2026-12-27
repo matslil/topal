@@ -1972,6 +1972,28 @@ reader. Only a final confirmation can supply a subsequent window.
 The serialized owner must discard a stale collection, retire
 outstanding work and resolve publication before the next request.
 
+TK-DEC-845 joins the [mounted offer](#tk-ext4-file-collection-001)
+and [VFS confirmation](immutable-file-description.md#tk-vfs-range-advance-001)
+in one serialized step. Stage only an actual offer on the current
+assignment. It carries the file cursor but no confirmation. While
+waiting for storage keep the original read instead. A staged offer
+alone cannot authorize the next window.
+
+At collection take the current assignment again. Derive the piece
+from the mounted read and let the VFS propose its receipt. Give
+that report to the same mounted read. Use only its checked reply to
+advance the call. Return the call and collection together so a
+partial call retains the exact continuation and a complete call
+retains the file map. Never accept a caller-supplied receipt for
+this transition. A replacement assignment or a new call starting
+at the same suffix cannot confirm the piece.
+
+The owner serializes the whole step under one observation. For a
+partial read, resume the returned collection on the current mount
+and service any pending storage request before staging another offer.
+Keep the final transfer private until copy and publication decisions.
+Identical immutable values do not enforce exclusive use or revocation.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

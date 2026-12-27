@@ -296,6 +296,14 @@ for either case. The initialized file case adds the descriptor
 adapter, slot table and immutable file owner. Compare the next
 offset after accepting or withholding the same byte confirmation.
 
+The [two-piece read](../../step-4-root-block.md#reading-across-a-hole-with-one-vfs-call)
+uses synthetic ext4 records and a single positional VFS call.
+The [fixture](test_ext4_mount_transfer.py) checks the original
+request, hidden partial result, bitmap and data requests, final
+five bytes and refusal of a fresh call at the same suffix.
+Leave `Ext4MountTransfer.test_crossing` paused. Both interpreter
+checks passed before signal 15. Neither compiled build was confirmed.
+
 The [next window](../../step-4-root-block.md#checking-the-whole-mounted-read-before-spending-a-ticket)
 starts on either side of a 1024-byte hole. Compare one file ticket
 with two. Check that the retained mount budget cannot make up a

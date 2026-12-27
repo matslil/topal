@@ -329,6 +329,11 @@ Leave `Ext4MountedCollection.test_receipt` and
 `Ext4MountedSlot.test_publication` paused. Both interpreters
 agreed on the unwritten extent and the installed descriptor before
 signal 15 in each run. The causes and compiled answers are unknown.
+The [two-piece positional read](step-4-root-block.md#reading-across-a-hole-with-one-vfs-call)
+keeps the original call across a hole and an initialized block.
+Both interpreters returned two zeros followed by `abc` and rejected
+a new call claiming the suffix. Leave `Ext4MountTransfer.test_crossing`
+paused after signal 15. The cause and compiled results are unknown.
 The [next mounted window](step-4-root-block.md#checking-the-whole-mounted-read-before-spending-a-ticket)
 now needs enough file tickets for the entire range before it can
 offer a leading hole or request a bitmap.
