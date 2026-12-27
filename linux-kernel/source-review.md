@@ -1,0 +1,124 @@
+# Kernel and tool language review
+
+The [implementation tree](kernel/) has 94 Topal files, including 27
+under [x86-64](kernel/arch/x86_64/). It has no assembler, foreign
+source, embedded object or linker script. The whole project still
+depends on other languages. In particular, the source of the boot
+image extends beyond the implementation tree.
+
+## What belongs where
+
+* Write kernel policy, hardware protocols and board decisions in
+  Topal. Keep target operations behind the [systems boundary](design/topal-kernel-architecture.md#tk-kernel-layers-001--layered-dependency-direction).
+  Prefer the existing typed operations even for privileged work.
+  Any necessary assembly needs a named target, a reason a typed
+  operation cannot express it, an interface contract, a clobber and
+  ordering review and a test. Keep it confined to that architecture.
+  The current [design](step-2-report.md) excludes inline assembly.
+* Use Topal applications for tools. Give a script its data through
+  [application input](../src/topal-interpreter/se-requirements.md#topal-intp-application-input-001--application-input-file).
+  Keep arbitrary data out of source, including generated calls.
+  Use the standard toolchain for builds, file selection and QEMU.
+  Do not add a per-tool interpreter, assembler or opaque executable.
+* Keep independent Linux and application witnesses intact. A Linux
+  reference program is evidence for an interface. Never link it
+  into the replacement kernel or count it as a kernel implementation.
+
+## Inventory at the language review
+
+Counts are repository paths, including historical copies. To reproduce
+the counts, group the tracked paths by final suffix. Read the saved
+records as data. No archive or old program needs to be restored.
+
+| Area | Finding | Action |
+| --- | --- | --- |
+| Kernel | 67 common and 27 x86-64 Topal files | Review the source and verify what actually reaches the image. |
+| Tools | 4 Topal files and 906 paths ending in `.py`, `.c`, `.h`, `.rs`, `.ld` or `.gdb` | 386 of the 906 are under `results/`. Preserve them as records. Of the rest, 304 have names starting with `test_`. Inspect the remaining 216 by use before retiring them. |
+| Lab | 7 Topal, 194 Python, 51 C, 8 Rust, 3 LLVM IR and one C header | Separate guest applications and independent reference checks from host orchestration. Move work owned by the kernel out of the host. |
+| Compiler | 53 files named `kernel_*.ll` in the [runtime](../src/topal-compiler/src/runtime/) plus Rust emitters | Audit the linked subset per artifact. File counts cannot tell which routines execute. |
+
+The [frame dispatcher](../src/topal-compiler/src/systems_frame_target.rs)
+and [process memory emitter](../src/topal-compiler/src/systems_process_mm.rs)
+include handwritten LLVM IR. [Device lowering](../src/topal-compiler/src/systems_root_encoder_devices.rs)
+also recognizes particular sequences. Treat kernel policy in any of
+these as outstanding implementation work. Moving a template into a
+string, or translating policy into assembler, would leave the problem
+in place. For each family, inventory the entry points and effects, move
+the decision to a Topal owner, compare results and obligations, then
+retire the redundant path after qualification. Keep machine instruction
+selection and object writing in the shared compiler.
+
+The [application input contract](../src/topal-interpreter/se-requirements.md#topal-intp-application-input-001--application-input-file)
+supplies UTF-8 data and a displayed result. It grants no ambient file
+access. Migrate pure transformations and synthetic workloads first.
+Host process launch, binary artifact handling and VM lifecycle need
+separate reviewed support. Retain the old checks until their replacements
+cover the same outputs, failure paths and resource limits.
+
+## Check source names
+
+Use the [Topal script](tools/source/check.t) with a list of relative
+source paths, one per line from the repository root. Start a fresh
+temporary directory for each run. Include the complete kernel tree and
+the tools being changed. For a tool directory with non-source files,
+review those files before excluding them from the input.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache
+review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX)
+rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source > "$review/paths.txt"
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
+```
+
+Only `Checked` with the full expected count passes the name check.
+`NoSources` fails. `Unresolved` reports the number of Topal paths,
+the assembly candidates for review and the rejected paths. A successful
+interpreter exit alone says nothing about that result. Inspect the
+contents, file modes, imports and any generated inputs separately.
+An unlisted file, a misleading suffix or code in an emitter cannot
+be cleared by this check.
+
+The kernel and two new tools returned `Checked 96`. The combined
+kernel and tool list took over ten minutes as one input and was
+interrupted manually. In batches of 40 paths, the same check classified
+all 1,004 names. All 98 Topal names and all 906 rejected names matched
+the independent Git inventory. No assembly candidate occurred. Use
+small lists for the wider review. Include historical code when counting,
+but never run it for this check.
+
+An empty input returned `NoSources`. In a mixed list the two x86-64
+assembly suffixes required review. A parent path, a similar architecture
+name, assembly outside the target, foreign sources and an unrelated
+Topal path were all rejected.
+
+## Check the Q35 disk
+
+The [Topal application](tools/block/x86_64/q35-read.t) exercises the
+[board profile](kernel/arch/x86_64/board/q35-root.t), [byte reader](kernel/drivers/block-read.t)
+and [sector protocol](kernel/transport/virtio-block.t). Only those
+three files are required. Review them before copying them into a
+fresh library root. Use a new directory if a step fails.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache
+review=$(rtk proxy mktemp -d linux-kernel/.cache/board-XXXXXXXX)
+rtk proxy mkdir -p "$review/board" "$review/drivers" "$review/transport"
+rtk proxy cp linux-kernel/kernel/arch/x86_64/board/q35-root.t "$review/board/"
+rtk proxy cp linux-kernel/kernel/drivers/block-read.t "$review/drivers/"
+rtk proxy cp linux-kernel/kernel/transport/virtio-block.t "$review/transport/"
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal --library-root "$review" linux-kernel/tools/block/x86_64/q35-read.t
+```
+
+Read the five groups in order. The first selects partition 1 at
+sector 2048 and excludes the seed. The second rejects changed device,
+generation and geometry. The third returns bytes 11 through 15 across
+two sectors. A stale reply leaves sector 2049 pending. The fourth
+distinguishes a read ending at the last byte from crossing the end
+and reading zero bytes at EOF. The fifth accepts only the confirmed
+controller and its single disabled 256-entry queue.
+
+The [independent comparison](tools/device-tree/test_block_read.py)
+reads the pinned manifest and both Linux inventories as data. It
+checks the unmodified application in two interpreter modes and on
+hosted x86-64 at both optimization levels. The partition extent and
+data are synthetic. This provides no new boot or device evidence.

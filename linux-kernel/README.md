@@ -1,10 +1,10 @@
 # Topal Linux-compatible kernel project
 
-This tree owns the research, compatibility records, design proposals, test
-labs, and future kernel source for an x86-64 kernel implemented primarily in
-Topal. The intended result is a new kernel with Topal-native internals and the
-userspace-visible behavior of one pinned Linux release. It is not a
-line-by-line translation of the Linux kernel.
+This tree owns the [kernel source](kernel/), compatibility records,
+design, research and test labs. The target is a Topal kernel with the
+userspace-visible behavior of one pinned Linux release. The
+[source review](source-review.md) distinguishes the kernel, supporting
+tools, test programs and code supplied by the compiler.
 
 The first implementation target is native 64-bit x86 userspace on an x86-64
 kernel. Other architectures inform the abstraction of new Topal elements, but

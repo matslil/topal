@@ -3,7 +3,7 @@
 import json
 import unittest
 
-from published_directory import PublishedComparison
+from published_directory import PREAMBLE, PublishedComparison
 from test_compiled_policy import KERNEL
 from test_device_tree import Some, display
 
@@ -70,15 +70,7 @@ range-two is project following
 done is finish (progress, receive ((following, range-two), (Some 0, right)))
 """
 SELECTED = "ReadBytes " + display([11, 12, 13, 14, 15])
-Q35 = OPERATIONS + f"""
-select-volume is board q35-root root-partition
-serial : List Int is {display(b"topal-root")}
-device is (7, 3, 0, 3, 0, serial)
-disk is (7, 3, 25165824, 512, 512)
-location is (7, 3, 2048, 4096)
-selection is (disk, 1, location)
-volume is select-volume (device, selection)
-"""
+Q35_READ = KERNEL / "tools/block/x86_64/q35-read.t"
 ROOT_REGION = display(Some((7, 3, 1048576, 2097152, 512, 512)))
 
 
@@ -288,10 +280,6 @@ bad is finish (progress, receive ((following, range-two), (Some 255, right)))
 short is finish (progress, receive ((following, range-two), (Some 0, right-edge)))
 """)
 
-    def compare_board(self, cases, setup=""):
-        self.compare_read(cases, Q35 + setup, libraries=PROFILE + DRIVERS + TRANSPORT,
-                          modules=[BOARD, BLOCK, VIRTIO])
-
     def test_root(self):
         # Check the expectations as data. Nothing in the manifest is executed
         # or inserted into Topal source. The partition extent is invented.
@@ -318,62 +306,21 @@ short is finish (progress, receive ((following, range-two), (Some 0, right-edge)
             mounted, = [p for p in primary["children"] if "/" in p["mountpoints"]]
             self.assertEqual(mounted["path"], root["root_partition"])
             self.assertEqual(mounted["fstype"], "ext4")
-        self.compare_board([
-            ("volume", ROOT_REGION),
-            ("select-volume ((7, 3, 0, 6, 0, serial), selection)", "None"),
-            ("select-volume ((7, 3, 1, 3, 0, serial), selection)", "None"),
-            ("select-volume ((7, 3, 0, 3, 1, serial), selection)", "None"),
-            ("select-volume ((7, 3, 0, 3, 0, serial append 1), selection)", "None"),
-            ("select-volume (device, (disk, 2, location))", "None"),
-            ("project (ask (read (volume, (11, 0, 1, 1))))", request(2048, 1)),
-        ])
-
-    def test_board(self):
-        self.compare_board([
-            ("volume", ROOT_REGION),
-            ("select-volume ((8, 3, 0, 3, 0, serial), selection)", "None"),
-            ("select-volume ((7, 4, 0, 3, 0, serial), selection)", "None"),
-            ("select-volume (device, (disk, 1, (8, 3, 2048, 4096)))", "None"),
-            ("select-volume (device, (disk, 1, (7, 2, 2048, 4096)))", "None"),
-            ("select-volume (device, ((7, 3, 25165823, 512, 512), 1, location))", "None"),
-            ("select-volume (device, (disk, 1, (7, 3, 25165823, 2)))", "None"),
-            ("project (ask (read (volume, (11, 512, 1, 1))))", request(2049, 1)),
-        ])
-
-    def test_combined(self):
-        self.compare_board([
-            ("range-one", request(2048, 1)),
-            ("range-two", request(2049, 1)),
-            ("result (progress, owner)", PENDING),
-            ("result (done, owner)", SELECTED),
-            ("result (done, (7, 4, 11))", MISSING),
-            ("ask delayed", request(1049088, 512)),
-            ("result (finish (delayed, correct), owner)", SELECTED),
-        ], """
-window is read (volume, (11, 510, 5, 5))
-initial is ask window
-range-one is project initial
-""" + RETURN + """
-stale is Some (7, 2, 11, 2049, 1)
-delayed is finish (progress, receive ((following, stale), (Some 0, right)))
-correct is receive ((following, range-two), (Some 0, right))
-""")
-
-    def test_last_sector(self):
-        self.compare_board([
-            ("project (ask tail)", request(25165816, 8)),
-            ("ask past", "None"),
-            ("result (past, owner)", MISSING),
-            ("result (empty-read, owner)", "ReadBytes Empty"),
-            ("project (ask (read (large, (11, 1024, 1024, 1024))))",
-             request(25165808, 8)),
-        ], """
-large-disk is (7, 3, 25165824, 4096, 65536)
-large is select-volume (device, (large-disk, 1, (7, 3, 25165808, 16)))
-tail is read (large, (11, 8191, 1, 1))
-past is read (large, (11, 8191, 2, 2))
-empty-read is read (large, (11, 8192, 0, 0))
-""")
+        # The file and compiler must see the exact standalone Topal program.
+        # Keep the independent expected values here, including each refusal.
+        source = Q35_READ.read_text(encoding="utf-8")
+        self.assertTrue(source.startswith(PREAMBLE + PROFILE + DRIVERS + TRANSPORT))
+        groups = [
+            [ROOT_REGION, *(["None"] * 5), request(2048, 1)],
+            [ROOT_REGION, *(["None"] * 6), request(2049, 1)],
+            [request(2048, 1), request(2049, 1), PENDING, SELECTED, MISSING,
+             request(1049088, 512), SELECTED],
+            [request(25165816, 8), "None", MISSING, "ReadBytes Empty", request(25165808, 8)],
+            ["Some (7, 3, 4096)", "None", "Some (7, 3, 0, 256, 0)", *(["None"] * 4)],
+        ]
+        expected = "(" + ", ".join("(" + ", ".join(row) + ")" for row in groups) + ")"
+        self.compare_text(source.removeprefix(PREAMBLE), "", [BOARD, BLOCK, VIRTIO],
+                          expected, check_file=True, separate_libraries=True)
 
     def test_delivery(self):
         region = (7, 3, 32, 64, 4, 9)

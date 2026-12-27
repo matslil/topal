@@ -97,7 +97,11 @@ invent the partition start, lengths and contents. Inspect the
 [reader](../../kernel/drivers/block-read.t), [sector conversion](../../kernel/transport/virtio-block.t),
 [board selection](../../kernel/arch/x86_64/board/q35-root.t), [hosting](published_directory.py)
 and [compiler output checks](test_compiled_policy.py) before running.
-The 19 cases check alignment, transfer order, owner changes, error
+The [Q35 script](../block/x86_64/q35-read.t) combines the former
+root, board, combined and last-sector cases and checks the disabled
+queue. [Run it directly in Topal](../../source-review.md#check-the-q35-disk)
+or include the independent Linux record and compiler checks below.
+The 16 cases check alignment, transfer order, owner changes, error
 delivery and byte selection. Stop on the first failure.
 
 ```sh
@@ -106,8 +110,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   BlockRead.test_wide BlockRead.test_sequence BlockRead.test_status \
   BlockRead.test_routing BlockRead.test_payload BlockRead.test_partition \
   BlockRead.test_units BlockRead.test_transport BlockRead.test_errors \
-  BlockRead.test_root BlockRead.test_board BlockRead.test_combined \
-  BlockRead.test_last_sector BlockRead.test_delivery BlockRead.test_middle BlockRead.test_pieces
+  BlockRead.test_root BlockRead.test_delivery BlockRead.test_middle BlockRead.test_pieces
 ```
 
 The [nine filesystem cases](test_ext4.py) use an invented superblock.
