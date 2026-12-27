@@ -1428,24 +1428,8 @@ impl Generator<'_> {
                 if payload_type.machine_scalar() {
                     body.debug_value(&payload, variable, binding_location);
                 } else if private_aggregate_value_supported(payload_type) {
-                    let aggregate = match (&payload, payload_type) {
-                        (LlValue::Tuple(fields), CompilerType::Tuple(field_types)) => {
-                            self.emit_tuple_aggregate(fields, field_types, body, *binding_span)
-                        }
-                        (LlValue::Record { fields, order }, CompilerType::Record(field_types)) => {
-                            self.emit_record_aggregate(
-                                fields,
-                                order,
-                                field_types,
-                                body,
-                                *binding_span,
-                            )
-                        }
-                        (LlValue::Sum { .. }, CompilerType::Sum(_)) => {
-                            self.emit_sum_aggregate(&payload, body, *binding_span)
-                        }
-                        _ => unreachable!("checked sum payload retains its aggregate type"),
-                    };
+                    let aggregate =
+                        self.binding_shadow_operand(&payload, payload_type, body, *binding_span);
                     self.emit_aggregate_debug_shadow(
                         &aggregate,
                         payload_type,

@@ -855,16 +855,16 @@ impl FunctionBody {
 
     const VALUE_PREFIX: &str = "%v";
 
-    // TOPAL-COMPILER-DEBUG-001. A debug shadow may store an existing SSA
-    // product only when all its fields (including Record order) still come
-    // from that one operand. Never reuse a predecessor for a field-wise join.
-    fn debug_product<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
+    // A nested field or debug shadow can copy an existing SSA product only
+    // when every field (including Record order) comes from that one operand.
+    // Never reuse a predecessor for a field-wise join.
+    fn projected_product<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
         match (value, ty) {
             (LlValue::Tuple(fields), CompilerType::Tuple(types)) if fields.len() == types.len() => {
                 let operands = fields
                     .iter()
                     .zip(types)
-                    .map(|(field, ty)| self.debug_field(field, ty));
+                    .map(|(field, ty)| self.projected_field(field, ty));
                 self.projection_source(ty, operands)
             }
             (LlValue::Record { fields, order }, CompilerType::Record(types))
@@ -877,7 +877,7 @@ impl FunctionBody {
                         if name != label {
                             return None;
                         }
-                        self.debug_field(field, ty)
+                        self.projected_field(field, ty)
                     });
                 self.projection_source(ty, operands.chain(order.iter().map(|s| Some(s.as_str()))))
             }
@@ -885,7 +885,7 @@ impl FunctionBody {
         }
     }
 
-    fn debug_field<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
+    fn projected_field<'a>(&'a self, value: &'a LlValue, ty: &CompilerType) -> Option<&'a str> {
         match (value, ty) {
             (LlValue::Boolean(v), CompilerType::Boolean)
             | (LlValue::Int(v), CompilerType::Int | CompilerType::Nat)
@@ -893,7 +893,7 @@ impl FunctionBody {
             | (LlValue::List { value: v, .. }, CompilerType::List(_))
             | (LlValue::Optional { value: v, .. }, CompilerType::Optional(_)) => Some(v),
             (LlValue::Sum { original, .. }, CompilerType::Sum(_)) => original.as_deref(),
-            _ => self.debug_product(value, ty),
+            _ => self.projected_product(value, ty),
         }
     }
 

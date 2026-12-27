@@ -16,6 +16,32 @@ FUNCTIONS = (b"define internal fastcc void @sample() {\n  ret void\n}\n"
              b"define internal void @topal.main() {\n  call fastcc void @sample()\n  ret void\n}\n")
 
 
+class MountedWindowInputChecks(unittest.TestCase):
+    def test_short_tail_selection(self):
+        from test_ext4_mounted_read import Ext4MountedWindow
+        from test_ext4_tree import TREE
+
+        case = measure.mounted_window_case()
+        self.assertTrue(case.id().endswith(".test_short_tail"))
+        with patch.object(case, "measure") as build, patch.object(case, "output") as output:
+            case.test_short_tail()
+        output.assert_not_called()
+        with patch.object(PublishedComparison, "compare_text") as comparison:
+            Ext4MountedWindow().test_short_tail()
+        comparison.assert_called_once()
+        body, libraries, modules, _ = comparison.call_args.args
+        self.assertTrue(comparison.call_args.kwargs["check_file"])
+        self.assertEqual(modules, [measure.CRC, measure.EXT4, measure.DIRECTORY, measure.EXTENTS, TREE])
+        build.assert_called_once_with(measure.PREAMBLE + libraries + body, modules)
+
+    def test_extra_sources_stop_before_build(self):
+        case = measure.mounted_window_case()
+        case.with_slots = True
+        with patch.object(case, "measure") as build, self.assertRaises(AssertionError):
+            case.test_short_tail()
+        build.assert_not_called()
+
+
 class GroupMapInputChecks(unittest.TestCase):
     def test_group_map_selection(self):
         from test_ext4_groups import Ext4Groups, TREE

@@ -380,6 +380,72 @@ sample
 }
 
 #[test]
+fn nested_records_keep_their_selectors_in_new_tuple_arguments_and_results() {
+    // TOPAL-COMPILER-TUPLE-PARAMETER-001, TOPAL-COMPILER-TUPLE-RESULT-001,
+    // TOPAL-COMPILER-RECORD-BOUNDARY-001. The outer product is still built.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+retain is fn (item : (Record (a : Int, b : Int), Boolean)) -> (Record (a : Int, b : Int), Boolean)
+  item
+relay is fn (item : Record (a : Int, b : Int)) -> (Record (a : Int, b : Int), Boolean)
+  retain (item, true)
+relay (b is 3, a is 7)
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "relay.t");
+    let record = "{ ptr, ptr, i32, i32 }";
+    let tuple = format!("{{ {record}, i1 }}");
+    let relay = private_body(&llvm, &tuple, "relay");
+    assert!(relay.contains(&format!("insertvalue {tuple} poison, {record} %arg0, 0")));
+    assert_eq!(relay.matches("call fastcc").count(), 1);
+    for function in [relay, private_body(&llvm, &tuple, "retain")] {
+        assert!(function.contains(&format!("extractvalue {tuple} ")));
+        assert!(function.contains(&format!("ret {tuple} ")));
+        assert!(!function.contains(&format!("insertvalue {record} ")));
+        assert!(!function.contains(&format!("extractvalue {record} ")));
+    }
+    assert!(llvm.contains(", i32 1, 2, !dbg"));
+    assert!(llvm.contains(", i32 0, 3, !dbg"));
+}
+
+#[test]
+fn tuple_payload_and_debug_copy_use_the_complete_pair() {
+    // TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-DEBUG-001.
+    let program = topal_language::compiler::analyze_for_compiler(
+        "use language (version is v0.1)
+Message is Union
+  Stop
+  Move : (Int, Int)
+wrap is fn (item : (Int, Int)) -> Message
+  Move item
+inspect is fn (message : Message) -> Boolean
+  message
+    Move pair then pair = (3, 5)
+    Stop then false
+inspect (wrap (3, 5))
+",
+    )
+    .unwrap();
+    let llvm = compare_emission(&program, "payload.t");
+    let message = "{ i32, { ptr, ptr } }";
+    let wrap = private_body(&llvm, message, "wrap");
+    assert!(wrap.contains(", { ptr, ptr } %arg0, 1, !dbg"));
+    assert!(!wrap.contains("insertvalue { ptr, ptr }"));
+    let inspect = private_body(&llvm, "i1", "inspect");
+    let payload = inspect
+        .lines()
+        .find(|line| line.contains(&format!("extractvalue {message} %arg0, 1")))
+        .unwrap()
+        .trim()
+        .split_once(" = ")
+        .unwrap()
+        .0;
+    assert!(inspect.contains(&format!("store {{ ptr, ptr }} {payload}, ptr ")));
+    assert!(llvm.contains("DILocalVariable(name: \"pair\""));
+}
+
+#[test]
 fn debug_products_require_one_source_and_every_order_selector() {
     use CompilerType::{Int, Record, Tuple};
     let program =
@@ -390,13 +456,13 @@ fn debug_products_require_one_source_and_every_order_selector() {
     let span = Span::new(0, 0);
     let ty = Record(vec![("a".into(), Int), ("b".into(), Int)]);
     let record = generator.emit_extracted_machine_value("%arg0", &ty, &mut body, span);
-    assert_eq!(body.debug_product(&record, &ty), Some("%arg0"));
+    assert_eq!(body.projected_product(&record, &ty), Some("%arg0"));
     let LlValue::Record { fields, mut order } = record else {
         unreachable!()
     };
     order.swap(0, 1);
     let changed = LlValue::Record { fields, order };
-    assert_eq!(body.debug_product(&changed, &ty), None);
+    assert_eq!(body.projected_product(&changed, &ty), None);
     let result = generator.binding_shadow_operand(&changed, &ty, &mut body, span);
     assert_ne!(result, "%arg0");
     let text = body.render_hosted();
@@ -409,13 +475,17 @@ fn debug_products_require_one_source_and_every_order_selector() {
     let (LlValue::Tuple(left), LlValue::Tuple(right)) = (pair, other) else {
         unreachable!()
     };
+    let short = LlValue::Tuple(vec![left[0].clone()]);
+    assert_eq!(body.projected_product(&short, &ty), None);
     for fields in [
         vec![left[0].clone(), right[1].clone()],
         vec![left[1].clone(), left[0].clone()],
         vec![left[0].clone(), LlValue::Int("null".into())],
-        vec![left[0].clone()],
     ] {
-        assert_eq!(body.debug_product(&LlValue::Tuple(fields), &ty), None);
+        let value = LlValue::Tuple(fields);
+        assert_eq!(body.projected_product(&value, &ty), None);
+        let operand = generator.emit_field_operand(&value, &ty, &mut body, span);
+        assert!(operand.starts_with("{ ptr, ptr } %v"));
     }
     let same = LlValue::Tuple(left);
     assert_eq!(
@@ -423,6 +493,10 @@ fn debug_products_require_one_source_and_every_order_selector() {
         "%arg1"
     );
     generator.kernel_library_mode = true;
+    assert_ne!(
+        generator.emit_field_operand(&same, &ty, &mut body, span),
+        "{ ptr, ptr } %arg1"
+    );
     assert_ne!(
         generator.binding_shadow_operand(&same, &ty, &mut body, span),
         "%arg1"

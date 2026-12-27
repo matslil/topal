@@ -258,6 +258,51 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Copying nested fields in the mounted reader
+
+TK-DEC-828 measures the [short grant](#checking-the-whole-mounted-read-before-spending-a-ticket)
+for a read across a hole. Each layer of the reader can return
+a new tuple, record or union that still contains an earlier
+complete value. The [hosted compiler](../src/topal-compiler/src/codegen/generator_new.rs)
+can insert that nested value directly. The same check applies
+when a union match binds a payload for the debugger.
+
+The [projection check](../src/topal-compiler/src/codegen/ll_value.rs)
+requires one source, the same LLVM type, every position in order
+and all record labels and display selectors. Changing a field,
+combining two sources or joining branches requires reconstruction.
+Calls and returns still form the outer tuple or record with
+`insertvalue`. Field-wise joins, captured functions and the kernel
+library path keep their existing lowering.
+
+The [compiler tests](../src/topal-compiler/src/codegen/hosted_definitions_tests.rs)
+cover a record constructed in reverse label order, an unchanged
+pair in a union, debug copies and reconstruction. Thirteen selected
+compiler tests and five [measurement checks](tools/device-tree/test_ext4_measurement.py)
+passed. The [measurement](tools/device-tree/README.md#measure-the-mounted-read-llvm-text)
+uses the original caller and five modules. Both measurements verified
+the hosted x86-64 `-O0` text and manifest for input SHA-256
+`5aad9ea45794651df707536adf2fb1c8fe83744b154178dc90411f1b6b486323`.
+
+| Hosted LLVM text | Before | With nested copies |
+|---|---:|---:|
+| Bytes | 19,547,735 | 17,700,532 |
+| `insertvalue` | 11,050 | 6,320 |
+| `extractvalue` | 9,645 | 8,231 |
+| `phi` | 1,518 | 1,518 |
+| Private `fastcc` definitions | 944 | 944 |
+| Source locations | 11,358 | 11,358 |
+
+The compiler sent 1,847,203 fewer bytes to LLVM.
+These counts cannot establish a change in executable size or speed.
+The one-ticket read passed both interpreters and the hosted `-O0`
+build, manifest and result checks under 512 MiB. The `-O2` build
+still exceeded 60 seconds. Its result remains unverified.
+The separate `Ext4MountedRead.test_assignment` comparison passed
+both interpreter modes, both hosted builds, manifests and results
+under the same limits. That case checks the file grant and first
+bitmap request. It does not cross the hole.
+
 ## Checking competing reservations at submission
 
 TK-DEC-827 gives the [Q35 board](kernel/arch/x86_64/board/q35-storage.t)

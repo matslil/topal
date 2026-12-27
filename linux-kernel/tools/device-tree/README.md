@@ -3428,6 +3428,28 @@ application runs. For behavior use the original grouped file cases.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --group-map
 ```
 
+### Measure the mounted read LLVM text
+
+Use the [short file grant](test_ext4_mounted_read.py) in
+`Ext4MountedWindow.test_short_tail`. This synthetic caller reads
+across a hole with only one ticket left. Review its source and
+the same five modules as the grouped map. The checks compare
+the caller and its ordered modules with the ordinary test.
+They also check that selecting the VFS inputs stops the measurement.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_measurement.py -f -v MountedWindowInputChecks MeasurementChecks.test_mismatch_withholds_all_counts
+```
+
+After these checks pass, use the [hosted tools](#build-the-tools-for-paired-ext4-reads)
+to measure verified `-O0` LLVM text. Compare [sizes and instruction counts](../../step-4-root-block.md#copying-nested-fields-in-the-mounted-reader)
+only for matching input digests. This command never executes the caller.
+The ordinary test checks behavior separately.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --mounted-window
+```
+
 ### Measure the child read LLVM text
 
 To compare [hosted compiler output sizes](../../step-4-root-block.md#keeping-only-the-field-reads-a-hosted-caller-uses),
