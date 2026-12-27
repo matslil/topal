@@ -4096,10 +4096,14 @@ selects a live reference from the table and file collection. Check
 where each read would copy its bytes, then compare the receipt and
 next shared offset. All addresses are ordinary integers. Check slot
 loss and owner loss separately, including what the alias retains.
+For the [retained destination](../../step-4-source-descriptors.md#keeping-the-original-destination-through-storage)
+case compare two calls with identical storage windows. Check both
+piece reports, the absence of an intermediate offer and rejection
+of each crossed receipt.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_read.py -f -v \
-  RangeRead.test_request RangeRead.test_positions RangeRead.test_receipts \
+  RangeRead.test_request RangeRead.test_positions RangeRead.test_retained_destination RangeRead.test_receipts \
   RangeRead.test_slot RangeRead.test_without_copy
 ```
 

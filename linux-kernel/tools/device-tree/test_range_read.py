@@ -1,4 +1,4 @@
-"""TK-DEC-847. The x86-64 range binding with synthetic slots and copy receipts."""
+"""TK-DEC-847 and TK-DEC-848. Synthetic slots, range calls and copy receipts."""
 
 import unittest
 
@@ -15,12 +15,16 @@ BINDING = ADAPTER.with_name("range-read.t")
 OPENED = (TABLE_ONLY + FILES + f"view is {display(VIEW)}\n" + FIRST + SECOND + EDIT + SHARE)
 START = f"""
 select-read is vfs range-read request
+capture is vfs range-read capture
 offer is vfs range-read offer
 finish-read is vfs range-read finish
 begin is vfs immutable-file ranges-call
 window is vfs immutable-file range-provider-request
-propose is vfs immutable-file range-provider-collect
-advance is vfs immutable-file range-provider-advance
+start-read is vfs immutable-file ranges-start
+start-window is vfs immutable-file ranges-window
+propose is vfs immutable-file ranges-propose
+piece-report is vfs immutable-file ranges-piece-report
+advance is vfs immutable-file ranges-advance
 after-read : Function is {{ (updated-files, value) }} updated-files
 read-value : Function is {{ (updated-files, value) }} value
 missing : Optional (Int, List Int) is None
@@ -34,15 +38,16 @@ other-words is (5, 4096, 2, nothing)
 first-command is select-read (process, (initial-owners, original-words))
 alias-command is select-read (process, (initial-owners, alias-words))
 other-command is select-read (process, (initial-owners, other-words))
-first is begin (share-files, (first-command, Some 2))
+selection is capture (process, (initial-owners, original-words))
+first is start-read ((share-files, Some 2), selection)
 """
 READY = """
 piece is Some (view, 0, head)
 proposal is propose (first, piece)
 ready is advance (proposal, (Some (5, 0, 2), piece, complete))
-current is (share-table, share-files, ready)
+current is (process, ready)
 receipt is Some (4096, head)
-success is finish-read (current, (initial-owners, original-words, receipt))
+success is finish-read ((share-table, share-files, receipt), ready)
 moved is after-read success
 """
 
@@ -79,45 +84,87 @@ negative is select-read (process, (initial-owners, (4, 4096, 2, Some 18446744073
     def test_positions(self):
         self.compare_read(READY + """
 at is (6, 8192, 2, Some 3)
-command-at is select-read ((share-table, moved), (initial-owners, at))
-positioned is begin (moved, (command-at, Some 2))
+selected-at is capture ((share-table, moved), (initial-owners, at))
+positioned is start-read ((moved, Some 2), selected-at)
 last-piece is Some (view, 3, tail)
 last is advance (propose (positioned, last-piece), (Some (5, 3, 2), last-piece, complete))
-last-owner is (share-table, moved, last)
-returned-at is finish-read (last-owner, (initial-owners, at, Some (8192, tail)))
+last-owner is ((share-table, moved), last)
+returned-at is finish-read ((share-table, moved, Some (8192, tail)), last)
 kept is after-read returned-at
 """, [
             ("first-command reference", "Some (5, 1)"),
             ("alias-command reference", "Some (5, 2)"),
             ("other-command reference", "Some (6, 1)"),
-            ("window first", provider(5, 0)),
-            ("offer ((share-table, share-files, first), (initial-owners, original-words))", "None"),
-            ("offer (current, (initial-owners, original-words))", display(Some((4096, b"ab")))),
+            ("start-window first", provider(5, 0)),
+            ("offer (process, first)", "None"),
+            ("offer current", display(Some((4096, b"ab")))),
             ("read-value success", "Some 2"),
             ("window (begin (moved, (alias-command, Some 2)))", provider(5, 2)),
-            ("window positioned", provider(5, 3)),
-            ("offer (last-owner, (initial-owners, at))", display(Some((8192, b"de")))),
+            ("start-window positioned", provider(5, 3)),
+            ("offer last-owner", display(Some((8192, b"de")))),
             ("read-value returned-at", "Some 2"),
             ("window (begin (kept, (first-command, Some 2)))", provider(5, 2)),
             ("window (begin (kept, (other-command, Some 2)))", provider(6, 0)),
         ])
 
+    def test_retained_destination(self):
+        # Two independent invocations have identical provider traffic.
+        # The provider never receives either target address.
+        self.compare_read("""
+other-selection is capture (process, (initial-owners, (4, 8192, 2, nothing)))
+other-start is start-read ((share-files, Some 2), other-selection)
+prefix is Some (view, 0, head select-index (0 .. 1))
+suffix is Some (view, 1, head select-index (1 .. 2))
+initial-report is (Some (5, 0, 2), prefix, Some (view, 1, 1))
+last-report is (Some (5, 0, 2), suffix, complete)
+one is propose (first, prefix)
+partial is advance (one, initial-report)
+other-partial is advance (propose (other-start, prefix), initial-report)
+two is propose (partial, suffix)
+ready is advance (two, last-report)
+other-ready is advance (propose (other-partial, suffix), last-report)
+wrong is advance (two, (Some (5, 1, 1), suffix, complete))
+original-copy is (share-table, share-files, Some (4096, head))
+other-copy is (share-table, share-files, Some (8192, head))
+crossed is finish-read (other-copy, ready)
+""", [
+            ("start-window first", provider(5, 0)),
+            ("start-window other-start", provider(5, 0)),
+            ("piece-report one", display((Some((5, 0, 2)), Some((VIEW, 0, b"a")), Some((VIEW, 1, 1))))),
+            ("start-window partial", "None"),
+            ("offer (process, partial)", "None"),
+            ("piece-report two", display((Some((5, 0, 2)), Some((VIEW, 1, b"b")), None))),
+            ("offer (process, ready)", display(Some((4096, b"ab")))),
+            ("offer (process, other-ready)", display(Some((8192, b"ab")))),
+            ("read-value (finish-read (original-copy, ready))", "Some 2"),
+            ("read-value (finish-read (other-copy, other-ready))", "Some 2"),
+            ("read-value crossed", "None"),
+            ("read-value (finish-read (original-copy, other-ready))", "None"),
+            ("window (begin (after-read crossed, (alias-command, Some 2)))", provider(5, 0)),
+            ("offer (process, wrong)", "None"),
+            ("read-value (finish-read (original-copy, wrong))", "None"),
+        ])
+
     def test_receipts(self):
         self.compare_read(READY + """
-wrong-place is finish-read (current, (initial-owners, original-words, Some (8192, head)))
-wrong-data is finish-read (current, (initial-owners, original-words, Some (4096, tail)))
-no-copy is finish-read (current, (initial-owners, original-words, missing))
-via-alias is finish-read (current, (initial-owners, alias-words, receipt))
-other-file is finish-read (current, (initial-owners, other-words, receipt))
-again is (share-table, moved, ready)
-repeated is finish-read (again, (initial-owners, original-words, receipt))
+wrong-place is finish-read ((share-table, share-files, Some (8192, head)), ready)
+wrong-data is finish-read ((share-table, share-files, Some (4096, tail)), ready)
+no-copy is finish-read ((share-table, share-files, missing), ready)
+saved : Function is { (context, command) } context
+assembly : Function is { (context, call) } call
+alias-context is saved (capture (process, (initial-owners, alias-words)))
+other-context is saved (capture (process, (initial-owners, other-words)))
+via-alias is finish-read ((share-table, share-files, receipt), (alias-context, assembly ready))
+other-file is finish-read ((share-table, share-files, receipt), (other-context, assembly ready))
+again is ((share-table, moved), ready)
+repeated is finish-read ((share-table, moved, receipt), ready)
 """, [
             ("read-value wrong-place", "None"),
             ("read-value wrong-data", "None"),
             ("read-value no-copy", "None"),
             ("read-value via-alias", "None"),
             ("read-value other-file", "None"),
-            ("offer (again, (initial-owners, original-words))", "None"),
+            ("offer again", "None"),
             ("read-value repeated", "None"),
             ("window (begin (after-read wrong-place, (alias-command, Some 2)))", provider(5, 0)),
             ("window (begin (after-read wrong-data, (alias-command, Some 2)))", provider(5, 0)),
@@ -127,20 +174,20 @@ repeated is finish-read (again, (initial-owners, original-words, receipt))
     def test_slot(self):
         # A stale table and a stale collection are independently insufficient.
         self.compare_read(READY + DROP + """
-old-slot is (drop-table, share-files, ready)
-old-file is (share-table, drop-files, ready)
-closed is (drop-table, drop-files, ready)
+old-file is ((drop-table, share-files), ready)
+old-slot is ((share-table, drop-files), ready)
+closed is ((drop-table, drop-files), ready)
 survivor is select-read ((drop-table, drop-files), (initial-owners, alias-words))
 gone is select-read ((drop-table, drop-files), (initial-owners, original-words))
-cancelled is finish-read (closed, (initial-owners, original-words, receipt))
+cancelled is finish-read ((drop-table, drop-files, receipt), ready)
 """, [
             ("gone reference", "None"),
             ("survivor reference", "Some (5, 2)"),
-            ("offer (old-slot, (initial-owners, original-words))", "None"),
-            ("offer (old-file, (initial-owners, original-words))", "None"),
-            ("offer (closed, (initial-owners, original-words))", "None"),
-            ("read-value (finish-read (old-slot, (initial-owners, original-words, receipt)))", "None"),
-            ("read-value (finish-read (old-file, (initial-owners, original-words, receipt)))", "None"),
+            ("offer old-slot", "None"),
+            ("offer old-file", "None"),
+            ("offer closed", "None"),
+            ("read-value (finish-read ((share-table, drop-files, receipt), ready))", "None"),
+            ("read-value (finish-read ((drop-table, share-files, receipt), ready))", "None"),
             ("read-value cancelled", "None"),
             ("window (begin (after-read cancelled, (survivor, Some 2)))", provider(5, 0)),
         ])
@@ -150,26 +197,27 @@ cancelled is finish-read (closed, (initial-owners, original-words, receipt))
         self.compare_read("""
 at-end is (4, 4096, 2, Some 5)
 zero is (4, 4096, 0, nothing)
-end-command is select-read (process, (initial-owners, at-end))
-zero-command is select-read (process, (initial-owners, zero))
-ended is begin (share-files, (end-command, nothing))
-empty-read is begin (share-files, (zero-command, nothing))
-short is begin (share-files, (first-command, Some 1))
-finished is (share-table, share-files, ended)
-empty-owner is (share-table, share-files, empty-read)
-refused is (share-table, share-files, short)
-returned-end is finish-read (finished, (initial-owners, at-end, missing))
-returned-zero is finish-read (empty-owner, (initial-owners, zero, missing))
-returned-short is finish-read (refused, (initial-owners, original-words, missing))
-extra is finish-read (finished, (initial-owners, at-end, Some (4096, head)))
-misplaced is finish-read (finished, (initial-owners, at-end, Some (8192, head)))
+end-selection is capture (process, (initial-owners, at-end))
+zero-selection is capture (process, (initial-owners, zero))
+ended is start-read ((share-files, nothing), end-selection)
+empty-read is start-read ((share-files, nothing), zero-selection)
+short is start-read ((share-files, Some 1), selection)
+finished is (process, ended)
+empty-owner is (process, empty-read)
+refused is (process, short)
+no-receipt is (share-table, share-files, missing)
+returned-end is finish-read (no-receipt, ended)
+returned-zero is finish-read (no-receipt, empty-read)
+returned-short is finish-read (no-receipt, short)
+extra is finish-read ((share-table, share-files, Some (4096, head)), ended)
+misplaced is finish-read ((share-table, share-files, Some (8192, head)), ended)
 """, [
-            ("window ended", "None"),
-            ("window empty-read", "None"),
-            ("window short", "None"),
-            ("offer (finished, (initial-owners, at-end))", "None"),
-            ("offer (empty-owner, (initial-owners, zero))", "None"),
-            ("offer (refused, (initial-owners, original-words))", "None"),
+            ("start-window ended", "None"),
+            ("start-window empty-read", "None"),
+            ("start-window short", "None"),
+            ("offer finished", "None"),
+            ("offer empty-owner", "None"),
+            ("offer refused", "None"),
             ("read-value returned-end", "Some 0"),
             ("read-value returned-zero", "Some 0"),
             ("read-value returned-short", "Some -14"),

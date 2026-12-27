@@ -24,10 +24,22 @@ pub request is fn (
   plan is vfs descriptor-arguments descriptor-read (args, (initial, source))
   vfs descriptor-arguments descriptor-read-request plan
 
+# TK-DEC-848. Capture once before ranges-start. Only the target
+# interprets these words. Copy and return take the resulting pair.
+pub RangeInvocation is Union
+  SavedRead : (List (Int, Int), (Int, Int, Int, Optional Int))
+
+pub capture is fn (
+  (table : (Table : Type), files : (Files : Type)),
+  (initial : List (Int, Int), words : (Int, Int, Int, Optional Int))
+) -> (RangeInvocation, Record (reference : Optional (Int, Int), offset : Optional Int, count : Int))
+  selected is request ((table, files), (initial, words))
+  (SavedRead (initial, words), selected)
+
 destination is fn ((fd : Int, candidate : Int, count : Int, supplied : Optional Int)) -> Int
   candidate
 
-pub offer is fn (
+current-offer is fn (
   (table : (Table : Type), files : (Files : Type), call : (Call : Type)),
   (initial : List (Int, Int), words : (Int, Int, Int, Optional Int))
 ) -> Optional (Int, List Int)
@@ -36,6 +48,13 @@ pub offer is fn (
   vfs immutable-file ranges-transfer ((files, call), current)
     None then absent
     Some bytes then Some (destination words, bytes)
+
+pub offer is fn (
+  (table : (Table : Type), files : (Files : Type)),
+  (invocation : RangeInvocation, call : (Call : Type))
+) -> Optional (Int, List Int)
+  invocation
+    SavedRead saved then current-offer ((table, files, call), saved)
 
 received is fn (
   candidate : Int, (address : Int, bytes : List Int)
@@ -65,9 +84,9 @@ selected-file? is fn (reference : Optional (Int, Int)) -> Boolean
     None then false
     Some pair then true
 
-pub finish is fn (
-  (table : (Table : Type), files : (Files : Type), call : (Call : Type)),
-  (initial : List (Int, Int), words : (Int, Int, Int, Optional Int), receipt : Optional (Int, List Int))
+finish-current is fn (
+  (table : (Table : Type), files : (Files : Type), call : (Call : Type), receipt : Optional (Int, List Int)),
+  (initial : List (Int, Int), words : (Int, Int, Int, Optional Int))
 ) -> (Files, Optional Int)
   absent : Optional Int is None
   args is vfs descriptor-arguments decode-read words
@@ -79,3 +98,10 @@ pub finish is fn (
   (returned matches) and (selected-file? (current reference))
     false then (files, absent)
     true then publish ((files, call, plan), returned copied)
+
+pub finish is fn (
+  (table : (Table : Type), files : (Files : Type), receipt : Optional (Int, List Int)),
+  (invocation : RangeInvocation, call : (Call : Type))
+) -> (Files, Optional Int)
+  invocation
+    SavedRead saved then finish-current ((table, files, call, receipt), saved)

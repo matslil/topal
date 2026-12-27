@@ -203,6 +203,10 @@ selects the installed slot and checks the numerical destination
 and byte receipt before publishing the signed result with the
 collection. Five hosted comparisons passed. Actual copy and guest
 execution remain open.
+The [retained invocation](step-4-source-descriptors.md#keeping-the-original-destination-through-storage)
+now carries the original arguments through each provider confirmation.
+All six read comparisons passed with the updated tools. Two calls
+with identical storage windows rejected one another's copy receipts.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

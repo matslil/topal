@@ -3210,6 +3210,36 @@ pub ranges-call is fn (
 ) -> RangeCall
   range-call (ranges-file (files, request reference), (request, capacity))
 
+# TK-DEC-848. Keep the target's invocation with the private call.
+# Its contents never enter a storage request or confirmation.
+pub ranges-start is fn (
+  (files : RangeFiles, capacity : Optional Int),
+  (invocation : (Context : Type), request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int))
+) -> (Context, RangeCall)
+  (invocation, ranges-call (files, (request, capacity)))
+
+pub ranges-window is fn (
+  (invocation : (Context : Type), call : RangeCall)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  range-provider-request call
+
+pub ranges-propose is fn (
+  (invocation : (Context : Type), call : RangeCall),
+  incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Context, RangeProposal)
+  (invocation, range-provider-collect (call, incoming))
+
+pub ranges-piece-report is fn (
+  (invocation : (Context : Type), proposal : RangeProposal)
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  range-provider-report proposal
+
+pub ranges-advance is fn (
+  (invocation : (Context : Type), proposal : RangeProposal),
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> (Context, RangeCall)
+  (invocation, range-provider-advance (proposal, confirmed))
+
 same-open? is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
   (owner : Int, version : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, fresh : Int, serials : List Int, bound : Int, limit : Int)

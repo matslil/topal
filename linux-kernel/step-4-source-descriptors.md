@@ -711,6 +711,41 @@ Both regressions failed before the change. All 243 selected source
 tests passed after it. This implements the existing
 [recursive product and sum requirement](../src/topal-interpreter/se-requirements.md#topal-intp-subset-190--recursive-products-and-general-sums).
 
+The next result paired a union with a record. The interpreter treated
+the first field's colon as a [generic constraint](../spec/functions.md#topal-function-capability-generic-001--capability-constrained-type-variables)
+on the entire pair. A separate regression reproduced the failure with
+a generic value and a two-field record. Restricting the constraint
+check to a single outer binding kept the real generic parameter and
+restored the record checks. All 244 selected source tests then passed.
+
+## Keeping the original destination through storage
+
+[TK-DEC-848](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the [x86-64 arguments](kernel/arch/x86_64/vfs/range-read.t)
+with one [private call](kernel/vfs/immutable-file.t). Previously
+the caller supplied the words again at offer and return. A different
+valid destination left the portable request unchanged. The binding
+now captures the words and inherited descriptions once. The VFS
+carries that value unchanged through proposal and confirmation.
+Copy and return accept the retained pair and current owners.
+
+The [two-piece case](tools/device-tree/test_range_read.py) compares
+independent reads from the same initial state. Both request two
+bytes from description 5 at offset zero. Storage sees the same
+request and reports for both destinations. Confirming `a` leaves
+one byte at offset 1 and offers no copy. Confirming `b` against
+the original request offers `ab` at 4096 or 8192 according to the
+invocation. A receipt for the other destination leaves offset zero
+unchanged. Confirming only the suffix as a new request gives no
+transfer or result.
+
+Topal lint passed. All six [adapter cases](tools/device-tree/test_range_read.py)
+and nine [file collection cases](tools/device-tree/test_range_files.py)
+passed both interpreters and hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2` under 512 MiB. The caller must still
+serialize each operation and preserve the returned pair. The checks
+do not establish live storage, user copy or erasure.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

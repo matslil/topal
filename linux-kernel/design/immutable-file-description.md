@@ -649,6 +649,14 @@ outstanding work on failure and use each transition once. The report
 detects disagreement. It cannot authenticate a provider or distinguish
 identical observations from different invocations.
 
+TK-DEC-848 carries an opaque caller value alongside the private
+range call. Start both together from one selection. Form a proposal
+with the same value and keep it through confirmation, including a
+failed confirmation. Only the original provider window and the
+ordinary piece report go to storage. Neither contains the caller
+value. A partial confirmation keeps the remaining window with the
+existing loader and cannot start another provider.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)
@@ -694,3 +702,13 @@ and publish it with the current collection. Missing or extra receipts
 still follow the ordinary range checks. Never turn a wrong destination
 into an absent receipt. A refused result retains the current collection.
 Word equality cannot establish writable memory or actual delivery.
+
+On x86-64 the [caller value](#tk-vfs-range-advance-001) retains
+the inherited descriptions and original words at selection. Keep the
+numerical destination there, outside the portable request. Take
+the offer and return from the retained pair and current owners.
+Neither operation accepts replacement arguments. A second call
+can have the same provider window and different copy destination.
+Its receipt cannot finish the first call. The serialized owner must
+keep each pair together and discard it after return. Immutable pairs
+alone cannot enforce exclusive ownership, erasure or one-time use.
