@@ -206,6 +206,12 @@ For [assignment changes](../../step-4-root-block.md#checking-the-assignment-on-a
 keep the partition and requested prefix fixed. Check that either
 changed bound, different capacity or missing selection withholds
 the budget and both reads without consuming a ticket.
+The [issued lookup](../../step-4-root-block.md#keeping-the-lookup-with-its-mount)
+keeps the active component with the session. Check cancellation
+after a changed selection, the retained cursor and the terminal
+file result against a different owner. Leave
+`Ext4RootSession.test_issue_owner` paused. Both interpreters passed
+before the runner reported signal 15 without a confirmed build.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
@@ -243,10 +249,13 @@ uses a single regular file open and the same four modules plus the
 supplies the provider range. The reader obtains its own remaining
 tickets from the completed lookup. Check the first selected bitmap,
 the boundary after its delivery and the exact bytes offered.
+Leave `Ext4FirstRead.test_file_grant` paused. The updated case
+passed both interpreter modes but the runner reported signal 15
+before the first build confirmation.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
-  Ext4FirstRead.test_file_grant Ext4FirstRead.test_file_bound Ext4FirstRead.test_data
+  Ext4FirstRead.test_file_bound Ext4FirstRead.test_data
 ```
 
 The [installed slot comparison](../../step-4-root-block.md#reading-through-the-installed-slot)

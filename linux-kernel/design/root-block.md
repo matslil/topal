@@ -1679,6 +1679,23 @@ keep the mount stable, and finish or drain the outstanding operation
 before reusing queue or buffer capacity. Immutable values alone cannot
 prevent replay of an old session. A file still needs its own decision.
 
+TK-DEC-818 keeps an issued [component read](#tk-ext4-component-load-001)
+with the successor session until the search ends. For both open and
+stat, check the current mount and complete selection before exposing
+a request, accepting a report or releasing a result. A pending
+reader stays private. A ticket in two overlapping grants does not
+identify which lookup owns it.
+
+An observation against the wrong owner returns no request or result.
+While a read is pending, a report against a missing or changed owner
+cancels the lookup, including on a wait. Explicit cancellation works
+even after the selection disappears. A later report cannot restart
+the operation or change a terminal outcome. Keep the same successor
+session throughout. The owner must cancel and drain withdrawn reads,
+retain only the latest state and recheck the installation independently.
+Release a terminal component only to its matching owner. In particular,
+a lost assignment cannot establish a miss or confer file access.
+
 TK-DEC-729 renews a session when its remaining interval cannot cover
 the owner's next positive ticket count. Recheck the mount and
 partition. Derive the device and generation from that partition

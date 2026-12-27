@@ -5333,13 +5333,65 @@ pub root-issue-session is fn (issue : RootIssue) -> RootSession
     RefusedRootIssue state then state
     IssuedRootRead data then remaining-session data
 
-issued-load is fn ((state : RootSession, load : ComponentLoad)) -> ComponentLoad
-  load
+# TK-DEC-818. A pending component stays with its successor session.
+# Its byte request alone cannot distinguish overlapping assignments.
+issued-load is fn (
+  (state : RootSession, load : ComponentLoad),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> ComponentLoad
+  live-session (state, current)
+    NoRootSession then UnusableComponent
+    RetainedRoot fields then load
 
-pub root-issue-load is fn (issue : RootIssue) -> ComponentLoad
+root-issue-load is fn (
+  issue : RootIssue, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> ComponentLoad
   issue
     RefusedRootIssue state then UnusableComponent
-    IssuedRootRead data then issued-load data
+    IssuedRootRead data then issued-load (data, current)
+
+pub root-issue-request is fn (
+  issue : RootIssue, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  component-request (root-issue-load (issue, current))
+
+pub root-issue-phase is fn (
+  issue : RootIssue, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> ComponentPhase
+  component-phase (root-issue-load (issue, current))
+
+pub root-issue-result is fn (
+  issue : RootIssue, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> ComponentLoad
+  load is root-issue-load (issue, current)
+  component-request load
+    None then load
+    Some request then UnusableComponent
+
+cancel-issued is fn ((state : RootSession, load : ComponentLoad)) -> RootIssue
+  IssuedRootRead (state, cancel-component load)
+
+pub cancel-root-issue is fn (issue : RootIssue) -> RootIssue
+  issue
+    RefusedRootIssue state then issue
+    IssuedRootRead data then cancel-issued data
+
+issued-report is fn (
+  (state : RootSession, load : ComponentLoad),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)))
+) -> RootIssue
+  live-session (state, current)
+    NoRootSession then cancel-issued (state, load)
+    RetainedRoot fields then IssuedRootRead (state, component-return (load, report))
+
+pub root-issue-return is fn (
+  (issue : RootIssue, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootIssue
+  issue
+    RefusedRootIssue state then issue
+    IssuedRootRead data then issued-report (data, (current, report))
 
 # TK-DEC-729. Draw a new prefix only when the old tail cannot
 # cover the next operation. Other consumers may have moved first.

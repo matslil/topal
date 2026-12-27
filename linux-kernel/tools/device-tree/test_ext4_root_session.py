@@ -20,8 +20,11 @@ retain is filesystems ext4 root-session
 budget is filesystems ext4 root-session-grant
 issue is filesystems ext4 root-session-open
 successor is filesystems ext4 root-issue-session
-reader is filesystems ext4 root-issue-load
-abort is filesystems ext4 cancel-component
+pending is filesystems ext4 root-issue-request
+progress is filesystems ext4 root-issue-phase
+reported is filesystems ext4 root-issue-return
+finished-lookup is filesystems ext4 root-issue-result
+abort is filesystems ext4 cancel-root-issue
 assigned is Some (facts, 11, 25, 1024)
 live is (7, assigned)
 session is retain ((done, assigned), 7)
@@ -56,7 +59,7 @@ def deliveries(label, first):
     rows = [(25600, 1024, "mask"), (102400, 1024, "page"),
             (45056, 8, "allocated"), (49152, 256, "object")]
     return "".join(
-        f"{label}{i+1} is advance ({label}{i}, (waiting is false, delivered is "
+        f"{label}{i+1} is reported (({label}{i}, live), (waiting is false, delivered is "
         f"Some (facts, {first+i}, {offset}, {length}, {data})))\n"
         for i, (offset, length, data) in enumerate(rows)
     )
@@ -93,13 +96,13 @@ changed is Some (facts, 11, 24, 1024)
             for operation, grant in (("issue", "authorization"), ("inspect", "access")):
                 attempt = f"{operation} ((session, {selected}, 17, 21), {grant})"
                 cases.extend([
-                    (f"query (reader ({attempt}))", "None"),
+                    (f"pending ({attempt}, live)", "None"),
                     (f"budget (successor ({attempt}), live)", BEFORE),
                 ])
             cases.append((f"budget (session, (7, {selected}))", "None"))
         self.compare_session(cases + [
-            ("query (reader (issue (prefix, authorization)))", request(17, 25600, 1024)),
-            ("query (reader (inspect (prefix, access)))", request(17, 25600, 1024)),
+            ("pending (issue (prefix, authorization), live)", request(17, 25600, 1024)),
+            ("pending (inspect (prefix, access), live)", request(17, 25600, 1024)),
         ], STAT + """
 missing-selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 """)
@@ -108,13 +111,13 @@ missing-selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is 
         old = (*ROOT[:5], ROOT[5] - 1, *ROOT[6:])
         self.compare_session([
             ("budget (successor wrong-mount, live)", BEFORE),
-            ("query (reader wrong-mount)", "None"),
+            ("pending (wrong-mount, live)", "None"),
             ("budget (successor stale, live)", BEFORE),
-            ("query (reader stale)", "None"),
+            ("pending (stale, live)", "None"),
             ("budget (successor denied, live)", BEFORE),
-            ("query (reader denied)", "None"),
+            ("pending (denied, live)", "None"),
             ("budget (successor mismatch, live)", BEFORE),
-            ("query (reader mismatch)", "None"),
+            ("pending (mismatch, live)", "None"),
         ], f"""
 other is (8, Some name, 1, false, false, true, 3)
 wrong-mount is issue (prefix, (Some other, Some (other, root-id)))
@@ -128,29 +131,60 @@ mismatch is issue (prefix, (Some intent, Some (other, root-id)))
         for first, end in [(16, 20), (18, 21), (17, 17), (17, 16), (17, 26)]:
             action = f"issue ((session, assigned, {first}, {end}), authorization)"
             cases.append((f"budget (successor ({action}), live)", BEFORE))
-            cases.append((f"query (reader ({action}))", "None"))
+            cases.append((f"pending ({action}, live)", "None"))
         self.compare_session(cases)
 
     def test_reuse(self):
         self.compare_session([
-            ("query (reader a)", request(17, 25600, 1024)),
+            ("pending (a, live)", request(17, 25600, 1024)),
             ("budget (remaining, live)", AFTER),
-            ("status cancelled", "ComponentCancelled"),
-            ("query (advance (cancelled, failure))", "None"),
-            ("query (reader replay)", "None"),
+            ("progress (cancelled, live)", "ComponentCancelled"),
+            ("pending (reported ((cancelled, live), failure), live)", "None"),
+            ("pending (replay, live)", "None"),
             ("budget (successor replay, live)", AFTER),
-            ("query (reader b)", request(21, 25600, 1024)),
-            ("status (advance (reader b, failure))", "ComponentReadFailed"),
+            ("pending (b, live)", request(21, 25600, 1024)),
+            ("progress (reported ((b, live), failure), live)", "ComponentReadFailed"),
             ("budget (spent, live)", EMPTY),
-            ("query (reader (issue ((spent, assigned, 25, 26), authorization)))", "None"),
+            ("pending (issue ((spent, assigned, 25, 26), authorization), live)", "None"),
         ], """
 a is issue (prefix, authorization)
-cancelled is abort (reader a)
-remaining is successor a
+cancelled is abort a
+remaining is successor cancelled
 replay is issue ((remaining, assigned, 17, 21), authorization)
 second is (7, Some name, 2, false, false, true, 3)
 b is issue ((successor replay, assigned, 21, 25), (Some second, Some (second, root-id)))
 spent is successor b
+""")
+
+    def test_issue_owner(self):
+        self.compare_session([
+            ("pending (busy, live)", request(17, 25600, 1024)),
+            ("progress (busy, live)", "SearchingDirectory"),
+            ("status (finished-lookup (busy, live))", "ComponentUnavailable"),
+            ("pending (busy, changed)", "None"),
+            ("pending (busy, (8, assigned))", "None"),
+            ("pending (busy, withdrawn)", "None"),
+            ("progress (lost, live)", "ComponentCancelled"),
+            ("progress (crossed, live)", "ComponentCancelled"),
+            ("progress (moved, live)", "ComponentCancelled"),
+            ("progress (late, live)", "ComponentCancelled"),
+            ("budget (successor late, live)", AFTER),
+            ("progress (failed, live)", "ComponentReadFailed"),
+            ("progress (reported ((failed, changed), waiting), live)", "ComponentReadFailed"),
+            ("pending (refused, live)", "None"),
+            ("budget (successor refused, live)", BEFORE),
+        ], """
+no-board : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+withdrawn is (7, no-board)
+changed is (7, Some (facts, 12, 25, 1024))
+started is issue (prefix, authorization)
+busy is reported ((started, live), waiting)
+lost is reported ((busy, withdrawn), waiting)
+crossed is reported ((busy, changed), waiting)
+moved is reported ((busy, (8, assigned)), failure)
+late is reported ((crossed, live), failure)
+failed is reported ((busy, live), failure)
+refused is reported ((issue ((session, assigned, 18, 21), authorization), live), waiting)
 """)
 
     def test_renew(self):
@@ -161,8 +195,8 @@ spent is successor b
             ("budget (renewed, live)", "None"),
             ("budget (renewed, (7, Some (facts, 29, 40, 1024)))", "None"),
             ("budget (renewed, replaced)", "Some (29, 34, 1024)"),
-            ("query (reader old)", "None"),
-            ("query (reader current-open)", request(29, 25600, 1024)),
+            ("pending (old, replaced)", "None"),
+            ("pending (current-open, replaced)", request(29, 25600, 1024)),
             ("budget (spent, replaced)", "Some (34, 34, 1024)"),
             ("budget (replayed, replaced)", "Some (34, 34, 1024)"),
             ("propose (next-owner, (34, 40, 6))", "Some (7, 3, 34, 40, 40)"),
@@ -220,14 +254,14 @@ shifted is (remaining, (7, Some (facts, 21, 25, 1024)))
 
     def test_stat_access(self):
         self.compare_session([
-            ("query (reader denied)", "None"),
+            ("pending (denied, live)", "None"),
             ("budget (successor denied, live)", BEFORE),
-            ("query (reader wrong)", "None"),
-            ("query (reader absent)", "None"),
-            ("query (reader stale)", "None"),
-            ("query (reader started)", request(17, 25600, 1024)),
+            ("pending (wrong, live)", "None"),
+            ("pending (absent, live)", "None"),
+            ("pending (stale, live)", "None"),
+            ("pending (started, live)", request(17, 25600, 1024)),
             ("budget (successor started, live)", AFTER),
-            ("inspected (reader started)", "None"),
+            ("inspected (finished-lookup (started, live))", "None"),
         ], STAT + """
 other is (8, name, false, 3)
 missing-request : Optional (Int, List Int, Boolean, Int) is None
@@ -240,48 +274,50 @@ started is inspect (prefix, access)
 
     def test_short_prefix(self):
         self.compare_headers([
-            ("query a1", request(18, 102400, 1024)),
-            ("status a2", "ComponentUnavailable"),
-            ("inspected a2", "None"),
-            ("query a2", "None"),
+            ("pending (a1, live)", request(18, 102400, 1024)),
+            ("progress (withdrawn, live)", "ComponentCancelled"),
+            ("pending (reported ((withdrawn, live), prior), live)", "None"),
+            ("budget (successor withdrawn, live)", "Some (19, 25, 1024)"),
+            ("progress (a2, live)", "ComponentUnavailable"),
+            ("inspected (finished-lookup (a2, live))", "None"),
+            ("pending (a2, live)", "None"),
             ("budget (successor short, live)", "Some (19, 25, 1024)"),
-            ("query b0", request(19, 25600, 1024)),
-            ("status crossed", "ComponentUnavailable"),
-            ("query crossed", "None"),
+            ("pending (b0, live)", request(19, 25600, 1024)),
+            ("progress (crossed, live)", "ComponentUnavailable"),
+            ("pending (crossed, live)", "None"),
         ], self.member_records(25) + SESSION + STAT + """
 short is inspect ((session, assigned, 17, 19), access)
-a0 is reader short
 prior is (waiting is false, delivered is Some (facts, 17, 25600, 1024, mask))
-a1 is advance (a0, prior)
-a2 is advance (a1, (waiting is false, delivered is Some (facts, 18, 102400, 1024, page)))
-b0 is reader (issue ((successor short, assigned, 19, 23), authorization))
-crossed is advance (b0, prior)
+withdrawn is reported ((short, (7, Some (facts, 11, 26, 1024))), prior)
+a1 is reported ((short, live), prior)
+a2 is reported ((a1, live), (waiting is false, delivered is Some (facts, 18, 102400, 1024, page)))
+b0 is issue ((successor a2, assigned, 19, 23), authorization)
+crossed is reported ((b0, live), prior)
 """, fields={"header": sealed(THREE)})
 
     def test_stat_then_open(self):
         path = (7, b"hello", False, 3)
         info = (path, 8, MEMBER, (0, 0, 1024, 2), (0,) * 6)
         setup = self.member_records(25) + SESSION + STAT + f"""
-first-issue is inspect (prefix, access)
-a0 is reader first-issue
+a0 is inspect (prefix, access)
 file-id is {display(MEMBER)}
 """ + deliveries("a", 17) + """
-answer is metadata ((a4, Some path), (Some file-id, true))
-second-issue is issue ((successor first-issue, assigned, 21, 25), authorization)
-b0 is reader second-issue
-""" + deliveries("b", 21)
+stat-result is finished-lookup (a4, live)
+answer is metadata ((stat-result, Some path), (Some file-id, true))
+b0 is issue ((successor a4, assigned, 21, 25), authorization)
+""" + deliveries("b", 21) + "open-result is finished-lookup (b4, live)\n"
         self.compare_headers([
-            ("inspected a4", display(Some(path))),
-            ("retained a4", "None"),
+            ("inspected stat-result", display(Some(path))),
+            ("retained stat-result", "None"),
             ("attributes answer", display(Some(info))),
-            ("backing (opening (a4, file-grant))", "None"),
-            ("query b0", request(21, 25600, 1024)),
-            ("query b3", request(24, 49152, 256)),
-            ("inspected b4", "None"),
-            ("attributes (metadata ((b4, Some path), (Some file-id, true)))", "None"),
-            ("backing (opening (b4, permit))", "None"),
-            ("backing (opening (b4, file-grant))", display(Some((1, MEMBER, MEMBER)))),
-            ("budget (successor second-issue, live)", EMPTY),
+            ("backing (opening (stat-result, file-grant))", "None"),
+            ("pending (b0, live)", request(21, 25600, 1024)),
+            ("pending (b3, live)", request(24, 49152, 256)),
+            ("inspected open-result", "None"),
+            ("attributes (metadata ((open-result, Some path), (Some file-id, true)))", "None"),
+            ("backing (opening (open-result, permit))", "None"),
+            ("backing (opening (open-result, file-grant))", display(Some((1, MEMBER, MEMBER)))),
+            ("budget (successor b4, live)", EMPTY),
         ], setup, fields={"header": sealed(THREE)})
 
 
@@ -301,8 +337,7 @@ empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-rang
         used = marked({150, *range(186, 193)}, first=129)
         setup = (self.member_records(25, file_crc=crc32c(used, SEED), opening=opening) + SESSION
                  + self.bind("used", used) + f"""
-opening-issue is issue ((session, assigned, 17, {end}), authorization)
-a0 is reader opening-issue
+a0 is issue ((session, assigned, 17, {end}), authorization)
 """ + deliveries("a", 17))
         return setup + f"""
 select-file is filesystems ext4 component-file
@@ -313,7 +348,9 @@ ask-file is filesystems ext4 file-load-request
 deliver is filesystems ext4 file-load-return
 offered is filesystems ext4 file-load-piece
 state is filesystems ext4 file-load-phase
-selected is select-file (a4, file-grant)
+opening-issue is a4
+resolved is finished-lookup (opening-issue, live)
+selected is select-file (resolved, file-grant)
 version is {display(MEMBER)}
 {request_source}
 ready is handoff (schedule (selected, call))
@@ -334,14 +371,20 @@ complete is deliver (located, (waiting is false, delivered is Some (facts, 22, 1
 class Ext4FirstRead(FirstReadFixture):
     def test_file_grant(self):
         self.compare_read([
-            ("backing (selected-open (select-file (a3, file-grant)))", "None"),
-            ("backing (selected-open (select-file (a4, permit)))", "None"),
+            ("backing (selected-open (select-file (finished-lookup (a3, live), file-grant)))", "None"),
+            ("backing (selected-open (select-file (resolved, permit)))", "None"),
             ("backing (selected-open selected)", display(Some((1, MEMBER, MEMBER)))),
+            ("backing (selected-open (select-file (hidden, file-grant)))", "None"),
+            ("backing (selected-open (select-file (preserved, file-grant)))", display(Some((1, MEMBER, MEMBER)))),
             ("state (handoff (schedule (selected, Some (2, version, 1, 3))))", "FileLoadUnavailable"),
             ("state (handoff (schedule (selected, Some (1, root-id, 1, 3))))", "FileLoadUnavailable"),
             ("state (handoff (schedule (selected, Some (1, version, 4, 2))))", "FileLoadUnavailable"),
             ("ask-file ready", request(21, 44032, 1024)),
-        ], self.opened(23))
+        ], self.opened(23) + """
+later is (7, Some (facts, 12, 25, 1024))
+hidden is finished-lookup (opening-issue, later)
+preserved is finished-lookup (reported ((abort opening-issue, later), failure), live)
+""")
 
     def test_file_bound(self):
         self.compare_read([

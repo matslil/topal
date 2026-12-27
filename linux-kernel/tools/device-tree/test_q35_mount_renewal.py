@@ -70,8 +70,8 @@ intent is (7, Some name, 1, false, false, true, 3)
 authorization is (Some intent, Some (intent, {root}))
 issue is filesystems ext4 root-session-open
 issued is issue ((renewed, replacement, 65, 69), authorization)
-query is filesystems ext4 component-request
-request is query (filesystems ext4 root-issue-load issued)
+query is filesystems ext4 root-issue-request
+request is query (issued, (7, current active-volume))
 access is board q35-storage volume-access
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))

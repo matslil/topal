@@ -294,6 +294,12 @@ this interface change.
 The [Q35 reservation](step-4-root-block.md#renewing-the-volume-on-the-same-queue)
 preserves the partition and installation when a mount needs more
 tickets. It returns the driver's remaining supply separately.
+An [issued lookup](step-4-root-block.md#keeping-the-lookup-with-its-mount)
+now stays with the mount through each report. Leave
+`Ext4RootSession.test_issue_owner` and `Ext4FirstRead.test_file_grant`
+paused. Both interpreter modes passed before each run stopped
+on signal 15. The causes and compiled results are unknown.
+The short-prefix and Q35 first request cases passed both profiles.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

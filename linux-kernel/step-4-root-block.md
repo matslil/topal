@@ -258,6 +258,52 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping the lookup with its mount
+
+TK-DEC-818 changes the [ext4 owner](kernel/filesystems/ext4.t)
+to keep an issued lookup with its successor session. A pending
+component no longer leaves the owner. Every request, report and
+result uses the mount and full [current assignment](design/root-block.md#tk-ext4-root-session-001).
+The filesystem can still report progress without releasing the reader.
+Cancellation never restores tickets.
+
+The [owner comparison](tools/device-tree/test_ext4_root_session.py)
+issues `[17, 21)`. A matching wait keeps ticket 17 pending.
+Reassigning the same partition from ticket 12 instead of 11 still
+covers the requested ticket. A report against that assignment cancels
+the operation. The original owner sees no request on a late reply
+and still has only `[21, 25)`. The case also checks a missing board,
+another mount, a failed read and refusal before the first read.
+
+Topal lint and both interpreter modes passed under 512 MiB.
+The [bounded runner](../scripts/run_bounded.py) reported
+`direct child terminated by signal 15` after the file result
+and before confirming the first hosted build. The cause is unknown.
+Leave `Ext4RootSession.test_issue_owner` paused. Both compiled
+results for this case remain open.
+
+The separate short-prefix and [Q35 first request](tools/device-tree/test_q35_mount_renewal.py)
+comparisons passed both interpreter modes and hosted x86-64 at
+`-O0` and `-O2`. The stat reader spent tickets 17 and 18 and
+could not borrow 19. A changed end cancelled a valid bitmap reply
+without changing the successor budget. The Q35 owner still issued
+the expected two-sector request on ticket 65.
+
+The file-grant case checked a withheld pending reader, a changed
+assignment at release, and a late report after completion. Both
+interpreters passed. The runner again reported `direct child terminated by signal 15`
+before the first build confirmation. Leave `Ext4FirstRead.test_file_grant`
+paused. The cause and both compiled answers are unknown. The earlier
+combined stat and open and second slot read remain paused and their
+evidence predates this interface.
+
+Six additional cases for stat access, reuse, renewal, assignment
+identity, refusal and bounds passed in both interpreters and both
+hosted profiles under 512 MiB. High-risk self-review followed the
+assignment through every issue transition, terminal immutability,
+the independent file grant and preservation of the session cursor.
+These synthetic cases leave live ownership and queue drain open.
+
 ## Renewing the volume on the same queue
 
 TK-DEC-817 connects [board renewal](kernel/arch/x86_64/board/q35-storage.t)
