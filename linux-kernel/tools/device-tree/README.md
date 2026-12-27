@@ -359,6 +359,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   GptDiscovery.test_selected_requests
 ```
 
+For [delayed release](../../step-4-root-block.md#rechecking-a-held-reply-before-release)
+review the synthetic two-sector return and the device error,
+short copy and cancellation. Keep the queue and byte request
+fixed while changing only the result allowance. Check the
+terminal decision, bytes, successor and outstanding drain key.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v VirtioReader.test_installed_release
+```
+
 In the [report tests](test_virtio_reader.py) a different view covers
 the same physical bytes. It must receive neither the data nor the
 port. After a match, compare the port returned for each failure

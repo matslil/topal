@@ -880,6 +880,19 @@ buffer, or a different selection leaves the reader unchanged and
 releases no cleanup port. Keep the existing rules for an active
 read, a terminal result and an outstanding ordered submission.
 
+TK-DEC-840 covers a terminal reply held for later consumption.
+Keep the original range, outcome and successor together in
+the [handoff](#tk-virtio-port-001). A delivery by itself omits
+the result allowance. An error may have no delivery at all.
+Distinguish a matching terminal error from an unrelated report.
+Before releasing a held reply require the same installation and
+the complete request, including the allowance. On mismatch
+release neither the bytes nor the port. A rejected release
+cannot later become valid. The owner retains the original
+obligation for cleanup. A waiting reader stays with its owner.
+Consume a terminal reply once, including a device error or a
+port requiring drain.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.

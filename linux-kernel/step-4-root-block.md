@@ -2902,6 +2902,40 @@ cancellation and drain. The [checks](tools/device-tree/README.md#check-partition
 assume one serialized owner. Live ownership, queue I/O, mounting
 and boot still need independent evidence.
 
+## Rechecking a held reply before release
+
+[TK-DEC-840](design/root-block.md#tk-virtio-reader-001) preserves
+the exact selection with a terminal [reader handoff](kernel/transport/virtio-block.t).
+The delivery carries a count but omits the allowance. A failed
+device read has no delivery. Keeping the original range and
+outcome with the successor allows `installed-release` to check
+the installation and request again after a delay.
+
+The internal `ReaderHandoff` now distinguishes refusal, waiting
+and a collected result. The ordinary report and acknowledgement
+use the same decision. For a held reply, inspect `handoff-terminal?`
+on the release result before consuming its report and port. A
+matching error is terminal even with no bytes. A waiting reader
+remains with the owner. A rejected release supplies neither
+bytes nor a port. Retain the original reader for cleanup.
+
+The [synthetic test](tools/device-tree/test_virtio_reader.py)
+uses five bytes crossing two sectors. The same addresses with
+allowance six cannot claim them. A different view of the same
+bytes, a changed session, budget or control label order, and a
+different ticket also fail. Rechecking a rejected result cannot
+recover the port. The matching error returns an idle port.
+The short copy and cancellation retain their second submission
+for drain. High-risk self-review covered the original range,
+terminal ownership and cleanup identity. The scheduler still
+has to serialize consumption of immutable results.
+
+Topal lint passed. The seventeen release combinations and
+seven regression cases passed in both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB. The regressions cover
+both handoffs, waiting, matched and failed reports, installed
+retirement and rechecking an active read.
+
 ## Collecting a report and its port
 
 [TK-DEC-757](design/root-block.md#tk-virtio-reader-001) lets a

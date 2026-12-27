@@ -463,6 +463,58 @@ cancelled is cancel (right10, owner)
                           (f"phase (channel pair{i})", port)])
         self.compare_reader(cases, setup)
 
+    def test_installed_release(self):
+        # TK-DEC-840. Even a matching delivery lacks the result allowance.
+        # Hold the outcome and its successor until the final observation.
+        setup = INSTALLED + CLOSE + """
+take is transport virtio-block installed-handoff
+check is transport virtio-block installed-release
+ready? is transport virtio-block handoff-terminal?
+note is transport virtio-block handoff-report
+channel is transport virtio-block handoff-port
+original is (installed, selection)
+held is take (done, original)
+failed is take (error, original)
+bad-copy is returned (right10, (installed, second-copy, right, true))
+broken is take (bad-copy, original)
+stopped is take (cancel (right10, owner), original)
+more is Some (region, (11, 510, 5, 6))
+view is Some ((7, 3, 1048064, 2097664, 512, 512), (11, 1022, 5, 5))
+moved is Some (session, (42, 256, 4096, 254, 513), (9, 31, 33, 32))
+different is Some (session, (42, 256, 4096, 254, 514), (9, 31, 32, 33))
+resized is Some ((7, 3, 25165825, 512, 512), (42, 256, 4096, 254, 513), (9, 31, 32, 33))
+lost is check (held, (installed, more))
+"""
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        cases = [
+            ("drain (channel (check (broken, original)))", DRAIN),
+            ("drain (channel (check (stopped, original)))", DRAIN),
+        ]
+        for i, (result, access, port, delivered) in enumerate([
+                ("held", "original", "Idle", answer),
+                ("failed", "original", "Idle", None),
+                ("broken", "original", "Broken", None),
+                ("stopped", "original", "Draining", None),
+                ("take (half, original)", "original", "Unavailable", None),
+                ("take (reading, original)", "original", "Unavailable", None),
+                ("held", "(installed, more)", "Unavailable", None),
+                ("lost", "original", "Unavailable", None),
+                ("held", "(installed, view)", "Unavailable", None),
+                ("held", "(installed, other)", "Unavailable", None),
+                ("held", "(installed, missing)", "Unavailable", None),
+                ("held", "(moved, selection)", "Unavailable", None),
+                ("held", "(different, selection)", "Unavailable", None),
+                ("held", "(resized, selection)", "Unavailable", None),
+                ("failed", "(installed, more)", "Unavailable", None),
+                ("broken", "(moved, selection)", "Unavailable", None),
+                ("stopped", "(installed, other)", "Unavailable", None)]):
+            setup += f"out{i} is check ({result}, {access})\nreport{i} is note out{i}\n"
+            cases.extend([(f"ready? out{i}", display(port != "Unavailable")),
+                          (f"phase (channel out{i})", port),
+                          (f"report{i} waiting", "false"),
+                          (f"report{i} delivered", display(delivered))])
+        self.compare_reader(cases, setup)
+
     def test_ordered_signals(self):
         prefix = "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), (9, 31, 32, 33), 36, 37, "
         self.compare_reader([

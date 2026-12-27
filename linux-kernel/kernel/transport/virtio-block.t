@@ -2814,35 +2814,15 @@ pub installed-recheck is fn (
     true then reader
     false then installed-withdraw (reader, retained)
 
-finished-report is fn (
-  (range : ReadRange, answer : ReaderResult), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-  selected-by? (range, selection)
-    false then empty-report false
-    true then (waiting is false, delivered is answer-delivery (range, answer))
-
 pub reader-report is fn (
   reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-  read-progress reader
-    DeclinedRead then empty-report false
-    ActiveRead data then empty-report (active-selection? (data, selection))
-    FinishedRead data then finished-report (data, selection)
-
-acknowledge is fn (
-  (range : ReadRange, answer : ReaderResult),
-  (port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
-) -> BlockPort
-  selected-by? (range, selection)
-    true then port
-    false then NoPort
+  handoff-report (reader-handoff (reader, selection))
 
 pub reader-acknowledged is fn (
   reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> BlockPort
-  read-progress reader
-    FinishedRead data then acknowledge (data, (reader-port reader, selection))
-    otherwise NoPort
+  handoff-port (reader-handoff (reader, selection))
 
 # Take only an actual cleanup obligation. A normal device reply,
 # including an I/O error, stays on the ordinary handoff path.
@@ -2867,14 +2847,33 @@ pub installed-retirement is fn (
 
 # TK-DEC-757. Collect the report and its port with one selection.
 # A waiting owner keeps the reader until the next observation.
+# TK-DEC-840. Retain the full range until release. A delivery
+# omits the allowance and a terminal error has no delivery.
 pub ReaderHandoff is Union
-  CollectedRead : (Boolean, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), BlockPort)
+  NoReadHandoff
+  WaitingHandoff
+  CollectedRead : (ReadRange, ReaderResult, BlockPort)
+
+pending-handoff is fn (matches : Boolean) -> ReaderHandoff
+  matches
+    false then NoReadHandoff
+    true then WaitingHandoff
+
+finished-handoff is fn (
+  (range : ReadRange, answer : ReaderResult),
+  (port : BlockPort, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReaderHandoff
+  selected-by? (range, selection)
+    false then NoReadHandoff
+    true then CollectedRead (range, answer, port)
 
 pub reader-handoff is fn (
   reader : BlockReader, selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> ReaderHandoff
-  report is reader-report (reader, selection)
-  CollectedRead (report waiting, report delivered, reader-acknowledged (reader, selection))
+  read-progress reader
+    DeclinedRead then NoReadHandoff
+    ActiveRead data then pending-handoff (active-selection? (data, selection))
+    FinishedRead data then finished-handoff (data, (reader-port reader, selection))
 
 # Keep the reader with its owner on a mismatch. A broken port
 # still needs its original drain operation even if the board changed.
@@ -2883,27 +2882,50 @@ pub installed-handoff is fn (
   (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
     selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
 ) -> ReaderHandoff
-  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
   on-installation? (reader-port reader, installation)
-    false then CollectedRead (false, absent, NoPort)
+    false then NoReadHandoff
     true then reader-handoff (reader, selection)
 
+release-collected is fn (
+  (range : ReadRange, answer : ReaderResult, port : BlockPort),
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReaderHandoff
+  on-installation? (port, installation)
+    false then NoReadHandoff
+    true then finished-handoff ((range, answer), (port, selection))
+
+pub installed-release is fn (
+  result : ReaderHandoff,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReaderHandoff
+  result
+    CollectedRead data then release-collected (data, (installation, selection))
+    otherwise NoReadHandoff
+
+pub handoff-terminal? is fn (result : ReaderHandoff) -> Boolean
+  result
+    CollectedRead data then true
+    otherwise false
+
 collected-report is fn (
-  (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)
+  (range : ReadRange, answer : ReaderResult, port : BlockPort)
 ) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-  (waiting is busy, delivered is bytes)
+  (waiting is false, delivered is answer-delivery (range, answer))
 
 pub handoff-report is fn (
   result : ReaderHandoff
 ) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
   result
+    NoReadHandoff then empty-report false
+    WaitingHandoff then empty-report true
     CollectedRead data then collected-report data
 
-collected-port is fn (
-  (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)
-) -> BlockPort
+collected-port is fn ((range : ReadRange, answer : ReaderResult, port : BlockPort)) -> BlockPort
   port
 
 pub handoff-port is fn (result : ReaderHandoff) -> BlockPort
   result
     CollectedRead data then collected-port data
+    otherwise NoPort

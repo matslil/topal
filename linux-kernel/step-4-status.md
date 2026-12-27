@@ -487,6 +487,9 @@ current sector's cleanup work after failure.
 For an [installed reader](step-4-root-block.md#checking-the-installation-during-reader-cleanup)
 the owner can also check the original session, budget and control
 labels before cancellation and cleanup.
+For a [held reply](step-4-root-block.md#rechecking-a-held-reply-before-release)
+the transport retains the full byte selection and verifies it
+with the current installation before releasing the successor.
 The [pending read check](step-4-root-block.md#rechecking-a-pending-read-when-storage-changes)
 now derives the current observation from startup. Hosted cases
 cover a pending directory lookup and a refused file grant.
