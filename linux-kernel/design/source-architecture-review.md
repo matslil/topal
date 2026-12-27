@@ -1,0 +1,95 @@
+# Topal design review of the x86-64 kernel
+
+The [Step 2 design](topal-kernel-architecture.md) still fits the
+target. The implementation is strongest where a Topal union represents
+the next legal operation and the owner returns its successor. The
+largest open question is which of these decisions the running kernel
+actually delegates to Topal. The [language review](../source-review.md)
+identifies compiler contributions to inspect before making that claim.
+
+## What should follow Linux
+
+Keep the [observable contracts](../baseline.md#lk-scope-002--meaning-of-complete-public-interface-support)
+and the board and file formats. For example, two file descriptors
+created by duplication can share a position. A positional read must
+leave that position alone. The x86-64 syscall convention, errors,
+buffer layout and short-read behavior are observable. The arrangement
+of Linux file objects, callback tables, locks and request queues is
+an implementation choice.
+
+The following is a source review across the 94 implementation paths.
+The [mapping ledger](linux-to-topal-mapping.md) remains the place to
+trace an upstream change to the responsible service.
+
+| Area | Keep | Improve or verify next |
+| --- | --- | --- |
+| Boot and CPU | [Typed boot operations](../kernel/arch/x86_64/toolchain-gate.t) describe dispositions and resource ownership. | Separate witness-specific sequencing from reusable start, fail and release transitions. Require evidence for each CPU. |
+| Physical memory and exec | [Image construction](../kernel/memory/image-space.t) checks a proposed space. [Exec](../kernel/arch/x86_64/startup/exec.t) retains the running image separately. | Make the commit point and release of every failed proposal observable. Reconcile this with the native memory provider. |
+| Process state | [Child wait](../kernel/policy/child-wait.t) distinguishes a running child, parking, collection and absence. [wait4](../kernel/arch/x86_64/linux/wait4.t) handles Linux results. | Extend from one child using lifetime-bound identities and one winner for each wake. Keep status encoding at the edge. |
+| VFS and filesystems | [Slots](../kernel/vfs/descriptors.t), [open descriptions](../kernel/vfs/immutable-file.t) and [filesystem state](../kernel/filesystems/ext4.t) have different lifetimes. | Keep filesystem evidence out of the architecture adapter. Exercise reuse, cancellation and writes before adding a second provider. |
+| Firmware and board | [Device Tree](../kernel/firmware/device-tree.t), [provider dependencies](../kernel/firmware/provider-graph.t) and [Q35 selection](../kernel/arch/x86_64/board/q35-root.t) separate descriptions from grants. | Feed firmware and PCI observations to the same resource owner without granting access by address or copying Linux device objects. |
+| Drivers | [Acquisition](../kernel/drivers/acquisitions.t) and [virtio](../kernel/transport/virtio-block.t) use explicit protocols. | Preserve outstanding work during reset. Measure bounded storage, copies and teardown for each queue before sharing mechanisms with network and entropy. |
+| UAPI | [Native dispatch](../kernel/arch/x86_64/policy/static-linux-dispatch-v6.t) selects operations. [Firmware views](../kernel/linux/firmware-directory.t) expose names. | Keep compatibility versions as tested history. Derive a single active mapping from the inventory. Keep service code independent of syscall numbers and procfs paths. |
+| Algorithms and support | [Byte handling](../kernel/support/bytes.t), [checksums](../kernel/checksums/crc32c.t) and [search](../kernel/algorithms/find-zero.t) are separate from devices. | Share functions when their bounds, effects and failure semantics agree. Measure allocation and traversal cost on real input sizes. |
+
+This review found no implemented general network stack, container
+isolation stack or VM host in the source tree. Their behavior remains
+an acceptance obligation. An architecture directory also contains
+Linux adapters and board wiring. Moving the entire directory behind
+one machine interface would mix unrelated responsibilities.
+
+## TK-DEC-861 — A fresh view for each read boundary
+
+The previous startup adapter unpacked the ext4 state, selected a
+mount and queried the collection in two places. It handed the reply
+to the descriptor adapter alongside table state, independently of
+the retained request. That arrangement made startup responsible for
+remembering the provider protocol.
+
+1. The [volume adapter](../kernel/arch/x86_64/startup/volume-read.t)
+   now derives a mount observation once per receipt or completion.
+   The same value selects the request and rechecks the pending file.
+   The board still independently validates its installation and grant.
+2. The [filesystem bridge](../kernel/filesystems/ext4-vfs.t) owns
+   `delivery-selection` privately. Its `delivery-view` takes the
+   whole delivery and returns the held invocation paired with the
+   provider reply for that observation. Missing or changed assignments
+   still reach the ordinary rejection path.
+3. The [mounted adapter](../kernel/arch/x86_64/startup/mounted-read.t)
+   forwards this pair without opening the collection. Get a fresh
+   view at copy and again at publication. A successful offer gives
+   no authority to reuse the reply after a change.
+4. The [descriptor adapter](../kernel/arch/x86_64/vfs/range-read.t)
+   receives the current owners and copy receipt separately from the
+   provider view. Its generic reply is constrained by the concrete
+   `ranges-recheck` call. The VFS still checks the exact final proposal.
+   Only a matching receipt and live owner can publish a position.
+
+The pair expresses which inputs travel together. It does not enforce
+freshness or unique ownership by itself. Keep the serialized owner,
+current-state comparisons and draining transport obligation. No Linux
+ABI, Topal language rule or hardware operation changes.
+
+## Evidence
+
+* [Range cases](../tools/device-tree/test_range_read.py) keep the
+  same expected results for partial, stale, withdrawn, mismatched and
+  correct replies. They also check the copy destination and shared
+  position.
+* [Mounted cases](../tools/device-tree/test_mounted_delivery.py)
+  change the mount, assignment, file and window independently and
+  compare the scheduling and receipt transitions.
+* [Volume cases](../tools/device-tree/test_volume_delivery.py)
+  check successful delivery and cancellation using board and file
+  doubles. A lost volume after an offer must leave the shared
+  position unchanged. The owner still accounts for the port.
+
+All seven cases passed with directory and file input in the Topal
+interpreter and on hosted x86-64 at `-O0` and `-O2`. Each compiled
+run checked the source and dependency manifest and artifact digest
+before comparing output. All four changed Topal modules passed lint.
+
+These are semantic comparisons with synthetic observations. They
+cannot establish live DMA, user-memory transfer, boot, throughput or
+allocation cost. Evaluate performance separately from the reduction
+in duplicated decisions.

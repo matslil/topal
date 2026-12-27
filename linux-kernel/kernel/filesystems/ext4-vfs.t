@@ -61,7 +61,7 @@ current-source? is fn (
     NoDeliverySource then false
     AssignedDelivery fields then current-window? (fields, (delivery, observed))
 
-pub delivery-selection is fn (
+delivery-selection is fn (
   (source : DeliverySource, delivery : (Delivery : Type)),
   (mount : Int, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
@@ -69,6 +69,15 @@ pub delivery-selection is fn (
   current-source? ((source, delivery), (mount, selected))
     false then (mount, absent)
     true then (mount, selected)
+
+# TK-DEC-861. Keep the provider's evidence beside the invocation
+# that requested it. Recompute the pair for each observation.
+pub delivery-view is fn (
+  (source : DeliverySource, held : (Held : Type), collection : (Collection : Type)),
+  observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> (Held, (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+  current is delivery-selection ((source, held), observed)
+  (held, filesystems ext4 root-collection-reply (collection, current))
 
 pub delivery-start is fn (
   (file : (File : Type), source : DeliverySource, delivery : (Delivery : Type)),

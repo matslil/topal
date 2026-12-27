@@ -106,17 +106,18 @@ pub finish is fn (
   invocation
     SavedRead saved then finish-current ((table, files, call, receipt), saved)
 
-# TK-DEC-849. Require a fresh provider reply at each boundary.
+# TK-DEC-849/861. The second operand is one fresh provider view.
+# Keep the caller's current owners and copy receipt independent.
 pub provider-offer is fn (
-  (table : (Table : Type), files : (Files : Type), current : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))),
-  held : (Held : Type)
+  (table : (Table : Type), files : (Files : Type)),
+  (held : (Held : Type), current : (Reply : Type))
 ) -> Optional (Int, List Int)
   pending is vfs immutable-file ranges-recheck (held, current)
   offer ((table, files), pending)
 
 pub provider-finish is fn (
-  (table : (Table : Type), files : (Files : Type), receipt : Optional (Int, List Int), current : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))),
-  held : (Held : Type)
+  (table : (Table : Type), files : (Files : Type), receipt : Optional (Int, List Int)),
+  (held : (Held : Type), current : (Reply : Type))
 ) -> (Files, Optional Int)
   pending is vfs immutable-file ranges-recheck (held, current)
   finish ((table, files, receipt), pending)
