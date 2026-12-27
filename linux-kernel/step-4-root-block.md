@@ -258,6 +258,44 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Renewing an open file after the directory changes volumes
+
+TK-DEC-835 gives [startup](kernel/arch/x86_64/startup/root.t)
+the [file plan](design/root-block.md#tk-ext4-file-renew-001)
+and current board state. `submit-file-renewal` gets the issuing
+volume and ticket proposal from that plan. `file-access` checks
+the current mount, file assignment and queue together before
+releasing an installation and request to the reader.
+
+The [synthetic case](tools/device-tree/test_q35_mount_renewal.py)
+starts on a volume covering tickets 59 through 70. After the four
+metadata reads a lookup takes six tickets. Four locate inode 13.
+Two supply the first five bytes of a 2048-byte file. After the
+receipt, the file has no tickets left and the directory has two.
+The directory asks for four, receiving 71 through 74.
+
+The next file request starts at byte 1020 and spans ten bytes.
+Both blocks contain data, so each needs a bitmap and a data read.
+The order still identifies the original volume. Submitting it with
+the directory's new volume leaves ticket 75 available. The file's
+own volume gets tickets 75 through 78, in agreement with the
+ticket driver. The directory keeps its separate grant. The first
+bitmap frame selects sectors 6150 and 6151. Neither prior volume,
+a different mount nor exchanged queue buffers can release the pair.
+
+High-risk self-review covered the two simultaneous grants, refusal
+without consumption and read ownership. Lint and both interpreters
+passed under 512 MiB. The runner then reported `direct child
+terminated by signal 15` before confirming a build. Leave
+`Q35MountRenewal.test_file_order` paused. The cause and both
+compiled results remain unknown. This case supplies fixed ext4
+reports and stops at frame selection. It cannot verify submission
+or delivery of the ten bytes.
+
+The two directory lookup regressions kept the original four-ticket
+startup grant. Both passed in both interpreters and on hosted
+x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ## From a retained plan to the installed reader
 
 TK-DEC-834 moves two decisions out of the test caller into
@@ -331,9 +369,9 @@ The [unfinished lookup](tools/device-tree/test_ext4_mounted_read.py)
 still requests its bitmap on ticket 17. A proposed file grant
 cannot produce a backing, previous volume or ticket proposal.
 The device cursor stays at 29 and the mount keeps 21 through 24.
-The successful file order from a completed collection still needs
-execution evidence. Leave `Ext4MountedWindow.test_fresh_volume`
-paused.
+The [two-block file](#renewing-an-open-file-after-the-directory-changes-volumes)
+now has interpreter evidence for a successful order. Leave the
+separate `Ext4MountedWindow.test_fresh_volume` paused.
 
 High-risk self-review covered the retained selection, competing
 volumes, supply preservation and confirmation. Lint required the

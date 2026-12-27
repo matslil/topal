@@ -360,6 +360,11 @@ The [startup handoff](step-4-root-block.md#from-a-retained-plan-to-the-installed
 derives the order from the ext4 plan and checks the issued lookup
 against one board observation. Hosted tests cover the first reader
 frame and refusals. The live handoff remains open.
+The [file order](step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
+retains the volume that opened the file even when its directory
+renews first. Both interpreter modes passed. Leave
+`Q35MountRenewal.test_file_order` paused after signal 15.
+The cause and both compiled answers are unknown.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

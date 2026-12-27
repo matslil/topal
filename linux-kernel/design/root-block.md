@@ -1201,6 +1201,21 @@ installation and request together or neither. Use the same
 calculation again at handoff with the then-current observation.
 Keep the port and lookup with their owners throughout.
 
+TK-DEC-835 applies the same handoff to a [file renewal](#tk-ext4-file-renew-001).
+The directory may have changed volumes since opening the file.
+Use the selection retained in the file plan when submitting its
+order. A directory grant on the same queue cannot replace that
+selection. Preserve the current order state on refusal and the
+new cursor after acceptance. The owner confirms the file plan once
+with the board report and keeps the directory's grant separate.
+
+For each pending file read, derive the selection from the observed
+volume and check the read against that selection and mount. Supply
+the resulting request to the board with the same observation. Only
+the matching volume can release the installation and request pair.
+Recheck at handoff, including when a second block needs another
+allocation check on the same partition.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

@@ -19,3 +19,19 @@ pub lookup-access is fn (
   current is board q35-storage current-volume (volume, storage)
   request is filesystems ext4 root-issue-request (issue, (mount, current))
   board q35-storage volume-access ((volume, storage), request)
+
+# TK-DEC-835. The mount may have moved on since this file was opened.
+pub submit-file-renewal is fn (
+  (orders : (Orders : Type), volume : (Volume : Type), storage : (Storage : Type)),
+  plan : (FileRenewal : Type)
+) -> Orders
+  order is filesystems ext4 root-file-renewal-order plan
+  board q35-storage order-volume ((orders, volume, storage), order)
+
+pub file-access is fn (
+  (volume : (Volume : Type), storage : (Storage : Type)),
+  (read : (Read : Type), mount : Int)
+) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  current is board q35-storage current-volume (volume, storage)
+  request is filesystems ext4 root-read-request (read, (mount, current))
+  board q35-storage volume-access ((volume, storage), request)

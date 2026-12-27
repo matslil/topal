@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 822, 833 and 834. A synthetic mount exhausts its grant before lookup."""
+"""TK-DEC-816 to 822 and 833 to 835. Renew synthetic mount and file grants."""
 
 import unittest
 
@@ -52,20 +52,20 @@ release is filesystems ext4 root-issue-result
 class Q35MountRenewal(HeaderComparison):
     show_stages = True
 
-    def prepared(self):
+    def prepared(self, *, stop=63, blocks=BLOCKS):
         # Identity, GPT handoff and completed metadata reads are inputs.
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(INODES, SEED),
-                         block_crc=crc32c(BLOCKS, SEED), width=32)
+                         block_crc=crc32c(blocks, SEED), width=32)
         item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
         setup = (SETUP + LAYOUT + READY + REPLACED + HEADER
                  + self.header("header", sealed(SMALL | CLEAN))
                  + self.bind("desc", row) + self.bind("bits", INODES) + self.bind("item", item)
                  + self.bind("serial", b"topal-root") + self.bind("name", b"hello"))
         setup += f"""
-assigned is board q35-storage reserve-startup (storage, (supply, 4, 4, 1024))
+assigned is board q35-storage reserve-startup (storage, (supply, 4, {stop - 59}, 1024))
 answer is Some ({SESSION}, {BUDGET}, (7, 3, 55, serial))
 scan is board q35-storage begin-scan ((assigned, storage), answer)
-handed is Some (({DISK}, 1, (7, 3, 6144, 4096)), (56, 59, 63, 1024))
+handed is Some (({DISK}, 1, (7, 3, 6144, 4096)), (56, 59, {stop}, 1024))
 volume is board q35-storage scan-volume ((scan, storage), handed)
 current is board q35-storage current-volume
 previous is (volume, storage)
@@ -108,15 +108,15 @@ installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 """
 
-    def compare_mount(self, setup, checks, *, tree=False, startup=False):
+    def compare_mount(self, setup, checks, *, tree=False, startup=False, stop=63):
         controls = [
             ("checksums crc32 crc32 (0, zero)", "Some 3523407757"),
             ("checksums crc32c crc32c (0, zero)", "Some 0"),
             ("drivers gpt discovery-tickets (512, 4)", "Some 3"),
             ("filesystems ext4-directory inspect ((1024, 66, 524288, 0), zero)", "InvalidBlock"),
             ("filesystems ext4-extents initialized ((2, 8, 0), zero)", "None"),
-            ("selected", display(Some((VOLUME, 59, 63, 1024)))),
-            ("budget (session, (7, selected))", "Some (63, 63, 1024)"),
+            ("selected", display(Some((VOLUME, 59, stop, 1024)))),
+            ("budget (session, (7, selected))", f"Some (63, {stop}, 1024)"),
         ]
         modules = MODULES.copy()
         libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS
@@ -229,6 +229,93 @@ next-session is finish ((next-plan, 7), correct-result)
             ("budget (next-session, (7, correct-result replacement))", "Some (71, 75, 1024)"),
             ("budget (next-session, (7, renewed-selection))", "None"),
         ], startup=True)
+
+    def test_file_order(self):
+        # TK-DEC-835. File and mount start together. The directory renews
+        # before the file asks for a range crossing two initialized blocks.
+        blocks = marked(USED | {26, 27})
+        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(13, b"hello", 1, 988))
+        target = inode(13, mode=0o100755, size=2048, sectors=4, mapping=leaf((0, 2, 26)))
+        version = (*MEMBER[:6], 2048, *MEMBER[7:])
+        setup = (self.prepared(stop=71, blocks=blocks) + ORDERS + ONES
+                 + self.bind("used", blocks) + DirectoryComparison.bind_block(self, "page", page)
+                 + self.bind("member", target) + self.bind("prefix", b"first") + f"""
+no-ranges : List (Int, Int) is Empty
+empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+mask is used concat (ones9 select-index (8 .. 1024))
+data is prefix concat (pad9 select-index (5 .. 1024))
+intent is (7, Some name, 1, false, false, true, 3)
+authorization is (Some intent, Some (intent, {ROOT}))
+live is (7, selected)
+opening is filesystems ext4 root-session-open ((session, selected, 63, 69), authorization)
+reported is filesystems ext4 root-issue-return
+directory is reported ((opening, live), (waiting is false, delivered is Some (facts, 63, 3072, 1024, mask)))
+entry is reported ((directory, live), (waiting is false, delivered is Some (facts, 64, 25600, 1024, page)))
+allocated is reported ((entry, live), (waiting is false, delivered is Some (facts, 65, 4096, 8, bits)))
+opened is reported ((allocated, live), (waiting is false, delivered is Some (facts, 66, 11264, 256, member)))
+view is {version}
+file is filesystems ext4 root-issue-file ((opened, 7, selected), Some (intent, view))
+start is filesystems ext4 root-file-read ((file, live), Some (1, view, 0, 5))
+file-return is filesystems ext4 root-read-return
+located is file-return ((start, live), (waiting is false, delivered is Some (facts, 67, 3072, 1024, mask)))
+offered is file-return ((located, live), (waiting is false, delivered is Some (facts, 68, 26624, 1024, data)))
+piece is filesystems ext4 root-read-piece (offered, live)
+no-tail : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+collected is filesystems ext4 root-read-collect ((offered, live), (Some (1, 0, 5), piece, no-tail))
+window is Some (1, view, 1020, 10)
+orders is begin-orders assigned
+original is outcome orders
+directory-owner is filesystems ext4 root-issue-session opened
+renewal is filesystems ext4 root-renewal ((directory-owner, live, 4), original remaining)
+advanced is startup root submit-renewal ((orders, volume, storage), renewal)
+confirm is board q35-storage volume-renewal-report
+root-allocation is allocation-of advanced
+root-report is confirm (root-allocation, storage)
+root-volume is replacement root-allocation
+renewed is filesystems ext4 root-renewal-session ((renewal, 7), root-report)
+available-now is outcome advanced
+plan-file is filesystems ext4 root-file-renewal ((collected, live), (window, available-now remaining))
+order is filesystems ext4 root-file-renewal-order plan-file
+reference is drivers block-tickets reserve-on-device (order request)
+submit-file is startup root submit-file-renewal
+wrong is submit-file ((advanced, root-volume, storage), plan-file)
+declined is outcome wrong
+accepted is submit-file ((wrong, volume, storage), plan-file)
+reservation is allocation-of accepted
+allocation is confirm (reservation, storage)
+destination is replacement reservation
+reading is filesystems ext4 root-renewal-read ((plan-file, 7), allocation)
+admit is startup root file-access
+access is admit ((destination, storage), (reading, 7))
+installation is board q35-storage storage-installation (assigned, storage)
+fresh is transport virtio-block open-installed-port (installation, (0, 0))
+reader is transport virtio-block installed-reader (fresh, access)
+""")
+        installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        request = Some((VOLUME, (75, 3072, 1024, 1024)))
+        self.compare_mount(setup, [
+            ("piece", display(Some((version, 0, b"first")))),
+            ("filesystems ext4 root-collection-budget ((collected, live), window)", "Some (1, 69, 69, 1024, 4)"),
+            ("budget (directory-owner, live)", "Some (69, 71, 1024)"),
+            ("root-report replacement", display(Some((VOLUME, 71, 75, 1024)))),
+            ("order previous", display(Some((VOLUME, 59, 71, 1024)))),
+            ("order request", "((7, 3, 75, 90), Some (7, 3, 75, 79, 90))"),
+            ("declined remaining", "(7, 3, 75, 90)"),
+            ("declined receipt", "None"),
+            ("(reference remaining, reference receipt)", "((7, 3, 79, 90), Some (7, 3, 75, 79, 90))"),
+            ("allocation receipt", "Some (7, 3, 75, 79, 90)"),
+            ("allocation remaining", "(7, 3, 79, 90)"),
+            ("allocation replacement", display(Some((VOLUME, 75, 79, 1024)))),
+            ("budget (renewed, (7, root-report replacement))", "Some (71, 75, 1024)"),
+            ("budget (renewed, (7, allocation replacement))", "None"),
+            ("access", display((installed, request))),
+            ("admit (previous, (reading, 7))", "(None, None)"),
+            ("admit ((root-volume, storage), (reading, 7))", "(None, None)"),
+            ("admit ((destination, storage), (reading, 8))", "(None, None)"),
+            ("admit ((destination, swapped), (reading, 7))", "(None, None)"),
+            ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=75)),
+        ], startup=True, tree=True, stop=71)
 
     def test_first_lookup(self):
         setup = self.mount(4) + """

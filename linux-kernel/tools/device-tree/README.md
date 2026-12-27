@@ -860,6 +860,14 @@ accept the one starting at 65 with the same supply and proposal.
 Both first lookup cases use a fresh port and stop at the frame.
 Neither makes a submission.
 
+For the [two-block file order](../../step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
+the startup reservation ends at 71. A five-byte collection leaves
+the file with no tickets. The directory receives 71 through 74.
+The next file window crosses a block boundary. Its order must
+identify the original volume and obtain 75 through 78 only there.
+Leave `Q35MountRenewal.test_file_order` paused after signal 15.
+Both interpreters agreed. Neither build was confirmed.
+
 For the [file window](../../step-4-root-block.md#from-a-renewed-mount-to-the-first-file-bytes),
 also review the [six ordered transfers](test_q35_startup.py)
 and [extent tree](../../kernel/filesystems/ext4-tree.t). Check
