@@ -1250,6 +1250,14 @@ cannot cancel this read. Rechecking cannot consume a terminal
 reply or release a port. Continue to require a fresh observation
 at handoff and keep the original pair for cleanup.
 
+TK-DEC-841 applies the [delayed release](#tk-virtio-reader-001)
+to a pending lookup or file request. Derive access again from
+the current board observation and the same filesystem operation.
+Supply that pair to the transport before using the report or
+successor. Only the matching terminal result can supply either.
+Keep the original reader until the owner commits the transition
+or takes responsibility for withdrawal and cleanup.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

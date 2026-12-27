@@ -51,3 +51,19 @@ pub recheck-file is fn (
 ) -> Reader
   current is file-access ((volume, storage), (read, mount))
   transport virtio-block installed-recheck ((reader, retained), current)
+
+# TK-DEC-841. Recheck a held result before consuming its report
+# and port. Only a terminal handoff can release the successor.
+pub release-lookup is fn (
+  result : (Handoff : Type),
+  (volume : (Volume : Type), storage : (Storage : Type), issue : (Issue : Type), mount : Int)
+) -> Handoff
+  current is lookup-access ((volume, storage), (issue, mount))
+  transport virtio-block installed-release (result, current)
+
+pub release-file is fn (
+  result : (Handoff : Type),
+  (volume : (Volume : Type), storage : (Storage : Type), read : (Read : Type), mount : Int)
+) -> Handoff
+  current is file-access ((volume, storage), (read, mount))
+  transport virtio-block installed-release (result, current)

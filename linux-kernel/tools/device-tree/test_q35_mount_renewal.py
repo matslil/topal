@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 822 and 833 to 837. Renew and recheck synthetic mount and file grants."""
+"""TK-DEC-816 to 822, 833 to 837 and 841. Recheck synthetic mount and file grants."""
 
 import unittest
 
@@ -335,16 +335,16 @@ reader is transport virtio-block installed-reader (fresh, access)
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=75)),
         ], startup=True, tree=True, stop=71)
 
-    def test_index_access(self):
-        # TK-DEC-837. A granted file needs its external extent node.
+    def index_reader(self):
+        # A granted file needs its external extent node.
         # Feed only the directory records and the node's allocation map.
         blocks = marked(USED | {30, 32})
         page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
                            + record(13, b"hello", 1, 988))
         target = inode(13, mode=0o100755, size=5, sectors=4, mapping=index((0, 32)))
-        setup = (self.prepared(stop=73, blocks=blocks) + ONES
-                 + self.bind("used", blocks) + self.bind("member", target)
-                 + DirectoryComparison.bind_block(self, "page", page) + f"""
+        return (self.prepared(stop=73, blocks=blocks) + ONES
+                + self.bind("used", blocks) + self.bind("member", target)
+                + DirectoryComparison.bind_block(self, "page", page) + f"""
 no-ranges : List (Int, Int) is Empty
 empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
 funding is drivers block-tickets reserve-on-device (supply, Some (7, 3, 55, 73, 90))
@@ -367,7 +367,11 @@ node-access is access (previous, (node, 7))
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, node-access)
-review is startup root recheck-file
+""")
+
+    def test_index_access(self):
+        # TK-DEC-837. Recheck the pending reader before submission.
+        setup = self.index_reader() + """review is startup root recheck-file
 observation is (volume, storage, node, 7)
 changed is (volume, swapped, node, 7)
 other is review ((reader, bitmap-access), changed)
@@ -377,7 +381,7 @@ cancelled is review (pending, changed)
 restored is review ((cancelled, node-access), observation)
 answer-of is transport virtio-block reader-result
 who is (7, 3, 68)
-""")
+"""
         installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
         self.compare_mount(setup, [
             ("funding remaining", "(7, 3, 73, 90)"),
@@ -393,6 +397,72 @@ who is (7, 3, 68)
             ("answer-of (restored, who)", "CancelledRead"),
             ("transport virtio-block reader-frame restored", "None"),
         ], startup=True, tree=True, stop=73)
+
+    def test_index_release(self):
+        # TK-DEC-841. A cancelled node has no delivery, but its exact
+        # request and the original installation still own the drain.
+        setup = self.index_reader() + """
+withdrawn is transport virtio-block installed-withdraw (reader, node-access)
+held is transport virtio-block installed-handoff (withdrawn, node-access)
+release is startup root release-file
+terminal? is transport virtio-block handoff-terminal?
+channel is transport virtio-block handoff-port
+drain is transport virtio-block port-drain
+present is (volume, storage, node, 7)
+checked is release (held, present)
+released-note is transport virtio-block handoff-report checked
+wrong is release (held, (volume, storage, mapping, 7))
+lost is release (held, (volume, swapped, node, 7))
+"""
+        self.compare_mount(setup, [
+            ("terminal? checked", "true"),
+            ("released-note waiting", "false"),
+            ("released-note delivered", "None"),
+            ("drain (channel checked)", "Some ((7, 3, 42, 1), (7, 3, 68, 6208, 2))"),
+            ("terminal? wrong", "false"),
+            ("drain (channel wrong)", "None"),
+            ("terminal? lost", "false"),
+            ("terminal? (release (lost, present))", "false"),
+            ("terminal? (release (held, (volume, storage, node, 8)))", "false"),
+        ], startup=True, tree=True, stop=73)
+
+    def test_lookup_release(self):
+        # TK-DEC-841. Start from the first grant, without a renewal.
+        setup = self.prepared(stop=67) + f"""
+funding is drivers block-tickets reserve-on-device (supply, Some (7, 3, 55, 67, 90))
+intent is (7, Some name, 1, false, false, true, 3)
+authorization is (Some intent, Some (intent, {ROOT}))
+issued is filesystems ext4 root-session-open ((session, selected, 63, 67), authorization)
+access is startup root lookup-access (previous, (issued, 7))
+installation is board q35-storage storage-installation (assigned, storage)
+fresh is transport virtio-block open-installed-port (installation, (0, 0))
+reader is transport virtio-block installed-reader (fresh, access)
+withdrawn is transport virtio-block installed-withdraw (reader, access)
+take is transport virtio-block installed-handoff
+pending is take (reader, access)
+held is take (withdrawn, access)
+release is startup root release-lookup
+terminal? is transport virtio-block handoff-terminal?
+channel is transport virtio-block handoff-port
+drain is transport virtio-block port-drain
+present is (volume, storage, issued, 7)
+checked is release (held, present)
+released-note is transport virtio-block handoff-report checked
+lost is release (held, (volume, swapped, issued, 7))
+"""
+        self.compare_mount(setup, [
+            ("funding remaining", "(7, 3, 67, 90)"),
+            ("remaining assigned", "(7, 3, 67, 90)"),
+            ("terminal? (release (pending, present))", "false"),
+            ("terminal? checked", "true"),
+            ("released-note waiting", "false"),
+            ("released-note delivered", "None"),
+            ("drain (channel checked)", "Some ((7, 3, 42, 1), (7, 3, 63, 6150, 2))"),
+            ("terminal? lost", "false"),
+            ("drain (channel lost)", "None"),
+            ("terminal? (release (lost, present))", "false"),
+            ("terminal? (release (held, (volume, storage, issued, 8)))", "false"),
+        ], startup=True, stop=67)
 
     def test_unopened_file(self):
         # A proposed grant during lookup cannot authorize a file reader

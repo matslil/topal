@@ -2902,6 +2902,44 @@ cancellation and drain. The [checks](tools/device-tree/README.md#check-partition
 assume one serialized owner. Live ownership, queue I/O, mounting
 and boot still need independent evidence.
 
+## Releasing a held lookup or file reply on Q35
+
+[TK-DEC-841](design/root-block.md#tk-x64-q35-root-001) connects
+[startup](kernel/arch/x86_64/startup/root.t) to the
+[terminal handoff](#rechecking-a-held-reply-before-release).
+For a held result use `release-lookup` or `release-file` with
+the current volume, queue observation, pending operation and
+mount. These use the same access calculation as admission.
+Only a terminal release can supply a report and successor.
+On a mismatch the owner retains the original reader and its
+cleanup obligation. A rejected release cannot be revived.
+
+The [comparisons](tools/device-tree/test_q35_mount_renewal.py)
+withdraw the prepared reader before submitting it. There are
+no bytes to distinguish a cancelled read from an unrelated
+result. Check the terminal decision and the exact drain key.
+The directory requests sectors 6150 and 6151 on ticket 63.
+The external extent node requests sectors 6208 and 6209 on
+ticket 68. Replacing the queue or mount withholds the successor.
+The earlier bitmap request cannot claim the node's port.
+These cases do not establish device I/O or successful byte
+delivery through startup.
+
+The interpreter first rejected a duplicate report name.
+The compiler then missed the lookup caller's indirect ticket
+driver dependency. The caller now compares the driver and
+board remainders directly. Both advance to 67. High-risk
+self-review covered mount identity, report ownership and
+preserving the outstanding submission on refusal.
+
+Startup lint and both checks of the indexed test input passed.
+Inlining the shared setup reproduces the original caller and
+assertions. Both cancellation cases and the original indexed
+access case passed the directory and file interpreters, hosted
+x86-64 builds, artifact checks and result comparisons at
+`-O0` and `-O2` under 512 MiB with the usual 60-second
+timeout per invocation.
+
 ## Rechecking a held reply before release
 
 [TK-DEC-840](design/root-block.md#tk-virtio-reader-001) preserves

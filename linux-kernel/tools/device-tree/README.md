@@ -901,6 +901,18 @@ must cancel it permanently. Stop before submitting the frame.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v Q35MountRenewal.test_index_access
 ```
 
+For [delayed Q35 release](../../step-4-root-block.md#releasing-a-held-lookup-or-file-reply-on-q35),
+review the first directory grant and the granted file fixture
+above. Both cases cancel the prepared read before submission.
+Require the exact port drain key on the correct mount. A changed
+queue or mount and the file's earlier bitmap must not release
+the port. Passing the rejected result to the original owner
+must leave it unavailable.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v Q35MountRenewal.test_lookup_release Q35MountRenewal.test_index_release
+```
+
 For the [two-block file order](../../step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
 the startup reservation ends at 71. A five-byte collection leaves
 the file with no tickets. The directory receives 71 through 74.
