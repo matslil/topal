@@ -693,6 +693,24 @@ positional offset yields no range request. Topal lint passed. All five
 passed both interpreter modes and the hosted x86-64 builds, artifact
 checks and results at `-O0` and `-O2` under 512 MiB.
 
+## Checking nominal fields in a read result
+
+Returning a generic caller value together with the VFS union
+`RangeCall` exposed `E-UNSUPPORTED-RESULT-CLASSIFIER` in the
+[interpreter](../src/topal-language/src/source/execution.rs).
+The declaration check recognized a union at the outermost level
+but lost the visible declarations inside positional products.
+The [value check](../src/topal-language/src/source/supported_generator_value_classifier.rs)
+also needed to compare the actual declaration at each nested field.
+
+The [regressions](../src/topal-language/src/source/tests/evaluate.rs)
+use a small independent union in a nested tuple. They cover a
+generic result, a concrete argument, an unknown classifier, wrong
+field types and two declarations with identical names and payloads.
+Both regressions failed before the change. All 243 selected source
+tests passed after it. This implements the existing
+[recursive product and sum requirement](../src/topal-interpreter/se-requirements.md#topal-intp-subset-190--recursive-products-and-general-sums).
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

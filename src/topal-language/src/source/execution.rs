@@ -738,13 +738,10 @@ impl Execution {
                 );
             }
         }
-        if !supported_generic_classifier(
-            result_text,
-            &generic_names,
-            &session.enum_types,
-            &modular_names,
-        ) && !session.union_types.contains_key(result_text)
-        {
+        let supported = |classifier: &str| {
+            supported_function_classifier(classifier, &generic_names, &modular_names, session)
+        };
+        if !supported(result_text) {
             return Err(diagnostic(
                 &self.source,
                 "E-UNSUPPORTED-RESULT-CLASSIFIER",
@@ -764,15 +761,7 @@ impl Execution {
                         .iter()
                         .map(|field| {
                             let classifier = self.source.slice(field.classifier);
-                            if !supported_value_classifier(classifier, &session.enum_types)
-                                && !supported_generic_classifier(
-                                    classifier,
-                                    &generic_names,
-                                    &session.enum_types,
-                                    &modular_names,
-                                )
-                                && !session.union_types.contains_key(classifier)
-                            {
+                            if !supported(classifier) {
                                 return Err(diagnostic(
                                     &self.source,
                                     "E-UNSUPPORTED-PARAMETER-CLASSIFIER",
@@ -799,17 +788,7 @@ impl Execution {
                     return Ok((format!("$package{index}"), classifier));
                 }
                 let classifier = self.source.slice(parameter.classifier);
-                if !supported_value_classifier(classifier, &session.enum_types)
-                    && generic_capability_classifier(classifier).is_none()
-                    && !generic_names.contains(classifier)
-                    && !supported_generic_classifier(
-                        classifier,
-                        &generic_names,
-                        &session.enum_types,
-                        &modular_names,
-                    )
-                    && !session.union_types.contains_key(classifier)
-                {
+                if !supported(classifier) {
                     return Err(diagnostic(
                         &self.source,
                         "E-UNSUPPORTED-PARAMETER-CLASSIFIER",

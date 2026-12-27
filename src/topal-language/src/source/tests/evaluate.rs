@@ -591,6 +591,64 @@ fn derives_equality_for_records_with_the_same_shape() {
 }
 
 #[test]
+fn generic_results_keep_declared_unions_inside_products() {
+    // TOPAL-INTP-SUBSET-190, TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-UNION-001.
+    let source = r#"use language (version is v0.1)
+Parcel is Union
+  Label : Int
+
+wrap is fn (item : (T : Type)) -> (T, (Parcel, Int))
+  (item, (Label 5, 6))
+
+wrap true
+"#;
+    assert_eq!(
+        evaluate(source).unwrap().to_string(),
+        "(true, (Label 5, 6))"
+    );
+    let unknown = source.replace("(Parcel, Int)", "(Unbound, Int)");
+    assert_eq!(
+        evaluate(&unknown).unwrap_err().code,
+        "E-UNSUPPORTED-RESULT-CLASSIFIER"
+    );
+    let wrong = source.replace("Label 5", "5");
+    assert_eq!(evaluate(&wrong).unwrap_err().code, "E-FUNCTION-RESULT-TYPE");
+    let typed = source.replace(
+        "wrap true",
+        "keep is fn (item : (Boolean, (Parcel, Int))) -> (Boolean, (Parcel, Int))\n  item\n\nkeep (wrap true)",
+    );
+    assert_eq!(
+        evaluate(&typed).unwrap().to_string(),
+        "(true, (Label 5, 6))"
+    );
+    let wrong = typed.replace("keep (wrap true)", "keep (true, (5, 6))");
+    assert_eq!(
+        evaluate(&wrong).unwrap_err().code,
+        "E-FUNCTION-ARGUMENT-TYPE"
+    );
+}
+
+#[test]
+fn tuple_fields_check_the_identity_of_each_declared_union() {
+    // Same name and payload in independently evaluated declarations.
+    let source =
+        "use language (version is v0.1)\nParcel is Union\n  Label : Int\n\n(true, (Label 5, 6))\n";
+    let mut session = Session::new();
+    let local = session.evaluate(source, &mut std::io::sink()).unwrap();
+    let other = evaluate(source).unwrap();
+    let matches = |value| {
+        matches_sum_declaration(
+            value,
+            "(Boolean, (Parcel, Int))",
+            &session.enum_types,
+            &session.union_types,
+        )
+    };
+    assert!(matches(&local));
+    assert!(!matches(&other));
+}
+
+#[test]
 fn derives_equality_only_for_fully_equality_capable_nominal_sums() {
     // TOPAL-TYPE-SUM-EQUALITY-001, TOPAL-TYPE-EQUALITY-001
     let mut trace = Vec::new();
