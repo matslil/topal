@@ -270,6 +270,9 @@ comparison only the final readback makes the identity inquiry possible.
 The [first ordered inquiry](step-4-root-block.md#from-activation-through-the-first-interrupt)
 uses the same installation through notification, a joint interrupt,
 configuration recheck and handoff to partition discovery.
+The [combined comparison](step-4-root-block.md#from-queue-publication-to-a-partition)
+uses the returned port for each ordered primary GPT read and retains
+the original assignment through volume selection.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

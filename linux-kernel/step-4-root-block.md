@@ -258,6 +258,42 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## From queue publication to a partition
+
+TK-DEC-811 carries a single [synthetic startup](tools/device-tree/test_q35_startup.py)
+from the PCI walk through [queue publication](#publishing-the-surveyed-queue)
+and the [identity inquiry](#from-activation-through-the-first-interrupt).
+It reserves for four GPT slots and 15 filesystem reads up front.
+Each sector uses the port returned by the previous submission and
+the original queue buffers. The caller supplies separate observations
+for publication, notification, interrupt status, used entry, return
+of ownership and reply copy.
+
+| Submission | Ticket | Operation | Header and reply labels |
+| ---: | ---: | --- | --- |
+| 1 | 55 | Identify `topal-root` | 34 and 35 |
+| 2 | 56 | Read protective MBR | 36 and 37 |
+| 3 | 57 | Read primary GPT header | 38 and 39 |
+| 4 | 58 | Read four entries | 40 and 41 |
+
+The [ordered reader](kernel/transport/virtio-block.t) withholds
+the port before each 513-byte reply copy. The header alone cannot
+publish a region. The [board](kernel/arch/x86_64/board/q35-storage.t)
+selects partition one starting at sector 6144 for 4096 sectors.
+Tickets 59 through 73 remain available to the filesystem.
+
+Changing the second entry's identifier leaves the requested first
+entry intact. The port still completes the read and returns to idle.
+Discovery rejects the altered table against the original checksum.
+Releasing the final read with the preceding ticket also fails.
+
+High-risk self-review followed the original installation, ticket
+and submission numbers and the two independent buffer labels
+per command. The inputs are constructed in memory. Device access,
+the distribution's actual GPT and mounting ext4 remain unverified.
+The comparison passed both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB.
+
 ## Retaining buffers on publication failure
 
 TK-DEC-810 records what the [board](kernel/arch/x86_64/board/q35-storage.t)

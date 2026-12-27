@@ -696,6 +696,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35Storage.test_interrupt_recheck Q35Storage.test_interrupt_inquiry
 ```
 
+For [one ordered startup](../../step-4-root-block.md#from-queue-publication-to-a-partition)
+review the [caller](test_q35_startup.py), [board observations](test_q35_storage.py),
+[invented GPT entries](test_gpt_read.py) and [hosted runner](published_directory.py).
+Check the three read frames, notifications and interrupt indications,
+refusal before the reply copy and the remaining ticket range.
+Confirm that the modified second entry invalidates the table
+even though the read succeeds and the first entry still matches.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_startup.py -f -v \
+  Q35Startup.test_partition
+```
+
 Check the [partition handoff](test_q35_storage_scan.py) using
 invented primary GPT sectors. Expect the first read on submission
 two and the first unused ticket after scanning to be 59. Change

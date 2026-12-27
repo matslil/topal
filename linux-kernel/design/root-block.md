@@ -974,6 +974,16 @@ recheck the original device words and queue before collecting the
 reply. Require delivery of the identity bytes before partition
 discovery and consume the inquiry result once.
 
+TK-DEC-811 follows [the same published queue through discovery](../step-4-root-block.md#from-queue-publication-to-a-partition).
+Reserve the table and filesystem allowance before the inquiry.
+Use its returned port and the [ordered reader](#tk-virtio-reader-001)
+for each [primary GPT request](#tk-gpt-discovery-001). Keep the
+original installation for every publication, notification and
+interrupt. Give each submission its own data buffers. Advance
+discovery and return the port only on the matching complete reply.
+Require the current assignment again before publishing the region
+with its remaining tickets.
+
 TK-DEC-747 derives the root ticket request from the retained function
 and session, a serialized [supply](#tk-block-tickets-001), requested
 ticket count and table workspace. Check the same board constraints

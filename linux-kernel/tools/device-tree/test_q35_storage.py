@@ -78,10 +78,11 @@ activation-request is board q35-storage activation-field
 result-of is board q35-storage activated-storage
 activation-step is board q35-storage activation-received
 """
-ACTIVATE_QUEUE = "".join(
+ACTIVATION_REPLIES = "".join(
     f"step{i+1} is activation-step (step{i}, {display((BINDING, row))})\n"
     for i, row in enumerate(ENABLING)
-) + "storage is result-of step18\n" + RESERVATION
+) + "storage is result-of step18\n"
+ACTIVATE_QUEUE = ACTIVATION_REPLIES + RESERVATION
 ACTIVATED = SURVEY_START + PARTS + """
 enable is board q35-storage storage-activation
 step0 is enable (complete-survey, (resources, all-parts))
