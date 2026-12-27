@@ -2171,7 +2171,7 @@ offset from the declared size only after checking the offset.
 This keeps the end comparison valid even for a count near the
 largest representable integer.
 
-The [four tests](../src/topal-semantics/src/systems_model_tests_dma.rs)
+The [layout tests](../src/topal-semantics/src/systems_model_tests_dma.rs)
 cover all four integer widths, short and extended buffers, malformed
 declarations, offsets, values, identities and domains. A reference at
 8184 fits an 8192-byte table. At offset 512 of a 513-byte target
@@ -2186,6 +2186,28 @@ the Rust file limit passed. Direct rustfmt checks of the authority
 include reported the same differences as the previous revision.
 This verifies the shared predicates and the existing profile.
 The block driver still needs its own live provider.
+
+### Fitting the last field in the used ring
+
+The [Q35 split ring](knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
+ends with a two-byte field after a four-byte header and 256
+eight-byte entries. The old declaration check required the entire
+length to be a multiple of the alignment. It rejected the 2054-byte
+buffer before it could check any field.
+
+The [shared model](../src/topal-semantics/src/systems.rs) checks
+the start alignment and usable length independently. A four-byte
+field fits at 2048. Only two bytes remain at 2052. The byte at
+2053 fits and 2054 is already outside. Even an eight-byte field
+at offset 2040 lacks a guaranteed eight-byte alignment.
+
+Both new tests reproduced the declaration rejection before the
+change. With the correction all 269 semantic library tests passed.
+The [initial provider](../spec/systems-profile.md#topal-systems-dma-buffer-001--bounded-cpu-owned-dma-buffers)
+still requires the exact two entropy buffers. Shortening the
+first request by one byte passes the layout check and fails the
+profile check with `E-SYSTEMS-DMA-BUFFER`. This comparison creates
+no allocation or device binding.
 
 ## From PCI selection to partition discovery
 

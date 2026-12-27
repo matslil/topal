@@ -373,6 +373,8 @@ impl DmaBufferRequest {
         },
     ];
 
+    /// Alignment constrains the start. Only the requested byte count is usable,
+    /// even if a provider needs more storage to place the buffer.
     #[must_use]
     pub const fn is_well_formed(self) -> bool {
         self.buffer_identity != 0
@@ -380,7 +382,6 @@ impl DmaBufferRequest {
             && self.translation_domain_identity != 0
             && self.byte_count != 0
             && self.alignment_bytes.is_power_of_two()
-            && self.byte_count % self.alignment_bytes == 0
     }
 
     const fn contains_bytes(self, offset: u64, count: u64) -> bool {
