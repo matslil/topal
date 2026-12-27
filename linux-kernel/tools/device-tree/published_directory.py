@@ -59,13 +59,14 @@ class PublishedComparison(BytesComparison):
         # A directory application evaluates siblings, including modules the
         # caller never names. Never reuse a previous comparison's inputs.
         self.assertEqual(list(self.app.iterdir()), [], "unexpected application inputs")
-        dependencies = self.stage_modules(modules)
         directory = self.app
         if separate_libraries:
             # Resolve shared nominal types once through the caller's imports.
             # A second copy as an application sibling has a distinct identity.
             directory = self.work / "caller"
+            # Require a fresh caller before copying any dependency.
             directory.mkdir()
+        dependencies = self.stage_modules(modules)
         imports = libraries if separate_libraries else ""
         (directory / "application.t").write_text(PREAMBLE + imports + body, encoding="utf-8")
         command = [TOPAL, "--library-root", self.app]

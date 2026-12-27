@@ -282,6 +282,12 @@ sibling and a library. The interpreter rejected the distinct
 `RootRenewal` types. The [caller](tools/device-tree/published_directory.py)
 now imports the shared libraries from a separate root for this case.
 The direct lookup still exercises application siblings.
+The [mock checks](tools/device-tree/README.md#check-when-the-comparison-stops)
+require a fresh caller directory before copying any dependency.
+They compare the two caller sources byte for byte and stop on a
+different file result before generating any compiler input.
+All nine published module checks passed under 512 MiB with tool
+calls replaced by mocks.
 High-risk self-review covered shared type identity, cursor ownership
 and rechecking the installation. Topal lint and both comparisons
 passed under 512 MiB in both interpreters and on hosted x86-64 at

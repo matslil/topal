@@ -6889,7 +6889,7 @@ helpers share `run_profiles`. Check the [single-file mocks](test_hosted_comparis
 and [published module mocks](test_published_directory.py) first.
 They stage inert text in disposable directories and replace tool
 and application calls. Run each group separately. Expect six cases
-and then seven cases with no tool launch.
+and then nine cases with no tool launch.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_hosted_comparison.py -f -v \
@@ -6923,6 +6923,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   PublishedDirectory.test_module_declaration \
   PublishedDirectory.test_fixture_order \
   PublishedDirectory.test_unexpected_sibling_stops_before_staging \
+  PublishedDirectory.test_existing_caller_stops_before_staging \
+  PublishedDirectory.test_separate_library_callers \
   PublishedDirectory.test_file_disagreement_stops_before_compilation \
   PublishedDirectory.test_interpreter_disagreement_stops_comparison \
   PublishedDirectory.test_missing_metadata_stops_later_profiles \
@@ -6930,6 +6932,9 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 An unexpected sibling must stop before any tool call or fixture write.
+With a separate library root, an existing caller directory must
+stop the comparison before copying any module. Both interpreter
+inputs must declare the same imports and use the same library root.
 Disagreement in either interpreter mode must stop before writing the compiler input.
 An absent first build record must stop before any application or second
 build. A complete matching record reaches the launch mock once. Stop on
