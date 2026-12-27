@@ -1187,6 +1187,20 @@ changed selection leaves the supply unchanged and releases no
 volume or receipt. Still check the queue and supply at submission
 and both selections at confirmation.
 
+TK-DEC-834 connects the [renewed mount](#tk-ext4-root-session-001)
+and [installed reader](#tk-virtio-port-001) in x86-64 startup.
+Give startup the retained renewal plan, the latest order state
+and the board volume and storage observation. Derive the entire
+order from the plan. Keep the returned order state on either
+outcome. The owner still retains the plan for a single confirmation.
+
+For an issued lookup use one observation to obtain the volume,
+ask the filesystem for the pending request on that mount, and
+check that request against the same board volume. Release the
+installation and request together or neither. Use the same
+calculation again at handoff with the then-current observation.
+Keep the port and lookup with their owners throughout.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

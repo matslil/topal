@@ -258,6 +258,36 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## From a retained plan to the installed reader
+
+TK-DEC-834 moves two decisions out of the test caller into
+[x86-64 startup](kernel/arch/x86_64/startup/root.t).
+`submit-renewal` derives the order from the ext4 plan and returns
+the board's next order state. Keep that state even on refusal.
+The owner serializes orders and retains the plan for confirmation.
+`lookup-access` checks the issued lookup against the mount and
+current volume, then uses the same storage observation to get the
+installation and request together.
+
+The [synthetic comparison](tools/device-tree/test_q35_mount_renewal.py)
+checks the reservation against the ticket driver and the request
+against ext4. Ticket 65 reads 1024 bytes at volume offset 3072.
+The installed reader selects sectors 6150 and 6151. The previous
+volume, a different mount, exchanged buffers and a lookup after a
+competing reservation each withhold both values. A second renewal
+can use ticket 71 after the old volume is refused.
+
+The first directory comparison loaded ext4 as both an application
+sibling and a library. The interpreter rejected the distinct
+`RootRenewal` types. The [caller](tools/device-tree/published_directory.py)
+now imports the shared libraries from a separate root for this case.
+The direct lookup still exercises application siblings.
+High-risk self-review covered shared type identity, cursor ownership
+and rechecking the installation. Topal lint and both comparisons
+passed under 512 MiB in both interpreters and on hosted x86-64 at
+`-O0` and `-O2`. These cases stop at the request frame. Submission,
+completion and a boot using this path remain unverified.
+
 ## Checking the issuing volume before reservation
 
 TK-DEC-833 gives the [board](design/root-block.md#tk-x64-q35-root-001)

@@ -844,6 +844,11 @@ from synthetic identity, partition and metadata reports. Review
 the selected board, checksum, driver, filesystem and transport
 modules before running it. Check the exhausted interval at 63,
 the intervening reservation and the first bitmap request at 65.
+For `test_confirmed_lookup` also review [startup](../../kernel/arch/x86_64/startup/root.t).
+Keep the directory caller separate from the library root so it
+shares the board and filesystem types with startup. Verify that
+the old volume, wrong mount, changed buffers and a lost reservation
+each withhold both the installation and the request.
 The [installed reader](../../kernel/transport/virtio-block.t)
 should select sectors 6150 and 6151 only for the renewed pair.
 Compare the retained renewal plan with the lower-level calls.

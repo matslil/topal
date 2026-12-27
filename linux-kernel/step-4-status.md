@@ -356,6 +356,10 @@ The [volume check](step-4-root-block.md#checking-the-issuing-volume-before-reser
 also binds each order to the selection held by the filesystem.
 Submitting a renewal for the wrong volume on the same installation
 leaves every ticket available to the intended reader.
+The [startup handoff](step-4-root-block.md#from-a-retained-plan-to-the-installed-reader)
+derives the order from the ext4 plan and checks the issued lookup
+against one board observation. Hosted tests cover the first reader
+frame and refusals. The live handoff remains open.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

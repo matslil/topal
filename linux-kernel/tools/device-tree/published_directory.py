@@ -52,7 +52,7 @@ class PublishedComparison(BytesComparison):
     def compare_application(self, body, libraries, modules, answer):
         self.compare_text(body, libraries, modules, display(answer))
 
-    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
+    def compare_text(self, body, libraries, modules, answer, *, check_file=False, separate_libraries=False):
         # TOPAL-INTP-SUBSET-244 uses a directory application. The compiler
         # selects an explicit library under TOPAL-COMPILER-LIBRARY-SOURCE-001.
         expected = (answer + "\n").encode()
@@ -60,9 +60,16 @@ class PublishedComparison(BytesComparison):
         # caller never names. Never reuse a previous comparison's inputs.
         self.assertEqual(list(self.app.iterdir()), [], "unexpected application inputs")
         dependencies = self.stage_modules(modules)
-        (self.app / "application.t").write_text(PREAMBLE + body, encoding="utf-8")
+        directory = self.app
+        if separate_libraries:
+            # Resolve shared nominal types once through the caller's imports.
+            # A second copy as an application sibling has a distinct identity.
+            directory = self.work / "caller"
+            directory.mkdir()
+        imports = libraries if separate_libraries else ""
+        (directory / "application.t").write_text(PREAMBLE + imports + body, encoding="utf-8")
         command = [TOPAL, "--library-root", self.app]
-        self.assertEqual(self.output([*command, self.app]), expected)
+        self.assertEqual(self.output([*command, directory]), expected)
         self.checked("directory result")
         if check_file:
             script = self.work / "caller.t"

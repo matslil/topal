@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 822. A synthetic mount exhausts its grant before lookup."""
+"""TK-DEC-816 to 822, 833 and 834. A synthetic mount exhausts its grant before lookup."""
 
 import unittest
 
@@ -30,6 +30,8 @@ MEMBER = (*VOLUME[:4], 13, GENERATION, 5, 0o755, 2)
 BLOCKS = marked(USED | {26})
 INODES = marked({2, 8, 9, 13, 64})
 MODULES = [BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT, EXT4, DIRECTORY, EXTENTS]
+STARTUP_ROOT = BOARD.parents[1] / "startup/root.t"
+STARTUP = "use library startup (version is v0.1)\n"
 ORDERED = NOTICE_SITE + """
 tag is (7, 3, 42, 1)
 """ + INTERRUPT + READER + """
@@ -106,7 +108,7 @@ installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 """
 
-    def compare_mount(self, setup, checks, *, tree=False):
+    def compare_mount(self, setup, checks, *, tree=False, startup=False):
         controls = [
             ("checksums crc32 crc32 (0, zero)", "Some 3523407757"),
             ("checksums crc32c crc32c (0, zero)", "Some 0"),
@@ -117,13 +119,19 @@ fresh is transport virtio-block open-installed-port (installation, (0, 0))
             ("budget (session, (7, selected))", "Some (63, 63, 1024)"),
         ]
         modules = MODULES.copy()
+        libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS
         if tree:
             modules.append(TREE)
             controls.append(("filesystems ext4-tree tree-request empty-tree", "None"))
+        if startup:
+            modules.append(STARTUP_ROOT)
+            libraries += STARTUP
         calls, expected = zip(*controls, *checks, strict=True)
         body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
-        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT,
-                          [*modules, VIRTIO, CONFIG, PCI], "(" + ", ".join(expected) + ")", check_file=True)
+        self.compare_text(
+            body, libraries + TRANSPORT, [*modules, VIRTIO, CONFIG, PCI],
+            "(" + ", ".join(expected) + ")", check_file=True, separate_libraries=startup,
+        )
 
     def test_confirmed_lookup(self):
         # TK-DEC-832 and TK-DEC-833. Keep the latest cursor and
@@ -136,11 +144,12 @@ order-for is filesystems ext4 root-renewal-order
 renewal is plan-more ((session, (7, selected), 4), other remaining)
 order is order-for renewal
 reference is drivers block-tickets reserve-on-device (order request)
-chosen is submit ((shared, volume, storage), order)
+reserve-plan is startup root submit-renewal
+chosen is reserve-plan ((shared, volume, storage), renewal)
 reservation is allocation-of chosen
-refusal is allocation-of (submit ((shared, volume, swapped), order))
+refusal is allocation-of (reserve-plan ((shared, volume, swapped), renewal))
 competing is consume-prefix ((shared, storage), Some (7, 3, 65, 67, 90))
-delayed is allocation-of (submit ((competing, volume, storage), order))
+delayed is allocation-of (reserve-plan ((competing, volume, storage), renewal))
 following is consume-prefix ((chosen, storage), Some (7, 3, 69, 71, 90))
 confirm is board q35-storage volume-renewal-report
 allocation is confirm (reservation, storage)
@@ -165,20 +174,23 @@ lost is issue ((renewal, 7, unavailable), authorization)
 outdated is issue ((renewal, 7, delayed-reply), authorization)
 query is filesystems ext4 root-issue-request
 request is query (issued, (7, renewed-selection))
-access is board q35-storage volume-access (active-volume, request)
+admit is startup root lookup-access
+access is admit (active-volume, (issued, 7))
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, access)
 exhausted is filesystems ext4 root-issue-session issued
 next-plan is plan-more ((exhausted, (7, renewed-selection), 4), after-confirmation remaining)
 next-order is order-for next-plan
-wrong-volume is submit ((latest, volume, storage), next-order)
+wrong-volume is reserve-plan ((latest, volume, storage), next-plan)
 wrong-result is confirm (allocation-of wrong-volume, storage)
-correct-volume is submit ((wrong-volume, successor, storage), next-order)
+correct-volume is reserve-plan ((wrong-volume, successor, storage), next-plan)
 correct-result is confirm (allocation-of correct-volume, storage)
 next-session is finish ((next-plan, 7), correct-result)
 """
         expected = "((7, 3, 69, 90), Some (7, 3, 65, 69, 90))"
+        selected = Some((VOLUME, (65, 3072, 1024, 1024)))
+        installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
         self.compare_mount(setup, [
             ("order previous", display(Some((VOLUME, 59, 63, 1024)))),
             ("order request", "((7, 3, 65, 90), Some (7, 3, 65, 69, 90))"),
@@ -200,7 +212,12 @@ next-session is finish ((next-plan, 7), correct-result)
             ("budget (renewed, (7, selected))", "None"),
             ("budget (renewed, (7, renewed-selection))", "Some (65, 69, 1024)"),
             ("budget (filesystems ext4 root-issue-session issued, (7, renewed-selection))", "Some (69, 69, 1024)"),
-            ("request", display(Some((VOLUME, (65, 3072, 1024, 1024))))),
+            ("request", display(selected)),
+            ("access", display((installed, selected))),
+            ("admit (previous, (issued, 7))", "(None, None)"),
+            ("admit (active-volume, (issued, 8))", "(None, None)"),
+            ("admit ((successor, swapped), (issued, 7))", "(None, None)"),
+            ("admit (active-volume, (outdated, 7))", "(None, None)"),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=65)),
             ("next-order previous", display(Some((VOLUME, 65, 69, 1024)))),
             ("next-order request", "((7, 3, 71, 90), Some (7, 3, 71, 75, 90))"),
@@ -211,7 +228,7 @@ next-session is finish ((next-plan, 7), correct-result)
             ("correct-result receipt", "Some (7, 3, 71, 75, 90)"),
             ("budget (next-session, (7, correct-result replacement))", "Some (71, 75, 1024)"),
             ("budget (next-session, (7, renewed-selection))", "None"),
-        ])
+        ], startup=True)
 
     def test_first_lookup(self):
         setup = self.mount(4) + """
