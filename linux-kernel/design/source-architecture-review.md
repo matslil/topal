@@ -305,3 +305,19 @@ The five split queue extents are a separate data-only comparison.
 An uninitialized object section cannot establish runtime zeroing,
 disjoint physical mappings, domain compatibility, visibility, CPU
 ownership or authorization for another device.
+
+## TK-DEC-866 — Take storage dimensions from the Topal reservations
+
+The [pool](../kernel/drivers/dma-pool.t) knows which requests fit its
+slots. Ask it for the slot name, usable byte count, private capacity
+and start alignment in inventory order. Require one live claim per
+slot. A partial batch or a returned slot leaves the plan unavailable.
+Reusing a slot must preserve its position even when the new label
+arrives last. Keep labels and device identities out of this projection.
+
+The [Topal comparison](../tools/block/x86_64/q35-backing.t) obtains
+both batches from the transport. The compiler test consumes the typed
+result, binds the expected slot identities to private symbols and
+checks the emitted data against independent offsets and lengths.
+This comparison grants no access to storage. The production provider
+still accepts only its original entropy requests.

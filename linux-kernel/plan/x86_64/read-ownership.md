@@ -131,9 +131,24 @@ from the grant for a live allocation. Query `backing` for placement
 and `dma` for the current native path. The object writer accepts a
 private capacity for each symbol and a separate usable length. The
 [Topal reservation](../../step-4-source-descriptors.md#reserving-the-five-buffers)
-uses a 4096-byte slot for a 513-byte reply. The following comparison
-uses one uninitialized data section with start alignment 16. The
-offsets are relative to that section. They never reach the kernel.
+uses a 4096-byte slot for a 513-byte reply.
+
+Under [TK-DEC-866](../../design/source-architecture-review.md#tk-dec-866--take-storage-dimensions-from-the-topal-reservations)
+the [Topal program](../../tools/block/x86_64/q35-backing.t) sizes the
+three queue parts and one read on a separate unbound port. It uses
+only the block reader, pool, configuration and block transport.
+The compiler test evaluates this program with the shared interpreter.
+It reads the typed plan directly, checks the five slot identities
+and compares the object with the independent table below. All offsets
+are relative to one uninitialized data section with start alignment
+16. They never reach the kernel.
+
+Both file and directory inputs matched all six cases. The full pool
+and the pool with reallocated controls yield the same inventory order.
+An empty pool, controls only, a message for a different domain and
+one returned slot each yield `None`. This comparison gives the reply
+slot alignment 16 even though the request only needs 1. The plan
+must retain the stronger guarantee.
 
 | Part | Offset | Usable bytes | Capacity | Padding before |
 | --- | ---: | ---: | ---: | ---: |

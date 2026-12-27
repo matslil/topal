@@ -167,3 +167,38 @@ pub released is fn (pool : Pool, receipt : Optional ((Int, Int, Int), Int)) -> P
   receipt
     None then pool
     Some confirmation then return-confirmed (pool, confirmation)
+
+# TK-DEC-866. Preserve provider order across release and reuse.
+# The result describes storage only. No label leaves the pool here.
+add-backing is fn (
+  (rows : List (Int, Int, Int, Int), capacity : Int, alignment : Int),
+  (label : Int, slot : Int, length : Int, required : Int)
+) -> List (Int, Int, Int, Int)
+  fits? ((length, required), (capacity, alignment))
+    false then rows
+    true then rows append (slot, length, capacity, alignment)
+
+include-slot is fn (
+  (rows : List (Int, Int, Int, Int), held : List (Int, Int, Int, Int)),
+  (slot : Int, capacity : Int, alignment : Int)
+) -> List (Int, Int, Int, Int)
+  matches is held select { (label, name, length, required) } name = slot
+  first matches
+    None then rows
+    Some claim then add-backing ((rows, capacity, alignment), claim)
+
+no-plan : Optional List (Int, Int, Int, Int) is None
+
+complete-plan is fn (
+  (owner : (Int, Int, Int), next : Int, stop : Int, slots : List (Int, Int, Int), held : List (Int, Int, Int, Int))
+) -> Optional List (Int, Int, Int, Int)
+  rows is slots fold empty { result, slot } include-slot ((result, held), slot)
+  count is entry-count slots
+  (count > 0) and ((count = (entry-count held)) and (count = (entry-count rows)))
+    false then no-plan
+    true then Some rows
+
+pub backing-plan is fn (pool : Pool) -> Optional List (Int, Int, Int, Int)
+  pool
+    InvalidPool then no-plan
+    Inventory state then complete-plan state

@@ -153,21 +153,77 @@ mod tests {
         }
     }
 
-    fn mixed_slots() -> [Slot; 5] {
-        // TK-DEC-865. Exercise placement only, without selecting another device.
-        [
-            slot("table", 4096, 16),
-            slot("available", 518, 2),
-            slot("used", 2054, 4),
-            slot("header", 16, 8),
-            slot("reply", 513, 1),
-        ]
+    // TK-DEC-866. Use the same typed transport and pool decisions as the
+    // Topal tools. The fixture has no access to the private symbol names.
+    fn topal_slots() -> [Slot; 5] {
+        use topal_language::{Session, Value, modules::resolve_source_file};
+
+        let input = include_str!("../../../linux-kernel/tools/block/x86_64/q35-backing.t");
+        let root =
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../linux-kernel/kernel");
+        let mut trace = std::io::sink();
+        let source = resolve_source_file(input, Some(&root), &mut trace).unwrap();
+        let Value::Tuple(cases) = source.evaluate(&mut Session::new(), &mut trace).unwrap() else {
+            panic!("expected backing comparisons")
+        };
+        let [full, empty, partial, foreign, released, reused] = cases.as_slice() else {
+            panic!("expected six cases")
+        };
+        for missing in [empty, partial, foreign, released] {
+            assert!(matches!(missing, Value::Optional { payload: None, .. }));
+        }
+        assert_eq!(full, reused);
+        let Value::Optional {
+            payload: Some(plan),
+            ..
+        } = full
+        else {
+            panic!("expected a complete inventory")
+        };
+        let Value::List { entries, .. } = plan.as_ref() else {
+            panic!("expected ordered slots")
+        };
+        let names = [
+            (81, "table"),
+            (37, "available"),
+            (91, "used"),
+            (63, "header"),
+            (15, "reply"),
+        ];
+        assert_eq!(entries.len(), names.len());
+        std::array::from_fn(|i| {
+            let (expected, name) = names[i];
+            let Value::Tuple(fields) = &entries[i] else {
+                panic!("expected a slot")
+            };
+            let [
+                Value::Int(id),
+                Value::Int(length),
+                Value::Int(capacity),
+                Value::Int(alignment),
+            ] = fields.as_slice()
+            else {
+                panic!("expected slot identity, length, capacity and alignment")
+            };
+            assert_eq!(id, &expected.into());
+            Slot {
+                name,
+                usable_bytes: length.try_into().unwrap(),
+                capacity_bytes: capacity.try_into().unwrap(),
+                alignment: alignment.try_into().unwrap(),
+            }
+        })
     }
 
     #[test]
     fn padding_counts_toward_budget_but_is_outside_the_symbols() {
         let mut object = data_object();
-        append_storage(&mut object, &mixed_slots(), 7201, 16).unwrap();
+        let slots = topal_slots().map(|slot| Slot {
+            capacity_bytes: slot.usable_bytes,
+            ..slot
+        });
+        rejected(&slots, 7200);
+        append_storage(&mut object, &slots, 7201, 16).unwrap();
         let bytes = object.write().unwrap();
         let file = object::File::parse(bytes.as_slice()).unwrap();
         let section = file.section_by_name(".bss.topal.dma").unwrap();
@@ -190,8 +246,12 @@ mod tests {
 
     #[test]
     fn private_slot_tail_stays_outside_the_usable_symbol() {
-        let mut slots = mixed_slots();
-        slots[4].capacity_bytes = 4096;
+        let mut slots = topal_slots();
+        assert_eq!(
+            slots.map(|slot| slot.capacity_bytes),
+            [4096, 518, 2054, 16, 4096]
+        );
+        assert_eq!(slots.map(|slot| slot.alignment), [16, 2, 4, 8, 16]);
         rejected(&slots, 10_783);
         let mut object = data_object();
         append_storage(&mut object, &slots, 10_784, 16).unwrap();
@@ -229,7 +289,6 @@ mod tests {
     #[test]
     fn invalid_or_overflowing_layout_leaves_no_partial_storage() {
         rejected(&[], 8192);
-        rejected(&mixed_slots(), 7200);
         for bad in [
             slot("", 1, 1),
             slot("broken\0suffix", 1, 1),

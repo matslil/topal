@@ -94,10 +94,11 @@ be cleared by this check.
 The selection includes the [read report](plan/x86_64/read-ownership.md),
 its two tests, the [delivery program](tools/block/x86_64/q35-delivery.t),
 its file fixture, the [file program](tools/block/x86_64/q35-file.t),
-the [running queue program](tools/block/x86_64/q35-running.t)
-and the source checker test. Only input and expected
-output text files are omitted from those test directories. This
-selection returned `Checked 106`.
+the [running queue program](tools/block/x86_64/q35-running.t),
+the [storage comparison](tools/block/x86_64/q35-backing.t) and
+the source checker test. Only input and expected output text files
+are omitted from those test directories. This selection returned
+`Checked 107`.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -174,6 +175,12 @@ the independent inventory. The implementation and [rollback cases](step-4-source
 use existing Topal constructs. The interpreter rejected a packaged
 `List Part` parameter with a union element. Keeping a single ordered
 assignment and cursor avoids maintaining two lists of those parts.
+
+With the [storage comparison](plan/x86_64/read-ownership.md#where-can-the-five-slots-fit)
+the wider check covered 1,015 paths. All 109 Topal paths, zero assembly
+candidates and the 906 unresolved paths in order matched the independent
+inventory. The Topal caller selects the requests and reservations.
+Only the compiler test binds the result to private object symbols.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t

@@ -92,8 +92,9 @@ architectures remain design inputs.
    The [provider audit](read-ownership.md#who-can-release-the-allocations)
    found that native allocation is still specific to entropy.
    The [object layout check](read-ownership.md#where-can-the-five-slots-fit)
-   covers the five storage extents and private capacity. Next bind
-   the typed actions to a native provider for the three queue parts
+   takes all five extents directly from the Topal pool and checks
+   private capacity, alignment and placement. Next bind the typed
+   actions to a native provider for the three queue parts
    and two request buffers. Check role, direction, disjoint backing and
    exact usable extent. Confirm rollback before publication and exclusive
    reset, quiescence and release after exposure.
