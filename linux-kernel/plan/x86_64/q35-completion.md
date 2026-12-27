@@ -66,7 +66,7 @@ architectures remain design inputs.
 ### Start with these three changes
 
 1. **Report available.** The [Topal read map](read-ownership.md)
-   identifies 38 operations, their owners, required authority and
+   identifies 41 operations, their owners, required authority and
    evidence. It includes [the board check](../../tools/block/x86_64/q35-read.t)
    and outstanding host, compiler and provider dependencies. Recheck
    the source identities before relying on a row.

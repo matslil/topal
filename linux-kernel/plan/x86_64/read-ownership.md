@@ -2,7 +2,7 @@
 
 Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
 find the owner of a decision, the authority it needs and the evidence
-still missing. It covers 38 operations from board discovery to release,
+still missing. It covers 41 operations from board discovery to release,
 including the host, compiler and boot dependencies. This is the first
 review in the [completion plan](q35-completion.md#start-with-these-three-changes).
 The live disk read remains open.
@@ -30,7 +30,7 @@ back through `handoff` and `receipt`. Check `recheck` at both `copy`
 and `publish`. The [design review](../../design/source-architecture-review.md)
 explains why the first observation expires before publication.
 
-Two comparisons cover different parts of that route.
+Three comparisons cover different parts of that route.
 
 * In the [file program](../../tools/block/x86_64/q35-file.t), start at
   `pci` for the controller. Follow `negotiate`, `survey`, `install`
@@ -49,7 +49,14 @@ Two comparisons cover different parts of that route.
   identifies the retained drain key. It also checks offset sharing
   and both closes. The [interpreter results](../../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
   cover 50 ordered submissions with supplied device observations.
-  The compiled answers and physical cleanup remain unverified.
+  The current file case passed with file input. Directory input,
+  compiled answers and physical cleanup remain unverified.
+* In the [running queue program](../../tools/block/x86_64/q35-running.t),
+  follow `pending`, `queue`, `notify`, `interrupt` and `configuration`.
+  The [status table](../../step-4-source-descriptors.md#checking-one-installed-queue)
+  distinguishes a new wait from permission to return the used ring.
+  Check which numbered receipt carries the queue indication across
+  the configuration sample. A stale receipt cannot restore a session.
 * In the [queue program](../../tools/block/x86_64/q35-delivery.t),
   follow `grant`, `queue`, `handoff` and `receipt`. The production
   board [refuses the earlier request capacity](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume).
@@ -57,7 +64,7 @@ Two comparisons cover different parts of that route.
   supplies the initial piece and requests one more byte. This program
   exercises the ordered queue independently of ext4.
 
-Neither result demonstrates the complete route through a live queue.
+The complete route through a live queue remains open.
 
 ## Query a committed revision
 
@@ -72,6 +79,7 @@ rtk proxy printf '%s\n' cancel > "$sample" &&
 rtk proxy git ls-tree --format='%(objectmode) %(objectname) %(path)' HEAD -- \
   linux-kernel/kernel linux-kernel/tools/block/x86_64/q35-read.t \
   linux-kernel/tools/block/x86_64/q35-delivery.t linux-kernel/tools/block/x86_64/q35-file.t \
+  linux-kernel/tools/block/x86_64/q35-running.t linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt \
   linux-kernel/tools/device-tree linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt \
   linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t \
   linux-kernel/labs/qemu/x86_64/manifest.json \
@@ -95,8 +103,8 @@ evidence category, basis and outstanding work. Resolve paths under
 | `HostProcess` | Host software supplies this part of the test. |
 | `Historical` | The saved result applies to earlier source. |
 
-The report expects the fifteen file or tree identities from
-`4571a190aa13`, including their modes. Order is immaterial.
+The report expects the seventeen file or tree identities from
+`71109b721645`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
@@ -122,8 +130,8 @@ retain a different revision for the refusal case.
 The [positive case](../../tools/tests/x86_64/read-owners/selected.t)
 checks the exact cancellation row. The [earlier revision](../../tools/tests/x86_64/read-owners/changed.t)
 uses the `97a7ddcddcdb` listing. It must report changes to the kernel,
-test and toolchain trees and the absence of both applications, the
-file fixture and the expected file result. These fixtures test the
+test and toolchain trees and the absence of the three applications,
+the file fixture and both text expectations. These fixtures test the
 query logic. Use the fresh listing above to check a candidate revision.
 
 ```sh
