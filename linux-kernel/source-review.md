@@ -78,7 +78,8 @@ review those files before excluding them from the input.
 rtk proxy mkdir -p linux-kernel/.cache &&
 review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
 rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source \
-  linux-kernel/tools/tests/x86_64/read-owners/selected.t linux-kernel/tools/tests/x86_64/read-owners/changed.t > "$review/paths.txt" &&
+  linux-kernel/tools/tests/x86_64/read-owners/selected.t linux-kernel/tools/tests/x86_64/read-owners/changed.t \
+  linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t linux-kernel/tools/tests/source/paths.t > "$review/paths.txt" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
 ```
 
@@ -90,9 +91,10 @@ contents, file modes, imports and any generated inputs separately.
 An unlisted file, a misleading suffix or code in an emitter cannot
 be cleared by this check.
 
-With the [read report](plan/x86_64/read-ownership.md) and its two
-Topal tests the selection above returned `Checked 99`. The four
-plain text files beside the tests hold input and expected output.
+The selection includes the [read report](plan/x86_64/read-ownership.md),
+its two tests, the [delivery program](tools/block/x86_64/q35-delivery.t),
+its file fixture and the source checker test. Only input and expected
+output text files are omitted from those test directories.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -171,3 +173,16 @@ reads the pinned manifest and both Linux inventories as data. It
 checks the unmodified application in two interpreter modes and on
 hosted x86-64 at both optimization levels. The partition extent and
 data are synthetic. This provides no new boot or device evidence.
+
+## Check delivery on a Q35 volume
+
+The [Topal application](tools/block/x86_64/q35-delivery.t) owns the
+controller observations, reservation, scheduling, port transitions,
+simulated copy and descriptor calls. The
+[host comparison](tools/device-tree/test_volume_delivery.py) selects
+the modules, supplies independent expectations and checks both
+compiled artifacts. It passes the same source to all four modes.
+The [file fixture](tools/tests/x86_64/volume/filesystems/ext4.t)
+is explicit Topal source, separate from the production filesystem.
+Follow the [comparison instructions](tools/device-tree/README.md#check-one-scheduled-volume-handoff)
+to keep those modules distinct.

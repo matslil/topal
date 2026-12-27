@@ -269,8 +269,10 @@ the reader before the next receipt can advance it.
 The [delivery comparison](step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
 follows a one-byte block selection through the second piece of a
 two-byte file read. The adapter checks the board observation at
-the final receipt, copy offer and publication. The board and file
-provider are doubles and the copy receipt is simulated.
+the final receipt, copy offer and publication. The
+[Topal comparison](tools/block/x86_64/q35-delivery.t) uses the
+production Q35 grant checks with invented device observations.
+The file provider remains a double and the copy receipt is simulated.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

@@ -1046,11 +1046,28 @@ only the matching terminal report. Return its successor with the
 consumed handoff so the owner can account for the port.
 
 The [hosted comparison](tools/device-tree/test_volume_delivery.py)
-uses the [block policy](kernel/drivers/block-read.t) and
-[virtio reader](kernel/transport/virtio-block.t) with a fixed board
-and filesystem double. The first byte is immediately available.
+uses the [board](kernel/arch/x86_64/board/q35-storage.t),
+[block policy](kernel/drivers/block-read.t) and
+[virtio reader](kernel/transport/virtio-block.t) with a
+[file fixture](tools/tests/x86_64/volume/filesystems/ext4.t).
+The first byte is immediately available.
 The second requires ticket 7 at relative offset 2048. On a partition
 starting at 1048576, the block selection covers 512 bytes at 1050624.
+
+The earlier board double accepted a request with capacity 1 against
+a grant of 4096. The real board requires equality. The
+[Topal caller](tools/block/x86_64/q35-delivery.t) checks that the
+old request fails and that a one-byte selection with capacity 4096
+succeeds. The queue's writable space of 513 covers one sector and
+its status. These three sizes serve different purposes.
+
+The caller supplies fixed controller, queue and identity observations
+and an invented partition result. The board reserves tickets 1
+through 9. Identification takes ticket 1 and discovery of a four-slot
+table accounts for three more. The board accepts 5 and 9 and refuses
+4 and 10. A stale identity ticket yields no volume. Replacing only
+the used-ring label leaves the layout equal but invalidates the
+original assignment.
 
 The waiting reader keeps its request and releases no port. A missing
 volume retires the delivery. Only the original admission can cancel
@@ -1080,8 +1097,9 @@ scheduler a matching terminal report. Take the current board
 observation again at `copy-offer` and `publish`.
 
 The [delivery comparison](tools/device-tree/test_volume_delivery.py)
-uses the same board and filesystem doubles as the cancellation
-case. The first file piece is `a`. The [ordered observations](tools/device-tree/test_read_session.py)
+shares the board and file fixture with the cancellation case in
+one [Topal program](tools/block/x86_64/q35-delivery.t). The first
+file piece is `a`. The [ordered observations](tools/device-tree/test_read_session.py)
 reach the last copy with ticket 7. Losing the volume at this point
 retires the VFS request and keeps a draining transport port.
 On the current volume, the reader selects `b` from the 512-byte
@@ -1093,6 +1111,9 @@ volume at offer withholds the bytes. A receipt at 4097 cannot
 publish a result. Loss after the offer also withholds the result,
 leaving the alias at offset zero. With the current volume, returning
 the offer as a simulated receipt gives 2 and the alias sees offset 2.
+Descriptor 5, opened independently on the same file, remains at zero.
+Changing only the queue installation after the offer also withholds
+the result and leaves the alias at zero.
 
 The first hosted build exposed a [packaged call scope error](step-4-root-block.md#binding-a-type-name-in-a-packaged-call).
 After that correction, the unrolled comparison exceeded the 60-second
@@ -1101,8 +1122,22 @@ in Topal kept the check within the original deadline. Both delivery
 and cancellation passed in the directory and file interpreters and
 on hosted x86-64 at `-O0` and `-O2`, including artifact checks. Both
 standalone session comparisons passed those checks as well.
-Real Q35 admission, ext4 integration, user memory and physical
-cleanup remain open.
+
+The [combined comparison](tools/device-tree/README.md#check-one-scheduled-volume-handoff)
+keeps the original 32 observations and adds 24 checks. The interpreter
+first rejected an unused checksum import. The compiler required direct
+references to the board's dependencies. The Topal caller now checks
+the controller, ticket remainder, discovery cost, transfer ceiling,
+interrupt bits and the checksum of the offered bytes. The unoptimized
+host compiler exceeded the original build deadline. With optimized
+host tools all 56 observations passed in both interpreter modes and
+hosted x86-64 at `-O0` and `-O2`. Both compiles verified the source,
+17 module identities and digests, and the executable digest. The
+60-second per-command deadline and 512 MiB test limit were unchanged.
+
+Live Q35 admission, ext4 integration, user memory and physical cleanup
+remain open. The comparison supplies observations to ordinary Topal
+functions. It cannot prove the device performed the reads.
 
 ## Reading a regular root member through a descriptor
 

@@ -80,14 +80,22 @@ ABI, Topal language rule or hardware operation changes.
   change the mount, assignment, file and window independently and
   compare the scheduling and receipt transitions.
 * [Volume cases](../tools/device-tree/test_volume_delivery.py)
-  check successful delivery and cancellation using board and file
-  doubles. A lost volume after an offer must leave the shared
-  position unchanged. The owner still accounts for the port.
+  use the [production board](../kernel/arch/x86_64/board/q35-storage.t)
+  with fixed observations and one file double. The board rejects
+  the old double's mismatched request capacity. A lost volume or
+  replaced queue after an offer must leave the shared position
+  unchanged. The owner still accounts for the port.
 
-All seven cases passed with directory and file input in the Topal
+The original seven cases passed with directory and file input in the Topal
 interpreter and on hosted x86-64 at `-O0` and `-O2`. Each compiled
 run checked the source and dependency manifest and artifact digest
 before comparing output. All four changed Topal modules passed lint.
+
+The [combined volume test](../step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
+now runs both outcomes in one Topal application. Its 56 observations
+passed in all four modes. The application and file fixture passed lint.
+This closes the gap in the tested board grant. It leaves the ext4
+provider and physical device unqualified.
 
 These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or

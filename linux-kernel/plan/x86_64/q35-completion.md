@@ -73,6 +73,10 @@ architectures remain design inputs.
 2. Verify a complete immutable read with the real Topal provider
    modules, tracked inputs and an independent file oracle. Compare
    lengths, result bytes, alias positions and resource lifetimes.
+   The [volume comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
+   now uses the production Q35 board. The next missing link is the
+   ext4 provider behind the scheduled request. The current fixture
+   supplies the first byte and requests the second.
    Keep the [paused work](../../step-4-status.md#diagnostic-handoff)
    aside. If evidence depends on it, mark the gap explicitly.
 3. Use steps 1 through 4 to close the remaining gap to a live read
