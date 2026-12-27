@@ -1,0 +1,95 @@
+# Who owns a Q35 read?
+
+Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
+find the owner of a decision, the authority it needs and the evidence
+still missing. It covers 32 operations from board discovery to release,
+including the host, compiler and boot dependencies. This is the first
+review in the [completion plan](q35-completion.md#start-with-these-three-changes).
+The live disk read remains open.
+
+## Follow a cancellation
+
+1. Look up `withdraw`. Losing the volume prevents the file owner from
+   accepting a result. The driver can still owe work to the transport.
+2. Look up `cancel`. The transport retains the original token and
+   pending key. The [session test](../../tools/device-tree/test_read_session.py)
+   and [volume comparison](../../tools/device-tree/test_volume_delivery.py)
+   use synthetic observations. Reaching `Draining` leaves the port busy.
+3. Look up `retire`. The exclusive port owner must confirm reset
+   and release the DMA resources before reuse. This part of the path
+   has source review only. A refusal at the descriptor does not
+   establish physical cleanup.
+
+For a successful read, follow `descriptor`, `capture`, `window`,
+`filesystem` and `schedule`. Follow the request down to `queue` and
+back through `handoff` and `receipt`. Check `recheck` at both `copy`
+and `publish`. The [design review](../../design/source-architecture-review.md)
+explains why the first observation expires before publication.
+
+## Query a committed revision
+
+From the repository root, use a reviewed Topal interpreter and a fresh
+text input. Replace `cancel` with `index` for the keys, `all` for every
+row or another key for a single operation. Stop if a command fails.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+sample=$(rtk proxy mktemp linux-kernel/.cache/read-owners-XXXXXXXX) &&
+rtk proxy printf '%s\n' cancel > "$sample" &&
+rtk proxy git ls-tree --format='%(objectmode) %(objectname) %(path)' HEAD -- \
+  linux-kernel/kernel linux-kernel/tools/block/x86_64/q35-read.t \
+  linux-kernel/tools/device-tree linux-kernel/labs/qemu/x86_64/manifest.json \
+  linux-kernel/labs/qemu/x86_64/results/verification.json src library/std \
+  Cargo.lock Cargo.toml linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json \
+  scripts/run_bounded.py >> "$sample" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/block/x86_64/read-owners.t "$sample"
+```
+
+Only `Operations` or `ReadPath` returns the requested information.
+Each read row gives the key, source, functions, required authority,
+evidence category, basis and outstanding work. Resolve paths under
+[kernel](../../kernel/) except those starting with `src/` or
+`linux-kernel/`, which start at the repository root.
+
+| Category | What the row establishes |
+| --- | --- |
+| `SourceReview` | The implementation names an owner. The reviewed comparison leaves this operation unverified. |
+| `Synthetic` | A comparison exercises this decision with supplied observations. Other participants may be doubles. |
+| `Substitute` | The relevant provider itself is replaced in the comparison. |
+| `HostProcess` | Host software supplies this part of the test. |
+| `Historical` | The saved result applies to earlier source. |
+
+The report expects the eleven file or tree identities from
+`86ec0837a990`, including their modes. Order is immaterial.
+`ChangedSources` names missing or changed entries. Extra rows, including
+duplicates, yield `UnexpectedRows` when all required entries are present.
+`MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
+the report. Keep the ASCII input within 2,048 characters including
+line endings. The interpreter can exit successfully for a refusal.
+
+This comparison relies on the supplied Git listing. It cannot detect
+uncommitted edits, authenticate the input, identify linked routines or
+certify the interpreter, image or disk. Verify those independently.
+The [saved boot](../../step-4-status.md#diagnostic-handoff) remains
+historical even when its record matches. The report reads only text.
+It never starts the named tests, a build or a VM.
+
+## Maintain the map
+
+When an identity changes, inspect the affected diff against the last
+review. Check each owner and function, follow the evidence back to
+its selected providers and review cleanup on both outcomes. Update
+the rows and the reviewed identities together. Keep any unsupported
+claim open. Use the reviewed commit to refresh the positive input and
+retain a different revision for the refusal case.
+
+The [positive case](../../tools/tests/x86_64/read-owners/selected.t)
+checks the exact cancellation row. The [earlier revision](../../tools/tests/x86_64/read-owners/changed.t)
+uses the `97a7ddcddcdb` listing and must report both the kernel and
+test trees as changed. These fixtures test the query logic. Use the
+fresh listing above to check a candidate revision.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/x86_64/read-owners/selected.t &&
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/x86_64/read-owners/changed.t
+```

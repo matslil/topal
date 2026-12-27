@@ -65,10 +65,11 @@ architectures remain design inputs.
 
 ### Start with these three changes
 
-1. Make a Topal report for the read path mapping each operation to
-   its owning source, required capability and current evidence. Include
-   outstanding host, compiler and provider dependencies. Start with
-   [the board check](../../tools/block/x86_64/q35-read.t).
+1. **Report available.** The [Topal read map](read-ownership.md)
+   identifies 32 operations, their owners, required authority and
+   evidence. It includes [the board check](../../tools/block/x86_64/q35-read.t)
+   and outstanding host, compiler and provider dependencies. Recheck
+   the source identities before relying on a row.
 2. Verify a complete immutable read with the real Topal provider
    modules, tracked inputs and an independent file oracle. Compare
    lengths, result bytes, alias positions and resource lifetimes.

@@ -9,6 +9,8 @@ The [language review](source-review.md) identifies remaining compiler
 and tool dependencies. The [design review](design/source-architecture-review.md)
 follows one read through the current owners. The [Q35 completion plan](plan/x86_64/q35-completion.md)
 orders the remaining work and defines the evidence needed at each step.
+The [Topal read report](plan/x86_64/read-ownership.md) identifies
+the owners and gaps between a descriptor read and physical release.
 
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.

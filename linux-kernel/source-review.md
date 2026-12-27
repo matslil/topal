@@ -64,9 +64,10 @@ the tools being changed. For a tool directory with non-source files,
 review those files before excluding them from the input.
 
 ```sh
-rtk proxy mkdir -p linux-kernel/.cache
-review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX)
-rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source > "$review/paths.txt"
+rtk proxy mkdir -p linux-kernel/.cache &&
+review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
+rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source \
+  linux-kernel/tools/tests/x86_64/read-owners/selected.t linux-kernel/tools/tests/x86_64/read-owners/changed.t > "$review/paths.txt" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
 ```
 
@@ -78,7 +79,11 @@ contents, file modes, imports and any generated inputs separately.
 An unlisted file, a misleading suffix or code in an emitter cannot
 be cleared by this check.
 
-The kernel and two new tools returned `Checked 96`. The combined
+With the [read report](plan/x86_64/read-ownership.md) and its two
+Topal tests the selection above returned `Checked 99`. The four
+plain text files beside the tests hold input and expected output.
+
+At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
 interrupted manually. In batches of 40 paths, the same check classified
 all 1,004 names. All 98 Topal names and all 906 rejected names matched
