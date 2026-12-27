@@ -2531,16 +2531,24 @@ pub root-rows is fn (page : RootListing) -> Optional List (Int, Int, Int, List I
     UnavailableListing then absent
     ListedRootBlock observed then listed observed
 
+# TK-DEC-829. Both stages use the same mapping. Only a checked
+# allocation can move the walk to data and supply its bitmap ticket.
+BlockStage is Union
+  NeedMap
+  NeedData : Int
+
 # TK-DEC-477. A walk retains its next read and all the earlier
 # tickets. One walk owns one copy of its directory, whether waiting
 # for a response, moving to the next block or holding a final listing.
 WalkRead is Union
-  NeedMap : BlockPlan
-  NeedData : BlockAllocation
+  WaitingBlock : (BlockPlan, BlockStage)
   NextBlock
   AtEnd
   DirectoryReady
   Searched : (List Int, (Boolean, Int, Int))
+
+data-action is fn ((plan : BlockPlan, serial : Int)) -> WalkRead
+  WaitingBlock (plan, NeedData serial)
 
 # TK-DEC-718. Only the checked root assigns interior blocks.
 # Reserve them before the first leaf pointer can be accepted.
@@ -2571,8 +2579,8 @@ walk-plan is fn (
   plan : BlockPlan
 ) -> RootWalk
   plan
-    MappedRootBlock fields then DirectoryWalk (entry, logical, length, walk-history (fields, tickets), starts, index, NeedMap plan)
-    GroupedRootBlock fields then DirectoryWalk (entry, logical, length, tickets, starts, index, NeedMap plan)
+    MappedRootBlock fields then DirectoryWalk (entry, logical, length, walk-history (fields, tickets), starts, index, WaitingBlock (plan, NeedMap))
+    GroupedRootBlock fields then DirectoryWalk (entry, logical, length, tickets, starts, index, WaitingBlock (plan, NeedMap))
     otherwise UnavailableWalk
 
 walk-features is fn (
@@ -2732,10 +2740,14 @@ walk-request is fn (
     true then NoSelection
     false then current-read (action, (ticket, space))
 
+block-request is fn ((plan : BlockPlan, stage : BlockStage), input : (Int, Int)) -> Selection
+  stage
+    NeedMap then select-bitmap (plan, input)
+    NeedData serial then allocation-range ((plan, serial), input)
+
 current-read is fn (action : WalkRead, input : (Int, Int)) -> Selection
   action
-    NeedMap plan then select-bitmap (plan, input)
-    NeedData allocation then directory-selection (allocation, input)
+    WaitingBlock pending then block-request (pending, input)
     otherwise NoSelection
 
 pub root-walk-read is fn (
@@ -2750,7 +2762,7 @@ after-map is fn (
   result : BlockAllocation
 ) -> RootWalk
   result
-    AllocatedRootBlock checked then DirectoryWalk (entry, logical, length, tickets, starts, index, NeedData result)
+    AllocatedRootBlock checked then DirectoryWalk (entry, logical, length, tickets, starts, index, data-action checked)
     otherwise UnavailableWalk
 
 # The search consumes the same verified starts as the iterator.
@@ -2922,15 +2934,21 @@ after-data is fn (
     NoLeaf then UnavailableWalk
     ReadyLeaf fields then walk-leaf ((entry, logical, length, tickets, starts, index), fields)
 
+walk-block-reply is fn (
+  (plan : BlockPlan, stage : BlockStage),
+  (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, seed : Int, ticket : Int, bytes : List Int)
+) -> RootWalk
+  state is (entry, logical, length, tickets append ticket, starts, index)
+  stage
+    NeedMap then after-map (state, block-receipt (plan, (seed, ticket, bytes)))
+    NeedData serial then after-data (state, leaf-allocation ((plan, serial), bytes))
+
 consume-walk is fn (
   (entry : WalkEntry, logical : Int, length : Int, tickets : List Int, starts : List (Int, Int, Int, List Int), index : WalkIndex, action : WalkRead),
   (seed : Int, ticket : Int, bytes : List Int)
 ) -> RootWalk
-  state is (entry, logical, length, tickets append ticket, starts, index)
-  info is (seed, ticket, bytes)
   action
-    NeedMap plan then after-map (state, block-receipt (plan, info))
-    NeedData allocation then after-data (state, directory-input (directory-bytes (allocation, info)))
+    WaitingBlock pending then walk-block-reply (pending, (entry, logical, length, tickets, starts, index, seed, ticket, bytes))
     otherwise UnavailableWalk
 
 accept-walk is fn (
@@ -3817,8 +3835,8 @@ piece-plan is fn (
   plan : BlockPlan
 ) -> FileStep
   plan
-    MappedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedMap plan))
-    GroupedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedMap plan))
+    MappedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, WaitingBlock (plan, NeedMap)))
+    GroupedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, WaitingBlock (plan, NeedMap)))
     otherwise NoFileStep
 
 file-piece is fn (
@@ -4035,8 +4053,8 @@ select-index-node is fn (
   source is IndexOrigin (target, purpose, storage, bounds)
   plan is index-plan (storage, child)
   plan
-    MappedRootBlock fields then LoadingIndex (source, tickets, tree, NeedMap plan)
-    GroupedRootBlock fields then LoadingIndex (source, tickets, tree, NeedMap plan)
+    MappedRootBlock fields then LoadingIndex (source, tickets, tree, WaitingBlock (plan, NeedMap))
+    GroupedRootBlock fields then LoadingIndex (source, tickets, tree, WaitingBlock (plan, NeedMap))
     NoRootBlock then InvalidIndexedFile
 
 index-step is fn (
@@ -4129,7 +4147,7 @@ index-allocated is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int))), allocation : BlockAllocation
 ) -> IndexedFile
   allocation
-    AllocatedRootBlock fields then LoadingIndex (source, tickets, tree, NeedData allocation)
+    AllocatedRootBlock fields then LoadingIndex (source, tickets, tree, data-action fields)
     otherwise InvalidIndexedFile
 
 local-index-block is fn (
@@ -4158,21 +4176,21 @@ index-node is fn (
     GroupedRootBlock fields then resume-index ((source, tickets, tree, bytes), grouped-index-block fields)
     NoRootBlock then InvalidIndexedFile
 
-index-data is fn (
-  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), bytes : List Int), allocation : BlockAllocation
+index-block-reply is fn (
+  (plan : BlockPlan, stage : BlockStage),
+  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), seed : Int, ticket : Int, bytes : List Int)
 ) -> IndexedFile
-  allocation
-    AllocatedRootBlock fields then index-node ((source, tickets, tree, bytes), fields)
-    otherwise InvalidIndexedFile
+  history is tickets append ticket
+  stage
+    NeedMap then index-allocated ((source, history, tree), block-receipt (plan, (seed, ticket, bytes)))
+    NeedData serial then index-node ((source, history, tree, bytes), (plan, serial))
 
 index-receipt is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
   (seed : Int, ticket : Int, bytes : List Int)
 ) -> IndexedFile
-  history is tickets append ticket
   action
-    NeedMap plan then index-allocated ((source, history, tree), block-receipt (plan, (seed, ticket, bytes)))
-    NeedData allocation then index-data ((source, history, tree, bytes), allocation)
+    WaitingBlock pending then index-block-reply (pending, (source, tickets, tree, seed, ticket, bytes))
     otherwise InvalidIndexedFile
 
 index-answer is fn (
@@ -4223,8 +4241,16 @@ after-file-map is fn (
   allocation : BlockAllocation
 ) -> FileStep
   allocation
-    AllocatedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, NeedData allocation))
+    AllocatedRootBlock fields then FileStepAt (cursor, LoadBlock (skip, amount, data-action fields))
     otherwise NoFileStep
+
+file-block-reply is fn (
+  (plan : BlockPlan, stage : BlockStage),
+  (cursor : FileCursor, skip : Int, amount : Int, seed : Int, ticket : Int, bytes : List Int)
+) -> FileStep
+  stage
+    NeedMap then after-file-map ((cursor, skip, amount), block-receipt (plan, (seed, ticket, bytes)))
+    NeedData serial then FileStepAt (cursor, OfferBytes (bytes select-index (skip .. (skip + amount))))
 
 accept-file-block is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
@@ -4232,8 +4258,7 @@ accept-file-block is fn (
 ) -> FileStep
   cursor is ReadingMember (target, tickets append ticket, position, count, retained)
   action
-    NeedMap plan then after-file-map ((cursor, skip, amount), block-receipt (plan, (seed, ticket, bytes)))
-    NeedData allocation then FileStepAt (cursor, OfferBytes (bytes select-index (skip .. (skip + amount))))
+    WaitingBlock pending then file-block-reply (pending, (cursor, skip, amount, seed, ticket, bytes))
     otherwise NoFileStep
 
 file-receipt is fn (

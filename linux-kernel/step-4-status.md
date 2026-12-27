@@ -335,6 +335,9 @@ Both boundary comparisons passed the interpreters and hosted
 The [nested field change](step-4-root-block.md#copying-nested-fields-in-the-mounted-reader)
 reduced the short grant's LLVM text by 9.4%. Its two interpreter
 checks and hosted `-O0` passed again. The `-O2` build still timed out.
+The [single pending block plan](step-4-root-block.md#sharing-the-pending-block-plan)
+passed the indexed delivery and free-node comparisons through
+`-O2`. The short grant still lacks an optimized result.
 The [file reservation](step-4-root-block.md#reserving-tickets-for-a-mounted-file)
 excludes all tickets assigned to the original mount. Leave
 `Ext4MountedWindow.test_fresh_volume` paused. Both interpreters

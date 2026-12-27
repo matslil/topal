@@ -73,7 +73,13 @@ class IndexedComparison(LookupComparison):
 
 class IndexedFile(IndexedComparison):
     def test_delivery(self):
+        # TK-DEC-829. At each handoff the next block keeps its mapping
+        # but requires a fresh ticket and the address for the new stage.
         self.compare_member([
+            ("ask (mapped-one, (15, 1024))", "None"),
+            ("ask (mapped-one, (16, 1024))", plan(16, 25)),
+            ("failed? (receive ((mapped-one, 16, 1024), Some (facts, 16, 3072, 1024, bitmap)))",
+             "true"),
             ("unavailable? (read-file (member, (1, 10)))", "true"),
             ("query (opened, (17, 1024))", "None"),
             ("query (opened, (18, 1023))", "None"),
@@ -81,14 +87,23 @@ class IndexedFile(IndexedComparison):
             ("unavailable? (finish opened)", "true"),
             ("query (checked, (18, 1024))", "None"),
             ("query (checked, (19, 1024))", plan(19, 32)),
+            ("query (repeat-map, (20, 1024))", "None"),
+            ("unavailable? (finish repeat-map)", "true"),
             ("unavailable? (finish checked)", "true"),
             ("query (loaded, (20, 1024))", "None"),
             ("request (reading, (18, 1024))", "None"),
             ("request (reading, (19, 1024))", "None"),
             ("request (reading, (20, 1024))", plan(20, 3)),
+            ("unavailable? (reply ((reading, 20, 1024), Some (facts, 20, 30720, 1024, payload)))",
+             "true"),
+            ("request (allocated, (20, 1024))", "None"),
             ("request (allocated, (21, 1024))", plan(21, 30)),
+            ("unavailable? (reply ((allocated, 21, 1024), Some (facts, 21, 3072, 1024, bitmap)))",
+             "true"),
             ("result received", result(1, b"bcde")),
-        ], MAP + NODE + DATA)
+        ], MAP + NODE + DATA + """
+repeat-map is give ((checked, 19, 1024), Some (facts, 19, 3072, 1024, bitmap))
+""")
 
     def test_free(self):
         # The checked bitmap contains file data at 30, but no node at 32.

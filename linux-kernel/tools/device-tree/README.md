@@ -1374,6 +1374,10 @@ The [indexed member tests](test_ext4_indexed_file.py) add the
 [tree reader](../../kernel/filesystems/ext4-tree.t) to the four
 ordinary filesystem comparison modules. Check the synthetic lookup,
 inode, bitmap, external node and final data receipts in order.
+The [shared block plan](../../step-4-root-block.md#sharing-the-pending-block-plan)
+must reject a repeated bitmap ticket and a bitmap reply at the
+data stage for the directory, external index and file. Check the
+reverse order at the file too.
 The [two-leaf case](../../step-4-root-block.md#reading-an-indexed-regular-file)
 must reject a repeated leaf before reporting even the leading hole.
 Each invalid metadata address should have a valid target observation

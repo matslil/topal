@@ -258,6 +258,43 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Sharing the pending block plan
+
+TK-DEC-829 keeps one mapping in each pending [ext4 read](kernel/filesystems/ext4.t).
+The old private union reserved space for a plan in the bitmap
+alternative and another inside the allocation in the data alternative.
+The [directory](design/root-block.md#tk-ext4-iteration-001),
+[external index](design/root-block.md#tk-ext4-indexed-file-001) and
+[file](design/root-block.md#tk-ext4-file-001) now keep the plan
+beside a private stage.
+
+Each starts at the bitmap. Only the successful `AllocatedRootBlock`
+branch of the [allocation check](design/root-block.md#tk-ext4-block-001)
+supplies the plan and bitmap ticket for the data stage. The request
+still checks the full ticket history and excludes the bitmap ticket.
+The receiver matches the outstanding request before using the bytes.
+No new public entry point supplies either the stage or the ticket.
+
+The [indexed read](tools/device-tree/test_ext4_indexed_file.py)
+uses tickets 15 and 16 for directory block 25, 18 and 19 for
+index block 32, then 20 and 21 for file block 30. A repeated
+bitmap address cannot supply any of these blocks. The data address
+cannot supply the file bitmap. The valid path returns `bcde`.
+The free-node case keeps block 30 allocated but clears the bit
+for 32. No index read follows. Both cases passed both interpreter
+modes and the hosted x86-64 builds, manifests and results at
+`-O0` and `-O2` under 512 MiB.
+
+The [short grant measurement](tools/device-tree/README.md#measure-the-mounted-read-llvm-text)
+kept the caller, compiler and four other modules from
+[the previous measurement](#copying-nested-fields-in-the-mounted-reader).
+Changing only the ext4 module changed the input SHA-256 to
+`d8efcc9c27b90fd6641006f67d3131fc7ada5fb98f1c882353883e4691f88fd0`.
+The verified hosted `-O0` LLVM text fell from 17,700,532 to
+16,494,205 bytes. Topal lint and three measurement checks passed.
+The one-ticket read passed both interpreters and hosted `-O0`.
+The `-O2` build still exceeded the 60-second deadline under 512 MiB.
+
 ## Copying nested fields in the mounted reader
 
 TK-DEC-828 measures the [short grant](#checking-the-whole-mounted-read-before-spending-a-ticket)
