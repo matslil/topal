@@ -282,6 +282,11 @@ the identity or a table page on this path.
 The [retained volume](step-4-root-block.md#keeping-the-partition-with-the-board-assignment)
 now pairs a root metadata request with its current installation
 after checking the original partition, ticket range and space.
+The [ordered root session](step-4-root-block.md#from-ordered-startup-to-the-ext4-root)
+reached inode 2 and retained eleven tickets in both interpreters.
+The runner reported signal 15 before a confirmed hosted build.
+Leave `Q35Startup.test_root_session` paused. The cause and both
+compiled results remain unknown.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

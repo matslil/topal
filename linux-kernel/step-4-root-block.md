@@ -258,6 +258,47 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## From ordered startup to the ext4 root
+
+TK-DEC-815 extends the [ordered startup comparison](tools/device-tree/test_q35_startup.py)
+from the PCI walk and [three GPT reads](#from-queue-publication-to-a-partition)
+through a complete one-group root preparation. The board retains
+[the selected partition](#keeping-the-partition-with-the-board-assignment).
+Each submission starts with the previous port and uses the board's
+current access pair again when taking the result.
+
+| Submission | Ticket | Relative byte range | First sector | Reply including status |
+| ---: | ---: | --- | ---: | ---: |
+| 5 | 59 | Superblock at 1024, 1024 bytes | 6146 | 1025 |
+| 6 | 60 | Descriptor at 2048, 32 bytes | 6148 | 513 |
+| 7 | 61 | Allocation bitmap at 4096, 8 bytes | 6152 | 513 |
+| 8 | 62 | Inode 2 at 8448, 256 bytes | 6160 | 513 |
+
+The superblock takes two 512-byte data descriptors on a single
+command. This adds four steps to the publication sequence. The
+last read returns the whole sector but the inode occupies only
+its second half. The [filesystem](kernel/filesystems/ext4.t)
+retains directory 2 for mount identity 7, with tickets 63 through
+73 and 1024 bytes available for the next operation.
+
+Changing the generation in the returned inode without updating its
+checksum leaves the port idle but supplies neither a directory nor
+a session. Withdrawing board readiness after the copy prevents
+handoff. It also prevents retaining a session from otherwise valid
+metadata. High-risk self-review followed the domain, all eight
+submission numbers, the ticket interval and each aligned transfer.
+The host comparison uses invented metadata. It cannot establish
+a live mount, media stability or access from a guest process.
+
+Both interpreter modes passed the full sequence under 512 MiB.
+The [bounded runner](../scripts/run_bounded.py) reported
+`direct child terminated by signal 15` after the file result and
+before the first [build confirmation](tools/device-tree/test_compiled_policy.py).
+The cause is unknown. Leave this combined case paused. Both hosted
+compiler results remain unverified. The separate partition test
+passed both interpreter modes and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB after the shared transfer helper changed.
+
 ## Keeping the partition with the board assignment
 
 TK-DEC-814 adds a volume to the [Q35 board](kernel/arch/x86_64/board/q35-storage.t).

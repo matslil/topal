@@ -711,6 +711,14 @@ withholds the report bytes and the port. Repeat between commands
 and check that the next read has no frame.
 Confirm that the modified second entry invalidates the table
 even though the read succeeds and the first entry still matches.
+For [root preparation](../../step-4-root-block.md#from-ordered-startup-to-the-ext4-root)
+review the [synthetic ext4 inputs](test_ext4_root_prepare.py) as
+data. Check tickets 59 through 62 and submissions five through
+eight. The superblock spans two sectors and the inode occupies
+the upper half of the final sector. Both interpreters passed,
+then the runner reported signal 15 before confirming a build.
+Leave `Q35Startup.test_root_session` paused. The following
+selection covers only the partition boundary.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_startup.py -f -v \

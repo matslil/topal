@@ -1526,6 +1526,14 @@ filesystem tickets. Use the partition and remaining interval together.
 When releasing the directory, select the partition again against
 current board readiness and require the original assignment.
 
+TK-DEC-815 carries the [installed Q35 queue](../step-4-root-block.md#from-ordered-startup-to-the-ext4-root)
+through those reads. Derive each selection from the current volume
+and filesystem state. Use the board's checked access pair for both
+submission and handoff. Preserve the byte request within each
+sector transfer. After the last copy, require the checked directory
+and the original volume before retaining a root session. A complete
+queue reply alone cannot qualify the inode or supply a session.
+
 TK-DEC-760 checks the current selection before each read as well.
 Use `selected-root-request` for a board-selected partition. A missing
 or changed selection gives no request. During the four inode reads,

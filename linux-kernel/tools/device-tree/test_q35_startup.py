@@ -1,4 +1,4 @@
-"""TK-DEC-811. One synthetic Q35 session from the PCI walk to a GPT volume."""
+"""TK-DEC-811/813/815. One synthetic Q35 session from the PCI walk to ext4."""
 
 import unittest
 from zlib import crc32
@@ -6,7 +6,15 @@ from zlib import crc32
 from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
 from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
+from test_crc32c import CRC
 from test_device_tree import Some, display
+from test_ext4 import DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, header_bytes
+from test_ext4_allocation import BITS, BITMAP_CRC
+from test_ext4_blocks import SMALL
+from test_ext4_extents import leaf
+from test_ext4_inode import GENERATION, descriptor, inode
+from test_ext4_integrity import sealed
+from test_ext4_root_prepare import CLEAN
 from test_gpt import GPT, PAD, GptComparison, header, mbr
 from test_gpt_read import table
 from test_q35_storage import (
@@ -16,6 +24,7 @@ from test_q35_storage import (
 )
 from test_q35_storage_scan import FUNDED, VOLUME, frame
 from test_virtio_config import CONFIG
+from test_virtio_message import expected as frame_bytes
 from test_virtio_pci import CONTROLLER, LAYOUT, PCI, SETUP
 
 
@@ -61,15 +70,16 @@ channel is transport virtio-block handoff-port
 """
 
 
-def read_sector(i):
+def transfer(i, access, sectors=1):
     # Submission one was the identity inquiry. All read buffers are fresh.
+    # Each extra 512-byte data descriptor has one binding and three stores.
     first = 34 + 2 * (i - 1)
+    operations = {1: "steps", 2: "wide-steps"}[sectors]
     return f"""
-request{i} is ask-table (scan{i-1}, board q35-storage current-table (discovery, storage))
-read{i} is reader (port{i-1}, (current board-state, request{i}))
+read{i} is reader (port{i-1}, {access})
 pool{i} is provide (installation, (allocate (read{i}, 9), {first}, {first+1}))
 start{i} is build (read{i}, pool{i})
-issued{i} is steps fold start{i} {{ state, n }} confirm (state, (installation, action (state, installation), true))
+issued{i} is {operations} fold start{i} {{ state, n }} confirm (state, (installation, action (state, installation), true))
 flags{i} is notice-for (issued{i}, installation)
 sending{i} is resolve-read (issued{i}, (installation, flags{i}, no-value append 0 append 0, true))
 send{i} is notice-for (sending{i}, installation)
@@ -86,17 +96,34 @@ collect{i} is signalled-read (posted{i}, (installation, call{i}, bits{i}))
 visible{i} is step-read (collect{i}, installation, no-value)
 indexed{i} is step-read (visible{i}, installation, no-value append {i} append 0)
 head{i} is step-read (indexed{i}, installation, zero)
-count{i} is step-read (head{i}, installation, no-value append 1 append 2 append 0 append 0)
+count{i} is step-read (head{i}, installation, no-value append 1 append {sectors*2} append 0 append 0)
 before{i} is returns fold count{i} {{ state, n }} step-read (state, installation, no-value)
 done{i} is step-read (before{i}, installation, sector{i} append 0)
-response{i} is take-read (done{i}, (current board-state, request{i}))
-scan{i} is accept-sector (scan{i-1}, note response{i})
+response{i} is take-read (done{i}, {access})
 port{i} is channel response{i}
 """
 
 
+PREPARE = """
+handed is finish (scan4, origin (discovery, storage))
+volume is board q35-storage scan-volume ((discovery, storage), handed)
+current-volume is board q35-storage current-volume
+active-volume is (volume, storage)
+access is board q35-storage volume-access
+grant is current-volume active-volume
+root4 is filesystems ext4 prepare-selected-root grant
+ask-root is filesystems ext4 selected-root-request
+accept-root is filesystems ext4 root-preparation-return
+release-root is filesystems ext4 selected-root-groups
+view is filesystems ext4 grouped-root-view
+retain is filesystems ext4 root-session
+remaining-tickets is filesystems ext4 root-session-grant
+wide-steps is collect (0 iterate ({ n } n + 1) take-while ({ n } n < 28))
+"""
+
+
 class Q35Startup(GptComparison):
-    def test_partition(self):
+    def through_table(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         primary = header(count=4, checksum=crc32(entries))
         setup = START + READ
@@ -111,7 +138,11 @@ class Q35Startup(GptComparison):
             ("funding", (Some((DISK, 1, 56, 74, 1024)), 4)),
         ]
         for i, data in enumerate((mbr(), primary, entries), 2):
-            setup += self.bind(f"sector{i}", data) + read_sector(i)
+            setup += self.bind(f"sector{i}", data) + f"""
+request{i} is ask-table (scan{i-1}, board q35-storage current-table (discovery, storage))
+""" + transfer(i, f"(current board-state, request{i})") + f"""
+scan{i} is accept-sector (scan{i-1}, note response{i})
+"""
             buffers = (0, 32 + 2 * i, 33 + 2 * i, 0)
             cases.extend([
                 (f"read-frame read{i}", frame(54 + i, i - 2)),
@@ -120,6 +151,10 @@ class Q35Startup(GptComparison):
                 (f"phase (channel (take-read (before{i}, (installation, request{i}))))", "Unavailable"),
                 (f"phase port{i}", "Idle"),
             ])
+        return setup, cases
+
+    def test_partition(self):
+        setup, cases = self.through_table()
         # A different second entry leaves partition one unchanged but
         # invalidates the table checksum in the accepted primary header.
         other = table(4, (1, 21, 6144, 10239), (2, 23, 256, 6143))
@@ -153,6 +188,66 @@ handed is finish (scan4, origin (discovery, storage))
         modules = [BOARD, STORAGE, CRC32, BLOCK, TICKETS, GPT, VIRTIO, CONFIG, PCI]
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + TRANSPORT, modules,
                           "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_root_session(self):
+        setup, controls = self.through_table()
+        setup += PREPARE
+        cases = [(call, value if call.startswith("phase ") else display(value))
+                 for call, value in controls]
+        cases.extend([
+            ("checksums crc32c crc32c (0, z0)", "Some 0"),
+            ("filesystems ext4-directory inspect ((1024, 66, 524288, 0), z0)", "InvalidBlock"),
+            ("filesystems ext4-extents initialized ((2, 8, 0), z0)", "None"),
+            ("grant", display(Some((VOLUME, 59, 74, 1024)))),
+        ])
+        header_record = header_bytes(sealed(SMALL | CLEAN))
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
+        item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
+        # Each tuple specifies the requested byte range, first absolute
+        # sector and complete on-device payload, including alignment padding.
+        records = [(1024, 1024, 6146, header_record), (2048, 32, 6148, row.ljust(512, b"\0")),
+                   (4096, 8, 6152, BITS.ljust(512, b"\0")), (8448, 256, 6160, bytes(256) + item)]
+        for i, (offset, length, sector, data) in enumerate(records, 5):
+            sectors = len(data) // 512
+            setup += self.bind(f"sector{i}", data) + f"""
+request{i} is ask-root (root{i-1}, current-volume active-volume)
+""" + transfer(i, f"access (active-volume, request{i})", sectors) + f"""
+root{i} is accept-root (root{i-1}, note response{i})
+"""
+            cases.extend([
+                (f"request{i}", display(Some((VOLUME, (54+i, offset, length, 1024))))),
+                (f"read-frame read{i}", frame_bytes(sector, sectors, ticket=54+i)),
+                (f"signal-key{i}", display(Some(((7, 3, 42, i), BINDING[3], (0, 32+2*i, 33+2*i, 0))))),
+                (f"notified{i}", "true"), (f"phase port{i}", "Idle"),
+            ])
+        # Change the generation without changing the saved inode checksum.
+        corrupt = bytearray(records[-1][-1])
+        corrupt[256 + 100] ^= 1
+        setup += self.bind("damaged", bytes(corrupt)) + f"""
+bad-copy is step-read (before8, installation, damaged append 0)
+bad-pair is take-read (bad-copy, access (active-volume, request8))
+bad-root is accept-root (root7, note bad-pair)
+lost is (volume, result-of step17)
+stale-pair is take-read (done8, access (lost, request8))
+session is retain ((root8, current-volume active-volume), 7)
+owner-view is (7, Some {VOLUME})
+"""
+        root = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
+        cases.extend([
+            ("phase (channel stale-pair)", "Unavailable"),
+            ("phase (channel bad-pair)", "Idle"),
+            ("view (release-root (bad-root, grant))", "None"),
+            ("remaining-tickets (retain ((bad-root, grant), 7), owner-view)", "None"),
+            ("remaining-tickets (retain ((root8, current-volume lost), 7), owner-view)", "None"),
+            ("view (release-root (root8, grant))", display(Some(root))),
+            ("remaining-tickets (session, owner-view)", "Some (63, 74, 1024)"),
+        ])
+        calls, expected = zip(*cases, strict=True)
+        body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        modules = [BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT, EXT4, DIRECTORY, EXTENTS,
+                   VIRTIO, CONFIG, PCI]
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT,
+                          modules, "(" + ", ".join(expected) + ")", check_file=True)
 
 
 if __name__ == "__main__":
