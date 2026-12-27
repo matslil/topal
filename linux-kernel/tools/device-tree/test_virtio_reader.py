@@ -619,6 +619,41 @@ active is retire ((late, 2), original)
                                                       "(9, 31, 32, 33), 36, 37, true, 1, 0, MaskSignals)"),
         ], setup)
 
+    def test_installed_recheck(self):
+        # TK-DEC-837. The current observation decides whether to
+        # withdraw. The retained pair decides who can do so.
+        setup = INSTALLED + CLOSE + """
+review is transport virtio-block installed-recheck
+retire is transport virtio-block installed-retirement
+absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+swapped is Some (session, (42, 256, 4096, 254, 513), (9, 32, 31, 33))
+shifted is Some (region, (11, 511, 5, 5))
+original is (installed, selection)
+lost is (absent, missing)
+pending is (right10, original)
+valid is review (pending, original)
+cancelled is review ((valid, original), lost)
+still-cancelled is review ((cancelled, original), original)
+unrelated is review ((right10, (swapped, selection)), lost)
+complete is returned (unrelated, (installed, second-copy, right append 0, true))
+broken is returned (right10, (installed, second-copy, right, true))
+"""
+        self.compare_reader([
+            ("step valid", "Completing"),
+            ("result (review (pending, (swapped, selection)), owner)", "CancelledRead"),
+            ("result (review (pending, (installed, shifted)), owner)", "CancelledRead"),
+            ("result (review (pending, (installed, missing)), owner)", "CancelledRead"),
+            ("result (review (pending, (absent, selection)), owner)", "CancelledRead"),
+            ("step (review ((right10, (installed, shifted)), lost))", "Completing"),
+            ("step (review ((right10, lost), lost))", "Completing"),
+            ("result (complete, owner)", "Received " + display(bytes(range(11, 16)))),
+            ("result (still-cancelled, owner)", "CancelledRead"),
+            ("drain (retire ((still-cancelled, 1), original))", DRAIN),
+            ("result (review ((done, original), lost), owner)", "Received " + display(bytes(range(11, 16)))),
+            ("result (review ((error, original), lost), owner)", "FailedRead"),
+            ("result (review ((broken, original), lost), owner)", "InvalidTransfer"),
+        ], setup)
+
     def test_ordered_retirement(self):
         self.compare_reader([
             ("result (failed, owner)", "FailedRead"),

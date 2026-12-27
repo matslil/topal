@@ -1,6 +1,7 @@
 use language (version is v0.1)
 use library board (version is v0.1)
 use library filesystems (version is v0.1)
+use library transport (version is v0.1)
 
 # TK-DEC-834. Keep the board and filesystem values opaque here.
 # Their defining modules check each concrete argument.
@@ -35,3 +36,18 @@ pub file-access is fn (
   current is board q35-storage current-volume (volume, storage)
   request is filesystems ext4 root-read-request (read, (mount, current))
   board q35-storage volume-access ((volume, storage), request)
+
+# TK-DEC-837. Keep the reader and its original access pair together.
+pub recheck-lookup is fn (
+  (reader : (Reader : Type), retained : (Access : Type)),
+  (volume : (Volume : Type), storage : (Storage : Type), issue : (Issue : Type), mount : Int)
+) -> Reader
+  current is lookup-access ((volume, storage), (issue, mount))
+  transport virtio-block installed-recheck ((reader, retained), current)
+
+pub recheck-file is fn (
+  (reader : (Reader : Type), retained : (Access : Type)),
+  (volume : (Volume : Type), storage : (Storage : Type), read : (Read : Type), mount : Int)
+) -> Reader
+  current is file-access ((volume, storage), (read, mount))
+  transport virtio-block installed-recheck ((reader, retained), current)

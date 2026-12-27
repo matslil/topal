@@ -420,6 +420,10 @@ then repeat with only one request field changed. Check both the
 unfinished copy and the cancelled reader. A control label swap
 must preserve all five bytes. Only the original pair can take the
 second submission's cleanup.
+For a [pending reader](../../step-4-root-block.md#rechecking-a-pending-read-when-storage-changes)
+vary the original and the current pair separately. Check the
+second copy before and after cancellation. A terminal result
+must survive a later change in the current pair.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
@@ -427,7 +431,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioReader.test_construction VirtioReader.test_construction_failure \
   VirtioReader.test_ordered VirtioReader.test_installed VirtioReader.test_ordered_failure VirtioReader.test_ordered_admission \
   VirtioReader.test_ordered_signals VirtioReader.test_ordered_withdrawal VirtioReader.test_ordered_retirement \
-  VirtioReader.test_installed_retirement \
+  VirtioReader.test_installed_retirement VirtioReader.test_installed_recheck \
   VirtioReader.test_ring_transfer VirtioReader.test_ring_keys \
   VirtioReader.test_transfer VirtioReader.test_transfer_keys \
   VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order
@@ -864,8 +868,17 @@ After another consumer advances to 71, the report showing 69
 must still confirm the original lookup without restoring 69.
 The next reservation must reject the volume starting at 59 and
 accept the one starting at 65 with the same supply and proposal.
-Both first lookup cases use a fresh port and stop at the frame.
-Neither makes a submission.
+The lookup cases use a fresh port and stop before submission.
+Recheck ticket 65 with another mount, queue, volume and issue.
+After cancellation even the original observation must leave
+the frame absent. For `test_unopened_file` also review
+[the extent tree](../../kernel/filesystems/ext4-tree.t). The
+proposed grant while lookup is pending cannot start a second
+reader or withdraw the directory request.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v Q35MountRenewal.test_unopened_file
+```
 
 For the [two-block file order](../../step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
 the startup reservation ends at 71. A five-byte collection leaves

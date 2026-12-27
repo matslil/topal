@@ -2967,6 +2967,41 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Rechecking a pending read when storage changes
+
+TK-DEC-837 separates two questions. Does the [current board
+observation](design/root-block.md#tk-x64-q35-root-001) still
+admit this active read? Does the caller hold the pair that
+started it? The [transport](kernel/transport/virtio-block.t)
+checks the current selection and installation first. When either
+has changed, only the original pair can cancel the read. A
+completed or declined reader stays unchanged. The check never
+takes the port or a delivery.
+
+[Startup](kernel/arch/x86_64/startup/root.t) obtains the current
+pair again from the lookup or file. The [Q35 comparison](tools/device-tree/test_q35_mount_renewal.py)
+keeps ticket 65 through a matching observation. The old volume,
+another mount, an outdated issue or exchanged queue buffers each
+cancel it. Restoring the original observation cannot revive it.
+A file grant offered before lookup finishes supplies no pair.
+It can neither start a file read nor cancel the directory read.
+
+The [portable case](tools/device-tree/test_virtio_reader.py)
+rechecks the second copy of a split read. A different original
+installation or byte range cannot cancel it. A correct original
+pair and missing current observation discard the prefix and keep
+the second sector's cleanup. A later check leaves successful
+bytes, a device error and an invalid transfer unchanged.
+
+The interpreter rejected a binding in the match arm. The compiler
+then rejected field access on a call result. Waiting reports and
+rechecks now share the selection predicate. High-risk self-review
+covered the two observations, terminal states and cleanup ownership.
+Both modules passed lint. The portable case, waiting report, installed
+handoff and two Q35 cases passed both interpreters and hosted x86-64
+at `-O0` and `-O2` under 512 MiB. The file recheck covers refusal.
+Rechecking a granted file and live queue changes remain unverified.
+
 ## Checking the installation during reader cleanup
 
 [TK-DEC-836](design/root-block.md#tk-virtio-reader-001) keeps

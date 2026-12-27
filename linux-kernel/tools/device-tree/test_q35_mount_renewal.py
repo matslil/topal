@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 822 and 833 to 835. Renew synthetic mount and file grants."""
+"""TK-DEC-816 to 822 and 833 to 837. Renew and recheck synthetic mount and file grants."""
 
 import unittest
 
@@ -179,6 +179,17 @@ access is admit (active-volume, (issued, 7))
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, access)
+review is startup root recheck-lookup
+pending is (reader, access)
+check-now is (successor, storage, issued, 7)
+changed is (successor, swapped, issued, 7)
+absent is admit (previous, (issued, 7))
+unrelated is review ((reader, absent), changed)
+kept is review ((unrelated, access), check-now)
+cancelled is review ((kept, access), changed)
+restored is review ((cancelled, access), check-now)
+answer-of is transport virtio-block reader-result
+who is (7, 3, 65)
 exhausted is filesystems ext4 root-issue-session issued
 next-plan is plan-more ((exhausted, (7, renewed-selection), 4), after-confirmation remaining)
 next-order is order-for next-plan
@@ -219,6 +230,13 @@ next-session is finish ((next-plan, 7), correct-result)
             ("admit ((successor, swapped), (issued, 7))", "(None, None)"),
             ("admit (active-volume, (outdated, 7))", "(None, None)"),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=65)),
+            ("transport virtio-block reader-frame kept", frame(6150, 2, ticket=65)),
+            ("answer-of (review (pending, (successor, storage, issued, 8)), who)", "CancelledRead"),
+            ("answer-of (review (pending, (volume, storage, issued, 7)), who)", "CancelledRead"),
+            ("answer-of (review (pending, (successor, storage, outdated, 7)), who)", "CancelledRead"),
+            ("answer-of (cancelled, who)", "CancelledRead"),
+            ("answer-of (restored, who)", "CancelledRead"),
+            ("transport virtio-block reader-frame restored", "None"),
             ("next-order previous", display(Some((VOLUME, 65, 69, 1024)))),
             ("next-order request", "((7, 3, 71, 90), Some (7, 3, 71, 75, 90))"),
             ("wrong-result remaining", "(7, 3, 71, 90)"),
@@ -316,6 +334,32 @@ reader is transport virtio-block installed-reader (fresh, access)
             ("admit ((destination, swapped), (reading, 7))", "(None, None)"),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=75)),
         ], startup=True, tree=True, stop=71)
+
+    def test_unopened_file(self):
+        # A proposed grant during lookup cannot authorize a file reader
+        # or withdraw the pending directory read on the same volume.
+        setup = self.mount(4) + f"""
+no-ranges : List (Int, Int) is Empty
+empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+held is startup root lookup-access (active-volume, (issued, 7))
+reader is transport virtio-block installed-reader (fresh, held)
+proposed is filesystems ext4 root-issue-file ((issued, 7, replacement), Some (intent, {MEMBER}))
+attempt is filesystems ext4 root-file-read ((proposed, (7, replacement)), Some (1, {MEMBER}, 0, 5))
+absent is startup root file-access (active-volume, (attempt, 7))
+declined is transport virtio-block installed-reader (fresh, absent)
+check-file is startup root recheck-file
+same is check-file ((reader, absent), (successor, storage, attempt, 7))
+changed is check-file ((same, absent), (successor, swapped, attempt, 7))
+message is transport virtio-block reader-frame
+"""
+        self.compare_mount(setup, [
+            ("filesystems ext4 root-file-backing (proposed, (7, replacement))", "None"),
+            ("absent", "(None, None)"),
+            ("message declined", "None"),
+            ("message reader", frame(6150, 2, ticket=65)),
+            ("message same", frame(6150, 2, ticket=65)),
+            ("message changed", frame(6150, 2, ticket=65)),
+        ], tree=True, startup=True)
 
     def test_first_lookup(self):
         setup = self.mount(4) + """

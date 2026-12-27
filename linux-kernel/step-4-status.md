@@ -487,6 +487,10 @@ current sector's cleanup work after failure.
 For an [installed reader](step-4-root-block.md#checking-the-installation-during-reader-cleanup)
 the owner can also check the original session, budget and control
 labels before cancellation and cleanup.
+The [pending read check](step-4-root-block.md#rechecking-a-pending-read-when-storage-changes)
+now derives the current observation from startup. Hosted cases
+cover a pending directory lookup and a refused file grant.
+Rechecking an admitted file remains open.
 Live queue ownership, reset and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

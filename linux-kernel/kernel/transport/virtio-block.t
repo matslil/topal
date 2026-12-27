@@ -2790,10 +2790,29 @@ empty-report is fn (
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
   (waiting is waiting, delivered is absent)
 
-active-report is fn (
+active-selection? is fn (
   (range : ReadRange, prefix : List Int), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-  empty-report (selected-by? (range, selection))
+) -> Boolean
+  selected-by? (range, selection)
+
+# TK-DEC-837. A new observation can invalidate the read. Only the
+# original owner may withdraw it. Never take a result during this check.
+keep-reader? is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> Boolean
+  read-progress reader
+    ActiveRead data then (active-selection? (data, selection)) and (on-installation? (reader-port reader, installation))
+    otherwise true
+
+pub installed-recheck is fn (
+  (reader : BlockReader, retained : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))),
+  current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockReader
+  keep-reader? (reader, current)
+    true then reader
+    false then installed-withdraw (reader, retained)
 
 finished-report is fn (
   (range : ReadRange, answer : ReaderResult), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
@@ -2807,7 +2826,7 @@ pub reader-report is fn (
 ) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
   read-progress reader
     DeclinedRead then empty-report false
-    ActiveRead data then active-report (data, selection)
+    ActiveRead data then empty-report (active-selection? (data, selection))
     FinishedRead data then finished-report (data, selection)
 
 acknowledge is fn (

@@ -1227,6 +1227,16 @@ the matching volume can release the installation and request pair.
 Recheck at handoff, including when a second block needs another
 allocation check on the same partition.
 
+TK-DEC-837 checks a pending read when its owner observes a board
+or mount change. Retain the access pair from admission. Obtain
+the current pair from the same lookup or file read and the new
+observation. Keep the reader if its installation and request are
+still current. Otherwise [withdraw](#tk-virtio-reader-001) using
+only the retained pair. A caller holding another operation's pair
+cannot cancel this read. Rechecking cannot consume a terminal
+reply or release a port. Continue to require a fresh observation
+at handoff and keep the original pair for cleanup.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned
