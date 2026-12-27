@@ -3,22 +3,22 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 5ef72ca09093. Only compare names and Git identities as text.
+# at 8990c4d85e15. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
   p2 is p1 append ("100644 3e2113bc23954d202b9a4ff5f21eb8fc0b77a718", "Cargo.toml")
   p3 is p2 append ("040000 6b38d5fe6c32436c12cd56f80bb6f40e6116925d", "library/std")
-  p4 is p3 append ("040000 5778a220f80cff9caf9f1c066236439b904599e0", "linux-kernel/kernel")
+  p4 is p3 append ("040000 a57eb05387fa14419feff8aadca5a0846e1f38e9", "linux-kernel/kernel")
   p5 is p4 append ("100644 2a45896a0b3c5820755b01e9ecf76e04d7eb13d0", "linux-kernel/labs/qemu/x86_64/manifest.json")
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
   p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
-  p9 is p8 append ("100644 250d8a82f159f44f699d3bfe202799073bcfd8ca", "linux-kernel/tools/block/x86_64/q35-file.t")
+  p9 is p8 append ("100644 a25c0eac5c140a816df826d3db2c8672dc1c7bee", "linux-kernel/tools/block/x86_64/q35-file.t")
   p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
   p11 is p10 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
   p12 is p11 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
-  p13 is p12 append ("100644 ce4a5028f204e0fdfe7baeaab2a99a436bb82183", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
+  p13 is p12 append ("100644 b0531d0dee31dfb8cfdbd7c3e04e661a438b2212", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
   p14 is p13 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
   p14 append ("040000 bee7dfb7d361cd4d6a4dff7ee3d51b5dbe76edb3", "src")
 
@@ -53,40 +53,58 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "ReadSession starts with installation labels",
     "Prove the lifetime of the installed ring and DMA mapping"
   )
-  through-identity is through-install append (
-    "identity", "arch/x86_64/board/q35-root.t", "root-disk, root-binding, root-plan",
+  through-inquiry is through-install append (
+    "inquiry", "transport/virtio-block.t", "selected-identity, installed-inquiry-return, inquiry-observation, inquiry-port",
+    "Installed port, original identity ticket and submission token", Synthetic,
+    "q35-file.t spends the first token and withholds the serial on loss of the installation",
+    "Obtain a device serial from the actual installed queue"
+  )
+  through-identity is through-inquiry append (
+    "identity", "arch/x86_64/board/q35-root.t", "root-disk, root-binding, root-plan, storage-plan",
     "Serial and capacity from a current identification request", Synthetic,
-    "q35-delivery.t checks the serial and refuses a different identity ticket",
+    "q35-file.t checks the returned serial and q35-delivery.t rejects a different identity ticket",
     "Confirm the actual disk before accepting a table"
   )
   through-partition is through-identity append (
-    "partition", "drivers/gpt.t", "discover, discovery-request, discovery-return, gpt-partition",
-    "Bound disk and reserved discovery tickets", SourceReview,
-    "q35-read.t supplies the extent directly",
+    "partition", "drivers/gpt.t", "selected-discovery, selected-discovery-request, discovery-return, discovery-handoff",
+    "Bound disk and reserved discovery tickets", Synthetic,
+    "q35-file.t checks 34 completed reads and rejects a substituted last page",
     "Read and validate the on-disk table"
   )
-  through-disk is through-partition append (
-    "disk", "arch/x86_64/board/q35-root.t", "root-partition",
+  through-discovery is through-partition append (
+    "discovery", "arch/x86_64/startup/root.t", "complete-discovery",
+    "Current scan, installed queue and pending table page", Synthetic,
+    "q35-file.t withholds the final page on loss and retains the drain key",
+    "Verify real table delivery and retire the original transfer on withdrawal"
+  )
+  through-disk is through-discovery append (
+    "disk", "arch/x86_64/board/q35-root.t", "root-partition, root-selection",
     "Confirmed controller, serial, capacity and partition number", Synthetic,
-    "q35-read.t selects the partition with an invented extent",
+    "q35-file.t selects slot 1 after the full array and withholds it on a checksum failure",
     "On-device identity and real partition bounds"
   )
   through-assign is through-disk append (
     "assign", "arch/x86_64/board/q35-storage.t", "reserve-startup, begin-scan, scan-volume",
     "Bound disk session, returned extent and reserved interval", Synthetic,
-    "q35-delivery.t reserves tickets and supplies an invented partition handoff",
+    "q35-file.t uses the identified disk and completed scan to assign tickets 36 through 48",
     "Prove the extent and spending against actual GPT reads"
   )
   through-grant is through-assign append (
-    "grant", "arch/x86_64/board/q35-storage.t", "current-volume, volume-access",
+    "grant", "arch/x86_64/board/q35-storage.t", "current-volume, volume-access, discovery-access",
     "Installed queue, assigned volume and current ticket interval", Synthetic,
     "q35-delivery.t checks bounds, capacity and a replaced queue with the same layout",
     "Check the live installation across every hardware receipt"
   )
-  through-mount is through-grant append (
-    "mount", "filesystems/ext4.t", "prepare-selected-root, root-session, root-session-open, root-issue-file",
+  through-metadata is through-grant append (
+    "metadata", "arch/x86_64/startup/root.t", "preparation-access, complete-preparation, lookup-access, complete-lookup",
+    "Original grant during preparation and the correct mount during lookup", Synthetic,
+    "q35-file.t checks replay, a shorter grant, a damaged primary and a different mount",
+    "Carry the installed queue from live discovery through the last inode read"
+  )
+  through-mount is through-metadata append (
+    "mount", "filesystems/ext4.t", "prepare-selected-root, selected-root-request, root-preparation-return, root-session, root-session-open, root-issue-file",
     "Prepared directory, mount identity and current selection", Synthetic,
-    "q35-file.t prepares inode 2 and opens inode 13 from fixed metadata replies",
+    "q35-file.t prepares inode 2 and opens inode 13 through the ordered queue",
     "Read root metadata and open an ordinary file from the actual mount"
   )
   through-descriptor is through-mount append (
@@ -116,7 +134,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-schedule is through-filesystem append (
     "schedule", "filesystems/ext4-vfs.t", "drive-delivery, delivery-request, return-delivery",
     "Issuing mount and original file window", Synthetic,
-    "q35-file.t issues tickets 13 and 14 across two ordered sectors each",
+    "q35-file.t issues tickets 44 and 45 across two ordered sectors each",
     "Account for control of the physical queue on completion and cancellation"
   )
   through-range is through-schedule append (
@@ -140,7 +158,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-queue is through-sector append (
     "queue", "transport/virtio-block.t", "read-session, session-poll, session-return",
     "Original admission, owned buffer labels and current operation", Synthetic,
-    "q35-file.t drives four sectors with token ordinals 1 through 4",
+    "q35-file.t carries one port through identification and 49 ordered sectors",
     "Physical DMA ownership, ordering, notification and completion"
   )
   through-interrupt is through-queue append (
@@ -194,13 +212,13 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-cancel is through-withdraw append (
     "cancel", "transport/virtio-block.t", "reader-cancel, session-handoff, port-drain",
     "Original token and pending key retained by the transport owner", Synthetic,
-    "q35-file.t checks the retained drain keys on sectors 2055 and 2101",
+    "q35-file.t checks drain keys at sectors 33, 2051, 2055 and 2101",
     "Keep the draining port unavailable until physical cleanup"
   )
   through-retire is through-cancel append (
     "retire", "transport/virtio-block.t", "port-retire, port-cleanup, port-reset, port-cleaned",
     "Exclusive port owner and bounded reset allowance", SourceReview,
-    "q35-file.t retains token 2 or 4 in Draining after the volume disappears",
+    "q35-file.t retains token 35, 37, 48 or 50 in Draining after withdrawal",
     "Confirm reset, release DMA resources and reject late observations"
   )
   through-host is through-retire append (
