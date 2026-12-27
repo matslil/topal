@@ -36,213 +36,8 @@ place is fn (bytes : List Int, (at : Int, field : List Int)) -> List Int
 fields is fn (bytes : List Int, rows : List (Int, Int)) -> List Int
   rows fold bytes { data, (at, value) } place (data, (at, short value))
 
-# TK-DEC-859/860. Poll and accept each observation separately.
-# Each poll returns the session that must consume the receipt.
-QueueObservation is Union
-  Supply : Int
-  Publish
-  Notice
-  Signal
-  Configuration
-  Collect : List Int
-
-# Project the single poll result. Keep the queue's returned state
-# even when there is no proposal for the requested observation.
-installation : Function is { (hardware, selection) } hardware
-next : Function is { (state, buffers, publish, notice, collect) } state
-need : Function is { (state, buffers, publish, notice, collect) } buffers
-work : Function is { (state, buffers, publish, notice, collect) } publish
-flags : Function is { (state, buffers, publish, notice, collect) } notice
-reply : Function is { (state, buffers, publish, notice, collect) } collect
-access is startup volume-read access
-submit is startup volume-read accept
-poll is transport virtio-block session-poll
-provide is transport virtio-block buffer-supply
-supplied is transport virtio-block session-supply
-published-field is transport virtio-block session-publication
-suppression is transport virtio-block session-notice
-signalled is transport virtio-block session-signal
-checked is transport virtio-block session-configuration
-recheck is transport virtio-block recheck-request
-collected is transport virtio-block session-collection
-suppressed is short 1
-both : List Int is Entry (3, Empty)
-signals is transport virtio-pci interrupt-bits both
-
-selected : Function is { (hardware, request) } request
-call-of : Function is { (pending, session) } pending
-owner-of : Function is { (pending, session) } session
-open is transport virtio-block read-session
-hold is transport virtio-block session-handoff
-complete is startup volume-read complete
-port is transport virtio-block handoff-port
-phase is transport virtio-block port-phase
-terminal is transport virtio-block handoff-terminal?
-drain is transport virtio-block port-drain
-answer is transport virtio-block handoff-report
-
-# A client pairs the current grant calculation with its receipt handler.
-# Root and lookup retain their metadata cursor until a checked handoff.
-# File delivery must also retain its successor on every receipt.
-receive is transport virtio-block session-return
-table-access is board q35-storage discovery-access
-receive-page : Function is { (state, session, receipt), current } (state, receive ((session, receipt), table-access (state, current)))
-discovery is (check is table-access, commit is receive-page)
-prepare-access is startup root preparation-access
-receive-root : Function is { (state, session, receipt), current } (state, receive ((session, receipt), prepare-access (state, current)))
-lookup-access : Function is { issue, (volume, storage, mount) } startup root lookup-access ((volume, storage), (issue, mount))
-receive-lookup : Function is { (issue, session, receipt), current } (issue, receive ((session, receipt), lookup-access (issue, current)))
-preparation is (check is prepare-access, commit is receive-root)
-search is (check is lookup-access, commit is receive-lookup)
-delivery-client is (check is access, commit is submit)
-
-advance-queue is fn (
-  (pending : (Pending : Type), session : (Session : Type)),
-  (client : Record (check : Function, commit : Function), current : (Board : Type), at-return : Board, observation : QueueObservation)
-) -> (Pending, Session)
-  admitted is (client check) (pending, current)
-  send is client commit
-  turn is poll (session, admitted)
-  state is next turn
-  observation
-    Supply label then send ((pending, state, supplied (provide (installation admitted, (need turn, label, label + 1)))), at-return)
-    Publish then send ((pending, state, published-field (work turn, true)), at-return)
-    Notice then send ((pending, state, suppression (flags turn, suppressed, true)), at-return)
-    Signal then send ((pending, state, signalled (reply turn, signals)), at-return)
-    Configuration then send ((pending, state, checked (reply turn, recheck (reply turn))), at-return)
-    Collect bytes then send ((pending, state, collected (reply turn, bytes, true)), at-return)
-
-# These inputs describe a single outstanding chain with head zero.
-# Each sector has its own token, buffer pair and used index.
-transfer-events is fn (
-  initial : (State : Type), (step : Function, index : Int, bytes : List Int)
-) -> State
-  empty : List QueueObservation is Empty
-  none : List Int is Empty
-  start is empty append (Supply (32 + (2 * index)))
-  fields is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
-  stores is fields fold start { events, i } events append Publish
-  notified is stores append Notice append Signal append Configuration
-  # Control, used index, head, written count including status.
-  used is notified append (Collect none) append (Collect (short index)) append (Collect (word 0)) append (Collect (word ((entry-count bytes) + 1)))
-  # Table, available ring, header, reply, rearm and copied data.
-  returned is used append (Collect none) append (Collect none) append (Collect none)
-  events is returned append (Collect none) append (Collect none) append (Collect (bytes append 0))
-  events fold initial { owner, event } step (owner, event)
-
-sector is fn (
-  (pending : (Pending : Type), session : (Session : Type)),
-  (client : Record (check : Function, commit : Function), current : (Board : Type), index : Int, bytes : List Int)
-) -> (Pending, Session)
-  update : Function is { pair, event } advance-queue (pair, (client, current, current, event))
-  transfer-events ((pending, session), (update, index, bytes))
-
-# A 1 KiB block, 64 inodes, 57 actual blocks after the boot block.
-# Store the independently computed CRC-32C values with each structure.
 empty : List (Int, Int) is Empty
 none : List Int is Empty
-zeros is fill 0
-uuid is ascii "Topal ext4 test!"
-counts is empty append (0, 64) append (4, 58) append (20, 1)
-geometry is counts append (32, 64) append (36, 64) append (40, 64)
-clean is geometry append (56, 61267) append (58, 1) append (76, 1)
-layout is clean append (84, 11) append (88, 256) append (96, 66) append (100, 1024) append (373, 1)
-primary is place (fields (zeros, layout), (104, uuid))
-header is place (primary, (1020, word 1133523012))
-
-# Set blocks 1..4, 8..23, 25, 26 and all padding from 58.
-# Reserve inodes 1..10 and allocate inode 13.
-used-blocks is none append 143 append 255 append 127 append 3 append 0 append 0 append 0 append 254
-bitmap is used-blocks concat ((fill 255) select-index (8 .. 1024))
-allocated is (short 5119) concat (zeros select-index (0 .. 6))
-locations is empty append (0, 3) append (4, 4) append (8, 8) append (18, 4)
-checks is locations append (24, 59745) append (26, 1411) append (30, 2289)
-descriptor is fields (zeros select-index (0 .. 32), checks)
-
-# The extent header has one initialized block, four slots and depth zero.
-inode is fn (
-  (mode : Int, length : Int, links : Int, block : Int),
-  (generation : Int, lower : Int, upper : Int)
-) -> List Int
-  empty : List (Int, Int) is Empty
-  basic is empty append (0, mode) append (4, length) append (26, links) append (28, 2) append (34, 8)
-  extent is basic append (40, 62218) append (42, 1) append (44, 4) append (56, 1) append (60, block)
-  all is extent append (100, generation) append (124, lower) append (128, 32) append (130, upper)
-  fields ((fill 0) select-index (0 .. 256), all)
-
-root-inode : List Int is inode ((16877, 1024, 2, 25), (8, 9500, 14125))
-member : List Int is inode ((33188, 3, 1, 26), (9, 14269, 64497))
-name is ascii "q35"
-dot is empty append (0, 2) append (4, 12) append (6, 513)
-parent is dot append (12, 2) append (16, 12) append (18, 514)
-regular is parent append (24, 13) append (28, 988) append (30, 259)
-tail is regular append (1016, 12) append (1018, 56832)
-dots is place (place (fields (zeros, tail), (8, ascii ".")), (20, ascii ".."))
-directory is place (place (dots, (32, name)), (1020, word 1309391561))
-contents is place (zeros, (0, ascii "Q35!"))
-
-take-port is transport virtio-block handoff-consumed
-successor-of : Function is { (state, held) } port (take-port held)
-begin : Function is { channel, admitted } poll (open (channel, admitted), admitted)
-
-# Identification uses a 20-byte serial field instead of a block range.
-# Use the same ordered events with the port's identity operations.
-buffers-for is transport virtio-block port-buffers
-id-begin is transport virtio-block port-begin-ordered
-id-store is transport virtio-block port-work
-id-confirm is transport virtio-block port-confirm
-id-notice is transport virtio-block port-notice
-id-resolve is transport virtio-block port-resolve
-id-work is transport virtio-block port-collection
-id-signal is transport virtio-block port-signalled
-id-check is transport virtio-block port-rechecked
-id-reply is transport virtio-block port-collected
-identify is fn (
-  channel : (Port : Type), (active : (Installation : Type), observation : QueueObservation)
-) -> Port
-  observation
-    Supply label then id-begin (channel, provide (active, (buffers-for (channel, 9), label, label + 1)))
-    Publish then id-confirm (channel, (active, id-store (channel, active), true))
-    Notice then id-resolve (channel, (active, id-notice (channel, active), suppressed, true))
-    Signal then id-signal (channel, (active, id-work (channel, active), signals))
-    Configuration then id-check (channel, (active, id-work (channel, active), recheck (id-work (channel, active))))
-    Collect bytes then id-reply (channel, (active, id-work (channel, active), bytes, true))
-
-# Only a checked report can move the GPT cursor. Confirm the full disk,
-# ticket and byte range independently at every page, even blank ones.
-finish-table is startup root complete-discovery
-page is fn (
-  (attempt : (Attempt : Type), channel : (Port : Type), verified : Boolean),
-  (scan : (Scan : Type), storage : (Storage : Type), index : Int, bytes : List Int)
-) -> (Attempt, Port, Boolean)
-  board-state is (scan, storage)
-  turn is begin (channel, table-access (attempt, board-state))
-  transfer is sector ((attempt, next turn), (discovery, board-state, index, bytes))
-  result is finish-table (hold (owner-of transfer), (scan, storage, call-of transfer))
-  source is (7, 3, 0, 12884901888, 512, 512)
-  expected is Some (source, index, (index - 2) * 512, 512, bytes)
-  report is answer (owner-of result)
-  exact is (not (report waiting)) and ((report delivered) = expected)
-  (call-of result, successor-of result, verified and exact)
-
-cursor : Function is { (attempt, port, verified) } attempt
-after-table : Function is { (attempt, port, verified) } port
-pages-match : Function is { (attempt, port, verified) } verified
-table-phase is drivers gpt discovery-phase
-handoff is drivers gpt discovery-handoff
-origin is board q35-storage scan-source
-
-# A protective MBR, 92-byte primary header and 128 entries. Partition
-# one occupies 2048..6143. Slot 128 occupies 8192..9215, inclusive.
-blank is zeros select-index (0 .. 512)
-protective is place (place (blank, (450, short 238)), (454, (word 1) concat (word 25165823)))
-mbr is place (protective, (510, short 43605))
-primary-layout is empty append (12, 92) append (24, 1) append (40, 256) append (56, 3) append (72, 2) append (80, 128) append (84, 128)
-magic is place (blank, (0, (ascii "EFI PART") concat (word 65536)))
-bounds is place (place (fields (magic, primary-layout), (32, word 25165823)), (48, word 25165566))
-gpt-header is place (place (bounds, (88, word 2838839569)), (16, word 556258383))
-first-page is fields (blank, empty append (0, 1) append (16, 21) append (32, 2048) append (40, 6143))
-last-page is fields (blank, empty append (384, 1) append (400, 22) append (416, 8192) append (424, 9215))
 
 # TK-DEC-739/740. Feed one function's configuration words in walk order.
 # Gateway, notification, block, interrupt and common regions share BAR 4.
@@ -335,6 +130,261 @@ overlap is drivers block-tickets reserve-on-device (remaining, Some (7, 3, 45, 5
 installed is board q35-storage storage-installation
 inquiry is board q35-storage storage-inquiry reservation
 hardware is installed (reservation, present)
+
+# TK-DEC-777/782. These reports come from the provider side of the
+# comparison. Construct their keys independently of the polled work.
+authority is (reservation, present)
+line is transport virtio-pci block-interrupt (pci-layout, Some (pci-owner, false, 1023))
+notice-key is transport virtio-block notice-request
+signal-key is transport virtio-block signal-request
+recheck is transport virtio-block recheck-request
+transaction is board q35-storage storage-notification
+confirm-write is board q35-storage storage-notified?
+select-byte is board q35-storage storage-interrupt
+indications is board q35-storage storage-indications
+select-reads is board q35-storage storage-reads
+confirm-reads is board q35-storage storage-rechecked
+write-report : Function is { i } Some ((7, 3, 42, i), 9, source, (132, 4, 12288, 4096, 4092, 2), 0)
+notified? : Function is { owner, notice, i } confirm-write (owner, (notice-key notice, write-report i))
+controls is (9, 31, 32, 33)
+binding-at : Function is { i, action } (0, 32 + (2 * i), 33 + (2 * i), action)
+signal-report : Function is { i, action } ((7, 3, 42, i), controls, binding-at (i, action), source, (132, 4, 4096, 4096, 0, 1))
+sample-byte : Function is { owner, work, (i, action, value) } indications (owner, (signal-key work, line, signal-report (i, action), none append value))
+
+# TK-DEC-788. A running sample starts with status 15 and the enabled
+# queue. It contains neither the startup selector write nor another
+# read of the interrupt byte. Supply the closing generation separately.
+common-value : Function is { at, width, value } (132, 4, 0, 4096, at, width, value)
+device-value : Function is { at, value } (132, 4, 8192, 4096, at, 4, value)
+no-reads : List (Int, Int, Int, Int, Int, Int, Int) is Empty
+ready-byte is common-value (20, 1, 15)
+revision is no-reads append ready-byte append (common-value (21, 1, 42))
+selected-queue is revision append (common-value (18, 2, 1)) append (common-value (22, 2, 0))
+running is selected-queue append (common-value (24, 2, 256)) append (common-value (28, 2, 1))
+current-queue is running append (common-value (30, 2, 1023))
+extent is current-queue append (device-value (0, 25165824)) append (device-value (4, 0))
+current-disk is extent append (device-value (12, 254)) append (device-value (20, 512))
+snapshot : Function is { closing } current-disk append (common-value (21, 1, closing)) append ready-byte
+observed-key : Function is { i, action, pending } ((7, 3, 42, i), controls, binding-at (i, action), pending)
+sample-fields : Function is { owner, work, (i, action, pending, closing) } confirm-reads (owner, (recheck work, site, (observed-key (i, action, pending), source, snapshot closing)))
+
+# TK-DEC-859/860. Poll and accept each observation separately.
+# Each poll returns the session that must consume the receipt.
+QueueObservation is Union
+  Supply : Int
+  Publish
+  Notice : Int
+  Notify : Int
+  Signal : (Int, Int, Int)
+  Configuration : (Int, Int, Boolean, Int)
+  Collect : List Int
+
+# Project the single poll result. Keep the queue's returned state
+# even when there is no proposal for the requested observation.
+installation : Function is { (hardware, selection) } hardware
+next : Function is { (state, buffers, publish, notice, collect) } state
+need : Function is { (state, buffers, publish, notice, collect) } buffers
+work : Function is { (state, buffers, publish, notice, collect) } publish
+flags : Function is { (state, buffers, publish, notice, collect) } notice
+reply : Function is { (state, buffers, publish, notice, collect) } collect
+access is startup volume-read access
+submit is startup volume-read accept
+poll is transport virtio-block session-poll
+provide is transport virtio-block buffer-supply
+supplied is transport virtio-block session-supply
+published-field is transport virtio-block session-publication
+suppression is transport virtio-block session-notice
+signalled is transport virtio-block session-signal
+checked is transport virtio-block session-configuration
+collected is transport virtio-block session-collection
+
+selected : Function is { (hardware, request) } request
+call-of : Function is { (pending, session) } pending
+owner-of : Function is { (pending, session) } session
+open is transport virtio-block read-session
+hold is transport virtio-block session-handoff
+complete is startup volume-read complete
+port is transport virtio-block handoff-port
+phase is transport virtio-block port-phase
+terminal is transport virtio-block handoff-terminal?
+drain is transport virtio-block port-drain
+answer is transport virtio-block handoff-report
+
+# A client pairs the current grant calculation with its receipt handler.
+# Root and lookup retain their metadata cursor until a checked handoff.
+# File delivery must also retain its successor on every receipt.
+receive is transport virtio-block session-return
+table-access is board q35-storage discovery-access
+receive-page : Function is { (state, session, receipt), current } (state, receive ((session, receipt), table-access (state, current)))
+for-device : Function is { (state, storage) } (reservation, storage)
+for-mount : Function is { (volume, storage, mount) } (reservation, storage)
+discovery is (check is table-access, commit is receive-page, owner is for-device)
+prepare-access is startup root preparation-access
+receive-root : Function is { (state, session, receipt), current } (state, receive ((session, receipt), prepare-access (state, current)))
+lookup-access : Function is { issue, (volume, storage, mount) } startup root lookup-access ((volume, storage), (issue, mount))
+receive-lookup : Function is { (issue, session, receipt), current } (issue, receive ((session, receipt), lookup-access (issue, current)))
+preparation is (check is prepare-access, commit is receive-root, owner is for-device)
+search is (check is lookup-access, commit is receive-lookup, owner is for-mount)
+delivery-client is (check is access, commit is submit, owner is for-mount)
+
+advance-queue is fn (
+  (pending : (Pending : Type), session : (Session : Type)),
+  (client : Record (check : Function, commit : Function, owner : Function), current : (Board : Type), at-return : Board, observation : QueueObservation)
+) -> (Pending, Session)
+  admitted is (client check) (pending, current)
+  send is client commit
+  turn is poll (session, admitted)
+  state is next turn
+  observation
+    Supply label then send ((pending, state, supplied (provide (installation admitted, (need turn, label, label + 1)))), at-return)
+    Publish then send ((pending, state, published-field (work turn, true)), at-return)
+    Notice value then send ((pending, state, suppression (flags turn, short value, true)), at-return)
+    Notify i then send ((pending, state, suppression (flags turn, none, notified? ((client owner) at-return, flags turn, i))), at-return)
+    Signal sample then send ((pending, state, signalled (reply turn, sample-byte ((client owner) at-return, reply turn, sample))), at-return)
+    Configuration data then send ((pending, state, checked (reply turn, sample-fields ((client owner) at-return, reply turn, data))), at-return)
+    Collect bytes then send ((pending, state, collected (reply turn, bytes, true)), at-return)
+
+# These inputs describe a single outstanding chain with head zero.
+# Each sector has its own token, buffer pair and used index.
+publish-chain is fn (initial : (State : Type), (step : Function, index : Int)) -> State
+  start is step (initial, Supply (32 + (2 * index)))
+  fields is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+  fields fold start { owner, i } step (owner, Publish)
+
+# Exercise the queue write for identity and the final data sector.
+# The other submissions observe suppression and skip that write.
+notify-chain is fn (published : (State : Type), (step : Function, index : Int)) -> State
+  (index = 1) or (index = 50)
+    false then step (published, Notice 1)
+    true then step (step (published, Notice 0), Notify index)
+
+transfer-events is fn (
+  initial : (State : Type), (step : Function, index : Int, bytes : List Int)
+) -> State
+  published is publish-chain (initial, (step, index))
+  posted is notify-chain (published, (step, index))
+  empty : List QueueObservation is Empty
+  notified is empty append (Signal (index, 0, 3)) append (Configuration (index, 1, true, 42))
+  # Control, used index, head, written count including status.
+  used is notified append (Collect none) append (Collect (short index)) append (Collect (word 0)) append (Collect (word ((entry-count bytes) + 1)))
+  # Table, available ring, header, reply, rearm and copied data.
+  returned is used append (Collect none) append (Collect none) append (Collect none)
+  events is returned append (Collect none) append (Collect none) append (Collect (bytes append 0))
+  events fold posted { owner, event } step (owner, event)
+
+sector is fn (
+  (pending : (Pending : Type), session : (Session : Type)),
+  (client : Record (check : Function, commit : Function, owner : Function), current : (Board : Type), index : Int, bytes : List Int)
+) -> (Pending, Session)
+  update : Function is { pair, event } advance-queue (pair, (client, current, current, event))
+  transfer-events ((pending, session), (update, index, bytes))
+
+# A 1 KiB block, 64 inodes, 57 actual blocks after the boot block.
+# Store the independently computed CRC-32C values with each structure.
+zeros is fill 0
+uuid is ascii "Topal ext4 test!"
+counts is empty append (0, 64) append (4, 58) append (20, 1)
+geometry is counts append (32, 64) append (36, 64) append (40, 64)
+clean is geometry append (56, 61267) append (58, 1) append (76, 1)
+layout is clean append (84, 11) append (88, 256) append (96, 66) append (100, 1024) append (373, 1)
+primary is place (fields (zeros, layout), (104, uuid))
+header is place (primary, (1020, word 1133523012))
+
+# Set blocks 1..4, 8..23, 25, 26 and all padding from 58.
+# Reserve inodes 1..10 and allocate inode 13.
+used-blocks is none append 143 append 255 append 127 append 3 append 0 append 0 append 0 append 254
+bitmap is used-blocks concat ((fill 255) select-index (8 .. 1024))
+allocated is (short 5119) concat (zeros select-index (0 .. 6))
+locations is empty append (0, 3) append (4, 4) append (8, 8) append (18, 4)
+checks is locations append (24, 59745) append (26, 1411) append (30, 2289)
+descriptor is fields (zeros select-index (0 .. 32), checks)
+
+# The extent header has one initialized block, four slots and depth zero.
+inode is fn (
+  (mode : Int, length : Int, links : Int, block : Int),
+  (generation : Int, lower : Int, upper : Int)
+) -> List Int
+  empty : List (Int, Int) is Empty
+  basic is empty append (0, mode) append (4, length) append (26, links) append (28, 2) append (34, 8)
+  extent is basic append (40, 62218) append (42, 1) append (44, 4) append (56, 1) append (60, block)
+  all is extent append (100, generation) append (124, lower) append (128, 32) append (130, upper)
+  fields ((fill 0) select-index (0 .. 256), all)
+
+root-inode : List Int is inode ((16877, 1024, 2, 25), (8, 9500, 14125))
+member : List Int is inode ((33188, 3, 1, 26), (9, 14269, 64497))
+name is ascii "q35"
+dot is empty append (0, 2) append (4, 12) append (6, 513)
+parent is dot append (12, 2) append (16, 12) append (18, 514)
+regular is parent append (24, 13) append (28, 988) append (30, 259)
+tail is regular append (1016, 12) append (1018, 56832)
+dots is place (place (fields (zeros, tail), (8, ascii ".")), (20, ascii ".."))
+directory is place (place (dots, (32, name)), (1020, word 1309391561))
+contents is place (zeros, (0, ascii "Q35!"))
+
+take-port is transport virtio-block handoff-consumed
+successor-of : Function is { (state, held) } port (take-port held)
+begin : Function is { channel, admitted } poll (open (channel, admitted), admitted)
+
+# Identification uses a 20-byte serial field instead of a block range.
+# Use the same ordered events with the port's identity operations.
+buffers-for is transport virtio-block port-buffers
+id-begin is transport virtio-block port-begin-ordered
+id-store is transport virtio-block port-work
+id-confirm is transport virtio-block port-confirm
+id-notice is transport virtio-block port-notice
+id-resolve is transport virtio-block port-resolve
+id-work is transport virtio-block port-collection
+id-signal is transport virtio-block port-signalled
+id-check is transport virtio-block port-rechecked
+id-reply is transport virtio-block port-collected
+identify is fn (
+  channel : (Port : Type), (active : (Installation : Type), observation : QueueObservation)
+) -> Port
+  observation
+    Supply label then id-begin (channel, provide (active, (buffers-for (channel, 9), label, label + 1)))
+    Publish then id-confirm (channel, (active, id-store (channel, active), true))
+    Notice value then id-resolve (channel, (active, id-notice (channel, active), short value, true))
+    Notify i then id-resolve (channel, (active, id-notice (channel, active), none, notified? (authority, id-notice (channel, active), i)))
+    Signal sample then id-signal (channel, (active, id-work (channel, active), sample-byte (authority, id-work (channel, active), sample)))
+    Configuration data then id-check (channel, (active, id-work (channel, active), sample-fields (authority, id-work (channel, active), data)))
+    Collect bytes then id-reply (channel, (active, id-work (channel, active), bytes, true))
+
+# Only a checked report can move the GPT cursor. Confirm the full disk,
+# ticket and byte range independently at every page, even blank ones.
+finish-table is startup root complete-discovery
+page is fn (
+  (attempt : (Attempt : Type), channel : (Port : Type), verified : Boolean),
+  (scan : (Scan : Type), storage : (Storage : Type), index : Int, bytes : List Int)
+) -> (Attempt, Port, Boolean)
+  board-state is (scan, storage)
+  turn is begin (channel, table-access (attempt, board-state))
+  transfer is sector ((attempt, next turn), (discovery, board-state, index, bytes))
+  result is finish-table (hold (owner-of transfer), (scan, storage, call-of transfer))
+  source is (7, 3, 0, 12884901888, 512, 512)
+  expected is Some (source, index, (index - 2) * 512, 512, bytes)
+  report is answer (owner-of result)
+  exact is (not (report waiting)) and ((report delivered) = expected)
+  (call-of result, successor-of result, verified and exact)
+
+cursor : Function is { (attempt, port, verified) } attempt
+after-table : Function is { (attempt, port, verified) } port
+pages-match : Function is { (attempt, port, verified) } verified
+table-phase is drivers gpt discovery-phase
+handoff is drivers gpt discovery-handoff
+origin is board q35-storage scan-source
+
+# A protective MBR, 92-byte primary header and 128 entries. Partition
+# one occupies 2048..6143. Slot 128 occupies 8192..9215, inclusive.
+blank is zeros select-index (0 .. 512)
+protective is place (place (blank, (450, short 238)), (454, (word 1) concat (word 25165823)))
+mbr is place (protective, (510, short 43605))
+primary-layout is empty append (12, 92) append (24, 1) append (40, 256) append (56, 3) append (72, 2) append (80, 128) append (84, 128)
+magic is place (blank, (0, (ascii "EFI PART") concat (word 65536)))
+bounds is place (place (fields (magic, primary-layout), (32, word 25165823)), (48, word 25165566))
+gpt-header is place (place (bounds, (88, word 2838839569)), (16, word 556258383))
+first-page is fields (blank, empty append (0, 1) append (16, 21) append (32, 2048) append (40, 6143))
+last-page is fields (blank, empty append (384, 1) append (400, 22) append (416, 8192) append (424, 9215))
+
 initial-port is transport virtio-block open-installed-port (hardware, (0, 0))
 order is transport virtio-block selected-identity (initial-port, inquiry)
 tag is (7, 3, 42, 1)
@@ -757,7 +807,7 @@ whole-returns is (
 # then lose admission on the first publication receipt.
 withdraw is fn (
   ready : (Pair : Type),
-  (client : Record (check : Function, commit : Function), current : (Board : Type), missing : Board, label : Int)
+  (client : Record (check : Function, commit : Function, owner : Function), current : (Board : Type), missing : Board, label : Int)
 ) -> Pair
   tracked is advance-queue (ready, (client, current, current, Supply label))
   advance-queue (tracked, (client, current, missing, Publish))
@@ -784,7 +834,6 @@ select-reset is board q35-storage storage-reset
 record-reset is board q35-storage storage-reset-result
 reset-key is transport virtio-block reset-request
 reset is transport virtio-block port-reset
-authority is (reservation, present)
 status is fn (source : (Port : Type), (owner : (Owner : Type), location : (Site : Type), value : Int)) -> Port
   action is cleanup source
   requested is reset-key action

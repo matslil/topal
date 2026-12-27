@@ -100,14 +100,20 @@ The [file comparison](../step-4-source-descriptors.md#reading-one-regular-file-t
 uses production ext4 with the same board owner. A pending read
 must retain the cursor, even when it has no piece to offer yet.
 The filesystem determines the next request. The descriptor owner
-publishes the shared offset and reports the last reference. Both
-interpreter modes matched 227 observations covering
+publishes the shared offset and reports the last reference. The
+interpreter with file input matched 227 observations covering
 [queue installation](../step-4-source-descriptors.md#from-pci-observations-to-an-installed-port),
 [identification and GPT](../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page),
 [preparation and lookup](../step-4-source-descriptors.md#from-root-preparation-through-lookup),
 [file delivery](../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
 and [cancellation](../step-4-source-descriptors.md#who-retires-a-cancelled-read).
-One Topal queue driver uses a pair of functions for each client.
+One Topal queue driver asks each client for its access, the
+current storage at receipt and the operation that accepts the
+reply. The board checks notification, signal and configuration
+observations against that storage. An interrupt that reports both
+queue and configuration changes must retain the queue indication
+until the fresh configuration agrees. The file comparison uses
+this path on every submission, including disk identification.
 The [startup adapter](../kernel/arch/x86_64/startup/root.t) checks
 the original grant before accepting a handoff. A shorter grant
 can include the very same bytes and still belong to another read.

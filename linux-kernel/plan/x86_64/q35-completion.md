@@ -78,10 +78,13 @@ architectures remain design inputs.
    follows five clients across buffer acceptance through ordered
    release. The [installation comparison](../../step-4-source-descriptors.md#from-pci-observations-to-an-installed-port)
    follows one invented PCI layout through negotiation, survey,
-   publication and activation. Check notification and interrupt
-   selection and fresh configuration observations on that installation.
-   Verify who holds the actual buffers and exclusive reset authority
-   after withdrawal.
+   publication and activation. All 50 submissions use that installation
+   for interrupt and configuration checks. Two require a notification.
+   The [running queue comparison](../../step-4-source-descriptors.md#checking-one-installed-queue)
+   covers the four status bytes and stale receipts. Next identify
+   who holds the actual buffers and exclusive reset authority after
+   withdrawal. Trace the first allocation through loss of access,
+   quiescence and the last release before extending the driver.
    The [independent queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
    keeps its file double. Hosted compilation of the file case
    and physical cleanup are still unverified.

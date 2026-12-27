@@ -1324,6 +1324,21 @@ Withhold the last activation receipt or change just label 33 to
 the absent installation for separate withdrawal cases. The good
 result alone feeds the reservation for identity, GPT and ext4.
 
+On the successful route the same installation checks all 50
+submissions. The identity request and last data sector require a
+queue-zero notification. Supply the token, domain, PCI source,
+field and written value independently. The intervening 48 read a
+suppression flag of one and skip the write.
+
+Each wait receives status 3 at operation zero from the interrupt
+field. Carry the queue indication into operation one. At receipt,
+use the client's current storage to check the source, operation,
+labels and thirteen configuration fields. Supply the sample
+separately from the request, including generation 42 at both ends.
+Only after that check may collection begin. The [single queue
+comparison](#checking-one-installed-queue) also covers the other
+three status bytes and mismatched observations.
+
 In another outcome, report the used ring at offset 40. Keep the two
 confirmed parts separate from the prepared third part. A later
 correct receipt must leave these obligations intact and must never
@@ -1480,7 +1495,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/top
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
 ```
 
-Topal lint passed. Both interpreter modes matched 227 observations.
+Topal lint passed. File input matched all 227 observations.
 The first 72 cover structure, owner transitions, both file requests
 and withdrawals. The next 54 check 11 metadata buffer requests,
 eight triples of reply, port and consumption, and 19 refusal or
@@ -1490,9 +1505,21 @@ The next 56 check 16 aggregate outcomes, nine client observations,
 five pairs of cleanup action and final phase, 11 ordered observations
 and ten checks on selection, withdrawal and failed work.
 The last 22 cover negotiation, survey, publication and activation.
-The [release interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
-took 54.97 seconds with directory input and 53.95 seconds with
-file input on this host. These timings describe synthetic inputs.
+
+Before the board checked the running samples, both interpreter
+modes passed on this host. With the new checks the first file run
+reached the 60-second timeout. Selecting the current proposal
+alone brought a successful file comparison to 59.25 seconds.
+With the pending-window check the [release interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
+matched the same expected text in 57.97 seconds. Directory input
+for this revision remains unverified. These timings apply only
+to the supplied observations on this host.
+
+A separate extension with 44 additional observations passed lint.
+The bounded runner then reported signal 15 for its direct child.
+The cause and comparison result are unknown. That extension was
+set aside. Leave it paused. The retained file program is the
+227-observation version above.
 
 The interpreter rejected a function returning `List QueueObservation`.
 Keep the event list local to `transfer-events` and fold the receipt

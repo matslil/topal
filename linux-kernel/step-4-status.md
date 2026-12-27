@@ -33,8 +33,14 @@ also found a mismatch without importing the runner. Preserve the record
 and the comparison. Booting this revision remains unverified.
 
 The [Q35 file comparison](step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
-passed both interpreter modes with the production board and ext4
-provider. Its separate hosted build remains paused. The wrapper's
+matched 227 observations with file input using the production board,
+running configuration checks and ext4 provider. Directory input for
+this revision remains unverified. The [single queue comparison](step-4-source-descriptors.md#checking-one-installed-queue)
+matched 76 observations in both interpreter modes. Leave the separate
+expanded file comparison paused after the wrapper reported signal 15
+for its direct child. Its cause and result are unknown.
+
+The earlier hosted build remains paused. The wrapper's
 direct child ended on signal 9 during the requested `-O0` check.
 The cause, build result and both compiled answers are unknown.
 
