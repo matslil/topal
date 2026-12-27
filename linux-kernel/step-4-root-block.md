@@ -258,6 +258,36 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping the partition with the board assignment
+
+TK-DEC-814 adds a volume to the [Q35 board](kernel/arch/x86_64/board/q35-storage.t).
+`scan-volume` selects the partition through the existing scan checks.
+It preserves the assignment and remaining grant together. The
+filesystem obtains its input from `current-volume`. The board pairs
+each metadata request with the corresponding installation in
+`volume-access` for [admission and handoff](#matching-the-port-at-handoff).
+
+The [comparisons](tools/device-tree/test_q35_storage_scan.py) use
+the result of three GPT reads. Ticket 59 can read 1024 bytes at
+offset 1024. Ticket 73 can read the last byte. The preceding table
+ticket and ticket 74 are outside the grant. An empty read, a byte
+beyond the partition, different space or a change to any of the six
+region fields yields neither installation nor request. These checks
+establish bounds. The filesystem still sequences the individual reads.
+
+Loss of readiness, swapped ring labels, another domain, changed
+negotiated features, a different notification location or changed
+device limits withdraw the volume. A change to unused feature bits
+preserves it. An incomplete or over-budget scan cannot supply one.
+
+High-risk self-review followed the original assignment through
+selection and checked both ends of each interval. The interpreter
+required the storage observation to be unpacked in the parameter
+list. The first caller also reused a PCI binding name. Both were
+corrected. The two volume cases passed in both interpreter modes
+and hosted x86-64 at `-O0` and `-O2` under 512 MiB. All inputs were
+synthetic. Live replacement and media stability remain open.
+
 ## Keeping the installation between commands
 
 TK-DEC-812 adds `open-installed-port` to the [block transport](kernel/transport/virtio-block.t).

@@ -279,6 +279,9 @@ An installed reader requires ordered completion for every transfer.
 The [handoff](step-4-root-block.md#matching-the-port-at-handoff)
 rechecks the installation after the last copy and before releasing
 the identity or a table page on this path.
+The [retained volume](step-4-root-block.md#keeping-the-partition-with-the-board-assignment)
+now pairs a root metadata request with its current installation
+after checking the original partition, ticket range and space.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

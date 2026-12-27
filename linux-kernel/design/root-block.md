@@ -1099,6 +1099,19 @@ Only a funded scan on that queue returns the original table selection
 and entry limit for [GPT](#tk-gpt-discovery-001). A fresh observation
 can withdraw the selection. It cannot replace the original grant.
 
+TK-DEC-814 retains the [selected volume and queue](../step-4-root-block.md#keeping-the-partition-with-the-board-assignment)
+in one board value. Construct it through the same partition checks
+on the completed scan and preserve the original assignment. Provide
+the region and remaining grant to [root preparation](#tk-ext4-root-prepare-001)
+only while that assignment is current. For a metadata request check
+the whole region, ticket interval and result allowance and require
+a nonempty valid [block request](#tk-block-read-001). Return the
+installation and request together for the [installed reader](#tk-virtio-port-001).
+Withhold both on failure. Repeat the check at handoff. The filesystem
+selects and advances the exact ticket. The owner must use its current
+selection, serialize submissions and retire any outstanding read
+if the board withdraws the volume.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

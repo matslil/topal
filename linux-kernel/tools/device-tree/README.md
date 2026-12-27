@@ -724,12 +724,16 @@ the segment limit without changing the transfer size and check
 that the board withholds publication.
 Compare two [entry limits](../../step-4-root-block.md#preserving-the-filesystem-allowance)
 on one interval. A fifth slot requires a second 512-byte page.
+For the [retained volume](../../step-4-root-block.md#keeping-the-partition-with-the-board-assignment)
+check the two ticket boundaries and final byte. Try a changed
+configuration after successful selection as well as during it.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
   Q35StorageScan.test_change Q35StorageScan.test_buffers Q35StorageScan.test_features \
   Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_limit \
-  Q35StorageScan.test_device_limits Q35StorageScan.test_partition
+  Q35StorageScan.test_device_limits Q35StorageScan.test_partition \
+  Q35StorageScan.test_volume Q35StorageScan.test_volume_requests
 ```
 
 In the [replacement cases](../../step-4-root-block.md#rejecting-replacement-buffers),

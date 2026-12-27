@@ -16,6 +16,14 @@ from test_virtio_pci import LAYOUT, PCI, SETUP, variant
 
 
 VOLUME = (7, 3, 6144 * 512, 4096 * 512, 512, 1024)
+SELECTED = f"""
+retain is board q35-storage scan-volume
+volume-of is board q35-storage current-volume
+access is board q35-storage volume-access
+volume is retain ((plan, storage), handed)
+current-volume is (volume, storage)
+primary-read is Some ({VOLUME}, (59, 1024, 1024, 1024))
+"""
 FUNDED = """
 fund is board q35-storage reserve-startup
 assigned is fund (storage, (supply, 4, 15, 1024))
@@ -243,6 +251,51 @@ port{i} is release (done{i}, request{i})
 handed is finish (scan4, origin (plan, storage))
 partition is publish ((plan, storage), handed)
 """
+
+    def test_volume(self):
+        granted = Some((VOLUME, 59, 74, 1024))
+        refused = (None, None)
+        cases = [
+            ("volume-of current-volume", granted),
+            ("volume-of (volume, same)", granted),
+            ("volume-of (retain ((plan, storage), incomplete), storage)", None),
+            ("volume-of (retain ((refused, storage), handed), storage)", None),
+            ("volume-of (retain ((plan, storage), overspent), storage)", None),
+        ]
+        for state in ("changed", "lost", "swapped", "switched", "read-only", "platform",
+                      "moved", "more-segments"):
+            cases.extend([
+                (f"volume-of (volume, {state})", None),
+                (f"volume-of (retain ((plan, {state}), handed), storage)", None),
+                (f"access ((volume, {state}), primary-read)", refused),
+            ])
+        self.compare_scan(cases, self.records() + SELECTED + CHANGED + ATTEMPTS
+                          + REPLACED + FEATURES + MOVED + CLIPPED + f"""
+incomplete is finish (scan3, origin (plan, storage))
+overspent is Some (({DISK}, 1, (7, 3, 6144, 4096)), (56, 60, 74, 1024))
+""")
+
+    def test_volume_requests(self):
+        installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        first = Some((VOLUME, (59, 1024, 1024, 1024)))
+        last = Some((VOLUME, (73, VOLUME[3] - 1, 1, 1024)))
+        refused = (None, None)
+        cases = [
+            ("access (current-volume, primary-read)", (installed, first)),
+            (f"access (current-volume, {display(last)})", (installed, last)),
+            ("access (current-volume, absent)", refused),
+        ]
+        for request in [(58, 0, 1, 1024), (74, 0, 1, 1024), (59, -1, 1, 1024),
+                        (59, 0, 0, 1024), (59, 0, -1, 1024), (59, VOLUME[3], 1, 1024),
+                        (59, 0, 1025, 1024), (59, 0, 1, 1023), (59, 0, 1, 1025)]:
+            cases.append((f"access (current-volume, Some ({VOLUME}, {request}))", refused))
+        for i, delta in enumerate((1, 1, 512, 512, 512, 512)):
+            other = list(VOLUME)
+            other[i] += delta
+            cases.append((f"access (current-volume, Some ({tuple(other)}, (59, 0, 1, 1024)))", refused))
+        self.compare_scan(cases, self.records() + SELECTED + """
+absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+""")
 
     def test_partition(self):
         overrun = display(Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 60, 74, 1024))))

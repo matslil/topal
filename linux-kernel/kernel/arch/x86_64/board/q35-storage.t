@@ -951,6 +951,92 @@ pub storage-installation is fn (
     None then absent
     Some session then current-installation storage
 
+# TK-DEC-814. Carry the original assignment into root preparation.
+# The scanner supplies the partition and the first unspent ticket once.
+pub StorageVolume is Union
+  NoVolume
+  SelectedVolume : (StorageAssignment, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+
+retain-volume is fn (
+  (assignment : StorageAssignment,
+    evidence : Optional ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, (Int, Int, Int, List Int)),
+    start : ((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int)),
+  (storage : RootStorage, result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int)))
+) -> StorageVolume
+  select-volume ((assignment, evidence, start), (storage, result))
+    None then NoVolume
+    Some selected then SelectedVolume (assignment, selected)
+
+pub scan-volume is fn (
+  (scan : StorageScan, storage : RootStorage),
+  result : Optional (((Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int)), (Int, Int, Int, Int))
+) -> StorageVolume
+  scan
+    NoScan then NoVolume
+    Scanning fields then retain-volume (fields, (storage, result))
+
+live-volume is fn (
+  (assignment : StorageAssignment, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  storage : RootStorage
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  storage-current (assignment, storage)
+    None then absent
+    Some session then Some selected
+
+pub current-volume is fn (volume : StorageVolume, storage : RootStorage) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  volume
+    NoVolume then absent
+    SelectedVolume fields then live-volume (fields, storage)
+
+within-grant? is fn (
+  (first : Int, stop : Int, space : Int), (ticket : Int, offset : Int, count : Int, capacity : Int)
+) -> Boolean
+  ((ticket >= first) and (ticket < stop)) and (capacity = space)
+
+volume-request? is fn (
+  (region : (Int, Int, Int, Int, Int, Int), first : Int, stop : Int, space : Int),
+  (source : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
+) -> Boolean
+  (source = region) and (within-grant? ((first, stop, space), request))
+
+admitted-request? is fn (
+  selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  request
+    None then false
+    Some fields then volume-request? (selection, fields)
+
+volume-read? is fn (
+  selection : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  selection
+    None then false
+    Some fields then admitted-request? (fields, request)
+
+no-access is fn () -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  missing : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  (absent, missing)
+
+pub volume-access is fn (
+  (volume : StorageVolume, storage : RootStorage),
+  request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  volume-read? (current-volume (volume, storage), request)
+    false then no-access ()
+    true then checked-access (storage, request)
+
+checked-access is fn (
+  storage : RootStorage, request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  drivers block-read block-request (drivers block-read selected-read request)
+    None then no-access ()
+    Some command then (current-installation storage, request)
+
 # TK-DEC-777. Select the relative two-byte PCI field only for
 # queue zero of the same installed session. Keep the token private.
 notice-owner is fn (
