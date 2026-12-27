@@ -3,26 +3,27 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 6972edba0032. Only compare names and Git identities as text.
+# at 6c85ec96139e. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
   p2 is p1 append ("100644 3e2113bc23954d202b9a4ff5f21eb8fc0b77a718", "Cargo.toml")
   p3 is p2 append ("040000 6b38d5fe6c32436c12cd56f80bb6f40e6116925d", "library/std")
-  p4 is p3 append ("040000 fe546fa8bacd61702d77ddf32ebb52e253f3c335", "linux-kernel/kernel")
+  p4 is p3 append ("040000 5060adc181032aff689aa78521661c564374a25b", "linux-kernel/kernel")
   p5 is p4 append ("100644 2a45896a0b3c5820755b01e9ecf76e04d7eb13d0", "linux-kernel/labs/qemu/x86_64/manifest.json")
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
-  p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
-  p9 is p8 append ("100644 43a7e6fdf3aeec8afc6dab2c68561abb94df0195", "linux-kernel/tools/block/x86_64/q35-file.t")
-  p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
-  p11 is p10 append ("100644 4760c8d01cdd416a0679e4150c3d29448af66a06", "linux-kernel/tools/block/x86_64/q35-running.t")
-  p12 is p11 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
-  p13 is p12 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
-  p14 is p13 append ("100644 22bf14fe317bd757f07fed9cc50e545abdec51ca", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
-  p15 is p14 append ("100644 1e460420664833202ddec28c089fc6dcb29530a5", "linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt")
-  p16 is p15 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
-  p16 append ("040000 db373989485bd365bd9feea60ea374f863a01237", "src")
+  p8 is p7 append ("100644 11a32752a6d7bcbf0f0fb9f964ed63c3ce14c05b", "linux-kernel/tools/block/x86_64/q35-backing.t")
+  p9 is p8 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
+  p10 is p9 append ("100644 43a7e6fdf3aeec8afc6dab2c68561abb94df0195", "linux-kernel/tools/block/x86_64/q35-file.t")
+  p11 is p10 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
+  p12 is p11 append ("100644 4760c8d01cdd416a0679e4150c3d29448af66a06", "linux-kernel/tools/block/x86_64/q35-running.t")
+  p13 is p12 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
+  p14 is p13 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
+  p15 is p14 append ("100644 22bf14fe317bd757f07fed9cc50e545abdec51ca", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
+  p16 is p15 append ("100644 1e460420664833202ddec28c089fc6dcb29530a5", "linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt")
+  p17 is p16 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
+  p17 append ("040000 2e8c950e67ed6d5dd76e971280f07e3efd3bbe88", "src")
 
 # These categories describe the read path under review. No category
 # grants authority or reports a live operation.
@@ -182,9 +183,9 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "Compare the hardware reply with the original aligned request"
   )
   through-pool is through-sector append (
-    "pool", "drivers/dma-pool.t", "open-pool, reserve, live-claims, released",
+    "pool", "drivers/dma-pool.t", "open-pool, reserve, live-claims, backing-plan, released",
     "One serialized provider with disjoint slots and a fresh label interval", Synthetic,
-    "q35-running.t checks five shortages, label exhaustion, rollback and replay after reuse",
+    "q35-running.t checks shortages, rollback and stale labels. q35-backing.t requires a full plan in slot order after reuse",
     "Prove disjoint backing, exclusive control and physical rollback on failure"
   )
   through-create is through-pool append (
@@ -304,7 +305,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-backing is through-host append (
     "backing", "src/topal-compiler/src/systems_dma_storage.rs", "append_initial, append_storage",
     "Private extents, alignment limits and the selected provider budget", ObjectLayout,
-    "The entropy object retains both pages. Data-only objects fit the five extents with either exact or private capacity",
+    "The compiler test places five Topal reservations and checks private capacity and alignment. The entropy object retains both pages",
     "Bind and verify the actual block allocation, physical separation and device grant at runtime"
   )
   through-dma is through-backing append (

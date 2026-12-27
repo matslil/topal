@@ -184,6 +184,7 @@ rtk proxy printf '%s\n' cancel > "$sample" &&
 rtk proxy git ls-tree --format='%(objectmode) %(objectname) %(path)' HEAD -- \
   linux-kernel/kernel linux-kernel/tools/block/x86_64/q35-read.t \
   linux-kernel/tools/block/x86_64/q35-delivery.t linux-kernel/tools/block/x86_64/q35-file.t \
+  linux-kernel/tools/block/x86_64/q35-backing.t \
   linux-kernel/tools/block/x86_64/q35-running.t linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt \
   linux-kernel/tools/device-tree linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt \
   linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t \
@@ -209,8 +210,8 @@ evidence category, basis and outstanding work. Resolve paths under
 | `ObjectLayout` | An in-memory ELF comparison checks section and symbol placement. Live storage and access remain unverified. |
 | `Historical` | The saved result applies to earlier source. |
 
-The report expects the seventeen file or tree identities from
-`6972edba0032`, including their modes. Order is immaterial.
+The report expects the eighteen file or tree identities from
+`6c85ec96139e`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
@@ -236,7 +237,7 @@ retain a different revision for the refusal case.
 The [positive case](../../tools/tests/x86_64/read-owners/selected.t)
 checks the exact cancellation row. The [earlier revision](../../tools/tests/x86_64/read-owners/changed.t)
 uses the `97a7ddcddcdb` listing. It must report changes to the kernel,
-test and toolchain trees and the absence of the three applications,
+test and toolchain trees and the absence of the four applications,
 the file fixture and both text expectations. These fixtures test the
 query logic. Use the fresh listing above to check a candidate revision.
 
