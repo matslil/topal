@@ -70,13 +70,15 @@ architectures remain design inputs.
    evidence. It includes [the board check](../../tools/block/x86_64/q35-read.t)
    and outstanding host, compiler and provider dependencies. Recheck
    the source identities before relying on a row.
-2. Verify a complete immutable read with the real Topal provider
-   modules, tracked inputs and an independent file oracle. Compare
-   lengths, result bytes, alias positions and resource lifetimes.
-   The [volume comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
-   now uses the production Q35 board. The next missing link is the
-   ext4 provider behind the scheduled request. The current fixture
-   supplies the first byte and requests the second.
+2. **Interpreted file read available.** The [file comparison](../../step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
+   checks the production board and ext4 provider against fixed records
+   and independent expectations for bytes, offsets and both closes.
+   The [ordered queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
+   still uses a file double. Connect the two at the block boundary.
+   Account for both sectors of each request, including withdrawal
+   between them. Require one port successor, the same three bytes
+   and the same release sequence. Hosted compilation of the file
+   case and physical cleanup are still unverified.
    Keep the [paused work](../../step-4-status.md#diagnostic-handoff)
    aside. If evidence depends on it, mark the gap explicitly.
 3. Use steps 1 through 4 to close the remaining gap to a live read

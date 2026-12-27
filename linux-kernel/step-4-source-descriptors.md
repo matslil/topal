@@ -1135,9 +1135,96 @@ hosted x86-64 at `-O0` and `-O2`. Both compiles verified the source,
 17 module identities and digests, and the executable digest. The
 60-second per-command deadline and 512 MiB test limit were unchanged.
 
-Live Q35 admission, ext4 integration, user memory and physical cleanup
-remain open. The comparison supplies observations to ordinary Topal
-functions. It cannot prove the device performed the reads.
+This queue comparison leaves live Q35 admission, ext4 integration,
+user memory and physical cleanup open. The comparison supplies
+observations to ordinary Topal functions.
+
+## Reading one regular file through the Q35 volume
+
+The [Topal application](tools/block/x86_64/q35-file.t) uses the
+production [board](kernel/arch/x86_64/board/q35-storage.t),
+[ext4 provider](kernel/filesystems/ext4.t), [bridge](kernel/filesystems/ext4-vfs.t)
+and [descriptor adapter](kernel/arch/x86_64/vfs/range-read.t).
+It exercises [TK-EXT4-ROOT-SESSION-001](design/root-block.md#tk-ext4-root-session-001)
+and [TK-DEC-861](design/source-architecture-review.md#tk-dec-861--a-fresh-view-for-each-read-boundary).
+No module is a test double. Every observation of a device, process,
+permission or user copy is synthetic.
+
+Build the [expected result](tools/tests/x86_64/volume/q35-file.expected.txt)
+from the layout and the three characters in `Q35`. Keep that expectation
+independent of the application output. The partition begins at sector
+2048. Its first allocation group has 57 usable 1 KiB blocks. The
+group descriptor locates the two bitmaps in blocks 3 and 4 and the
+inode table at block 8. Inode `n` begins at `8192 + 256 * (n - 1)`.
+The primary uses UUID bytes from `Topal ext4 test!`. The fixed metadata
+checksums use raw CRC-32C, seeded from that UUID for group metadata
+and extended with inode number and generation for each inode. The
+primary itself starts at 4294967295. No image or encoded archive
+is an input.
+
+| Tickets | Expected relative requests in bytes, given as offset and length | Evidence |
+| --- | --- | --- |
+| 5–8 | (1024, 1024), (2048, 32), (4096, 8), (8448, 256) | The prepared root retains tickets 9 through 17. |
+| 9–12 | (3072, 1024), (25600, 1024), (4096, 8), (11264, 256) | The name `q35` resolves to inode 13. The open reserves through ticket 14, leaving 15 through 17 to the mount. |
+| 13–14 | (3072, 1024), (26624, 1024) | The file reader checks the allocation bitmap and block 26. Each request covers two sectors. |
+
+The first eight replies use fixed records. Keep the pending read
+with `root-retain-read`. The alternative `root-read-offer` requires
+a piece already in hand and would discard the pending bitmap request.
+For the last two requests, check the board grant and feed the sector
+replies through the block reader. The separate [queue case](tools/block/x86_64/q35-delivery.t)
+covers ordered transport with a file double. These two examples do
+not yet drive the real filesystem through that queue in one run.
+
+An eight-byte read of fd 4 ends at three bytes, even though the block
+also contains a trailing `!`. Both copy offers must contain just
+`81, 51, 53` at 4096. CRC-32 of those bytes is 820460678.
+After publication, `SEEK_CUR` on fd 4 and fd 5 reports 3. In a separate
+outcome the volume disappears and the alias stays at zero. Closing fd 4
+invalidates serial 1 and leaves serial 2 at offset 3. Only the close
+of fd 5 reports the last reference. This tests logical release. DMA
+and physical teardown require their own evidence.
+
+### Reproduce the file comparison
+
+Review the 21 production modules below. Use an empty library root
+and only the named caller. The two comparisons stop on the first
+failed prerequisite or different output. Run from the repository root.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+work=$(rtk proxy mktemp -d linux-kernel/.cache/file-XXXXXXXX) &&
+review=$work/library &&
+rtk proxy mkdir "$review" "$work/caller" &&
+kernel=linux-kernel/kernel &&
+arch=$kernel/arch/x86_64 &&
+rtk proxy mkdir "$review/board" "$review/checksums" "$review/drivers" "$review/filesystems" \
+  "$review/startup" "$review/transport" "$review/vfs" &&
+rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &&
+rtk proxy cp $kernel/checksums/crc32.t $kernel/checksums/crc32c.t "$review/checksums/" &&
+rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t "$review/drivers/" &&
+rtk proxy cp $kernel/filesystems/ext4.t $kernel/filesystems/ext4-directory.t $kernel/filesystems/ext4-extents.t $kernel/filesystems/ext4-tree.t $kernel/filesystems/ext4-vfs.t "$review/filesystems/" &&
+rtk proxy cp $arch/startup/mounted-read.t $arch/startup/volume-read.t "$review/startup/" &&
+rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t "$review/transport/" &&
+rtk proxy cp $arch/vfs/descriptor-arguments.t $arch/vfs/range-read.t "$review/vfs/" &&
+rtk proxy cp $kernel/vfs/descriptors.t $kernel/vfs/immutable-file.t "$review/vfs/" &&
+rtk proxy cp linux-kernel/tools/block/x86_64/q35-file.t "$work/caller/application.t" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/debug/topal \
+  --library-root "$review" "$work/caller" > "$work/directory.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/directory.txt" &&
+rtk proxy printf 'Directory comparison passed\n' &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/debug/topal \
+  --library-root "$review" linux-kernel/tools/block/x86_64/q35-file.t > "$work/actual.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
+```
+
+Topal lint and both interpreter comparisons passed all 45 observations.
+The first hosted build rejected an optional payload containing an
+inferred length. The fixed replies now declare their lengths explicitly.
+At the next hosted `-O0` build the 512 MiB wrapper reported that its
+direct child ended on signal 9. The cause and build outcome are
+unknown. Leave that build paused. Neither compiled result nor a live
+read is verified. The checks above only use the interpreter.
 
 ## Reading a regular root member through a descriptor
 

@@ -94,8 +94,16 @@ before comparing output. All four changed Topal modules passed lint.
 The [combined volume test](../step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
 now runs both outcomes in one Topal application. Its 56 observations
 passed in all four modes. The application and file fixture passed lint.
-This closes the gap in the tested board grant. It leaves the ext4
-provider and physical device unqualified.
+This closes the gap in the tested board grant.
+
+The [file comparison](../step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
+uses production ext4 with the same board owner. A pending read
+must retain the cursor, even when it has no piece to offer yet.
+The filesystem determines the next request. The descriptor owner
+publishes the shared offset and reports the last reference. Both
+interpreter modes matched 45 observations, including the denied
+publication after losing the volume. Joining this path to the
+ordered queue, compiled results and live operation remain open.
 
 These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or

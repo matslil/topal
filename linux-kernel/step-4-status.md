@@ -32,6 +32,12 @@ correction. The [direct digest comparison](labs/qemu/x86_64/debugging.md#compare
 also found a mismatch without importing the runner. Preserve the record
 and the comparison. Booting this revision remains unverified.
 
+The [Q35 file comparison](step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
+passed both interpreter modes with the production board and ext4
+provider. Its separate hosted build remains paused. The wrapper's
+direct child ended on signal 9 during the requested `-O0` check.
+The cause, build result and both compiled answers are unknown.
+
 The [open results](step-4-source-open.md#returning-an-open-result)
 now check copy, capacity, lookup and access failures against the
 original table. The [`openat` checks](step-4-source-open.md#choosing-an-openat-base)

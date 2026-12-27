@@ -1,0 +1,314 @@
+use language (version is v0.1)
+use library board (version is v0.1)
+use library checksums (version is v0.1)
+use library drivers (version is v0.1)
+use library filesystems (version is v0.1)
+use library startup (version is v0.1)
+use library transport (version is v0.1)
+use library vfs (version is v0.1)
+
+# TK-EXT4-ROOT-SESSION-001, TK-DEC-861. One invented block group,
+# one regular file. Build the fields independently of the decoders.
+ascii is fn (text : String) -> List Int
+  empty : List Int is Empty
+  (unicode-scalar-characters text) fold empty { bytes, c } bytes append (unicode-scalar-value c)
+
+high is fn ((quotient : Int, remainder : Int)) -> Int
+  quotient
+
+short is fn (value : Int) -> List Int
+  empty : List Int is Empty
+  empty append (value % 256) append (high (value /% 256))
+
+word is fn (value : Int) -> List Int
+  (short (value % 65536)) concat (short (high (value /% 65536)))
+
+fill is fn (value : Int) -> List Int
+  empty : List Int is Empty
+  times is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 10))
+  times fold (empty append value) { bytes, i } bytes concat bytes
+
+place is fn (bytes : List Int, (at : Int, field : List Int)) -> List Int
+  before is bytes select-index (0 .. at)
+  after is bytes select-index ((at + (entry-count field)) .. (entry-count bytes))
+  (before concat field) concat after
+
+fields is fn (bytes : List Int, rows : List (Int, Int)) -> List Int
+  rows fold bytes { data, (at, value) } place (data, (at, short value))
+
+# A 1 KiB block, 64 inodes, 57 actual blocks after the boot block.
+# Store the independently computed CRC-32C values with each structure.
+empty : List (Int, Int) is Empty
+none : List Int is Empty
+zeros is fill 0
+uuid is ascii "Topal ext4 test!"
+counts is empty append (0, 64) append (4, 58) append (20, 1)
+geometry is counts append (32, 64) append (36, 64) append (40, 64)
+clean is geometry append (56, 61267) append (58, 1) append (76, 1)
+layout is clean append (84, 11) append (88, 256) append (96, 66) append (100, 1024) append (373, 1)
+primary is place (fields (zeros, layout), (104, uuid))
+header is place (primary, (1020, word 1133523012))
+
+# Set blocks 1..4, 8..23, 25, 26 and all padding from 58.
+# Reserve inodes 1..10 and allocate inode 13.
+used-blocks is none append 143 append 255 append 127 append 3 append 0 append 0 append 0 append 254
+bitmap is used-blocks concat ((fill 255) select-index (8 .. 1024))
+allocated is (short 5119) concat (zeros select-index (0 .. 6))
+locations is empty append (0, 3) append (4, 4) append (8, 8) append (18, 4)
+checks is locations append (24, 59745) append (26, 1411) append (30, 2289)
+descriptor is fields (zeros select-index (0 .. 32), checks)
+
+# The extent header has one initialized block, four slots and depth zero.
+inode is fn (
+  (mode : Int, length : Int, links : Int, block : Int),
+  (generation : Int, lower : Int, upper : Int)
+) -> List Int
+  empty : List (Int, Int) is Empty
+  basic is empty append (0, mode) append (4, length) append (26, links) append (28, 2) append (34, 8)
+  extent is basic append (40, 62218) append (42, 1) append (44, 4) append (56, 1) append (60, block)
+  all is extent append (100, generation) append (124, lower) append (128, 32) append (130, upper)
+  fields ((fill 0) select-index (0 .. 256), all)
+
+root-inode : List Int is inode ((16877, 1024, 2, 25), (8, 9500, 14125))
+member : List Int is inode ((33188, 3, 1, 26), (9, 14269, 64497))
+name is ascii "q35"
+dot is empty append (0, 2) append (4, 12) append (6, 513)
+parent is dot append (12, 2) append (16, 12) append (18, 514)
+regular is parent append (24, 13) append (28, 988) append (30, 259)
+tail is regular append (1016, 12) append (1018, 56832)
+dots is place (place (fields (zeros, tail), (8, ascii ".")), (20, ascii ".."))
+directory is place (place (dots, (32, name)), (1020, word 1309391561))
+contents is place (zeros, (0, ascii "Q35!"))
+
+controller is (7, 3, 0, 0, 3, 0, 4096)
+queue is Some (controller, ((1, 0, 256, 0), (132, 4, 12288, 4096, 4092, 2)))
+features is (7, 3, 3, 4164, 5, false)
+acceptance is (7, 3, 68, 1, 11)
+words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
+sample is (7, 3, 11, 42, 42, words)
+inputs is (Some controller, queue, features, acceptance, sample, (4096, 513, 9))
+domain is (7, 3, 42, 0, 256, 9)
+table is ((domain, 1, 4096, 16), 31)
+available is ((domain, 2, 518, 2), 32)
+used is ((domain, 3, 2054, 4), 33)
+key is (7, 3, 42, 0, 256, 1)
+configure is board q35-storage root-storage
+present is configure (inputs, (table, available, used, (key, 11), (key, 15)))
+gone is configure (inputs, (table, available, used, (key, 11), (key, 11)))
+# The board retains tickets 18 and 19. Its partition owns [5, 18).
+reservation is board q35-storage reserve-startup (present, ((7, 3, 1, 20), 4, 13, 4096))
+remaining is board q35-storage storage-remaining reservation
+overlap is drivers block-tickets reserve-on-device (remaining, Some (7, 3, 14, 19, 20))
+session is (7, 3, 25165824, 512, 512)
+budget is (42, 256, 4096, 254, 513)
+identity is Some (session, budget, (7, 3, 1, ascii "topal-root"))
+scan is board q35-storage begin-scan ((reservation, present), identity)
+disk is (7, 3, 0, 12884901888, 512, 512)
+partition is (disk, 1, (7, 3, 2048, 4096))
+observed is Some (partition, (2, 5, 18, 4096))
+volume is board q35-storage scan-volume ((scan, present), observed)
+assignment is board q35-storage current-volume (volume, present)
+mount is (3, assignment)
+now is (volume, present, 3)
+lost is (volume, gone, 3)
+
+# Fixed metadata replies. A wrong request cannot change the next reply.
+record is fn ((ticket : Int, at : Int, size : Int, data : List Int)) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  facts is (7, 3, 1048576, 2097152, 512, 512)
+  (waiting is false, delivered is Some (facts, ticket, at, size, data))
+
+preparing is filesystems ext4 prepare-selected-root assignment
+accept is filesystems ext4 root-preparation-return
+super is accept (preparing, record (5, 1024, 1024, header))
+group is accept (super, record (6, 2048, 32, descriptor))
+bits is accept (group, record (7, 4096, 8, allocated))
+prepared is accept (bits, record (8, 8448, 256, root-inode))
+retained is filesystems ext4 root-session ((prepared, assignment), 3)
+grant is filesystems ext4 root-session-grant
+
+# Open fd 4, using the proposed description in both grants.
+profile is vfs descriptor-arguments descriptor-inheritance ()
+codes is vfs descriptor-arguments descriptor-results ()
+limit is codes limit
+original is vfs descriptors slots-empty limit
+streams is empty append (1, 1) append (2, 1) append (3, 1)
+receipts is vfs descriptor-arguments descriptor-inherited-owners (streams, Some (4, 1))
+done is vfs descriptors slots-handoff ((original, limit), (profile statuses, receipts))
+live is vfs descriptors slots-after-handoff done
+initial-owners is vfs descriptors slots-inherited-descriptions (done, limit)
+nothing : Optional Int is None
+files is vfs immutable-file empty-ranges ()
+allocate is vfs descriptors slots-open
+opening is vfs descriptors slots-opening
+prepare is vfs descriptor-arguments descriptor-read-open
+acquire is vfs immutable-file range-open-member
+acquired is vfs immutable-file range-acquired
+report is vfs descriptors slots-report
+finish-open is vfs descriptors slots-open-return
+reference is vfs descriptors slots-open-reference
+returned is vfs descriptors slots-return-state
+install is vfs immutable-file ranges-install
+updated is vfs immutable-file ranges-result
+one-plan is allocate (live, (false, 32768))
+one-id is opening one-plan
+number is fn (id : Optional Int) -> Int
+  id
+    None then 0
+    Some value then value
+
+intent is (3, Some name, number one-id, false, false, true, 3)
+root-view is (7, 3, 1048576, 2097152, 2, 8, 1024, 493, 2)
+file-view is (7, 3, 1048576, 2097152, 13, 9, 3, 420, 1)
+permitted is (Some intent, Some (intent, root-view))
+lookup is filesystems ext4 root-session-open ((retained, assignment, 9, 15), permitted)
+advance is filesystems ext4 root-issue-return
+mapped is advance ((lookup, mount), record (9, 3072, 1024, bitmap))
+found is advance ((mapped, mount), record (10, 25600, 1024, directory))
+occupied is advance ((found, mount), record (11, 4096, 8, allocated))
+resolved is advance ((occupied, mount), record (12, 11264, 256, member))
+successor is filesystems ext4 root-issue-session resolved
+file is filesystems ext4 root-issue-file ((resolved, 3, assignment), Some (intent, file-view))
+backing is filesystems ext4 root-file-backing (file, mount)
+one-file is acquire (prepare one-id, backing)
+errors is vfs descriptor-arguments link-read-errors ()
+one-answer is filesystems ext4 root-file-outcome ((file, mount), (errors exhausted, errors not-directory))
+one-slot is finish-open ((live, one-plan, report (acquired one-file)), (one-answer, codes))
+one-ref is reference (one-plan, one-slot)
+one-table is returned one-slot
+one-files is updated (install (files, (one-file, one-ref)))
+
+# Duplicate the open file to fd 5, then request eight bytes at zero.
+share is vfs descriptors slots-duplicate (one-table, (4, 0, true))
+edit is vfs immutable-file ranges-prepare (one-files, (one-ref, vfs descriptors slots-releases share))
+owners is vfs descriptors slots-range-report (vfs immutable-file ranges-report edit)
+slot is vfs descriptors slots-return ((one-table, share, owners), codes)
+confirmed is vfs descriptors slots-range-confirm (share, slot)
+share-table is returned slot
+share-files is updated (vfs immutable-file ranges-finish (edit, confirmed))
+
+process is (share-table, share-files)
+selection is vfs range-read capture (process, (initial-owners, (4, 4096, 8, nothing)))
+first is vfs immutable-file ranges-start ((share-files, Some 8), selection)
+pending-read is vfs immutable-file ranges-await first
+issuing is filesystems ext4-vfs delivery-source (pending-read, mount)
+opening-read is filesystems ext4-vfs delivery-start ((file, issuing, pending-read), mount)
+reader is filesystems ext4 root-file-read opening-read
+# No piece exists yet. Retain the pending cursor until the bitmap arrives.
+staged is filesystems ext4 root-retain-read reader
+pending is filesystems ext4-vfs drive-delivery ((issuing, pending-read, staged), mount)
+
+# At the sector boundary use independent addresses and lengths.
+# Only the selected request goes to the reader. These are synthetic
+# virtio responses, without a queue, interrupts or a physical device.
+sectors is fn (
+  selected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+  (ticket : Int, address : Int, bytes : List Int)
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  window is drivers block-read selected-read selected
+  ask is drivers block-read block-request
+  project is transport virtio-block virtio-read
+  receive is transport virtio-block virtio-return
+  consume is drivers block-read block-complete
+  left is Some (7, 3, ticket, address, 512)
+  right is Some (7, 3, ticket, address + 512, 512)
+  part is receive ((ask window, project left), (Some 0, bytes select-index (0 .. 512)))
+  next is consume (window, part)
+  last is receive ((ask next, project right), (Some 0, bytes select-index (512 .. 1024)))
+  complete is consume (next, last)
+  (waiting is false, delivered is drivers block-read block-delivery (complete, (7, 3, ticket)))
+
+digest is fn (copy : Optional (Int, List Int)) -> Optional Int
+  absent : Optional Int is None
+  bytes : Function is { (address, data) } data
+  copy
+    None then absent
+    Some pair then checksums crc32 crc32 (0, bytes pair)
+
+selected : Function is { (hardware, request) } request
+access is startup volume-read access
+send is filesystems ext4-vfs return-delivery
+bitmap-request is selected (access (pending, now))
+bitmap-answer is sectors (bitmap-request, (13, 1051648, bitmap))
+located is send (pending, (mount, bitmap-answer))
+data-request is selected (access (located, now))
+data-answer is sectors (data-request, (14, 1075200, contents))
+finished is send (located, (mount, data-answer))
+target is (share-table, share-files, finished)
+copy is startup volume-read copy-offer (target, now)
+actual is (share-table, share-files, copy, finished)
+publish is startup volume-read publish
+published is publish (actual, now)
+refused is publish (actual, lost)
+mounted is startup mounted-read offer ((share-table, share-files, mount), finished)
+
+# Observe SEEK_CUR on each descriptor through its current reference.
+position is fn ((files : (Files : Type), reference : Optional (Int, Int))) -> Optional Int
+  state is vfs immutable-file ranges-file (files, reference)
+  request is (reference is reference, offset is 0, start is false, current is true, end is false, data is false, hole is false)
+  outcome is vfs immutable-file range-seek-outcome (vfs immutable-file range-seek-slot (state, request))
+  outcome position
+
+after-read : Function is { (updated-files, value) } updated-files
+read-value : Function is { (updated-files, value) } value
+alias is vfs descriptors slots-reference (share-table, 5)
+moved is after-read published
+unchanged is after-read refused
+
+# Release the original slot first. Its serial must stop working
+# immediately. The alias retains the shared offset until the final close.
+close is fn (
+  (table : (Table : Type), files : (Files : Type)),
+  (fd : Int, codes : (Codes : Type))
+) -> (Table, Files, Optional Int, List (Int, Int, Int, Boolean))
+  drop is vfs descriptors slots-close (table, fd)
+  releases is vfs descriptors slots-releases drop
+  absent : Optional (Int, Int) is None
+  edit is vfs immutable-file ranges-prepare (files, (absent, releases))
+  owners is vfs descriptors slots-range-report (vfs immutable-file ranges-report edit)
+  result is vfs descriptors slots-return ((table, drop, owners), codes)
+  confirmed is vfs descriptors slots-range-confirm (drop, result)
+  update is vfs immutable-file ranges-finish (edit, confirmed)
+  (vfs descriptors slots-return-state result, vfs immutable-file ranges-result update, vfs descriptors slots-return-value result, releases)
+
+process-of : Function is { (table, files, answer, releases) } (table, files)
+files-of : Function is { (table, files, answer, releases) } files
+result-of : Function is { (table, files, answer, releases) } (answer, releases)
+drop is close ((share-table, moved), (4, codes))
+last is close (process-of drop, (5, codes))
+lifetime is (
+  result-of drop, position (files-of drop, one-ref), position (files-of drop, alias),
+  result-of last, position (files-of last, alias)
+)
+
+# Independent structural observations also check the selected helpers.
+leaf is member select-index (40 .. 100)
+tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 794134550), (leaf, empty))
+metadata is (
+  checksums crc32c crc32c (4294967295, uuid),
+  filesystems ext4-directory inspect ((1024, 66, 524288, 1248994160), directory),
+  filesystems ext4-extents initialized ((3, 58, 0), leaf),
+  filesystems ext4-tree tree-request tree,
+  board q35-root root-controller (Some controller),
+  transport virtio-config transfer-limit (512, 4096, 254, 513),
+  transport virtio-pci interrupt-bits (none append 0),
+  drivers gpt discovery-tickets (512, 4), overlap receipt, remaining, assignment
+)
+ask is filesystems ext4 root-preparation-request
+request is filesystems ext4 root-issue-request
+opening-steps is (
+  ask preparing, ask super, ask group, ask bits, ask prepared,
+  filesystems ext4 root-preparation-phase prepared, grant (retained, mount),
+  request (lookup, mount), request (mapped, mount), request (found, mount),
+  request (occupied, mount), request (resolved, mount),
+  grant (successor, mount), backing, one-ref, alias
+)
+delivery is (
+  vfs immutable-file ranges-window first,
+  bitmap-request, data-request, selected (access (finished, now)),
+  mounted, copy, read-value published, position (moved, one-ref), position (moved, alias),
+  startup volume-read copy-offer (target, lost),
+  read-value refused, position (unchanged, alias),
+  digest copy
+)
+
+(metadata, opening-steps, delivery, lifetime)
