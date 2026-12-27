@@ -218,6 +218,46 @@ pass (Request 42)
 }
 
 #[test]
+fn generic_call_shadows_caller_classifier_across_packaged_operands() {
+    // TOPAL-FUNCTION-CAPABILITY-GENERIC-001, TOPAL-FUNCTION-PACKAGED-OPERAND-001,
+    // TOPAL-COMPILER-LIBRARY-GENERIC-001. Value is local to each header.
+    for (parameters, arguments) in [
+        ("item : (Value : Type), same : Value", "(1, 2)"),
+        ("(item : (Value : Type), same : Value)", "(1, 2)"),
+        (
+            "(item : (Value : Type), same : Value), extra : Int",
+            "((1, 2), 3)",
+        ),
+        (
+            "item : (Value : Type), (same : Value, extra : Int)",
+            "(1, (2, 3))",
+        ),
+    ] {
+        let source = format!(
+            r#"use language (version is v0.1)
+choose is fn ({parameters}) -> Value
+  item
+
+wrap is fn (original : (Value : Type)) -> (Int, Value)
+  (choose {arguments}, original)
+
+wrap true
+"#
+        );
+        let program = analyze_for_compiler(&source).unwrap_or_else(|error| {
+            panic!("failed to specialize {parameters}: {error:?}");
+        });
+        assert_eq!(program.main.result.value_type.name(), "(Int, Boolean)");
+        let wrong = source.replace('2', "false");
+        assert_eq!(
+            analyze_for_compiler(&wrong).unwrap_err().code,
+            "E-NO-APPLICABLE-OVERLOAD",
+            "{parameters}"
+        );
+    }
+}
+
+#[test]
 fn generic_collection_application_keeps_its_element_type() {
     // TOPAL-FUNCTION-GENERIC-HEADER-001, TOPAL-COMPILER-LIBRARY-GENERIC-001
     let source = r#"use language (version is v0.1)

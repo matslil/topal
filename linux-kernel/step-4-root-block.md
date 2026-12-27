@@ -569,6 +569,26 @@ pair and rejection of the wrong argument in either direction.
 All 290 compiler model tests and two selected code generation tests
 passed. This follows the existing union and generic function rules.
 
+## Binding a type name in a packaged call
+
+The [volume adapter](kernel/arch/x86_64/startup/volume-read.t) binds
+`Delivery` to the complete delivery triple. The [file bridge](kernel/filesystems/ext4-vfs.t)
+binds its own `Delivery` to the pair held inside that triple.
+Both interpreters accepted the read. The compiler reported
+`E-NO-APPLICABLE-OVERLOAD` at `delivery-selection` because its
+packaged argument inherited the outer binding.
+
+The [compiler model](../src/topal-language/src/compiler_model/analyzer_analyze_resolved_call_from.rs)
+now applies the same header scope to ordinary and packaged calls.
+It removes shadowed names once before matching the arguments.
+Repeated uses across fields and operands must still agree, as
+required by [source-generic specialization](../spec/compiler.md#topal-compiler-library-generic-001--source-generic-specialization)
+and [packaged operands](../spec/functions.md#topal-function-packaged-operand-001--packaged-operand-patterns).
+The [regression test](../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+reproduced the diagnostic with just two functions. It checks four
+call shapes, a mismatch in each and the caller's Boolean result
+alongside the callee's integer. All 320 compiler model tests passed.
+
 ## Copying nested fields in the mounted reader
 
 TK-DEC-828 measures the [short grant](#checking-the-whole-mounted-read-before-spending-a-ticket)

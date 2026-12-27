@@ -82,13 +82,7 @@ impl Analyzer {
             }
             let mut adapted = Vec::with_capacity(candidate_arguments.len());
             let mut fact_dependent = false;
-            let mut classifier_substitutions = self.classifier_substitutions.clone();
-            classifier_substitutions.retain(|name, _| {
-                !declaration.parameters.iter().any(|parameter| {
-                    compact_classifier(self.source.slice(parameter.classifier))
-                        .contains(&format!("({name}:"))
-                })
-            });
+            let mut classifier_substitutions = self.call_classifier_substitutions(declaration);
             for (parameter_index, (parameter, argument)) in declaration
                 .parameters
                 .iter()
@@ -721,6 +715,29 @@ impl Analyzer {
         Ok(call)
     }
 
+    // A header shadows inherited bindings once, before matching its first
+    // argument. All fields and operands then share the same substitutions.
+    fn call_classifier_substitutions(
+        &self,
+        declaration: &FunctionSource,
+    ) -> BTreeMap<String, CompilerType> {
+        let mut substitutions = self.classifier_substitutions.clone();
+        substitutions.retain(|name, _| {
+            let binder = format!("({name}:");
+            !declaration.parameters.iter().any(|parameter| {
+                let fields = if parameter.fields.is_empty() {
+                    std::slice::from_ref(parameter)
+                } else {
+                    parameter.fields.as_slice()
+                };
+                fields.iter().any(|field| {
+                    compact_classifier(self.source.slice(field.classifier)).contains(&binder)
+                })
+            })
+        });
+        substitutions
+    }
+
     #[allow(clippy::too_many_lines)] // Every admitted and deferred package shape is checked explicitly.
     fn normalize_packaged_call(
         &mut self,
@@ -904,7 +921,7 @@ impl Analyzer {
         };
 
         let mut adapted = Vec::with_capacity(package.fields.len());
-        let mut classifier_substitutions = self.classifier_substitutions.clone();
+        let mut classifier_substitutions = self.call_classifier_substitutions(declaration);
         for field in &package.fields {
             if field.qualifier.is_some() || !field.fields.is_empty() {
                 return Err(unsupported(
@@ -1217,7 +1234,7 @@ impl Analyzer {
 
         let mut normalized_parameters = Vec::with_capacity(flattened.len());
         let mut adapted = Vec::with_capacity(flattened.len());
-        let mut classifier_substitutions = self.classifier_substitutions.clone();
+        let mut classifier_substitutions = self.call_classifier_substitutions(declaration);
         for (mut parameter, supplied) in flattened {
             if parameter.qualifier.is_some() || !parameter.fields.is_empty() {
                 return Err(unsupported(
