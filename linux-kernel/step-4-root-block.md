@@ -258,6 +258,55 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Checking the issuing volume before reservation
+
+TK-DEC-833 gives the [board](design/root-block.md#tk-x64-q35-root-001)
+the volume that needs more tickets together with the proposed
+split. The [filesystem](kernel/filesystems/ext4.t) takes that
+selection from the retained session for `root-renewal-order`
+and from the file owner for `root-file-renewal-order`. The two
+can already hold different volumes. The [Q35 owner](kernel/arch/x86_64/board/q35-storage.t)
+checks the selection before calling the ticket driver. It still
+checks the complete startup assignment, queue and current supply.
+Confirmation still checks both selections and the receipt.
+
+The [mount case](tools/device-tree/test_ext4_root_session.py)
+distinguishes three ticket numbers. The assignment begins at 11,
+the next lookup could use 21 and renewal would begin at 29.
+The order identifies the volume starting at 11. A covered request
+or a different mount supplies no selection and no proposal.
+
+In the [board cases](tools/device-tree/test_q35_storage_scan.py)
+the valid order reserves 74 through 77. Removing the selection
+or changing any one of its nine fields leaves 74 available and
+returns neither receipt nor volume. A file order for 88 and 89
+fails against the root volume and succeeds against the file
+volume on the same queue.
+
+The [mounted lookup](tools/device-tree/test_q35_mount_renewal.py)
+uses a second order from the session holding tickets 65 through
+68. The original volume, covering 59 through 62, cannot fund
+that order. The cursor stays at 71. The correct volume accepts
+the same order and the confirmed session receives 71 through 74.
+This second renewal checks the ticket state only. It submits no
+additional read.
+
+The [unfinished lookup](tools/device-tree/test_ext4_mounted_read.py)
+still requests its bitmap on ticket 17. A proposed file grant
+cannot produce a backing, previous volume or ticket proposal.
+The device cursor stays at 29 and the mount keeps 21 through 24.
+The successful file order from a completed collection still needs
+execution evidence. Leave `Ext4MountedWindow.test_fresh_volume`
+paused.
+
+High-risk self-review covered the retained selection, competing
+volumes, supply preservation and confirmation. Lint required the
+record result on one line. The interpreter required parentheses
+around the first predicate. Both modules then passed lint.
+Four board cases, two mounted lookups, three session cases and
+the unfinished lookup passed both interpreters and hosted x86-64
+at `-O0` and `-O2` under 512 MiB. All inputs were synthetic.
+
 ## Keeping the device cursor between orders
 
 TK-DEC-832 gives the [Q35 ticket owner](kernel/arch/x86_64/board/q35-storage.t)

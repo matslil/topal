@@ -126,14 +126,16 @@ fresh is transport virtio-block open-installed-port (installation, (0, 0))
                           [*modules, VIRTIO, CONFIG, PCI], "(" + ", ".join(expected) + ")", check_file=True)
 
     def test_confirmed_lookup(self):
-        # TK-DEC-832. The board keeps its latest cursor even if a
-        # previous reservation returns after another consumer advances it.
+        # TK-DEC-832 and TK-DEC-833. Keep the latest cursor and
+        # renew only the volume retained by the filesystem plan.
         setup = self.prepared() + ORDERS + f"""
 shared is consume-prefix ((begin-orders assigned, storage), Some (7, 3, 63, 65, 90))
 other is outcome shared
-renewal is filesystems ext4 root-renewal ((session, (7, selected), 4), other remaining)
-order is filesystems ext4 root-renewal-request renewal
-reference is drivers block-tickets reserve-on-device order
+plan-more is filesystems ext4 root-renewal
+order-for is filesystems ext4 root-renewal-order
+renewal is plan-more ((session, (7, selected), 4), other remaining)
+order is order-for renewal
+reference is drivers block-tickets reserve-on-device (order request)
 chosen is submit ((shared, volume, storage), order)
 reservation is allocation-of chosen
 refusal is allocation-of (submit ((shared, volume, swapped), order))
@@ -143,8 +145,9 @@ following is consume-prefix ((chosen, storage), Some (7, 3, 69, 71, 90))
 confirm is board q35-storage volume-renewal-report
 allocation is confirm (reservation, storage)
 unavailable is confirm (reservation, swapped)
-stale-order is (allocation remaining, Some (7, 3, 69, 71, 90))
-after-confirmation is outcome (submit ((following, volume, storage), stale-order))
+stale-order is (previous is selected, request is (allocation remaining, Some (7, 3, 69, 71, 90)))
+latest is submit ((following, volume, storage), stale-order)
+after-confirmation is outcome latest
 unused is confirm (refusal, storage)
 delayed-reply is confirm (delayed, storage)
 finish is filesystems ext4 root-renewal-session
@@ -166,10 +169,19 @@ access is board q35-storage volume-access (active-volume, request)
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, access)
+exhausted is filesystems ext4 root-issue-session issued
+next-plan is plan-more ((exhausted, (7, renewed-selection), 4), after-confirmation remaining)
+next-order is order-for next-plan
+wrong-volume is submit ((latest, volume, storage), next-order)
+wrong-result is confirm (allocation-of wrong-volume, storage)
+correct-volume is submit ((wrong-volume, successor, storage), next-order)
+correct-result is confirm (allocation-of correct-volume, storage)
+next-session is finish ((next-plan, 7), correct-result)
 """
         expected = "((7, 3, 69, 90), Some (7, 3, 65, 69, 90))"
         self.compare_mount(setup, [
-            ("order", "((7, 3, 65, 90), Some (7, 3, 65, 69, 90))"),
+            ("order previous", display(Some((VOLUME, 59, 63, 1024)))),
+            ("order request", "((7, 3, 65, 90), Some (7, 3, 65, 69, 90))"),
             ("(reference remaining, reference receipt)", expected),
             ("(allocation remaining, allocation receipt)", expected),
             ("unused remaining", "(7, 3, 65, 90)"),
@@ -190,6 +202,15 @@ reader is transport virtio-block installed-reader (fresh, access)
             ("budget (filesystems ext4 root-issue-session issued, (7, renewed-selection))", "Some (69, 69, 1024)"),
             ("request", display(Some((VOLUME, (65, 3072, 1024, 1024))))),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=65)),
+            ("next-order previous", display(Some((VOLUME, 65, 69, 1024)))),
+            ("next-order request", "((7, 3, 71, 90), Some (7, 3, 71, 75, 90))"),
+            ("wrong-result remaining", "(7, 3, 71, 90)"),
+            ("wrong-result receipt", "None"),
+            ("wrong-result replacement", "None"),
+            ("correct-result remaining", "(7, 3, 75, 90)"),
+            ("correct-result receipt", "Some (7, 3, 71, 75, 90)"),
+            ("budget (next-session, (7, correct-result replacement))", "Some (71, 75, 1024)"),
+            ("budget (next-session, (7, renewed-selection))", "None"),
         ])
 
     def test_first_lookup(self):

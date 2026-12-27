@@ -7,7 +7,7 @@ from test_device_tree import Some, display
 from test_ext4_blocks import marked
 from test_ext4_descriptor import SEED
 from test_ext4_root_load import request
-from test_ext4_root_prepare import MEMBER, OPEN
+from test_ext4_root_prepare import MEMBER, OPEN, START
 from test_ext4_root_session import INSTALLED, PUBLISH, SESSION, SLOT, FirstReadFixture, deliveries
 
 
@@ -63,6 +63,29 @@ offering is read-report ((located, live), data-report)
 
 
 class Ext4MountedRead(MountedFixture):
+    def test_pending_order(self):
+        # TK-DEC-833. A mounted directory has a real selection, but an
+        # unfinished lookup cannot supply a file order for that volume.
+        setup = (START.format(stop=25) + self.records() + self.bind("name", b"hello")
+                 + OPEN + SESSION + WINDOW)
+        self.compare_read([
+            ("pending (opening, live)", request(17, 25600, 1024)),
+            ("filesystems ext4 root-file-backing (candidate, live)", "None"),
+            ("submitted previous", "None"),
+            ("submitted request", "((7, 3, 29, 40), None)"),
+            ("budget (successor opening, live)", "Some (21, 25, 1024)"),
+        ], setup + """
+opening is issue (prefix, authorization)
+candidate is filesystems ext4 root-issue-file ((opening, 7, assigned), Some (intent, version))
+reading is filesystems ext4 root-file-read ((candidate, live), call)
+no-credit : Optional (Int, Int, Int) is None
+no-bytes : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+no-tail : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+empty is filesystems ext4 root-read-collect ((reading, live), (no-credit, no-bytes, no-tail))
+plan-file is filesystems ext4 root-file-renewal ((empty, live), (call, (7, 3, 29, 40)))
+submitted is filesystems ext4 root-file-renewal-order plan-file
+""")
+
     def test_assignment(self):
         self.compare_read([
             ("describe (file, live)", display(Some((1, MEMBER, MEMBER)))),

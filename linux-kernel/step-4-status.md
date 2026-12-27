@@ -352,6 +352,10 @@ now carries the startup assignment and current supply across device
 and filesystem reservations. A late renewal report can confirm its
 own lookup without changing the next ticket. The owner must still
 serialize submissions and discard earlier states.
+The [volume check](step-4-root-block.md#checking-the-issuing-volume-before-reservation)
+also binds each order to the selection held by the filesystem.
+Submitting a renewal for the wrong volume on the same installation
+leaves every ticket available to the intended reader.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

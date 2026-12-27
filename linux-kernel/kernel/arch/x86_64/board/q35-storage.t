@@ -1108,7 +1108,7 @@ pub reserve-volume is fn (
 
 # TK-DEC-827. An order captures a planning observation. Only the
 # current serialized supply can authorize a split or survive refusal.
-pub reserve-planned-volume is fn (
+reserve-planned-volume is fn (
   (volume : StorageVolume, storage : RootStorage, supply : (Int, Int, Int, Int)),
   (observed : (Int, Int, Int, Int), proposal : Optional (Int, Int, Int, Int, Int))
 ) -> VolumeReservation
@@ -1179,32 +1179,48 @@ matches-assignment? is fn (
     NoAssignment supply then false
     AssignedStorage fields then original = fields
 
+# TK-DEC-833. Two renewals can share the assignment but hold
+# different volumes. Check the planned origin before reserving.
+same-selection? is fn (
+  selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Boolean
+  previous
+    None then false
+    Some expected then selection = expected
+
 volume-assignment? is fn (
   (candidate : StorageAssignment, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
-  assignment : StorageAssignment
+  (assignment : StorageAssignment, previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> Boolean
   assignment
     NoAssignment supply then false
-    AssignedStorage fields then matches-assignment? (fields, candidate)
+    AssignedStorage fields then (same-selection? (selection, previous)) and (matches-assignment? (fields, candidate))
 
-assigned-volume? is fn (volume : StorageVolume, assignment : StorageAssignment) -> Boolean
+assigned-volume? is fn (
+  volume : StorageVolume,
+  (assignment : StorageAssignment, previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Boolean
   volume
     NoVolume then false
-    SelectedVolume fields then volume-assignment? (fields, assignment)
+    SelectedVolume fields then volume-assignment? (fields, (assignment, previous))
 
 submit-volume is fn (
   (assignment : StorageAssignment, result : OrderResult),
-  (volume : StorageVolume, storage : RootStorage, order : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int)))
+  (volume : StorageVolume, storage : RootStorage,
+    order : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+      request : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))))
 ) -> StorageOrders
   allocation is order-allocation result
   supply is allocation remaining
-  assigned-volume? (volume, assignment)
+  assigned-volume? (volume, (assignment, order previous))
     false then OrderedStorage (assignment, VolumePrefix (NoRenewal supply))
-    true then OrderedStorage (assignment, VolumePrefix (reserve-planned-volume ((volume, storage, supply), order)))
+    true then OrderedStorage (assignment, VolumePrefix (reserve-planned-volume ((volume, storage, supply), order request)))
 
 pub order-volume is fn (
   (state : StorageOrders, volume : StorageVolume, storage : RootStorage),
-  order : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  order : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    request : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int)))
 ) -> StorageOrders
   state
     OrderedStorage fields then submit-volume (fields, (volume, storage, order))

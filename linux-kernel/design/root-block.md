@@ -1172,6 +1172,21 @@ reservation but cannot replace the latest supply. Start only once
 and retain only the successor. This pure sequence still requires
 serialization and cannot detect reuse of a discarded state.
 
+TK-DEC-833 binds a planned volume order to the selection that
+needs more tickets. The [mount](#tk-ext4-root-session-001) or
+[file](#tk-ext4-file-renew-001) supplies the original partition,
+assignment start, exclusive end and capacity with the driver
+request. Take these fields from the retained plan. The advancing
+filesystem cursor can differ from the assignment start. A declined
+plan supplies neither a selection nor a proposal.
+
+Before spending tickets match that selection against the volume
+being renewed. Two volumes with the same startup assignment and
+current device supply can have different intervals. A missing or
+changed selection leaves the supply unchanged and releases no
+volume or receipt. Still check the queue and supply at submission
+and both selections at confirmation.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

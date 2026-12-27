@@ -367,6 +367,9 @@ final is report-of rest
             ("lost remaining", current),
             ("withdrawn replacement", None),
             ("withdrawn remaining", current),
+            ("wrong-result receipt", None),
+            ("wrong-result remaining", (7, 3, 88, 90)),
+            ("volume-of (replacement (allocation-of wrong-state), storage)", None),
             ("at-end receipt", Some((7, 3, 88, 90, 90))),
             ("at-end remaining", (7, 3, 90, 90)),
             ("volume-of (replacement last-allocation, storage)", Some((VOLUME, 88, 90, 1024))),
@@ -382,8 +385,9 @@ before is outcome order-start
 first-state is consume-prefix ((order-start, storage), Some (7, 3, 74, 82, 90))
 after-device is outcome first-state
 device-only is report-of (allocation-of first-state)
-file-order is (after-device remaining, Some (7, 3, 82, 84, 90))
-root-order is (after-device remaining, Some (7, 3, 82, 86, 90))
+original is volume-of current-volume
+file-order is (previous is original, request is (after-device remaining, Some (7, 3, 82, 84, 90)))
+root-order is (previous is original, request is (after-device remaining, Some (7, 3, 82, 86, 90)))
 file-state is submit ((first-state, volume, storage), file-order)
 file-allocation is allocation-of file-state
 file-result is outcome file-state
@@ -392,26 +396,29 @@ late-state is submit (latest, root-order)
 outdated is allocation-of late-state
 late is report-of outdated
 revised is Some (7, 3, 84, 88, 90)
-revised-order is (late remaining, revised)
+revised-order is (previous is original, request is (late remaining, revised))
 lost-state is submit ((late-state, volume, swapped), revised-order)
 lost is outcome lost-state
 root-state is submit ((lost-state, volume, storage), revised-order)
 root-allocation is allocation-of root-state
 replanned is outcome root-state
 withdrawn is board q35-storage volume-renewal-report (file-allocation, swapped)
-last-order is (replanned remaining, Some (7, 3, 88, 90, 90))
-last-state is submit ((root-state, replacement file-allocation, storage), last-order)
-last-allocation is allocation-of last-state
-at-end is outcome last-state
 file-volume is (replacement file-allocation, storage)
 root-volume is (replacement root-allocation, storage)
+last-order is (previous is volume-of file-volume, request is (replanned remaining, Some (7, 3, 88, 90, 90)))
+wrong-state is submit ((root-state, replacement root-allocation, storage), last-order)
+wrong-result is outcome wrong-state
+last-state is submit ((wrong-state, replacement file-allocation, storage), last-order)
+last-allocation is allocation-of last-state
+at-end is outcome last-state
 file-read is {display(first)}
 root-read is {display(second)}
 """
         # Here the proposal itself is current. Changing only its captured
         # supply must also prevent the reservation.
         for i, stale in enumerate(((8, 3, 84, 90), (7, 4, 84, 90), (7, 3, 82, 90), (7, 3, 84, 91))):
-            setup += f"crossed{i} is outcome (submit (latest, ({display(stale)}, revised)))\n"
+            setup += f"stale{i} is (previous is original, request is ({display(stale)}, revised))\n"
+            setup += f"crossed{i} is outcome (submit (latest, stale{i}))\n"
             cases.extend([(f"crossed{i} receipt", None), (f"crossed{i} remaining", current)])
         self.compare_scan(cases, setup)
 
@@ -446,7 +453,7 @@ manual is reserve (storage, (supply, 19, 1024))
 offset is fund (storage, ((7, 3, 56, 90), 4, 14, 1024))
 refused is fund (storage, (supply, 4, 3, 1024))
 proposal is Some (7, 3, 74, 78, 90)
-planned is (remaining assigned, proposal)
+planned is (previous is volume-of current-volume, request is (remaining assigned, proposal))
 manual-result is outcome (submit ((begin-orders manual, volume, storage), planned))
 offset-result is outcome (submit ((begin-orders offset, volume, storage), planned))
 refused-result is outcome (consume-prefix ((begin-orders refused, storage), Some (7, 3, 55, 56, 90)))
@@ -460,6 +467,32 @@ old-result is outcome old-state
 new-state is consume-prefix ((old-state, storage), later-order)
 new-result is outcome new-state
 """)
+
+    def test_order_origin(self):
+        # TK-DEC-833. Keep the queue, supply and valid split fixed.
+        # A caller cannot swap just the old volume before submission.
+        cursor = (7, 3, 74, 90)
+        setup = self.records() + SELECTED + ORDERS + """
+submit-at is (begin-orders assigned, volume, storage)
+split is (remaining assigned, Some (7, 3, 74, 78, 90))
+planned is (previous is volume-of current-volume, request is split)
+matched is outcome (submit (submit-at, planned))
+unavailable : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+"""
+        cases = [
+            ("matched receipt", Some((7, 3, 74, 78, 90))),
+            ("matched remaining", (7, 3, 78, 90)),
+        ]
+        changed = [(VOLUME, 60, 74, 1024), (VOLUME, 59, 73, 1024), (VOLUME, 59, 74, 512)]
+        for i, value in enumerate((8, 4, VOLUME[2] + 512, VOLUME[3] - 512, 4096, 512)):
+            region = (*VOLUME[:i], value, *VOLUME[i+1:])
+            changed.append((region, 59, 74, 1024))
+        for i, prior in enumerate(["unavailable", *(display(Some(row)) for row in changed)]):
+            setup += f"attempt{i} is submit (submit-at, planned with (previous is {prior}))\n"
+            setup += f"result{i} is outcome attempt{i}\n"
+            cases.extend([(f"result{i} receipt", None), (f"result{i} remaining", cursor),
+                          (f"volume-of (replacement (allocation-of attempt{i}), storage)", None)])
+        self.compare_scan(cases, setup)
 
     def test_renewal_report(self):
         original = Some((VOLUME, 59, 74, 1024))

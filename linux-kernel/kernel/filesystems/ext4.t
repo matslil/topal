@@ -5561,6 +5561,30 @@ pub root-renewal-request is fn (
     NoRootRenewal data then skip-renewal data
     ReservingRoot data then planned-renewal data
 
+# TK-DEC-833. Retain the assignment start even after the mount has
+# spent some or all of its tickets. The board checks it before splitting.
+retained-selection is fn (
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  Some (session-selection (region, grant))
+
+renewal-selection is fn (
+  (state : RootSession, device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  state
+    NoRootSession then missing
+    RetainedRoot fields then retained-selection fields
+
+pub root-renewal-order is fn (
+  plan : RootRenewal
+) -> Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), request : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int)))
+  missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  request is root-renewal-request plan
+  plan
+    NoRootRenewal fields then (previous is missing, request is request)
+    ReservingRoot fields then (previous is renewal-selection fields, request is request)
+
 unchanged-root is fn ((state : RootSession, supply : (Int, Int, Int, Int))) -> RootSession
   state
 
@@ -8149,6 +8173,26 @@ pub root-file-renewal-request is fn (
   plan
     NoFileRenewal supply then (supply, absent)
     ReservingRootFile fields then file-renewal-request fields
+
+# TK-DEC-833. A file can already have a different volume from the mount.
+owner-selection is fn (
+  (mount : Int, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  Some selection
+
+file-renewal-selection is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), plan : FileReadPlan, supply : (Int, Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  owner-selection owner
+
+pub root-file-renewal-order is fn (
+  plan : RootFileRenewal
+) -> Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), request : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int)))
+  missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  request is root-file-renewal-request plan
+  plan
+    NoFileRenewal supply then (previous is missing, request is request)
+    ReservingRootFile fields then (previous is file-renewal-selection fields, request is request)
 
 renewed-assignment is fn (
   (region : (Int, Int, Int, Int, Int, Int), start : Int, stop : Int, space : Int),

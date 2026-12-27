@@ -224,8 +224,17 @@ final-session is renew (next-owner, (amount, final-reservation receipt))
 """, tickets=True)
 
     def test_supply(self):
+        # TK-DEC-833. The original assignment starts at 11 even
+        # though the mount has advanced to 21 and renewal starts at 29.
         self.compare_session([
             ("order renewal", "((7, 3, 29, 40), Some (7, 3, 29, 34, 40))"),
+            ("budget (remaining, live)", AFTER),
+            ("submitted previous", display(Some((REGION, 11, 25, 1024)))),
+            ("submitted request", "((7, 3, 29, 40), Some (7, 3, 29, 34, 40))"),
+            ("covered previous", "None"),
+            ("covered request", "((7, 3, 29, 40), None)"),
+            ("wrong-mount previous", "None"),
+            ("wrong-mount request", "((7, 3, 29, 40), None)"),
             ("order (draw ((remaining, live, 11), supply))",
              "((7, 3, 29, 40), Some (7, 3, 29, 40, 40))"),
             ("order (draw ((remaining, live, 12), supply))", "((7, 3, 29, 40), None)"),
@@ -234,7 +243,12 @@ final-session is renew (next-owner, (amount, final-reservation receipt))
             ("order (draw ((remaining, live, 5), (8, 3, 29, 40)))", "((8, 3, 29, 40), None)"),
             ("order (draw ((remaining, live, 5), (7, 3, 24, 40)))", "((7, 3, 24, 40), None)"),
             ("order (draw ((remaining, (8, assigned), 5), supply))", "((7, 3, 29, 40), None)"),
-        ], PLANNED)
+        ], PLANNED + """
+submit-order is filesystems ext4 root-renewal-order
+submitted is submit-order renewal
+covered is submit-order (draw ((remaining, live, 4), supply))
+wrong-mount is submit-order (draw ((remaining, (8, assigned), 5), supply))
+""")
 
     def test_confirmation(self):
         cases = [
