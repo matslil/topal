@@ -85,6 +85,9 @@ answer is transport virtio-block handoff-report
 # Root and lookup retain their metadata cursor until a checked handoff.
 # File delivery must also retain its successor on every receipt.
 receive is transport virtio-block session-return
+table-access is board q35-storage discovery-access
+receive-page : Function is { (state, session, receipt), current } (state, receive ((session, receipt), table-access (state, current)))
+discovery is (check is table-access, commit is receive-page)
 prepare-access is startup root preparation-access
 receive-root : Function is { (state, session, receipt), current } (state, receive ((session, receipt), prepare-access (state, current)))
 lookup-access : Function is { issue, (volume, storage, mount) } startup root lookup-access ((volume, storage), (issue, mount))
@@ -111,10 +114,9 @@ advance-queue is fn (
 
 # These inputs describe a single outstanding chain with head zero.
 # Each sector has its own token, buffer pair and used index.
-sector is fn (
-  (pending : (Pending : Type), session : (Session : Type)),
-  (client : Record (check : Function, commit : Function), current : (Board : Type), index : Int, bytes : List Int)
-) -> (Pending, Session)
+transfer-events is fn (
+  initial : (State : Type), (step : Function, index : Int, bytes : List Int)
+) -> State
   empty : List QueueObservation is Empty
   none : List Int is Empty
   start is empty append (Supply (32 + (2 * index)))
@@ -122,11 +124,18 @@ sector is fn (
   stores is fields fold start { events, i } events append Publish
   notified is stores append Notice append Signal append Configuration
   # Control, used index, head, written count including status.
-  used is notified append (Collect none) append (Collect (short index)) append (Collect (word 0)) append (Collect (word 513))
+  used is notified append (Collect none) append (Collect (short index)) append (Collect (word 0)) append (Collect (word ((entry-count bytes) + 1)))
   # Table, available ring, header, reply, rearm and copied data.
   returned is used append (Collect none) append (Collect none) append (Collect none)
   events is returned append (Collect none) append (Collect none) append (Collect (bytes append 0))
-  events fold (pending, session) { pair, event } advance-queue (pair, (client, current, current, event))
+  events fold initial { owner, event } step (owner, event)
+
+sector is fn (
+  (pending : (Pending : Type), session : (Session : Type)),
+  (client : Record (check : Function, commit : Function), current : (Board : Type), index : Int, bytes : List Int)
+) -> (Pending, Session)
+  update : Function is { pair, event } advance-queue (pair, (client, current, current, event))
+  transfer-events ((pending, session), (update, index, bytes))
 
 # A 1 KiB block, 64 inodes, 57 actual blocks after the boot block.
 # Store the independently computed CRC-32C values with each structure.
@@ -172,6 +181,69 @@ dots is place (place (fields (zeros, tail), (8, ascii ".")), (20, ascii ".."))
 directory is place (place (dots, (32, name)), (1020, word 1309391561))
 contents is place (zeros, (0, ascii "Q35!"))
 
+take-port is transport virtio-block handoff-consumed
+successor-of : Function is { (state, held) } port (take-port held)
+begin : Function is { channel, admitted } poll (open (channel, admitted), admitted)
+
+# Identification uses a 20-byte serial field instead of a block range.
+# Use the same ordered events with the port's identity operations.
+buffers-for is transport virtio-block port-buffers
+id-begin is transport virtio-block port-begin-ordered
+id-store is transport virtio-block port-work
+id-confirm is transport virtio-block port-confirm
+id-notice is transport virtio-block port-notice
+id-resolve is transport virtio-block port-resolve
+id-work is transport virtio-block port-collection
+id-signal is transport virtio-block port-signalled
+id-check is transport virtio-block port-rechecked
+id-reply is transport virtio-block port-collected
+identify is fn (
+  channel : (Port : Type), (active : (Installation : Type), observation : QueueObservation)
+) -> Port
+  observation
+    Supply label then id-begin (channel, provide (active, (buffers-for (channel, 9), label, label + 1)))
+    Publish then id-confirm (channel, (active, id-store (channel, active), true))
+    Notice then id-resolve (channel, (active, id-notice (channel, active), suppressed, true))
+    Signal then id-signal (channel, (active, id-work (channel, active), signals))
+    Configuration then id-check (channel, (active, id-work (channel, active), recheck (id-work (channel, active))))
+    Collect bytes then id-reply (channel, (active, id-work (channel, active), bytes, true))
+
+# Only a checked report can move the GPT cursor. Confirm the full disk,
+# ticket and byte range independently at every page, even blank ones.
+finish-table is startup root complete-discovery
+page is fn (
+  (attempt : (Attempt : Type), channel : (Port : Type), verified : Boolean),
+  (scan : (Scan : Type), storage : (Storage : Type), index : Int, bytes : List Int)
+) -> (Attempt, Port, Boolean)
+  board-state is (scan, storage)
+  turn is begin (channel, table-access (attempt, board-state))
+  transfer is sector ((attempt, next turn), (discovery, board-state, index, bytes))
+  result is finish-table (hold (owner-of transfer), (scan, storage, call-of transfer))
+  source is (7, 3, 0, 12884901888, 512, 512)
+  expected is Some (source, index, (index - 2) * 512, 512, bytes)
+  report is answer (owner-of result)
+  exact is (not (report waiting)) and ((report delivered) = expected)
+  (call-of result, successor-of result, verified and exact)
+
+cursor : Function is { (attempt, port, verified) } attempt
+after-table : Function is { (attempt, port, verified) } port
+pages-match : Function is { (attempt, port, verified) } verified
+table-phase is drivers gpt discovery-phase
+handoff is drivers gpt discovery-handoff
+origin is board q35-storage scan-source
+
+# A protective MBR, 92-byte primary header and 128 entries. Partition
+# one occupies 2048..6143. Slot 128 occupies 8192..9215, inclusive.
+blank is zeros select-index (0 .. 512)
+protective is place (place (blank, (450, short 238)), (454, (word 1) concat (word 25165823)))
+mbr is place (protective, (510, short 43605))
+primary-layout is empty append (12, 92) append (24, 1) append (40, 256) append (56, 3) append (72, 2) append (80, 128) append (84, 128)
+magic is place (blank, (0, (ascii "EFI PART") concat (word 65536)))
+bounds is place (place (fields (magic, primary-layout), (32, word 25165823)), (48, word 25165566))
+gpt-header is place (place (bounds, (88, word 2838839569)), (16, word 556258383))
+first-page is fields (blank, empty append (0, 1) append (16, 21) append (32, 2048) append (40, 6143))
+last-page is fields (blank, empty append (384, 1) append (400, 22) append (416, 8192) append (424, 9215))
+
 controller is (7, 3, 0, 0, 3, 0, 4096)
 queue is Some (controller, ((1, 0, 256, 0), (132, 4, 12288, 4096, 4092, 2)))
 features is (7, 3, 3, 4164, 5, false)
@@ -187,17 +259,35 @@ key is (7, 3, 42, 0, 256, 1)
 configure is board q35-storage root-storage
 present is configure (inputs, (table, available, used, (key, 11), (key, 15)))
 gone is configure (inputs, (table, available, used, (key, 11), (key, 11)))
-# The board retains tickets 18 and 19. Its partition owns [5, 18).
-reservation is board q35-storage reserve-startup (present, ((7, 3, 1, 20), 4, 13, 4096))
+# One identity command, 34 GPT sectors and 13 tickets for ext4.
+reservation is board q35-storage reserve-startup (present, ((7, 3, 1, 51), 128, 13, 4096))
 remaining is board q35-storage storage-remaining reservation
-overlap is drivers block-tickets reserve-on-device (remaining, Some (7, 3, 14, 19, 20))
-session is (7, 3, 25165824, 512, 512)
-budget is (42, 256, 4096, 254, 513)
-identity is Some (session, budget, (7, 3, 1, ascii "topal-root"))
+overlap is drivers block-tickets reserve-on-device (remaining, Some (7, 3, 45, 50, 51))
+installed is board q35-storage storage-installation
+inquiry is board q35-storage storage-inquiry reservation
+hardware is installed (reservation, present)
+initial-port is transport virtio-block open-installed-port (hardware, (0, 0))
+order is transport virtio-block selected-identity (initial-port, inquiry)
+tag is (7, 3, 42, 1)
+serial is (ascii "topal-root") concat (zeros select-index (0 .. 10))
+identity-step : Function is { channel, event } identify (channel, (installed (reservation, present), event))
+id-complete is transfer-events (order, (identity-step, 1, serial))
+confirm-id is transport virtio-block installed-inquiry-return
+observe-id is transport virtio-block inquiry-observation
+port-of-id is transport virtio-block inquiry-port
+identified is confirm-id (id-complete, (installed (reservation, present), inquiry, tag))
+identity is observe-id identified
 scan is board q35-storage begin-scan ((reservation, present), identity)
-disk is (7, 3, 0, 12884901888, 512, 512)
-partition is (disk, 1, (7, 3, 2048, 4096))
-observed is Some (partition, (2, 5, 18, 4096))
+funding is board q35-storage current-table (scan, present)
+attempt is drivers gpt selected-discovery funding
+start-table is (attempt, port-of-id identified, true)
+protected is page (start-table, (scan, present, 2, mbr))
+described is page (protected, (scan, present, 3, gpt-header))
+started is page (described, (scan, present, 4, first-page))
+middle is collect (5 iterate ({ i } i + 1) take-while ({ i } i < 35))
+before-last is middle fold started { previous, i } page (previous, (scan, present, i, blank))
+scanned is page (before-last, (scan, present, 35, last-page))
+observed is handoff (cursor scanned, origin (scan, present))
 volume is board q35-storage scan-volume ((scan, present), observed)
 assignment is board q35-storage current-volume (volume, present)
 mount is (3, assignment)
@@ -210,12 +300,8 @@ record is fn ((ticket : Int, at : Int, size : Int, data : List Int)) -> Record (
   facts is (7, 3, 1048576, 2097152, 512, 512)
   (waiting is false, delivered is Some (facts, ticket, at, size, data))
 
-# Four metadata requests occupy five consecutive queue entries. Only
-# the first request opens the port. Pass each checked successor forward.
+# Four preparation requests follow the last GPT entry page.
 base is (volume, present)
-take-port is transport virtio-block handoff-consumed
-successor-of : Function is { (state, held) } port (take-port held)
-begin : Function is { channel, admitted } poll (open (channel, admitted), admitted)
 finish-root is startup root complete-preparation
 accept-root : Function is { (state, session) } finish-root (hold session, (volume, present, state))
 padding is (fill 171) select-index (0 .. 512)
@@ -226,23 +312,22 @@ member-sector is place (padding, (0, member))
 
 preparing is filesystems ext4 prepare-selected-root assignment
 initial-access is prepare-access (preparing, base)
-initial-port is transport virtio-block open-installed-port (installation initial-access, (0, 0))
-primary-first is begin (initial-port, initial-access)
-primary-half is sector ((preparing, next primary-first), (preparation, base, 1, header select-index (0 .. 512)))
+primary-first is begin (after-table scanned, initial-access)
+primary-half is sector ((preparing, next primary-first), (preparation, base, 36, header select-index (0 .. 512)))
 primary-second is poll (owner-of primary-half, prepare-access (call-of primary-half, base))
 primary-ready is (call-of primary-half, next primary-second)
-primary-full is sector (primary-ready, (preparation, base, 2, header select-index (512 .. 1024)))
+primary-full is sector (primary-ready, (preparation, base, 37, header select-index (512 .. 1024)))
 primary-done is accept-root primary-full
 super is call-of primary-done
 
 group-turn is begin (successor-of primary-done, prepare-access (super, base))
-group-done is accept-root (sector ((super, next group-turn), (preparation, base, 3, descriptor-sector)))
+group-done is accept-root (sector ((super, next group-turn), (preparation, base, 38, descriptor-sector)))
 group is call-of group-done
 bits-turn is begin (successor-of group-done, prepare-access (group, base))
-bits-done is accept-root (sector ((group, next bits-turn), (preparation, base, 4, allocation-sector)))
+bits-done is accept-root (sector ((group, next bits-turn), (preparation, base, 39, allocation-sector)))
 bits is call-of bits-done
 root-turn is begin (successor-of bits-done, prepare-access (bits, base))
-root-done is accept-root (sector ((bits, next root-turn), (preparation, base, 5, root-sector)))
+root-done is accept-root (sector ((bits, next root-turn), (preparation, base, 40, root-sector)))
 prepared is call-of root-done
 current-assignment is board q35-storage current-volume base
 retained is filesystems ext4 root-session ((prepared, current-assignment), 3)
@@ -282,30 +367,30 @@ intent is (3, Some name, number one-id, false, false, true, 3)
 root-view is (7, 3, 1048576, 2097152, 2, 8, 1024, 493, 2)
 file-view is (7, 3, 1048576, 2097152, 13, 9, 3, 420, 1)
 permitted is (Some intent, Some (intent, root-view))
-lookup is filesystems ext4 root-session-open ((retained, assignment, 9, 15), permitted)
+lookup is filesystems ext4 root-session-open ((retained, assignment, 40, 46), permitted)
 # The lookup takes its port from root preparation. Use the same inode
 # bitmap at sector 2056, now under the member's own ticket.
 finish-lookup is startup root complete-lookup
 accept-lookup : Function is { (issue, session) } finish-lookup (hold session, (volume, present, issue, 3))
 lookup-first is begin (successor-of root-done, lookup-access (lookup, now))
-lookup-half is sector ((lookup, next lookup-first), (search, now, 6, bitmap select-index (0 .. 512)))
+lookup-half is sector ((lookup, next lookup-first), (search, now, 41, bitmap select-index (0 .. 512)))
 lookup-second is poll (owner-of lookup-half, lookup-access (call-of lookup-half, now))
 lookup-ready is (call-of lookup-half, next lookup-second)
-lookup-done is accept-lookup (sector (lookup-ready, (search, now, 7, bitmap select-index (512 .. 1024))))
+lookup-done is accept-lookup (sector (lookup-ready, (search, now, 42, bitmap select-index (512 .. 1024))))
 mapped is call-of lookup-done
 
 directory-first is begin (successor-of lookup-done, lookup-access (mapped, now))
-directory-half is sector ((mapped, next directory-first), (search, now, 8, directory select-index (0 .. 512)))
+directory-half is sector ((mapped, next directory-first), (search, now, 43, directory select-index (0 .. 512)))
 directory-second is poll (owner-of directory-half, lookup-access (call-of directory-half, now))
 directory-ready is (call-of directory-half, next directory-second)
-directory-done is accept-lookup (sector (directory-ready, (search, now, 9, directory select-index (512 .. 1024))))
+directory-done is accept-lookup (sector (directory-ready, (search, now, 44, directory select-index (512 .. 1024))))
 found is call-of directory-done
 
 inode-turn is begin (successor-of directory-done, lookup-access (found, now))
-inode-done is accept-lookup (sector ((found, next inode-turn), (search, now, 10, allocation-sector)))
+inode-done is accept-lookup (sector ((found, next inode-turn), (search, now, 45, allocation-sector)))
 occupied is call-of inode-done
 member-turn is begin (successor-of inode-done, lookup-access (occupied, now))
-member-done is accept-lookup (sector ((occupied, next member-turn), (search, now, 11, member-sector)))
+member-done is accept-lookup (sector ((occupied, next member-turn), (search, now, 46, member-sector)))
 resolved is call-of member-done
 successor is filesystems ext4 root-issue-session resolved
 file is filesystems ext4 root-issue-file ((resolved, 3, assignment), Some (intent, file-view))
@@ -368,10 +453,10 @@ bitmap-access is access (pending, now)
 bitmap-request is selected bitmap-access
 initial is open (successor-of member-done, bitmap-access)
 map-first is poll (initial, bitmap-access)
-map-half is sector ((pending, next map-first), (delivery-client, now, 12, bitmap select-index (0 .. 512)))
+map-half is sector ((pending, next map-first), (delivery-client, now, 47, bitmap select-index (0 .. 512)))
 map-second is poll (owner-of map-half, access (call-of map-half, now))
 map-ready is (call-of map-half, next map-second)
-map-full is sector (map-ready, (delivery-client, now, 13, bitmap select-index (512 .. 1024)))
+map-full is sector (map-ready, (delivery-client, now, 48, bitmap select-index (512 .. 1024)))
 map-handoff is hold (owner-of map-full)
 map-complete is complete ((call-of map-full, map-handoff), now)
 located is call-of map-complete
@@ -382,18 +467,18 @@ data-access is access (located, now)
 data-request is selected data-access
 reading is open (successor-port, data-access)
 data-first is poll (reading, data-access)
-data-half is sector ((located, next data-first), (delivery-client, now, 14, contents select-index (0 .. 512)))
+data-half is sector ((located, next data-first), (delivery-client, now, 49, contents select-index (0 .. 512)))
 data-second is poll (owner-of data-half, access (call-of data-half, now))
 data-ready is (call-of data-half, next data-second)
-data-full is sector (data-ready, (delivery-client, now, 15, contents select-index (512 .. 1024)))
+data-full is sector (data-ready, (delivery-client, now, 50, contents select-index (512 .. 1024)))
 data-handoff is hold (owner-of data-full)
 data-complete is complete ((call-of data-full, data-handoff), now)
 finished is call-of data-complete
 
 # Separate outcomes. Loss before the next buffer receipt must
 # invalidate the file and retain the second sector's drain key.
-lost-map is advance-queue (map-ready, (delivery-client, now, lost, Supply 58))
-lost-data is advance-queue (data-ready, (delivery-client, now, lost, Supply 62))
+lost-map is advance-queue (map-ready, (delivery-client, now, lost, Supply 128))
+lost-data is advance-queue (data-ready, (delivery-client, now, lost, Supply 132))
 map-stop is hold (owner-of lost-map)
 data-stop is hold (owner-of lost-data)
 target is (share-table, share-files, finished)
@@ -454,7 +539,7 @@ metadata is (
   board q35-root root-controller (Some controller),
   transport virtio-config transfer-limit (512, 4096, 254, 513),
   transport virtio-pci interrupt-bits (none append 0),
-  drivers gpt discovery-tickets (512, 4), overlap receipt, remaining, assignment
+  drivers gpt discovery-tickets (512, 128), overlap receipt, remaining, assignment
 )
 ask is filesystems ext4 root-preparation-request
 request is filesystems ext4 root-issue-request
@@ -477,8 +562,8 @@ delivery is (
 # Compare the two ordered reports byte for byte with the independent
 # sector projection. Only the consumed session feeds the next operation.
 offer is startup volume-read copy-offer
-map-control is sectors (bitmap-request, (13, 1051648, bitmap))
-data-control is sectors (data-request, (14, 1075200, contents))
+map-control is sectors (bitmap-request, (44, 1051648, bitmap))
+data-control is sectors (data-request, (45, 1075200, contents))
 map-progress is answer (hold (owner-of map-half))
 data-progress is answer (hold (owner-of data-half))
 ordered is (
@@ -508,34 +593,36 @@ transfers is (
   need inode-turn, need member-turn
 )
 slices is (
-  check-block (primary-done, record (5, 1024, 1024, header)),
-  check-block (group-done, record (6, 2048, 32, descriptor)),
-  check-block (bits-done, record (7, 4096, 8, allocated)),
-  check-block (root-done, record (8, 8448, 256, root-inode)),
-  check-block (lookup-done, record (9, 3072, 1024, bitmap)),
-  check-block (directory-done, record (10, 25600, 1024, directory)),
-  check-block (inode-done, record (11, 4096, 8, allocated)),
-  check-block (member-done, record (12, 11264, 256, member))
+  check-block (primary-done, record (36, 1024, 1024, header)),
+  check-block (group-done, record (37, 2048, 32, descriptor)),
+  check-block (bits-done, record (38, 4096, 8, allocated)),
+  check-block (root-done, record (39, 8448, 256, root-inode)),
+  check-block (lookup-done, record (40, 3072, 1024, bitmap)),
+  check-block (directory-done, record (41, 25600, 1024, directory)),
+  check-block (inode-done, record (42, 4096, 8, allocated)),
+  check-block (member-done, record (43, 11264, 256, member))
 )
 
 # Separate outcomes. Preserve a matching live owner on replay. Withdraw
 # the original transfer on loss, even if its first sector already arrived.
 replayed is finish-root (owner-of primary-done, (volume, present, super))
-interrupted is advance-queue (primary-ready, (preparation, base, (volume, gone), Supply 36))
+interrupted is advance-queue (primary-ready, (preparation, base, (volume, gone), Supply 106))
 stopped is hold (owner-of interrupted)
 ended is finish-root (stopped, (volume, gone, call-of interrupted))
 wrong-mount is finish-lookup (owner-of lookup-done, (volume, present, lookup, 4))
 # An overlapping grant can authorize the same byte range. It still
 # cannot finish preparation on a different reservation.
-shorter is board q35-storage reserve-startup (present, ((7, 3, 1, 20), 4, 12, 4096))
+shorter is board q35-storage reserve-startup (present, ((7, 3, 1, 51), 128, 12, 4096))
 other-scan is board q35-storage begin-scan ((shorter, present), identity)
-other-volume is board q35-storage scan-volume ((other-scan, present), Some (partition, (2, 5, 17, 4096)))
+disk is (7, 3, 0, 12884901888, 512, 512)
+partition is (disk, 1, (7, 3, 2048, 4096))
+other-volume is board q35-storage scan-volume ((other-scan, present), Some (partition, (2, 36, 48, 4096)))
 other-board is (other-volume, present)
 other-access is board q35-storage volume-access (other-board, ask preparing)
 changed is finish-root (owner-of primary-done, (other-volume, present, preparing))
 
 # A complete queue reply with a bad checksum still fails in ext4.
-damaged is sector (primary-ready, (preparation, base, 2, zeros select-index (0 .. 512)))
+damaged is sector (primary-ready, (preparation, base, 37, zeros select-index (0 .. 512)))
 rejected is accept-root damaged
 refusals is (
   ask (call-of replayed), phase (port (owner-of replayed)),
@@ -549,4 +636,30 @@ refusals is (
   terminal (owner-of rejected), phase (successor-of rejected),
   filesystems ext4 root-preparation-phase (call-of rejected), ask (call-of rejected)
 )
-(metadata, opening-steps, delivery, lifetime, ordered, withdrawal, transfers, slices, refusals)
+# The requested slot exists on page one. Replacing only the last
+# page must still withhold it. No identity survives a lost installation.
+missing-id is confirm-id (id-complete, (installed (reservation, gone), inquiry, tag))
+bad-table is page (before-last, (scan, present, 35, blank))
+# Lose the installation between poll and supply on the final page.
+# The cancelled scan and the draining transport have different owners.
+last-attempt is cursor before-last
+scan-board is (scan, present)
+last-access is table-access (last-attempt, scan-board)
+last-turn is begin (after-table before-last, last-access)
+last-ready is (last-attempt, next last-turn)
+last-lost is advance-queue (last-ready, (discovery, scan-board, (scan, gone), Supply 102))
+last-stop is hold (owner-of last-lost)
+cancelled is finish-table (last-stop, (scan, gone, call-of last-lost))
+discovered is (
+  buffers-for (order, 9), identity, phase (port-of-id identified), observe-id missing-id,
+  funding, table-phase (cursor started), handoff (cursor before-last, origin (scan, present)),
+  selected (table-access (cursor before-last, (scan, present))),
+  selected (table-access (cursor before-last, (scan, gone))),
+  pages-match scanned, table-phase (cursor scanned), observed, phase (after-table scanned),
+  pages-match bad-table, table-phase (cursor bad-table),
+  handoff (cursor bad-table, origin (scan, present)), phase (after-table bad-table),
+  table-phase (call-of cancelled), selected (table-access (call-of cancelled, scan-board)),
+  phase (port (owner-of cancelled)), phase (port last-stop), drain (port last-stop),
+  need (poll (owner-of last-lost, last-access))
+)
+(metadata, opening-steps, delivery, lifetime, ordered, withdrawal, transfers, slices, refusals, discovered)

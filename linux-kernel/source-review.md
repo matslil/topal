@@ -203,9 +203,10 @@ Follow the [comparison instructions](tools/device-tree/README.md#check-one-sched
 to keep those modules distinct.
 
 The [file application](tools/block/x86_64/q35-file.t) uses the
-production provider. Its Topal code builds synthetic sectors
-and carries one port through 15 transfers covering preparation,
-lookup and file delivery. It checks losses during all three stages.
+production provider. Its Topal code builds synthetic sectors and
+carries one port across 50 submissions covering identification,
+GPT discovery, ext4 preparation, lookup and file delivery. It
+checks losses during all five stages.
 Compare its output with the [independent text result](tools/tests/x86_64/volume/q35-file.expected.txt)
 using the [isolated module list](step-4-source-descriptors.md#reproduce-the-file-comparison).
 Keep the earlier file fixture outside this library root.

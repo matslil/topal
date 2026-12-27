@@ -1,5 +1,6 @@
 use language (version is v0.1)
 use library board (version is v0.1)
+use library drivers (version is v0.1)
 use library filesystems (version is v0.1)
 use library transport (version is v0.1)
 
@@ -88,14 +89,25 @@ completion-report is fn (
     true then transport virtio-block handoff-report checked
 
 # A foreign handoff cannot fail a current read. Loss of the original
-# grant cancels preparation even if the old handoff would have succeeded.
-finish-preparation is fn (
-  (state : (Preparation : Type), checked : (Handoff : Type)),
-  (installed : (Installation : Type), request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
-) -> Preparation
+# grant cancels the cursor even if the old handoff would have succeeded.
+current-request? is fn (
+  installed : (Installation : Type), request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
   request
-    None then filesystems ext4 cancel-root-preparation state
-    Some fields then filesystems ext4 root-preparation-return (state, completion-report checked)
+    None then false
+    Some fields then true
+
+# TK-DEC-537/761. Preserve the checked handoff for its port even
+# when the parser rejects a sector returned by the device.
+pub complete-discovery is fn (
+  result : (Handoff : Type),
+  (scan : (Scan : Type), storage : (Storage : Type), attempt : (Discovery : Type))
+) -> (Discovery, Handoff)
+  current is board q35-storage discovery-access (attempt, (scan, storage))
+  checked is transport virtio-block installed-release (result, current)
+  current-request? current
+    false then (drivers gpt cancel-discovery attempt, checked)
+    true then (drivers gpt discovery-return (attempt, completion-report checked), checked)
 
 pub complete-preparation is fn (
   result : (Handoff : Type),
@@ -103,7 +115,9 @@ pub complete-preparation is fn (
 ) -> (Preparation, Handoff)
   current is preparation-access (state, (volume, storage))
   checked is transport virtio-block installed-release (result, current)
-  (finish-preparation ((state, checked), current), checked)
+  current-request? current
+    false then (filesystems ext4 cancel-root-preparation state, checked)
+    true then (filesystems ext4 root-preparation-return (state, completion-report checked), checked)
 
 pub complete-lookup is fn (
   result : (Handoff : Type),

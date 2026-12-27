@@ -1272,6 +1272,15 @@ checked-access is fn (
     None then no-access ()
     Some command then (current-installation storage, request)
 
+# TK-DEC-761/813. The current scan supplies the original limit and
+# disk grant. Only the GPT cursor can name the next ticket and range.
+pub discovery-access is fn (
+  attempt : (Discovery : Type), (scan : StorageScan, storage : RootStorage)
+) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  grant is current-table (scan, storage)
+  request is drivers gpt selected-discovery-request (attempt, grant)
+  checked-access (storage, request)
+
 # TK-DEC-777. Select the relative two-byte PCI field only for
 # queue zero of the same installed session. Keep the token private.
 notice-owner is fn (

@@ -101,7 +101,8 @@ uses production ext4 with the same board owner. A pending read
 must retain the cursor, even when it has no piece to offer yet.
 The filesystem determines the next request. The descriptor owner
 publishes the shared offset and reports the last reference. Both
-interpreter modes matched 126 observations, including
+interpreter modes matched 149 observations covering
+[identification and GPT](../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page),
 [preparation and lookup](../step-4-source-descriptors.md#from-root-preparation-through-lookup)
 and [file delivery](../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port).
 One Topal queue driver uses a pair of functions for each client.
@@ -112,8 +113,14 @@ Only the filesystem decides whether a complete sector contains a
 valid structure. A failed checksum still leaves a port to return.
 The port returned by the bitmap handoff supplies the data request.
 Losing the volume on either second sector retains the drain key
-and withholds the copy. The disk identity and GPT result are still
-supplied inputs. Compiled results and live operation remain open.
+and withholds the copy.
+
+The same port starts with the identity command. The board keeps
+the discovery grant with the installation. The GPT cursor selects
+each read. Startup rechecks both owners at handoff. Replacing only
+the last GPT page must withhold the root partition. This still
+uses supplied controller observations and invented sectors.
+Compiled results and live operation remain open.
 
 These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or
