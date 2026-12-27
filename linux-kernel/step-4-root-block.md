@@ -258,6 +258,56 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## From a renewed mount to the first file bytes
+
+TK-DEC-819 joins the [mounted lookup](kernel/filesystems/ext4.t)
+to the [installed reader](kernel/transport/virtio-block.t). In the
+[hosted example](tools/device-tree/test_q35_mount_renewal.py), the
+identity, GPT and four root metadata reports are inputs. The driver
+has already reserved tickets 63 and 64 for a different consumer.
+The [Q35 owner](kernel/arch/x86_64/board/q35-storage.t) assigns
+`[65, 71)` to the mount, which issues the whole range for `hello`.
+
+The comparison starts a fresh installed port. Each submission uses
+the port returned by the preceding handoff. The first four reports
+stay with the lookup. Only the exact file permission for inode 13
+can take the remaining two tickets into the provider read.
+
+| Submission | Ticket | Selection | Relative bytes | Absolute sectors |
+| ---: | ---: | --- | --- | --- |
+| 1 | 65 | Directory block bitmap | 3072–4095 | 6150–6151 |
+| 2 | 66 | Root directory | 25600–26623 | 6194–6195 |
+| 3 | 67 | Inode bitmap | 4096–4103 | 6152 |
+| 4 | 68 | Inode 13 | 11264–11519 | 6166 |
+| 5 | 69 | File block bitmap | 3072–4095 | 6150–6151 |
+| 6 | 70 | File data | 26624–27647 | 6196–6197 |
+
+Each frame requires a confirmed notification, queue indication,
+ordered collection and an idle port after the copy. A changed queue
+at the first handoff must withhold the port and cancel the lookup.
+A late good report cannot restart it. Losing the queue after inode
+verification must withhold the delegation. The five-byte file starts
+with `abcde`. The requested three bytes starting at offset one
+must give only `bcd`, even though the block contains further data.
+
+Both interpreter modes passed this six-read comparison under
+512 MiB. The runner reported `direct child terminated by signal 15`
+after the file result and before confirming the first build.
+The cause and compiled results are unknown. Leave
+`Q35MountRenewal.test_ordered_window` paused. High-risk self-review
+covered all six ticket and sector calculations, the two partial
+sector selections, file access and byte bounds. This checks an
+offered provider window. Live I/O, delivery to a process and
+continuity from startup on one queue remain unverified.
+
+The shorter first-frame case and the [partition comparison](tools/device-tree/test_q35_startup.py)
+passed both interpreter modes and hosted x86-64 at `-O0` and
+`-O2` under 512 MiB after sharing the ordered transfer helper.
+The [separate file window checks](tools/device-tree/test_ext4_root_session.py)
+for ticket exhaustion and data delivery also passed all four
+modes under 512 MiB with the new issue interface. They use
+synthetic file replies without the ordered queue.
+
 ## Keeping the lookup with its mount
 
 TK-DEC-818 changes the [ext4 owner](kernel/filesystems/ext4.t)

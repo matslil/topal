@@ -1,39 +1,63 @@
-"""TK-DEC-816/817. A synthetic mount exhausts its grant before lookup."""
+"""TK-DEC-816/817/818/819. A synthetic mount exhausts its grant before lookup."""
 
 import unittest
 
 from test_block_read import BLOCK, BOARD, DRIVERS, PROFILE, TRANSPORT, VIRTIO
 from test_block_tickets import TICKETS
 from test_crc32 import CHECKSUMS, CRC32
-from test_crc32c import CRC
+from test_crc32c import CRC, crc32c
 from test_device_tree import Some, display
 from test_ext4 import DIRECTORY, EXT4, EXTENTS, FILESYSTEMS, HEADER, HeaderComparison
-from test_ext4_allocation import BITS, BITMAP_CRC
-from test_ext4_blocks import SMALL
+from test_ext4_blocks import ONES, SMALL, USED, marked
+from test_ext4_descriptor import SEED
+from test_ext4_directory import DirectoryComparison, record, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_root_prepare import CLEAN
+from test_ext4_tree import TREE
 from test_gpt import GPT
-from test_q35_storage import BUDGET, DISK, READY, SESSION, STORAGE
+from test_q35_startup import READER, transfer
+from test_q35_storage import BUDGET, DISK, INTERRUPT, NOTICE_SITE, READY, SESSION, STORAGE
 from test_q35_storage_scan import REPLACED, VOLUME
 from test_virtio_config import CONFIG
 from test_virtio_message import expected as frame
 from test_virtio_pci import LAYOUT, PCI, SETUP
 
 
+ROOT = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
+MEMBER = (*VOLUME[:4], 13, GENERATION, 5, 0o755, 2)
+BLOCKS = marked(USED | {26})
+INODES = marked({2, 8, 9, 13, 64})
+MODULES = [BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT, EXT4, DIRECTORY, EXTENTS]
+ORDERED = NOTICE_SITE + """
+tag is (7, 3, 42, 1)
+""" + INTERRUPT + READER + """
+request is transport virtio-block notice-request
+signal is transport virtio-block signal-request
+phase is transport virtio-block port-phase
+steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+wide-steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 28))
+returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
+no-value : List Int is Empty
+port0 is fresh
+lookup0 is issued
+accept-lookup is filesystems ext4 root-issue-return
+release is filesystems ext4 root-issue-result
+"""
+
+
 class Q35MountRenewal(HeaderComparison):
     show_stages = True
 
-    def test_first_lookup(self):
+    def mount(self, count):
         # Identity, GPT handoff and completed metadata reads are inputs.
-        # No ring operations are needed to compare ownership at renewal.
-        root = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
-        row = descriptor(bitmap=3, allocation=4, bitmap_crc=BITMAP_CRC, width=32)
+        row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(INODES, SEED),
+                         block_crc=crc32c(BLOCKS, SEED), width=32)
         item = inode(mapping=leaf((0, 1, 25)), size=1024, sectors=2)
         setup = (SETUP + LAYOUT + READY + REPLACED + HEADER
                  + self.header("header", sealed(SMALL | CLEAN))
-                 + self.bind("desc", row) + self.bind("bits", BITS) + self.bind("item", item)
+                 + self.bind("desc", row) + self.bind("bits", INODES) + self.bind("item", item)
                  + self.bind("serial", b"topal-root") + self.bind("name", b"hello"))
         setup += f"""
 assigned is board q35-storage reserve-startup (storage, (supply, 4, 4, 1024))
@@ -54,31 +78,32 @@ done is accept (slot, (waiting is false, delivered is Some (facts, 62, 8448, 256
 session is filesystems ext4 root-session ((done, selected), 7)
 budget is filesystems ext4 root-session-grant
 other is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 63, 65, 90))
-need is (65, 90, 4)
+need is (65, 90, {count})
 prior-owner is (session, (7, current previous))
 proposal is filesystems ext4 root-session-reservation (prior-owner, need)
 reservation is board q35-storage reserve-volume (previous, (other remaining, proposal))
 allocation is board q35-storage volume-reservation reservation
 successor is board q35-storage reserved-volume reservation
-confirm is filesystems ext4 root-session-renew
+renew is filesystems ext4 root-session-renew
 receipt is (need, allocation receipt)
-renewed is confirm (prior-owner, receipt)
-lost is confirm ((session, (7, current (volume, swapped))), receipt)
+renewed is renew (prior-owner, receipt)
+lost is renew ((session, (7, current (volume, swapped))), receipt)
 active-volume is (successor, storage)
 replacement is current active-volume
 intent is (7, Some name, 1, false, false, true, 3)
-authorization is (Some intent, Some (intent, {root}))
+permit is Some (intent, {ROOT})
+authorization is (Some intent, permit)
 issue is filesystems ext4 root-session-open
-issued is issue ((renewed, replacement, 65, 69), authorization)
+issued is issue ((renewed, replacement, 65, {65+count}), authorization)
 query is filesystems ext4 root-issue-request
-request is query (issued, (7, current active-volume))
 access is board q35-storage volume-access
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
-reader is transport virtio-block installed-reader
-message is transport virtio-block reader-frame
 """
-        cases = [
+        return setup
+
+    def compare_mount(self, setup, checks, *, tree=False):
+        controls = [
             ("checksums crc32 crc32 (0, zero)", "Some 3523407757"),
             ("checksums crc32c crc32c (0, zero)", "Some 0"),
             ("drivers gpt discovery-tickets (512, 4)", "Some 3"),
@@ -86,6 +111,23 @@ message is transport virtio-block reader-frame
             ("filesystems ext4-extents initialized ((2, 8, 0), zero)", "None"),
             ("selected", display(Some((VOLUME, 59, 63, 1024)))),
             ("budget (session, (7, selected))", "Some (63, 63, 1024)"),
+        ]
+        modules = MODULES.copy()
+        if tree:
+            modules.append(TREE)
+            controls.append(("filesystems ext4-tree tree-request empty-tree", "None"))
+        calls, expected = zip(*controls, *checks, strict=True)
+        body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT,
+                          [*modules, VIRTIO, CONFIG, PCI], "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_first_lookup(self):
+        setup = self.mount(4) + """
+reader is transport virtio-block installed-reader
+message is transport virtio-block reader-frame
+request is query (issued, (7, current active-volume))
+"""
+        self.compare_mount(setup, [
             ("proposal", "Some (7, 3, 65, 69, 90)"),
             ("allocation receipt", "Some (7, 3, 65, 69, 90)"),
             ("allocation remaining", "(7, 3, 69, 90)"),
@@ -99,13 +141,83 @@ message is transport virtio-block reader-frame
             ("message (reader (fresh, access (previous, request)))", "None"),
             ("message (reader (fresh, access ((successor, swapped), request)))", "None"),
             ("message (reader (fresh, access (active-volume, request)))", frame(6150, 2, ticket=65)),
+        ])
+
+    def test_ordered_window(self):
+        # Two complete blocks followed by the two sector-aligned reads
+        # containing the inode bitmap and inode 13. Only the exact slices
+        # go to ext4. The last two tickets belong to the opened file.
+        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(13, b"hello", 1, 988))
+        target = inode(13, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 26)))
+        setup = (self.mount(6) + ORDERED + ONES + self.bind("used-blocks", BLOCKS)
+                 + DirectoryComparison.bind_block(self, "sector2", page)
+                 + self.bind("member", target) + self.bind("contents", b"abcdeTAIL") + """
+sector1 is used-blocks concat (ones9 select-index (8 .. 1024))
+sector3 is bits concat (pad8 select-index (8 .. 512))
+sector4 is member concat pad7
+sector5 is sector1
+sector6 is contents concat (pad9 select-index (9 .. 1024))
+""")
+        cases = [
+            ("replacement", display(Some((VOLUME, 65, 71, 1024)))),
+            ("allocation remaining", "(7, 3, 71, 90)"),
         ]
-        calls, expected = zip(*cases, strict=True)
-        body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
-        modules = [BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT, EXT4, DIRECTORY, EXTENTS,
-                   VIRTIO, CONFIG, PCI]
-        self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT,
-                          modules, "(" + ", ".join(expected) + ")", check_file=True)
+        reads = [(3072, 1024, 6150), (25600, 1024, 6194), (4096, 8, 6152),
+                 (11264, 256, 6166), (3072, 1024, 6150), (26624, 1024, 6196)]
+        for i, (offset, length, sector) in enumerate(reads, 1):
+            sectors = 2 if length == 1024 else 1
+            select = (f"query (lookup{i-1}, (7, current active-volume))" if i <= 4
+                      else f"ask-file file{i-1}")
+            setup += f"request{i} is {select}\n"
+            setup += transfer(i, f"access (active-volume, request{i})", sectors, head="pad1")
+            if i <= 4:
+                setup += (f"lookup{i} is accept-lookup ((lookup{i-1}, (7, current active-volume)), "
+                          f"note response{i})\n")
+            else:
+                setup += f"file{i} is accept-file (file{i-1}, note response{i})\n"
+            if i == 4:
+                setup += f"""
+no-ranges : List (Int, Int) is Empty
+empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+completed is release (lookup4, (7, current active-volume))
+file-view is {MEMBER}
+select-file is filesystems ext4 component-file
+opening is filesystems ext4 component-file-open
+backing is filesystems ext4 open-backing
+granted is select-file (completed, Some (intent, file-view))
+schedule is filesystems ext4 component-file-load
+file4 is filesystems ext4 index-load-file (schedule (granted, Some (1, file-view, 1, 3)))
+ask-file is filesystems ext4 file-load-request
+accept-file is filesystems ext4 file-load-return
+piece is filesystems ext4 file-load-piece
+"""
+            cases.extend([
+                (f"request{i}", display(Some((VOLUME, (64+i, offset, length, 1024))))),
+                (f"read-frame read{i}", frame(sector, sectors, ticket=64+i)),
+                (f"notified{i}", "true"),
+                (f"bits{i}", "Some (true, false)"),
+                (f"phase port{i}", "Idle"),
+            ])
+        setup += """
+withdrawn is (successor, swapped)
+stale-copy is take-read (done1, access (withdrawn, request1))
+cancelled is accept-lookup ((lookup0, (7, current withdrawn)), note stale-copy)
+late is accept-lookup ((cancelled, (7, current active-volume)), note response1)
+invalid is release (lookup4, (7, current withdrawn))
+"""
+        cases.extend([
+            ("phase (channel stale-copy)", "Unavailable"),
+            ("filesystems ext4 root-issue-phase (late, (7, replacement))", "ComponentCancelled"),
+            ("query (late, (7, replacement))", "None"),
+            ("budget (filesystems ext4 root-issue-session late, (7, replacement))", "Some (71, 71, 1024)"),
+            ("filesystems ext4 component-delegation invalid", "None"),
+            ("backing (opening (select-file (completed, permit)))", "None"),
+            ("backing (opening granted)", display(Some((1, MEMBER, MEMBER)))),
+            ("piece file5", "None"),
+            ("piece file6", display(Some((MEMBER, 1, b"bcd")))),
+        ])
+        self.compare_mount(setup, cases, tree=True)
 
 
 if __name__ == "__main__":

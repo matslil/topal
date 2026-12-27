@@ -1696,6 +1696,17 @@ retain only the latest state and recheck the installation independently.
 Release a terminal component only to its matching owner. In particular,
 a lost assignment cannot establish a miss or confer file access.
 
+TK-DEC-819 uses the [renewed Q35 volume](#tk-x64-q35-root-001)
+for the lookup and a [first file window](#tk-ext4-open-load-001).
+Take each lookup request from its current issue. Use the same board
+volume and check the installation before submitting the selected
+range and before releasing the ordered reply. Only that handoff
+supplies the next port and the report to the filesystem. Check the
+assignment again on the final result. A directory grant cannot
+release the file. The file window needs the exact file grant and
+its own unspent tickets from this lookup. Return only the bytes
+selected by that window, even when the device returns a full block.
+
 TK-DEC-729 renews a session when its remaining interval cannot cover
 the owner's next positive ticket count. Recheck the mount and
 partition. Derive the device and generation from that partition

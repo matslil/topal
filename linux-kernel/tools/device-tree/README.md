@@ -774,7 +774,19 @@ modules before running it. Check the exhausted interval at 63,
 the intervening reservation and the first bitmap request at 65.
 The [installed reader](../../kernel/transport/virtio-block.t)
 should select sectors 6150 and 6151 only for the renewed pair.
-It uses a fresh port and stops at the frame. It makes no submission.
+The first lookup case uses a fresh port and stops at the frame.
+It makes no submission.
+
+For the [file window](../../step-4-root-block.md#from-a-renewed-mount-to-the-first-file-bytes),
+also review the [six ordered transfers](test_q35_startup.py)
+and [extent tree](../../kernel/filesystems/ext4-tree.t). Check
+the relative selections, absolute sectors and ordered handoffs.
+Compare the two allocation reads of the same block on different
+tickets. Require a separate file grant. Verify the three selected
+bytes and the effect of replacing the queue after the first copy.
+Leave `Q35MountRenewal.test_ordered_window` paused. Both interpreter
+modes passed before signal 15 and neither build was confirmed.
+The following command selects only the first frame.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v \

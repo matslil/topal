@@ -52,6 +52,9 @@ ask-table is drivers gpt selected-discovery-request
 accept-sector is drivers gpt discovery-return
 finish is drivers gpt discovery-handoff
 partition is board q35-storage scan-partition
+"""
+
+READER = """
 reader is transport virtio-block installed-reader
 read-frame is transport virtio-block reader-frame
 allocate is transport virtio-block reader-buffers
@@ -70,8 +73,8 @@ channel is transport virtio-block handoff-port
 """
 
 
-def transfer(i, access, sectors=1):
-    # Submission one was the identity inquiry. All read buffers are fresh.
+def transfer(i, access, sectors=1, *, head="zero"):
+    # Each submission, including a preceding inquiry, takes two fresh labels.
     # Each extra 512-byte data descriptor has one binding and three stores.
     first = 34 + 2 * (i - 1)
     operations = {1: "steps", 2: "wide-steps"}[sectors]
@@ -95,7 +98,7 @@ bits{i} is indications (board-state, (signal-key{i}, line, interrupt{i}, queue-b
 collect{i} is signalled-read (posted{i}, (installation, call{i}, bits{i}))
 visible{i} is step-read (collect{i}, installation, no-value)
 indexed{i} is step-read (visible{i}, installation, no-value append {i} append 0)
-head{i} is step-read (indexed{i}, installation, zero)
+head{i} is step-read (indexed{i}, installation, {head})
 count{i} is step-read (head{i}, installation, no-value append 1 append {sectors*2} append 0 append 0)
 before{i} is returns fold count{i} {{ state, n }} step-read (state, installation, no-value)
 done{i} is step-read (before{i}, installation, sector{i} append 0)
@@ -126,7 +129,7 @@ class Q35Startup(GptComparison):
     def through_table(self):
         entries = table(4, (1, 21, 6144, 10239), (2, 22, 256, 6143))
         primary = header(count=4, checksum=crc32(entries))
-        setup = START + READ
+        setup = START + READ + READER
         cases = [
             ("board q35-root root-controller location", Some((7, 3, 4096))),
             ("transport virtio-config transfer-limit (512, 512, 254, 1025)", 1024),

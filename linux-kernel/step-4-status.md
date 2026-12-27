@@ -300,6 +300,11 @@ now stays with the mount through each report. Leave
 paused. Both interpreter modes passed before each run stopped
 on signal 15. The causes and compiled results are unknown.
 The short-prefix and Q35 first request cases passed both profiles.
+The [six ordered reads](step-4-root-block.md#from-a-renewed-mount-to-the-first-file-bytes)
+from a renewed volume to a file window returned `bcd` in both
+interpreters. Leave `Q35MountRenewal.test_ordered_window` paused
+after signal 15 before a confirmed build. The cause and both
+compiled answers remain unknown.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.
