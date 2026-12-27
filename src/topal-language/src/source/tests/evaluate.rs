@@ -629,6 +629,32 @@ wrap true
 }
 
 #[test]
+fn nested_record_fields_do_not_declare_generic_parameters() {
+    // TOPAL-FUNCTION-CAPABILITY-GENERIC-001, TOPAL-TYPE-PRODUCT-001.
+    let source = r#"use language (version is v0.1)
+pair is fn (item : (T : Type)) -> (T, Record (count : Int, open : Boolean))
+  (item, (count is 2, open is true))
+
+pair 7
+"#;
+    assert_eq!(
+        evaluate(source).unwrap().to_string(),
+        "(7, (count is 2, open is true))"
+    );
+    let wrong = source.replace("count is 2", "count is false");
+    assert_eq!(evaluate(&wrong).unwrap_err().code, "E-FUNCTION-RESULT-TYPE");
+    assert_eq!(
+        generic_capability_classifier("(T : Type)"),
+        Some(("T", "Type"))
+    );
+    assert_eq!(
+        generic_capability_classifier("(Record (count : Int))"),
+        None
+    );
+    assert_eq!(generic_capability_classifier("(T : Type, Int)"), None);
+}
+
+#[test]
 fn tuple_fields_check_the_identity_of_each_declared_union() {
     // Same name and payload in independently evaluated declarations.
     let source =

@@ -210,10 +210,12 @@ fn user_function_accepts(function: &UserFunction, argument: &Value, caller: &Ses
 
 fn generic_capability_classifier(classifier: &str) -> Option<(&str, &str)> {
     let contents = classifier.trim().strip_prefix('(')?.strip_suffix(')')?;
-    let (name, capability) = contents.split_once(':')?;
-    let name = name.trim();
-    let capability = capability.trim();
-    (!name.is_empty() && !capability.is_empty()).then_some((name, capability))
+    // Only a single top-level binding introduces a capability.
+    // A nested Record field belongs to its own classifier.
+    if top_level_comma(contents).is_some() {
+        return None;
+    }
+    split_top_level_classifier_field(contents)
 }
 
 fn generic_parameter_accepts(
