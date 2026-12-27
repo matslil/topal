@@ -4193,9 +4193,14 @@ as text and stages a fixed board double. The
 ordinary Topal values. No device, guest or image is involved.
 Check the [retained request and port](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
 when the assignment disappears and when the reader is cancelled.
+For [successful delivery](../../step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
+follow byte `b` through the final receipt. Only the matching
+copy of `ab` at 4096 can advance the shared position to 2.
+The [reader comparison](test_read_session.py) folds nine collection
+receipts in Topal, in the same order as the provider requests them.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_volume_delivery.py -f -v VolumeDelivery.test_handoff
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_volume_delivery.py -f -v VolumeDelivery.test_delivery VolumeDelivery.test_handoff
 ```
 
 ## Check a root member through a descriptor

@@ -1330,6 +1330,24 @@ report or a port. Recheck the assignment in that case without
 collecting a piece, submitting a wait or issuing another request.
 The owner keeps the transport reader until it accounts for the port.
 
+TK-DEC-860 takes an [ordered session](#tk-virtio-reader-001)
+through the last provider receipt and the [descriptor result](immutable-file-description.md#tk-x64-range-read-001).
+Use the admission derived from the scheduled delivery. On a
+receipt, derive access again from the delivery and current board
+observation. Recheck the file assignment and return the updated
+delivery and transport session together. Loss of the volume
+withdraws both. Keep the transport obligation even if no file
+result is possible. Only the ordinary checked handoff can submit
+bytes to the scheduler.
+
+On the resulting delivery take the current volume from the board
+again at copy and again at publication. Use the actual mount number
+and current descriptor owners. Neither operation accepts a cached
+selection, a block report or a new destination. A volume lost after
+the copy offer prevents a signed result and position update. It
+cannot undo bytes already copied. A withheld result never authorizes
+reuse of a port or an earlier delivery.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

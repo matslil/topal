@@ -1066,8 +1066,43 @@ The three scheduler comparisons passed the same checks again
 with the shared 512-byte block geometry.
 
 There are no device events, queue submissions, guest copies or
-mounts in this comparison. Actual Q35 admission, successful data
-handoff through the adapter and physical cleanup remain open.
+mounts in the cancellation comparison. The following comparison
+adds a successful handoff using synthetic observations.
+
+## Publishing a scheduled read through the volume adapter
+
+[TK-DEC-860](design/root-block.md#tk-x64-q35-root-001) connects
+the [ordered session](step-4-root-block.md#keeping-the-admission-with-the-ordered-reader)
+to the [x86-64 adapter](kernel/arch/x86_64/startup/volume-read.t).
+Pass the updated session and scheduler state together through
+`accept`. Keep both successors. Only `complete` may give the
+scheduler a matching terminal report. Take the current board
+observation again at `copy-offer` and `publish`.
+
+The [delivery comparison](tools/device-tree/test_volume_delivery.py)
+uses the same board and filesystem doubles as the cancellation
+case. The first file piece is `a`. The [ordered observations](tools/device-tree/test_read_session.py)
+reach the last copy with ticket 7. Losing the volume at this point
+retires the VFS request and keeps a draining transport port.
+On the current volume, the reader selects `b` from the 512-byte
+block. The scheduler completes `ab` and returns an idle port with
+no payload left to submit.
+
+The copy offer must be `ab` at 4096. A different mount or absent
+volume at offer withholds the bytes. A receipt at 4097 cannot
+publish a result. Loss after the offer also withholds the result,
+leaving the alias at offset zero. With the current volume, returning
+the offer as a simulated receipt gives 2 and the alias sees offset 2.
+
+The first hosted build exposed a [packaged call scope error](step-4-root-block.md#binding-a-type-name-in-a-packaged-call).
+After that correction, the unrolled comparison exceeded the 60-second
+compiler deadline at `-O0`. Folding the same nine collection reports
+in Topal kept the check within the original deadline. Both delivery
+and cancellation passed in the directory and file interpreters and
+on hosted x86-64 at `-O0` and `-O2`, including artifact checks. Both
+standalone session comparisons passed those checks as well.
+Real Q35 admission, ext4 integration, user memory and physical
+cleanup remain open.
 
 ## Reading a regular root member through a descriptor
 

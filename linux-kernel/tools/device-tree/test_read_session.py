@@ -71,26 +71,27 @@ receiving0 is step-session ((next-session review-turn, review-reply), access)
 """
 
 
-def collection_steps():
-    # Control, used index, head, length, table, available, header,
-    # reply and rearm. Supply the four-byte little-endian length 513.
-    inputs = [b"", b"\x01\0", bytes(4), b"\x01\x02\0\0", *([b""] * 5)]
-    lines = ["collected-field is transport virtio-block session-collection"]
-    for index, value in enumerate(inputs):
-        lines += [
-            f"turn{index} is poll-session (receiving{index}, access)",
-            f"data{index} : List Int is {display(value)}",
-            f"field{index} is collected-field (collection turn{index}, data{index}, true)",
-            f"receiving{index + 1} is step-session ((next-session turn{index}, field{index}), access)",
-        ]
-    return "\n".join(lines) + "\n"
-
-
-REPLY = PUBLISH + collection_steps() + SECTORS + """
+COLLECT = """
+# Control, used index, head, length, table, available, header,
+# reply and rearm. The four-byte little-endian length is 513.
+collected-field is transport virtio-block session-collection
+no-bytes : List Int is Empty
+used-index : List Int is Entry (1, Entry (0, Empty))
+zero-head : List Int is Entry (0, Entry (0, Entry (0, Entry (0, Empty))))
+length-word : List Int is Entry (1, Entry (2, Entry (0, Entry (0, Empty))))
+empty-fields : List List Int is Empty
+used-fields is ((empty-fields append no-bytes) append used-index) append zero-head
+seen-fields is ((used-fields append length-word) append no-bytes) append no-bytes
+all-fields is ((seen-fields append no-bytes) append no-bytes) append no-bytes
+receiving9 is all-fields fold receiving0 { state, data } step-session ((state, collected-field (collection (poll-session (state, access)), data, true)), access)
+"""
+BEFORE_COPY = PUBLISH + COLLECT + SECTORS + """
 copy-turn is poll-session (receiving9, access)
 pair-bytes : List Int is Entry (98, Entry (99, Empty))
 payload is pair-bytes concat (bytes8 select-index (0 .. 510))
 copied-field is collected-field (collection copy-turn, payload append 0, true)
+"""
+REPLY = BEFORE_COPY + """
 completed-session is step-session ((next-session copy-turn, copied-field), access)
 session-answer is hold-session completed-session
 """

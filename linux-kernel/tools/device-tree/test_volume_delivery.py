@@ -1,4 +1,4 @@
-"""TK-DEC-858. Select and retire a pending read using fixed board observations."""
+"""TK-DEC-858/860. Retire or complete a read using fixed board observations."""
 
 import unittest
 
@@ -9,6 +9,8 @@ from test_dirent64 import PREAMBLE
 from test_mounted_delivery import (
     BINDING, BRIDGE, CALLER, KERNEL, LIBRARIES, MOUNTED, checked_double, provider_double,
 )
+from test_range_files import provider
+from test_read_session import ADMIT, BEFORE_COPY
 
 
 BOARD = MOUNTED.parents[1] / "board/q35-storage.t"
@@ -65,7 +67,7 @@ admission is fn (
     Some fields then (installed, request)
 """
 
-TRANSFER = """
+ADMISSION = """
 inspect-access is startup volume-read access
 review-reader is startup volume-read recheck
 consume is startup volume-read complete
@@ -82,7 +84,13 @@ unrelated is inspect-access (pending-call, (volume, present, 4))
 installation : Function is { (hardware, selection) } hardware
 read-range : Function is { (hardware, selection) } selection
 block is drivers block-read selected-read (read-range access)
-port is transport virtio-block open-installed-port (installation access, (0, 0))
+installed is installation access
+port is transport virtio-block open-installed-port (installed, (0, 0))
+call-of : Function is { (call, handoff) } call
+held-of : Function is { (call, handoff) } handoff
+released is transport virtio-block handoff-terminal?
+"""
+TRANSFER = ADMISSION + """
 reader is transport virtio-block installed-reader (port, access)
 check is (pending-call, volume, gone, 3)
 other-reader is review-reader ((reader, unrelated), check)
@@ -96,28 +104,50 @@ lost-answer is consume ((pending-call, pending-result), lost)
 terminal is take (transport virtio-block reader-cancel (reader, label), access)
 wrong-mount is consume ((pending-call, terminal), (volume, present, 4))
 accepted is consume ((pending-call, terminal), now)
-call-of : Function is { (call, handoff) } call
-held-of : Function is { (call, handoff) } handoff
 held-state : Function is { (source, state, root) } state
 after-failure is vfs immutable-file ranges-progress (held-state (call-of accepted))
 channel is transport virtio-block handoff-port
 phase is transport virtio-block port-phase
-released is transport virtio-block handoff-terminal?
 replayed is consume ((pending-call, held-of accepted), now)
+"""
+
+DELIVERY = ADMISSION + ADMIT + BEFORE_COPY + """
+submit is startup volume-read accept
+offer-copy is startup volume-read copy-offer
+publish-read is startup volume-read publish
+last-field is (pending-call, next-session copy-turn, copied-field)
+returned-session is submit (last-field, now)
+cancelled-session is submit (last-field, lost)
+reclaimed is hold-session (held-of returned-session)
+cancelled-handoff is hold-session (held-of cancelled-session)
+completion is consume ((call-of returned-session, reclaimed), now)
+finished is call-of completion
+target is (share-table, share-files, finished)
+copy-bytes is offer-copy (target, now)
+actual is (share-table, share-files, copy-bytes, finished)
+published is publish-read (actual, now)
+refused is publish-read (actual, lost)
+wrong is publish-read ((share-table, share-files, Some (4097, head), finished), now)
 """
 
 
 class VolumeDelivery(PublishedComparison):
     show_stages = True
 
-    def test_handoff(self):
+    def compare_volume(self, setup, cases):
         board = checked_double(self, BOARD, OBSERVATIONS, ("current-volume", "volume-access"))
         modules = [board, BLOCK, provider_double(self), BRIDGE, MOUNTED, VOLUME, TRANSPORT,
                    *MODULES, BINDING]
+        calls, expected = zip(*cases, strict=True)
+        body = CALLER + setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
+        self.compare_text(body, IMPORTS, modules, "(" + ", ".join(expected) + ")",
+                          check_file=True, separate_libraries=True)
+
+    def test_handoff(self):
         installation = ((7, 3, 25165824, 512, 512), (42, 256, 4096, 254, 513), (9, 31, 32, 33))
         request = ((7, 3, 1048576, 2097152, 512, 512), (7, 2048, 1, 1))
         pair = display((Some(installation), Some(request)))
-        cases = [
+        self.compare_volume(TRANSFER, [
             ("drivers block-read block-request block", "Some (7, 3, 7, 1050624, 512)"),
             ("inspect-access (initial-call, now)", "(None, None)"),
             ("access", pair),
@@ -135,11 +165,26 @@ class VolumeDelivery(PublishedComparison):
             ("phase (channel (held-of accepted))", "Draining"),
             ("released (held-of accepted)", "false"),
             ("phase (channel (held-of replayed))", "Unavailable"),
-        ]
-        calls, expected = zip(*cases, strict=True)
-        body = CALLER + TRANSFER + "(\n  " + ",\n  ".join(calls) + "\n)\n"
-        self.compare_text(body, IMPORTS, modules, "(" + ", ".join(expected) + ")",
-                          check_file=True, separate_libraries=True)
+        ])
+
+    def test_delivery(self):
+        self.compare_volume(DELIVERY, [
+            ("drivers block-read block-request block", "Some (7, 3, 7, 1050624, 512)"),
+            ("inspect-access (call-of cancelled-session, now)", "(None, None)"),
+            ("phase (channel cancelled-handoff)", "Draining"),
+            ("released reclaimed", "true"),
+            ("phase (channel (held-of completion))", "Idle"),
+            ("released (held-of completion)", "false"),
+            ("inspect-access (finished, now)", "(None, None)"),
+            ("copy-bytes", display(Some((4096, b"ab")))),
+            ("offer-copy (target, lost)", "None"),
+            ("offer-copy (target, (volume, present, 4))", "None"),
+            ("read-value refused", "None"),
+            ("window (begin (after-read refused, (alias-command, Some 2)))", provider(5, 0)),
+            ("read-value wrong", "None"),
+            ("read-value published", "Some 2"),
+            ("window (begin (after-read published, (alias-command, Some 2)))", provider(5, 2)),
+        ])
 
 
 if __name__ == "__main__":

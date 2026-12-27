@@ -259,6 +259,11 @@ The [ordered reader](step-4-root-block.md#keeping-the-admission-with-the-ordered
 now keeps its original admission while requesting and accepting
 individual operations. A changed installation or request withdraws
 the reader before the next receipt can advance it.
+The [delivery comparison](step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
+follows a one-byte block selection through the second piece of a
+two-byte file read. The adapter checks the board observation at
+the final receipt, copy offer and publication. The board and file
+provider are doubles and the copy receipt is simulated.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.
