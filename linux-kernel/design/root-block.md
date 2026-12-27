@@ -1279,6 +1279,20 @@ Retain only the new issue. A subsequent request has its own ticket,
 so replaying the old reply against that request releases nothing.
 The owner still serializes transitions and drains withdrawn work.
 
+TK-DEC-844 completes a [mounted file read](#tk-ext4-root-session-001)
+on the same observation used to check the installation and the
+requested block. Apply only a matching terminal report. Give the
+owner the updated file read and [consumed handoff](#tk-virtio-reader-001).
+Take the port from that handoff and any bytes from the file read.
+Only the latter can select the permitted part of the block.
+
+On a withheld handoff check the assignment without sending a
+storage report. A current file may already be offering bytes to
+the VFS. Preserve that offer on a late reply. If its assignment
+has disappeared, cancel the pending read or offer even when
+there is no matching reply. Keep the outstanding reader for
+cleanup and never release an unrelated port.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

@@ -86,3 +86,15 @@ pub complete-lookup is fn (
   owner is (mount, board q35-storage current-volume (volume, storage))
   successor is filesystems ext4 root-issue-return ((issue, owner), completion-report checked)
   (successor, checked)
+
+# TK-DEC-844. File bytes come only from the selected file window.
+# A late reply cannot turn an outstanding VFS offer into another read.
+pub complete-file is fn (
+  result : (Handoff : Type),
+  (volume : (Volume : Type), storage : (Storage : Type), read : (Read : Type), mount : Int)
+) -> (Read, Handoff)
+  checked is release-file (result, (volume, storage, read, mount))
+  owner is (mount, board q35-storage current-volume (volume, storage))
+  transport virtio-block handoff-terminal? checked
+    false then (filesystems ext4 root-read-recheck (read, owner), checked)
+    true then (filesystems ext4 root-read-return ((read, owner), transport virtio-block handoff-report checked), transport virtio-block handoff-consumed checked)

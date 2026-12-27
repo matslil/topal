@@ -499,6 +499,11 @@ The [lookup completion](step-4-root-block.md#returning-a-q35-bitmap-to-the-pendi
 returns the next lookup with the checked handoff. Both interpreter
 modes passed. Leave `Q35MountRenewal.test_lookup_completion` paused
 after signal 15. The cause and both compiled answers are unknown.
+The [file completion](step-4-root-block.md#returning-only-the-selected-bytes-of-a-q35-file)
+returns three requested bytes through the mounted read. Both
+interpreters passed. Leave `Q35MountRenewal.test_file_completion`
+paused after signal 15. The cause and both compiled answers are
+unknown. Neither case exercises a live device.
 The [pending read check](step-4-root-block.md#rechecking-a-pending-read-when-storage-changes)
 now derives the current observation from startup. Hosted cases
 cover a pending directory lookup and a refused file grant.

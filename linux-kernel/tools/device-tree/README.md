@@ -922,6 +922,13 @@ error and preserve the original drain key on a broken return.
 Leave `Q35MountRenewal.test_lookup_completion` paused. Both
 interpreters passed before signal 15. Neither build was confirmed.
 
+The [file completion](../../step-4-root-block.md#returning-only-the-selected-bytes-of-a-q35-file)
+uses a synthetic 1024-byte block and a three-byte window within
+a five-byte file. Check the exact offer and the absence of a
+second copy on the port. Leave `Q35MountRenewal.test_file_completion`
+paused. Both interpreters passed before signal 15. Neither build
+was confirmed.
+
 For the [two-block file order](../../step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
 the startup reservation ends at 71. A five-byte collection leaves
 the file with no tickets. The directory receives 71 through 74.

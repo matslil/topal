@@ -2902,6 +2902,44 @@ cancellation and drain. The [checks](tools/device-tree/README.md#check-partition
 assume one serialized owner. Live ownership, queue I/O, mounting
 and boot still need independent evidence.
 
+## Returning only the selected bytes of a Q35 file
+
+[TK-DEC-844](design/root-block.md#tk-x64-q35-root-001) sends a
+checked terminal reply to the [mounted read](kernel/filesystems/ext4.t).
+The [startup transition](kernel/arch/x86_64/startup/root.t)
+returns that read and the [consumed handoff](#keeping-the-port-after-consuming-the-reply).
+Only the read supplies bytes to the VFS. The handoff supplies
+the actual port without the block or a second usable reply.
+
+An unaccepted handoff needs a separate assignment check.
+While the VFS has an offer, even a wait report would be an
+unexpected storage event and would discard the offer.
+`root-read-recheck` keeps the read on a current assignment and
+cancels active work if the mount or assignment has changed.
+It cannot take a report or confirm the VFS copy.
+
+The [file comparison](tools/device-tree/test_q35_mount_renewal.py)
+supplies the directory records and allocation map as data.
+Ticket 68 requests 1024 bytes from volume offset 30720. After
+the queue signal and ordered return, the five-byte file offers
+only `ell` from offset 1 of a block beginning with `helloEXTRA`.
+The port is idle and the consumed handoff delivers nothing.
+Repeating the reply preserves the offer and releases no port.
+Presenting it to the earlier bitmap leaves ticket 67 pending.
+An I/O error ends the read with an idle port. Changing the queue
+during a read or the mount during an offer cancels the work.
+
+High-risk self-review covered the read and offer lifetimes,
+window bounds, queue ownership and withheld reports. Startup
+and filesystem lint and two mock checks of indexed inputs passed.
+Inlining the shared fixtures reproduced the prior indexed access,
+indexed release and lookup release callers and expected results.
+Both interpreters passed. Leave
+`Q35MountRenewal.test_file_completion` paused. The bounded
+runner reported signal 15 for its direct child before confirming
+the first hosted build. The cause and both compiled answers
+are unknown. No device I/O or VFS publication was exercised.
+
 ## Returning a Q35 bitmap to the pending lookup
 
 [TK-DEC-842](design/root-block.md#tk-x64-q35-root-001) connects

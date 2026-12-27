@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 822, 833 to 837 and 841 to 842. Check synthetic mount and file grants."""
+"""TK-DEC-816 to 822, 833 to 837 and 841 to 844. Check synthetic mount and file grants."""
 
 import unittest
 
@@ -366,13 +366,10 @@ reader is transport virtio-block installed-reader (fresh, access)
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=75)),
         ], startup=True, tree=True, stop=71)
 
-    def index_reader(self):
-        # A granted file needs its external extent node.
-        # Feed only the directory records and the node's allocation map.
-        blocks = marked(USED | {30, 32})
+    def open_member(self, blocks, target):
+        # Supply the four completed directory records and file permission.
         page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
                            + record(13, b"hello", 1, 988))
-        target = inode(13, mode=0o100755, size=5, sectors=4, mapping=index((0, 32)))
         return (self.prepared(stop=73, blocks=blocks) + ONES
                 + self.bind("used", blocks) + self.bind("member", target)
                 + DirectoryComparison.bind_block(self, "page", page) + f"""
@@ -390,6 +387,13 @@ entry is reported ((directory, live), (waiting is false, delivered is Some (fact
 allocated is reported ((entry, live), (waiting is false, delivered is Some (facts, 65, 4096, 8, bits)))
 opened is reported ((allocated, live), (waiting is false, delivered is Some (facts, 66, 11264, 256, member)))
 file is filesystems ext4 root-issue-file ((opened, 7, selected), Some (intent, {MEMBER}))
+""")
+
+    def index_reader(self):
+        # Feed the external extent node's allocation map.
+        blocks = marked(USED | {30, 32})
+        target = inode(13, mode=0o100755, size=5, sectors=4, mapping=index((0, 32)))
+        return self.open_member(blocks, target) + f"""\
 mapping is filesystems ext4 root-file-read ((file, live), Some (1, {MEMBER}, 0, 5))
 node is filesystems ext4 root-read-return ((mapping, live), (waiting is false, delivered is Some (facts, 67, 3072, 1024, mask)))
 access is startup root file-access
@@ -398,7 +402,57 @@ node-access is access (previous, (node, 7))
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, node-access)
+"""
+
+    def test_file_completion(self):
+        # TK-DEC-844. A one-block file has no external nodes. Give
+        # ext4 the allocation map and return the data via the reader.
+        target = inode(13, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 30)))
+        setup = (self.open_member(marked(USED | {30}), target)
+                 + self.bind("contents", b"helloEXTRA") + f"""
+payload is contents concat (pad9 select-index (10 .. 1024))
+mapping is filesystems ext4 root-file-read ((file, live), Some (1, {MEMBER}, 1, 3))
+data is filesystems ext4 root-read-return ((mapping, live), (waiting is false, delivered is Some (facts, 67, 3072, 1024, mask)))
+access is startup root file-access (previous, (data, 7))
+installation is board q35-storage storage-installation (assigned, storage)
+fresh is transport virtio-block open-installed-port (installation, (0, 0))
+reader is transport virtio-block installed-reader (fresh, access)
+""" + INSTALLED_BLOCK + """
+present is (volume, storage, data, 7)
+finish is startup root complete-file
+query is filesystems ext4 root-read-request
+piece is filesystems ext4 root-read-piece
+status is filesystems ext4 root-read-phase
+waiting is finish (pending, present)
+accepted is finish (held, present)
+offering is after accepted
+residual : Function is { (state, reply) } transport virtio-block handoff-report reply
+remainder is residual accepted
+replay is finish (held, (volume, storage, offering, 7))
+early is finish (held, (volume, storage, mapping, 7))
+error is finish (failed, present)
+lost is finish (held, (volume, swapped, data, 7))
+removed is finish (held, (volume, storage, offering, 8))
 """)
+        offered = display(Some((MEMBER, 1, b"ell")))
+        self.compare_mount(setup, [
+            ("funding remaining", "(7, 3, 73, 90)"),
+            ("query (after waiting, live)", display(Some((VOLUME, (68, 30720, 1024, 1024))))),
+            ("phase (channel waiting)", "Unavailable"),
+            ("piece (offering, live)", offered),
+            ("phase (channel accepted)", "Idle"),
+            ("remainder delivered", "None"),
+            ("piece (after replay, live)", offered),
+            ("phase (channel replay)", "Unavailable"),
+            ("query (after early, live)", display(Some((VOLUME, (67, 3072, 1024, 1024))))),
+            ("phase (channel early)", "Unavailable"),
+            ("status (after error, live)", "FileLoadReadFailed"),
+            ("phase (channel error)", "Idle"),
+            ("status (after lost, live)", "FileLoadCancelled"),
+            ("phase (channel lost)", "Unavailable"),
+            ("status (after removed, live)", "FileLoadCancelled"),
+            ("piece (after removed, live)", "None"),
+        ], startup=True, tree=True, stop=73)
 
     def test_index_access(self):
         # TK-DEC-837. Recheck the pending reader before submission.
@@ -472,7 +526,7 @@ reader is transport virtio-block installed-reader (fresh, access)
 
     def test_lookup_release(self):
         # TK-DEC-841. Withdraw before submission.
-        setup = self.lookup_reader() + """
+        setup = self.lookup_reader() + """\
 withdrawn is transport virtio-block installed-withdraw (reader, access)
 take is transport virtio-block installed-handoff
 pending is take (reader, access)

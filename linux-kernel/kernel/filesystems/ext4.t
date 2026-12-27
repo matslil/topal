@@ -6961,6 +6961,23 @@ pub cancel-root-read is fn (read : RootRead) -> RootRead
     NoRootRead then read
     ReadingRootFile fields then cancel-bound-read fields
 
+# TK-DEC-844. Recheck ownership without submitting a storage report.
+# An offer to the VFS has no pending storage request.
+recheck-bound-read is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootRead
+  file-mount? (owner, current)
+    false then cancel-bound-read (owner, load)
+    true then ReadingRootFile (owner, load)
+
+pub root-read-recheck is fn (
+  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootRead
+  read
+    NoRootRead then read
+    ReadingRootFile fields then recheck-bound-read (fields, current)
+
 advance-root-load is fn (
   load : IndexLoad,
   report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
