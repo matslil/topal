@@ -70,6 +70,42 @@ freshness or unique ownership by itself. Keep the serialized owner,
 current-state comparisons and draining transport obligation. No Linux
 ABI, Topal language rule or hardware operation changes.
 
+## TK-DEC-862 — Account for each allocation during retirement
+
+The [ordered shutdown](root-block.md#tk-virtio-port-001) keeps
+the release order with the port. A provider can already acknowledge
+a whole retirement action. That interface leaves no way to tell
+which part failed if the provider must regain CPU access, remove
+references and free storage separately.
+
+At settlement the provider can now select individual observations
+with `port-settled`. Keep the same port, shutdown cause, allowance,
+last reset index, token, command, domain and five labels. The
+transport selects the label for each role from the original order.
+The cleanup cursor determines the role. Within that role the
+provider has a second, smaller choice.
+
+1. Establish exclusive CPU ownership. If the device still holds
+   the buffer, require a separate confirmation of CPU return.
+   Reset alone cannot prove visibility.
+2. Confirm removal of all references to that allocation.
+3. Confirm release of the allocation. Only this receipt advances
+   the existing role sequence. Only the last header can stop it.
+
+Match the entire work item, including the step. Ignore a stale
+item. An inconsistent result for the current item or an explicit
+failure preserves the exact failed operation without retry. After
+selection, a whole-action acknowledgement cannot advance the port.
+Neither another close nor an aggregate stop discards the obligation.
+
+These are decisions over immutable observations. The live provider
+must serialize transitions, retain exclusive access to the original
+device for reset and hold the real affine buffers. The [DMA
+contract](../../spec/systems-profile.md#topal-systems-dma-001--dma-ownership-protocol)
+requires the provider to discharge its own completion and visibility
+obligations. A label never grants access. The same decision applies
+to coherent and noncoherent providers.
+
 ## Evidence
 
 * [Range cases](../tools/device-tree/test_range_read.py) keep the
@@ -101,7 +137,8 @@ uses production ext4 with the same board owner. A pending read
 must retain the cursor, even when it has no piece to offer yet.
 The filesystem determines the next request. The descriptor owner
 publishes the shared offset and reports the last reference. The
-interpreter with file input matched 227 observations covering
+interpreter with both directory and file input matched 227
+observations covering
 [queue installation](../step-4-source-descriptors.md#from-pci-observations-to-an-installed-port),
 [identification and GPT](../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page),
 [preparation and lookup](../step-4-source-descriptors.md#from-root-preparation-through-lookup),
@@ -153,8 +190,12 @@ acceptance. Keep that distinction inside the transport. Each client
 can abandon its result without knowing the PCI status field or ring
 release order. The board projects the reset field from the retained
 layout. Losing the gateway leaves that work pending. This division
-avoids a second shutdown protocol in each caller. Actual provider
-ownership, compiled results and live operation remain open.
+avoids a second shutdown protocol in each caller. The [release
+comparison](../step-4-source-descriptors.md#releasing-the-five-buffers)
+checks the same role order with individual observations and whole
+actions. The [provider audit](../plan/x86_64/read-ownership.md#who-can-release-the-allocations)
+identifies where the live path stops. Actual provider ownership,
+compiled results and live operation remain open.
 
 These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or

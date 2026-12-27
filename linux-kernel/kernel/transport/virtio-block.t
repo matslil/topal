@@ -330,6 +330,8 @@ ReturnStep is Enum (SignalStep, CheckBeforeWait, CheckBeforeControl, ControlStep
 # the request buffers it can reference. Preserve the failed step.
 pub CleanupStep is Enum (MaskSignals, RequestReset, CheckReset, DrainAccess, SettleRequest, ReleaseUsed, ReleaseAvailable, ReleaseTable, ReleaseReply, ReleaseHeader)
 
+pub ReleaseStep is Enum (CheckOwner, ReturnToCpu, DetachReferences, FreeAllocation)
+
 # Keep the order once, independent of the current progress. Only a
 # reclaimed submission holds returned bytes.
 Progress is Union
@@ -345,6 +347,8 @@ Progress is Union
   Closing
   Retiring : (Boolean, Int, Int, CleanupStep)
   CleanupFailed : (Boolean, Int, Int, CleanupStep)
+  Releasing : ((Boolean, Int, Int, CleanupStep), ReleaseStep)
+  ReleaseFailed : ((Boolean, Int, Int, CleanupStep), ReleaseStep)
 
 pub BlockPort is Union
   NoPort
@@ -358,6 +362,9 @@ cleanup-phase is fn ((broken : Boolean, remaining : Int, index : Int, step : Cle
   broken
     true then Broken
     false then Draining
+
+release-cursor is fn ((cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)) -> (Boolean, Int, Int, CleanupStep)
+  cursor
 
 held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
   progress
@@ -373,6 +380,8 @@ held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
     Closing then Draining
     Retiring fields then cleanup-phase fields
     CleanupFailed fields then cleanup-phase fields
+    Releasing fields then cleanup-phase (release-cursor fields)
+    ReleaseFailed fields then cleanup-phase (release-cursor fields)
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
@@ -1981,6 +1990,8 @@ close-order is fn ((order : Order, progress : Progress)) -> BlockPort
     Malformed then HeldPort (order, Malformed)
     Retiring fields then HeldPort (order, progress)
     CleanupFailed fields then HeldPort (order, progress)
+    Releasing fields then HeldPort (order, progress)
+    ReleaseFailed fields then HeldPort (order, progress)
     otherwise HeldPort (order, Closing)
 
 pub close-port is fn (port : BlockPort) -> BlockPort
@@ -1995,6 +2006,8 @@ drain-order is fn ((order : Order, progress : Progress)) -> Reservation
     Malformed then Current order
     Retiring fields then Current order
     CleanupFailed fields then Current order
+    Releasing fields then Current order
+    ReleaseFailed fields then Current order
     otherwise Inactive
 
 closing-order is fn (port : BlockPort) -> Reservation
@@ -2103,6 +2116,7 @@ cleanup-observation is fn ((order : Order, progress : Progress), failed : Boolea
   progress
     Retiring data then selected-cleanup ((order, data), not failed)
     CleanupFailed data then selected-cleanup ((order, data), failed)
+    ReleaseFailed data then selected-cleanup ((order, release-cursor data), failed)
     otherwise NoCleanup
 
 selected-cleanup is fn ((order : Order, cursor : (Boolean, Int, Int, CleanupStep)), wanted : Boolean) -> QueueCleanup
@@ -2166,16 +2180,24 @@ checked-reset is fn (
 CleanupEvidence is Union
   ActionDone : Boolean
   ResetStatus : Optional Int
+  RequestSettled : Boolean
 
-cleanup-action is fn ((broken : Boolean, remaining : Int, index : Int, step : CleanupStep), order : Order) -> BlockPort
+ReleaseMode is Enum (WholeAction, IndividualSteps)
+
+release-role is fn ((order : Order, mode : ReleaseMode), cursor : (Boolean, Int, Int, CleanupStep)) -> BlockPort
+  mode
+    IndividualSteps then HeldPort (order, Releasing (cursor, CheckOwner))
+    WholeAction then HeldPort (order, Retiring cursor)
+
+cleanup-action is fn ((broken : Boolean, remaining : Int, index : Int, step : CleanupStep), (order : Order, mode : ReleaseMode)) -> BlockPort
   step
     MaskSignals then HeldPort (order, Retiring (broken, remaining, 0, RequestReset))
     DrainAccess then HeldPort (order, Retiring (broken, remaining, index, SettleRequest))
-    SettleRequest then HeldPort (order, Retiring (broken, remaining, index, ReleaseUsed))
-    ReleaseUsed then HeldPort (order, Retiring (broken, remaining, index, ReleaseAvailable))
-    ReleaseAvailable then HeldPort (order, Retiring (broken, remaining, index, ReleaseTable))
-    ReleaseTable then HeldPort (order, Retiring (broken, remaining, index, ReleaseReply))
-    ReleaseReply then HeldPort (order, Retiring (broken, remaining, index, ReleaseHeader))
+    SettleRequest then release-role ((order, mode), (broken, remaining, index, ReleaseUsed))
+    ReleaseUsed then release-role ((order, mode), (broken, remaining, index, ReleaseAvailable))
+    ReleaseAvailable then release-role ((order, mode), (broken, remaining, index, ReleaseTable))
+    ReleaseTable then release-role ((order, mode), (broken, remaining, index, ReleaseReply))
+    ReleaseReply then release-role ((order, mode), (broken, remaining, index, ReleaseHeader))
     ReleaseHeader then StoppedPort
     otherwise HeldPort (order, CleanupFailed (broken, remaining, index, step))
 
@@ -2201,7 +2223,15 @@ confirmed-cleanup is fn (
 ) -> BlockPort
   success
     false then HeldPort (order, CleanupFailed cursor)
-    true then cleanup-action (cursor, order)
+    true then cleanup-action (cursor, (order, WholeAction))
+
+settled-request is fn (
+  (order : Order, success : Boolean), (broken : Boolean, remaining : Int, index : Int, step : CleanupStep)
+) -> BlockPort
+  cursor is (broken, remaining, index, step)
+  success and (step = SettleRequest)
+    true then cleanup-action (cursor, (order, IndividualSteps))
+    false then HeldPort (order, CleanupFailed cursor)
 
 apply-cleanup is fn (
   (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), evidence : CleanupEvidence
@@ -2209,6 +2239,7 @@ apply-cleanup is fn (
   evidence
     ActionDone success then confirmed-cleanup ((order, cursor), success)
     ResetStatus status then cleanup-status ((order, cursor), status)
+    RequestSettled success then settled-request ((order, success), cursor)
 
 match-cleanup is fn (
   (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), (observed : QueueCleanup, evidence : CleanupEvidence)
@@ -2234,6 +2265,110 @@ pub port-reset is fn (
 ) -> BlockPort
   port
     HeldPort data then accept-cleanup (data, (observed, ResetStatus (checked-reset (observed, receipt))))
+    otherwise port
+
+# TK-DEC-862. Use the existing release order. Within a role require
+# the provider to account for CPU access, references and storage.
+pub ReleaseWork is Union
+  NoRelease
+  ReleaseBuffer : (QueueCleanup, Int, ReleaseStep)
+
+pub ReleaseReceipt is Enum (CpuOwned, DeviceOwned, CpuReturned, ReferencesRemoved, AllocationFreed, ReleaseRefused)
+
+pub cpu-owned : ReleaseReceipt is CpuOwned
+pub device-owned : ReleaseReceipt is DeviceOwned
+pub cpu-returned : ReleaseReceipt is CpuReturned
+pub references-removed : ReleaseReceipt is ReferencesRemoved
+pub allocation-freed : ReleaseReceipt is AllocationFreed
+pub release-refused : ReleaseReceipt is ReleaseRefused
+
+# Use the exact labels that entered TrackReturn, even after withdrawal.
+release-label is fn (
+  (domain : Int, table : Int, available : Int, used : Int), (header : Int, reply : Int, role : CleanupStep)
+) -> Int
+  role
+    ReleaseUsed then used
+    ReleaseAvailable then available
+    ReleaseTable then table
+    ReleaseReply then reply
+    ReleaseHeader then header
+    otherwise 0
+
+release-target is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), header : Int, reply : Int,
+    broken : Boolean, remaining : Int, index : Int, role : CleanupStep)
+) -> Int
+  release-label (controls, (header, reply, role))
+
+target-label is fn (work : QueueCleanup) -> Int
+  work
+    NoCleanup then 0
+    Clean fields then release-target fields
+
+release-at is fn (order : Order, (cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)) -> ReleaseWork
+  work is cleanup-at (order, cursor)
+  label is target-label work
+  label > 0
+    false then NoRelease
+    true then ReleaseBuffer (work, label, step)
+
+selected-release is fn (
+  (order : Order, state : ((Boolean, Int, Int, CleanupStep), ReleaseStep)), wanted : Boolean
+) -> ReleaseWork
+  wanted
+    true then release-at (order, state)
+    false then NoRelease
+
+release-observation is fn ((order : Order, progress : Progress), failed : Boolean) -> ReleaseWork
+  progress
+    Releasing state then selected-release ((order, state), not failed)
+    ReleaseFailed state then selected-release ((order, state), failed)
+    otherwise NoRelease
+
+pub port-release is fn (port : BlockPort) -> ReleaseWork
+  port
+    HeldPort data then release-observation (data, false)
+    otherwise NoRelease
+
+pub port-release-failure is fn (port : BlockPort) -> ReleaseWork
+  port
+    HeldPort data then release-observation (data, true)
+    otherwise NoRelease
+
+# Select once at settlement. Only this provider's final confirmation
+# for a label can invoke the existing transition to the next role.
+pub port-settled is fn (port : BlockPort, (observed : QueueCleanup, success : Boolean)) -> BlockPort
+  port
+    HeldPort data then accept-cleanup (data, (observed, RequestSettled success))
+    otherwise port
+
+advance-release is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep), receipt : ReleaseReceipt
+) -> BlockPort
+  (step, receipt)
+    = (CheckOwner, CpuOwned) then HeldPort (order, Releasing (cursor, DetachReferences))
+    = (CheckOwner, DeviceOwned) then HeldPort (order, Releasing (cursor, ReturnToCpu))
+    = (ReturnToCpu, CpuReturned) then HeldPort (order, Releasing (cursor, DetachReferences))
+    = (DetachReferences, ReferencesRemoved) then HeldPort (order, Releasing (cursor, FreeAllocation))
+    = (FreeAllocation, AllocationFreed) then cleanup-action (cursor, (order, IndividualSteps))
+    otherwise HeldPort (order, ReleaseFailed (cursor, step))
+
+match-release is fn (
+  (order : Order, observed : ReleaseWork, receipt : ReleaseReceipt),
+  (cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)
+) -> BlockPort
+  (not (observed = NoRelease)) and (observed = (release-at (order, (cursor, step))))
+    false then HeldPort (order, Releasing (cursor, step))
+    true then advance-release ((order, cursor, step), receipt)
+
+accept-release is fn ((order : Order, progress : Progress), (observed : ReleaseWork, receipt : ReleaseReceipt)) -> BlockPort
+  progress
+    Releasing state then match-release ((order, observed, receipt), state)
+    otherwise HeldPort (order, progress)
+
+pub port-released is fn (port : BlockPort, (observed : ReleaseWork, receipt : ReleaseReceipt)) -> BlockPort
+  port
+    HeldPort data then accept-release (data, (observed, receipt))
     otherwise port
 
 # TK-DEC-531. Keep the selection for the entire logical read.

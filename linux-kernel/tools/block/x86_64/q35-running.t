@@ -4,8 +4,9 @@ use library drivers (version is v0.1)
 use library transport (version is v0.1)
 
 # TK-DEC-859. One synthetic session, starting at an installed queue.
-# Only the active phase can have a proposal. Stop before taking ownership
-# of the used ring. No disk, filesystem, process or live interrupt.
+# Only the active phase can have a proposal. No data is read from the
+# used ring. Retire the buffers with supplied observations.
+# No disk, filesystem, process or live interrupt.
 controller is (7, 3, 0, 0, 3, 0, 4096)
 field is (132, 4, 12288, 4096, 4092, 2)
 queue is Some (controller, ((1, 0, 256, 0), field))
@@ -158,4 +159,119 @@ inactive is (
   proposals (poll (open (port, (installed, at-end)), access)),
   proposals mismatch, proposals withdrawn, phase withdrawn, proposals (poll (next withdrawn, access))
 )
-(windows, publication, interrupts, cases, invalid, rejected, inactive)
+# TK-DEC-789/790/791/862. Withdraw the read at two boundaries and
+# also retire a broken completion. Retain the original reset owner.
+retire is transport virtio-block port-retire
+cleanup is transport virtio-block port-cleanup
+failure is transport virtio-block port-cleanup-failure
+cleaned is transport virtio-block port-cleaned
+reset is transport virtio-block port-reset
+reset-key is transport virtio-block reset-request
+settled is transport virtio-block port-settled
+closed is transport virtio-block close-port
+drain is transport virtio-block port-drain
+state-of is transport virtio-block port-phase
+ack : Function is { state } cleaned (state, (cleanup state, true))
+mask : Function is { turn } retire (channel turn, 2)
+reset-field is (132, 4, 0, 4096, 20, 1)
+command is (7, 3, 7, 2052, 1)
+reset-report : Function is { i, broken, (header, payload) } ((token, command, controls, (0, header, payload, i), broken, 2), controller, reset-field)
+confirm-reset : Function is { state, i, broken, labels } board q35-storage storage-reset-result (
+  owner, (reset-key (cleanup state), site, reset-report (i, broken, labels), none append 0)
+)
+record : Function is { state, i, broken, labels } reset (state, (cleanup state, confirm-reset (state, i, broken, labels)))
+quiesce : Function is { turn, broken, labels } record (record (ack (mask turn), 0, broken, labels), 1, broken, labels)
+settle : Function is { state } settled (state, (cleanup state, true))
+early is poll (next building, altered)
+quiet is quiesce (withdrawn, false, (34, 35))
+due is ack quiet
+first is settle due
+before-publish is settle (ack (quiesce (early, false, (34, 35))))
+broken-release is settle (ack (quiesce (mismatch, true, (34, 35))))
+
+# Confirm each release separately. A device-held allocation needs its
+# own CPU return. No release may substitute for removing references.
+offer is transport virtio-block port-release
+failed is transport virtio-block port-release-failure
+respond is transport virtio-block port-released
+cpu is transport virtio-block cpu-owned
+held is transport virtio-block device-owned
+returned is transport virtio-block cpu-returned
+detached is transport virtio-block references-removed
+freed is transport virtio-block allocation-freed
+refused is transport virtio-block release-refused
+answer : Function is { state, value } respond (state, (offer state, value))
+regain : Function is { state } answer (answer (state, held), returned)
+dispose : Function is { state } answer (answer (state, detached), freed)
+device-release : Function is { state } dispose (regain state)
+cpu-release : Function is { state } dispose (answer (state, cpu))
+used-return is answer (first, held)
+used-detach is answer (used-return, returned)
+used-free is answer (used-detach, detached)
+ring-start is answer (used-free, freed)
+table-start is device-release ring-start
+reply-start is device-release table-start
+header-start is device-release reply-start
+stopped is device-release header-start
+ordered is (
+  offer first, offer used-return, offer used-detach, offer used-free,
+  offer ring-start, offer table-start, offer reply-start, offer header-start,
+  state-of stopped, drain stopped, offer stopped
+)
+
+# Even before publication the used ring can belong to the device.
+# Report CPU ownership separately for the other four allocations.
+early-ring is device-release before-publish
+early-table is cpu-release early-ring
+early-reply is cpu-release early-table
+early-header is cpu-release early-reply
+mixed is (
+  offer (answer (early-ring, cpu)), state-of (cpu-release early-header),
+  offer broken-release, state-of broken-release, state-of (device-release broken-release)
+)
+
+# The port holds all outstanding obligations. A stale step, old role
+# or shutdown cause may never advance the current release.
+unchanged : Function is { state, old } (offer (respond (state, (offer old, freed)))) = (offer state)
+forced : Function is { state } transport virtio-block port-stopped (state, (token, true, true, true))
+guards is (
+  offer (mask withdrawn), offer quiet, offer due, offer (ack due), cleanup (ack due),
+  failure (settle quiet), failure (settled (due, (cleanup due, false))),
+  cleanup first, offer (ack first), offer (forced (retire (closed first, 9))),
+  unchanged (used-return, first), unchanged (ring-start, used-free), unchanged (first, broken-release),
+  unchanged (first, due), offer (respond (stopped, (offer used-free, freed)))
+)
+lost is answer (regain reply-start, refused)
+late is answer (forced (retire (closed lost, 2)), detached)
+failures is (
+  failed (answer (first, freed)), failed (answer (used-return, detached)),
+  failed (answer (used-detach, freed)), failed (answer (used-free, refused)),
+  failed lost, failure late, failed late, drain late, offer late, cleanup late,
+  state-of late, state-of (answer (broken-release, refused))
+)
+# Keep the token and queue constant and vary just the provider labels.
+# Replaying the first used-ring receipt must leave this owner alone.
+replacement is transport virtio-block buffer-supply (installed, (need initial, 97, 52))
+replaced is step (initial, transport virtio-block session-supply replacement)
+abandoned is poll (next replaced, altered)
+alternate is settle (ack (quiesce (abandoned, false, (97, 52))))
+replay is respond (alternate, (offer first, held))
+new-reply is cpu-release (cpu-release (device-release replay))
+new-header is cpu-release new-reply
+separate is (
+  offer replay, offer new-reply, offer new-header, state-of (cpu-release new-header),
+  cleanup (settled (due, (cleanup quiet, true))), drain (settle (mask withdrawn))
+)
+
+# A provider confirming a full action still follows the same order.
+whole-used is ack due
+whole-ring is ack whole-used
+whole-table is ack whole-ring
+whole-reply is ack whole-table
+whole-header is ack whole-reply
+whole-end is ack whole-header
+whole is (
+  cleanup whole-ring, cleanup whole-table, cleanup whole-reply,
+  cleanup whole-header, state-of whole-end, drain whole-end
+)
+(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole)

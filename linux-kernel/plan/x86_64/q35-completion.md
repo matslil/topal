@@ -81,10 +81,13 @@ architectures remain design inputs.
    publication and activation. All 50 submissions use that installation
    for interrupt and configuration checks. Two require a notification.
    The [running queue comparison](../../step-4-source-descriptors.md#checking-one-installed-queue)
-   covers the four status bytes and stale receipts. Next identify
-   who holds the actual buffers and exclusive reset authority after
-   withdrawal. Trace the first allocation through loss of access,
-   quiescence and the last release before extending the driver.
+   covers the four status bytes and stale receipts. The [release
+   comparison](../../step-4-source-descriptors.md#releasing-the-five-buffers)
+   checks all five roles after shutdown. The [provider audit](read-ownership.md#who-can-release-the-allocations)
+   found that native allocation is still specific to entropy.
+   Next qualify a block provider for the three queue parts and two
+   request buffers. Confirm rollback before publication and exclusive
+   reset, quiescence and release after exposure.
    The [independent queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
    keeps its file double. Hosted compilation of the file case
    and physical cleanup are still unverified.

@@ -1390,8 +1390,8 @@ allocation exactly once still require provider evidence.
 The [running queue comparison](tools/block/x86_64/q35-running.t)
 takes one invented installation, a region starting at 1048576 and a
 one-byte request at offset 2048. Ticket 7 therefore needs sector
-2052. The test stops at the proposal to return the used ring. It
-performs no device or file I/O.
+2052. The active read reaches the proposal to return the used ring.
+Separate outcomes exercise retirement. There is no device or file I/O.
 
 For [TK-DEC-859](design/root-block.md#tk-virtio-reader-001), check
 all four proposal slots at each phase. Start with a buffer request
@@ -1428,8 +1428,33 @@ session. Check that the successor stays inactive after restoring
 the original access. Also compare admission for an ordinary request,
 an empty range at the end, one byte beyond and the final valid byte.
 
+#### Releasing the five buffers
+
+For [TK-DEC-862](design/source-architecture-review.md#tk-dec-862--account-for-each-allocation-during-retirement)
+withdraw the read before publication and again at the joint indication
+in separate outcomes. Also take the broken port from a mismatched
+configuration. Each case uses the original assignment for the reset
+write and one zero read. Both observations name controller 7, lifetime
+3, generation 42, submission 1, command `(7, 3, 7, 2052, 1)`, domain
+9 and all five labels. The last read has index 1. One read remains.
+Only after draining access and settling the request can release start.
+
+| Group | Checks | Expected observations |
+| --- | ---: | --- |
+| Device ownership | 11 | Check ownership of used ring 33, return it to the CPU, remove references and free it. Repeat for available ring 32, table 31, reply 35 and header 34. Only then expect a stopped port with no drain key or release work. |
+| Mixed ownership | 5 | Before publication the provider reports device ownership for the used ring and exclusive CPU ownership for the other four. A broken port retains its failure cause between roles. |
+| Admission | 15 | Withhold release before settlement. Neither a whole-action acknowledgement, second close, changed cause, stale role, stale step nor absent receipt advances individual work. |
+| Failed actions | 12 | Refuse premature actions at each stage. A failure removing references to reply 35 retains that action and the drain key after another close. No work is offered for retry. |
+| Other labels | 6 | Hold the queue and token fixed. Replace header and reply with 97 and 52. Ignore a replay naming 34 and 35 even for the same used ring. Check both new labels and stale or premature settlement. |
+| Whole actions | 6 | With the earlier provider continue in the same role order after the first used-ring proposal. Stop on the header receipt. |
+
+Use `port-release` for current work and `port-release-failure` for
+the precise failed stage. The [older failure view](step-4-root-block.md#retiring-an-ordered-submission)
+still reports the failed role. Neither view proves physical release.
+
 The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
-counts 76 observations. These include ten four-slot proposals.
+counts 131 observations. The first 76 include ten four-slot proposals.
+The last 55 cover the six groups above.
 Topal lint and both interpreter comparisons passed using nine
 production modules. Use a fresh directory, a reviewed release
 interpreter and only these inputs.
@@ -1495,7 +1520,9 @@ rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/top
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
 ```
 
-Topal lint passed. File input matched all 227 observations.
+Topal lint passed. Both interpreter modes matched all 227 observations
+with the [updated transport](#releasing-the-five-buffers). This file
+application still confirms each release as a whole action.
 The first 72 cover structure, owner transitions, both file requests
 and withdrawals. The next 54 check 11 metadata buffer requests,
 eight triples of reply, port and consumption, and 19 refusal or
@@ -1511,9 +1538,8 @@ modes passed on this host. With the new checks the first file run
 reached the 60-second timeout. Selecting the current proposal
 alone brought a successful file comparison to 59.25 seconds.
 With the pending-window check the [release interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
-matched the same expected text in 57.97 seconds. Directory input
-for this revision remains unverified. These timings apply only
-to the supplied observations on this host.
+matched the same expected text in 57.97 seconds. These earlier
+timings apply only to the supplied observations on this host.
 
 A separate extension with 44 additional observations passed lint.
 The bounded runner then reported signal 15 for its direct child.

@@ -49,8 +49,8 @@ Three comparisons cover different parts of that route.
   identifies the retained drain key. It also checks offset sharing
   and both closes. The [interpreter results](../../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
   cover 50 ordered submissions with supplied device observations.
-  The current file case passed with file input. Directory input,
-  compiled answers and physical cleanup remain unverified.
+  Both interpreter modes passed. Compiled answers and physical
+  cleanup remain unverified.
 * In the [running queue program](../../tools/block/x86_64/q35-running.t),
   follow `pending`, `queue`, `notify`, `interrupt` and `configuration`.
   The [status table](../../step-4-source-descriptors.md#checking-one-installed-queue)
@@ -65,6 +65,40 @@ Three comparisons cover different parts of that route.
   exercises the ordered queue independently of ext4.
 
 The complete route through a live queue remains open.
+
+## Who can release the allocations?
+
+The [Q35 board](../../kernel/arch/x86_64/board/q35-storage.t)
+and [block port](../../kernel/transport/virtio-block.t) know which
+work is due. Only the provider that holds the live capabilities can
+perform it. This table traces the successful handoffs and the
+obligation left by an interruption.
+
+| Boundary | Topal decision | What the provider must retain |
+| --- | --- | --- |
+| Queue allocation | `publication-buffer` asks for the [three parts](../../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage). The table needs 4096 bytes aligned to 16, available 518 aligned to 2 and used 2054 aligned to 4. | Three disjoint allocations in the selected device domain, their directions and their actual CPU or device ownership. Retain even an unconfirmed allocation. |
+| Preparation and activation | `publication-prepared` checks the next receipt. `publication-received` confirms its reference. On interruption `publication-hold` distinguishes the confirmed prefix from a possible last publication. | Every live reference and prepared buffer, including any the board cannot confirm. A rejected activation gives no permission to free them. |
+| Request allocation | `port-buffers` asks for a fresh header and reply. For this read they need 16 bytes aligned to 8 and 513 bytes aligned to 1. `port-begin-ordered` binds them to the three queue labels. | Both actual allocations even if the request loses its grant at acceptance. Track successful stores, bindings and transfers. A provider with an unaccepted supply still owes cleanup. |
+| Loss of access | `port-retire` preserves the old command and blocks admission. `storage-reset` and `storage-reset-result` select and check the same status field for the indexed write and reads. | Exclusive access to the original device, gateway and stable layout through reset. Suppress new signals, wait for a zero readback and drain callbacks and outstanding transfers. Loss of access leaves the work pending. |
+| Settlement and release | `port-settled` selects individual work. `port-release` names the action for one role. `port-released` advances only on a matching receipt. | Retain each capability until the provider has CPU access, has removed references and has freed the allocation exactly once. Keep the failed role, step and all remaining obligations on error. |
+
+**The current native path stops before the first block allocation.**
+The [boot source](../../kernel/arch/x86_64/toolchain-gate.t) creates
+two page-sized buffers for entropy. The [x86 encoder](../../../src/topal-compiler/src/systems_root_encoder_devices.rs)
+checks `create_dma_buffer` and `prepare_dma_buffer_for_device`
+against `INITIAL_Q35_VIRTIO_RNG`. The [artifact check](../../../src/topal-compiler/src/systems_root_encoder_translation_completion.rs)
+also expects that sequence. This matches the [initial profile](../../../spec/systems-profile.md#topal-systems-dma-buffer-001--bounded-cpu-owned-dma-buffers).
+It supplies no block allocation, exclusive reset session or block
+release evidence. Preserve the existing entropy qualification.
+
+Next require a typed provider for the five block allocations.
+Start with failure at each allocation and a distinct live identity
+for every success. Verify rollback of CPU-only storage before
+publication. After possible publication require the original
+device authority and completion obligations before reclaiming
+accessible storage. The [release comparison](../../step-4-source-descriptors.md#releasing-the-five-buffers)
+checks decision order on supplied data. Neither a successful
+comparison nor a zero status byte grants a DMA capability.
 
 ## Query a committed revision
 
