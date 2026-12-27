@@ -260,19 +260,74 @@ controller is transport virtio-pci block-controller (pci-layout, pci-owner)
 queue is transport virtio-pci block-queue-source (pci-layout, (pci-owner, 1, 0, 1023, 256, 0))
 site is transport virtio-pci running-site (pci-layout, pci-owner)
 stale-site is transport virtio-pci running-site (pci-layout, (7, 4, 0, 0, 3, 0))
-features is (7, 3, 3, 4164, 5, false)
-acceptance is (7, 3, 68, 1, 11)
-words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
-sample is (7, 3, 11, 42, 42, words)
-inputs is (controller, queue, features, acceptance, sample, (4096, 513, 9))
+
+# TK-DEC-798/801. Invent the observations independently of the selected
+# fields. The common byte at 20 and the device word at 20 are distinct.
+source is (7, 3, 0, 0, 3, 0, 4096)
+common : Function is { (step, delta, width, write, value) } (source, step, (132, 4, 0, 4096, delta, width), write, value)
+device : Function is { (step, delta, value) } (source, step, (132, 4, 8192, 4096, delta, 4), false, value)
+reports : List ((Int, Int, Int, Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int, Int), Boolean, Int) is Empty
+ack is reports append (common (1, 20, 1, false, 0)) append (common (2, 20, 1, true, 1)) append (common (3, 20, 1, false, 1))
+driver is ack append (common (4, 20, 1, true, 3)) append (common (5, 20, 1, false, 3))
+low is driver append (common (6, 0, 4, true, 0)) append (common (7, 4, 4, false, 4164))
+offered is low append (common (8, 0, 4, true, 1)) append (common (9, 4, 4, false, 5))
+choose is offered append (common (10, 8, 4, true, 0)) append (common (11, 12, 4, true, 68))
+chosen is choose append (common (12, 8, 4, true, 1)) append (common (13, 12, 4, true, 1))
+features is chosen append (common (14, 20, 1, true, 11)) append (common (15, 20, 1, false, 11))
+negotiate : Function is { rows } board q35-storage storage-negotiation (false, transport virtio-pci feature-sample (pci-layout, (pci-owner, rows)))
+features-ok is negotiate features
+generation is reports append (common (16, 20, 1, false, 11)) append (common (17, 21, 1, false, 42))
+select-queue is generation append (common (18, 18, 2, false, 1)) append (common (19, 22, 2, true, 0))
+entries is select-queue append (common (20, 22, 2, false, 0)) append (common (21, 24, 2, false, 256))
+disabled is entries append (common (22, 28, 2, false, 0)) append (common (23, 30, 2, false, 1023))
+capacity is disabled append (device (24, 0, 25165824)) append (device (25, 4, 0))
+geometry-read is capacity append (device (26, 12, 254)) append (device (27, 20, 512))
+at-generation : Function is { revision } geometry-read append (common (28, 21, 1, false, revision))
+inspect : Function is { rows } board q35-storage storage-survey (features-ok, rows)
+survey is inspect ((at-generation 42) append (common (29, 20, 1, false, 11)))
+
+# TK-DEC-809/810. A prepared buffer becomes part of the confirmed
+# prefix only when the owner returns its exact reference.
+resources is (4096, 513, 9)
 domain is (7, 3, 42, 0, 256, 9)
 table is ((domain, 1, 4096, 16), 31)
 available is ((domain, 2, 518, 2), 32)
 used is ((domain, 3, 2054, 4), 33)
-key is (7, 3, 42, 0, 256, 1)
-configure is board q35-storage root-storage
-present is configure (inputs, (table, available, used, (key, 11), (key, 15)))
-gone is configure (inputs, (table, available, used, (key, 11), (key, 11)))
+acquire-parts is board q35-storage storage-publication
+prepare-part is board q35-storage publication-prepared
+record-reference is board q35-storage publication-received
+reference-for : Function is { (kind, label, offset) } Some (source, (domain, kind, label, 0), (132, 4, 0, 4096, offset, 8))
+initial-parts is acquire-parts (survey, resources)
+prepared-table is prepare-part (initial-parts, (table, true, true))
+one-part is record-reference (prepared-table, (reference-for (1, 31, 32), true))
+prepared-ring is prepare-part (one-part, (available, true, true))
+two-parts is record-reference (prepared-ring, (reference-for (2, 32, 40), true))
+prepared-used is prepare-part (two-parts, (used, true, true))
+used-reference is reference-for (3, 33, 48)
+published-parts is record-reference (prepared-used, (used-reference, true))
+misplaced is record-reference (prepared-used, (reference-for (3, 33, 40), true))
+late-reference is record-reference (misplaced, (used-reference, true))
+
+# TK-DEC-805. Bind every activation observation to the original
+# limits and labels, including the last status read.
+activate is board q35-storage published-activation
+observe is board q35-storage activation-received
+result is board q35-storage activated-storage
+binding is (42, 4096, 513, (9, 31, 32, 33))
+enabling is activate published-parts
+check-owner is reports append (common (31, 20, 1, false, 11)) append (common (32, 21, 1, false, 42))
+check-size is check-owner append (common (33, 22, 2, false, 0)) append (common (34, 24, 2, false, 256))
+enable is check-size append (common (35, 28, 2, false, 0)) append (common (36, 28, 2, true, 1))
+enabled is enable append (common (37, 28, 2, false, 1)) append (common (38, 22, 2, false, 0))
+stable is enabled append (common (39, 24, 2, false, 256)) append (common (40, 21, 1, false, 42))
+start-driver is stable append (common (41, 20, 1, false, 11)) append (common (42, 20, 1, true, 15))
+started-driver is start-driver append (common (43, 20, 1, false, 15)) append (common (44, 22, 2, false, 0))
+active is started-driver append (common (45, 24, 2, false, 256)) append (common (46, 28, 2, false, 1))
+almost is active append (common (47, 21, 1, false, 42))
+pending-status is almost fold enabling { state, row } observe (state, (binding, row))
+final-status is common (48, 20, 1, false, 15)
+present is result (observe (pending-status, (binding, final-status)))
+gone is result (observe (pending-status, ((42, 4096, 513, (9, 31, 32, 34)), final-status)))
 # One identity command, 34 GPT sectors and 13 tickets for ext4.
 reservation is board q35-storage reserve-startup (present, ((7, 3, 1, 51), 128, 13, 4096))
 remaining is board q35-storage storage-remaining reservation
@@ -784,5 +839,29 @@ guards is (
   cleanup (cleaned (write-reset, (cleanup data-mask, true))) = (cleanup write-reset),
   cleanup exhausted, failure (retire (forced exhausted, 2)), drain exhausted
 )
+
+# Exercise partial setup and failure independently of the read.
+required is board q35-storage publication-buffer
+proposed is board q35-storage publication-reference
+owed is board q35-storage publication-hold
+due is board q35-storage activation-field
+admission is board q35-storage storage-layout
+# A changed generation ends the attempt at step 28. Treat an extra
+# report as a separate invalid input, never as the next request.
+changed-survey is inspect (at-generation 43)
+extra-report is inspect ((at-generation 43) append (common (29, 20, 1, false, 11)))
+setup is (
+  board q35-storage storage-operation (negotiate chosen),
+  board q35-storage storage-field (board q35-storage storage-survey (features-ok, disabled)),
+  board q35-storage storage-changed? changed-survey,
+  board q35-storage storage-field changed-survey, required (acquire-parts (changed-survey, resources)),
+  board q35-storage storage-changed? extra-report, required (acquire-parts (extra-report, resources)),
+  required initial-parts, proposed prepared-table,
+  required one-part, proposed prepared-ring,
+  required two-parts, proposed prepared-used,
+  owed misplaced, owed late-reference, due (activate late-reference),
+  due enabling, due pending-status, admission (result pending-status),
+  admission gone, installed (reservation, gone), hardware
+)
 (metadata, opening-steps, delivery, lifetime, ordered, withdrawal, transfers, slices, refusals, discovered,
-  whole-returns, clients, tracked-returns, order-of retired, guards)
+  whole-returns, clients, tracked-returns, order-of retired, guards, setup)

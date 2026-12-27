@@ -203,7 +203,9 @@ Follow the [comparison instructions](tools/device-tree/README.md#check-one-sched
 to keep those modules distinct.
 
 The [file application](tools/block/x86_64/q35-file.t) uses the
-production provider. Its Topal code builds synthetic sectors and
+production provider. Its [Topal setup](step-4-source-descriptors.md#from-pci-observations-to-an-installed-port)
+supplies synthetic PCI field reports to the production negotiation,
+survey, publication and activation code. It builds synthetic sectors and
 carries one port across 50 submissions covering identification,
 GPT discovery, ext4 preparation, lookup and file delivery. It
 checks losses during all five stages. The [cleanup comparison](step-4-source-descriptors.md#who-retires-a-cancelled-read)

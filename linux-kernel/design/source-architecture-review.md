@@ -101,7 +101,8 @@ uses production ext4 with the same board owner. A pending read
 must retain the cursor, even when it has no piece to offer yet.
 The filesystem determines the next request. The descriptor owner
 publishes the shared offset and reports the last reference. Both
-interpreter modes matched 205 observations covering
+interpreter modes matched 227 observations covering
+[queue installation](../step-4-source-descriptors.md#from-pci-observations-to-an-installed-port),
 [identification and GPT](../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page),
 [preparation and lookup](../step-4-source-descriptors.md#from-root-preparation-through-lookup),
 [file delivery](../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
@@ -115,6 +116,12 @@ valid structure. A failed checksum still leaves a port to return.
 The port returned by the bitmap handoff supplies the data request.
 Losing the volume on either second sector retains the drain key
 and withholds the copy.
+
+The board admits the port only after the last activation read.
+Use the ordered survey to derive queue geometry. A mismatch during
+publication leaves the already confirmed parts and the prepared part
+with their owner. A change of labels at activation withholds the
+installation even if the status byte is correct.
 
 The same port starts with the identity command. The board keeps
 the discovery grant with the installation. The GPT cursor selects

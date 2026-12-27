@@ -1302,15 +1302,36 @@ port keeps token 48 with sector 2055 or token 50 with sector 2101.
 The read cannot restart. Actual reset and release of the physical
 resources remain open.
 
-### Who retires a cancelled read?
+### From PCI observations to an installed port
 
 The [file application](tools/block/x86_64/q35-file.t) starts with
 23 invented PCI configuration words for function `0000:00:03.0`.
 Walk the linked capabilities and bind BAR 4 with length 16384.
 Queue zero's notification index 1023 and multiplier 4 select
-displacement 4092 within the region at 12288. The controller and
-queue supplied to the board come from that layout. Features, queue
-geometry, buffer labels and activation reports remain supplied data.
+displacement 4092 within the region at 12288. The standalone
+queue projection checks that arithmetic. The installation comes
+from the following [board operations](kernel/arch/x86_64/board/q35-storage.t).
+
+| Observations | Required outcome |
+| --- | --- |
+| Feature reports 1–15 | Reduce offered words 4164 and 5 to 68 and 1. Check the pending write of 11 at common offset 20 before accepting the separate readback. |
+| Survey reports 16–29 | Check the selected field for the capacity read. Keep generation 42 across the queue and device words. A change to 43 at report 28 requests a fresh survey and offers neither a field nor a buffer. An extra report invalidates that attempt. |
+| Three publications | Check the size and alignment of each part. Bind labels 31, 32 and 33 to the table and both rings. Compare the logical references at offsets 32, 40 and 48. |
+| Activation reports 31–48 | Check both ends of the sequence against the binding, including the limits 4096 and 513 and domain 9. The last status read must confirm 15 with the same labels. |
+
+Withhold the last activation receipt or change just label 33 to
+34. Neither case supplies storage. Use the mismatched result as
+the absent installation for separate withdrawal cases. The good
+result alone feeds the reservation for identity, GPT and ext4.
+
+In another outcome, report the used ring at offset 40. Keep the two
+confirmed parts separate from the prepared third part. A later
+correct receipt must leave these obligations intact and must never
+authorize activation. A real provider must retain ownership even
+when an activation fails. These observations cannot establish that
+a physical buffer was allocated, published or reclaimed.
+
+### Who retires a cancelled read?
 
 For each row, lose the installation during supply in one outcome
 and on the first publication receipt in another. Each starts from
@@ -1388,17 +1409,18 @@ rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/top
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
 ```
 
-Topal lint passed. Both interpreter modes matched 205 observations.
+Topal lint passed. Both interpreter modes matched 227 observations.
 The first 72 cover structure, owner transitions, both file requests
 and withdrawals. The next 54 check 11 metadata buffer requests,
 eight triples of reply, port and consumption, and 19 refusal or
 cancellation observations. Another 23 cover identification, all
 34 table reads and the separate damaged and cancelled outcomes.
-The last 56 check 16 aggregate outcomes, nine client observations,
+The next 56 check 16 aggregate outcomes, nine client observations,
 five pairs of cleanup action and final phase, 11 ordered observations
 and ten checks on selection, withdrawal and failed work.
+The last 22 cover negotiation, survey, publication and activation.
 The [release interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
-took 52.63 seconds with directory input and 52.55 seconds with
+took 54.97 seconds with directory input and 53.95 seconds with
 file input on this host. These timings describe synthetic inputs.
 
 The interpreter rejected a function returning `List QueueObservation`.
