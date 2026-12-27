@@ -4131,6 +4131,9 @@ and four VFS modules above. Compare the two
 reports and withhold the last confirmation independently of its bytes.
 Keep the collection and current observation fixed when varying the
 [issuing assignment](../../step-4-source-descriptors.md#keeping-a-delivery-on-its-issuing-assignment).
+Check [reader startup](../../step-4-source-descriptors.md#starting-a-reader-on-the-saved-window)
+with a second open of the same view and a positional request
+one byte later. Neither can use the original delivery source.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_delivery.py -f -v \

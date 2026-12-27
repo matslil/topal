@@ -924,6 +924,30 @@ Topal lint passed. All eight binding comparisons passed both
 interpreters and hosted x86-64 builds, artifact checks and results at
 `-O0` and `-O2` under 512 MiB. The provider inputs are synthetic.
 
+## Starting a reader on the saved window
+
+[TK-DEC-855](design/root-block.md#tk-ext4-root-session-001) binds
+the issuing assignment and the initial VFS request in one
+[`DeliverySource`](kernel/filesystems/ext4-vfs.t). Capture both
+with `delivery-source` before using `delivery-start`. Pass its
+result directly to [`root-file-read`](kernel/filesystems/ext4.t).
+The filesystem still checks the open description, observed and
+granted views and the interval against the file.
+
+The [provider comparisons](tools/device-tree/test_mounted_delivery.py)
+select two opens on one volume and a positional read one byte
+later on the first open. Crossing their sources with the original
+read blocks startup. After a prefix the original delivery cannot
+start again. An unrelated open cannot confirm the suffix, offer
+bytes or authorize return even on the current assignment.
+The [missing-root case](tools/device-tree/test_root_delivery.py)
+passes the checked start directly to the actual ext4 reader.
+
+Both changed modules passed lint. Both provider comparisons and
+the missing-root case passed the two interpreters and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+under 512 MiB. The successful provider is a test double here.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

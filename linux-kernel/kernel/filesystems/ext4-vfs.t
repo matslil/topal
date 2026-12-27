@@ -17,18 +17,27 @@ pub collect-piece is fn (
   successor is vfs immutable-file range-provider-advance (proposal, reply)
   (successor, result)
 
-# TK-DEC-853. Keep the original assignment across successive offers.
+# TK-DEC-853/855. Keep the original assignment and file window.
 # A replacement collection can issue an otherwise identical reply.
 pub DeliverySource is Union
   NoDeliverySource
-  AssignedDelivery : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+  AssignedDelivery : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+
+issued-window is fn (
+  owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> DeliverySource
+  request
+    None then NoDeliverySource
+    Some window then AssignedDelivery (owner, window)
 
 pub delivery-source is fn (
+  delivery : (Delivery : Type),
   (mount : Int, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> DeliverySource
   selected
     None then NoDeliverySource
-    Some volume then AssignedDelivery (mount, volume)
+    Some volume then issued-window ((mount, volume), vfs immutable-file ranges-delivery-window delivery)
 
 same-source? is fn (
   owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
@@ -38,21 +47,38 @@ same-source? is fn (
     None then false
     Some volume then (mount > 0) and (owner = (mount, volume))
 
+current-window? is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), window : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (delivery : (Delivery : Type), observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)))
+) -> Boolean
+  (same-source? (owner, observed)) and (vfs immutable-file ranges-for-window? (delivery, window))
+
 current-source? is fn (
-  source : DeliverySource, observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+  (source : DeliverySource, delivery : (Delivery : Type)),
+  observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> Boolean
   source
     NoDeliverySource then false
-    AssignedDelivery owner then same-source? (owner, observed)
+    AssignedDelivery fields then current-window? (fields, (delivery, observed))
 
 pub delivery-selection is fn (
-  source : DeliverySource,
+  (source : DeliverySource, delivery : (Delivery : Type)),
   (mount : Int, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
   absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
-  current-source? (source, (mount, selected))
+  current-source? ((source, delivery), (mount, selected))
     false then (mount, absent)
     true then (mount, selected)
+
+pub delivery-start is fn (
+  (file : (File : Type), source : DeliverySource, delivery : (Delivery : Type)),
+  (mount : Int, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> ((File, (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))), Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  current-source? ((source, delivery), (mount, selected))
+    false then ((file, (mount, missing)), absent)
+    true then ((file, (mount, selected)), vfs immutable-file ranges-delivery-window delivery)
 
 # TK-DEC-852. Carry the target invocation through the same exchange.
 # A final delivery retains the proposal for the copy and return checks.
@@ -60,7 +86,7 @@ pub collect-delivery is fn (
   (source : DeliverySource, delivery : (Delivery : Type), offer : (Collection : Type)),
   observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> (DeliverySource, Delivery, Collection)
-  current is delivery-selection (source, observed)
+  current is delivery-selection ((source, delivery), observed)
   read is filesystems ext4 root-collection-read (offer, current)
   piece is filesystems ext4 root-read-piece (read, current)
   proposal is vfs immutable-file ranges-submit (delivery, piece)

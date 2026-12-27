@@ -28,14 +28,15 @@ no-volume : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 no-open : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
 no-grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
 mount is (3, no-volume)
-issuing is filesystems ext4-vfs delivery-source mount
+pending-read is vfs immutable-file ranges-await first
+issuing is filesystems ext4-vfs delivery-source (pending-read, mount)
 preparation is filesystems ext4 prepare-selected-root no-volume
 session is filesystems ext4 root-session ((preparation, no-volume), 3)
 issue is filesystems ext4 root-session-open ((session, no-volume, 0, 0), (no-open, no-grant))
 file is filesystems ext4 root-issue-file ((issue, 3, no-volume), no-grant)
-reader is filesystems ext4 root-file-read ((file, mount), start-window first)
+opening-read is filesystems ext4-vfs delivery-start ((file, issuing, pending-read), mount)
+reader is filesystems ext4 root-file-read opening-read
 staged is filesystems ext4 root-read-offer (reader, mount)
-pending-read is vfs immutable-file ranges-await first
 collected is filesystems ext4-vfs collect-delivery ((issuing, pending-read, staged), mount)
 held-value : Function is { (source, delivery, collection) } delivery
 root-value : Function is { (source, delivery, collection) } collection

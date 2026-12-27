@@ -107,7 +107,16 @@ selection-now is Some (region, 1, 8, 4096)
 no-volume : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 mount is (3, selection-now)
 save-source is filesystems ext4-vfs delivery-source
-issuing is save-source mount
+pending-read is vfs immutable-file ranges-await first
+issuing is save-source (pending-read, mount)
+other-choice is capture (process, (initial-owners, other-words))
+other-read is vfs immutable-file ranges-await (start-read ((share-files, Some 2), other-choice))
+other-file is save-source (other-read, mount)
+later-choice is capture (process, (initial-owners, (4, 4096, 2, Some 1)))
+later-read is vfs immutable-file ranges-await (start-read ((share-files, Some 2), later-choice))
+later-file is save-source (later-read, mount)
+open-read is filesystems ext4-vfs delivery-start
+requested : Function is { (binding, window) } window
 withdrawn is (3, no-volume)
 receipt is Some (4096, head)
 checked is (share-table, share-files, receipt, mount)
@@ -121,10 +130,12 @@ mount-reply is filesystems ext4 root-collection-reply (collection, mount)
 held is vfs immutable-file ranges-hold (propose (first, piece), mount-reply)
 delivery is (issuing, held, collection)
 different is (issuing, held, filesystems ext4 fixed (Some (6, 0, 2), piece, complete))
-other-mount is (save-source replacement, held, collection)
-other-window is (save-source reassigned, held, collection)
-other-limit is (save-source (3, Some (region, 1, 8, 2048)), held, collection)
-missing-source is (save-source withdrawn, held, collection)
+other-mount is (save-source (pending-read, replacement), held, collection)
+other-window is (save-source (pending-read, reassigned), held, collection)
+other-limit is (save-source (pending-read, (3, Some (region, 1, 8, 2048))), held, collection)
+missing-source is (save-source (pending-read, withdrawn), held, collection)
+cross-file is (other-file, held, collection)
+cross-offset is (later-file, held, collection)
 lost is mounted-finish ((share-table, share-files, receipt, withdrawn), delivery)
 success is mounted-finish (checked, delivery)
 """
@@ -153,6 +164,11 @@ class MountedDelivery(PublishedComparison):
 
     def test_binding(self):
         self.compare_delivery(BOUND, [
+            ("requested (open-read ((17, issuing, pending-read), mount))", provider(5, 0)),
+            ("requested (open-read ((17, issuing, pending-read), withdrawn))", "None"),
+            ("requested (open-read ((17, issuing, other-read), mount))", "None"),
+            ("requested (open-read ((17, issuing, later-read), mount))", "None"),
+            ("requested (open-read ((17, issuing, held), mount))", "None"),
             ("mounted-offer ((share-table, share-files, mount), delivery)", display(Some((4096, b"ab")))),
             ("mounted-offer ((share-table, share-files, replacement), delivery)", "None"),
             ("mounted-offer ((share-table, share-files, reassigned), delivery)", "None"),
@@ -166,6 +182,8 @@ class MountedDelivery(PublishedComparison):
             ("read-value (mounted-finish (checked, other-mount))", "None"),
             ("read-value (mounted-finish (checked, other-window))", "None"),
             ("read-value (mounted-finish (checked, missing-source))", "None"),
+            ("mounted-offer ((share-table, share-files, mount), cross-file)", "None"),
+            ("read-value (mounted-finish (checked, cross-offset))", "None"),
             ("read-value lost", "None"),
             ("window (begin (after-read lost, (alias-command, Some 2)))", provider(5, 0)),
             ("read-value success", "Some 2"),
@@ -176,7 +194,6 @@ class MountedDelivery(PublishedComparison):
         self.compare_delivery("""
 stage-piece is filesystems ext4 stage
 exchange is filesystems ext4-vfs collect-delivery
-pending-read is vfs immutable-file ranges-await first
 source-value : Function is { (source, state, owner) } source
 held-value : Function is { (source, state, owner) } state
 root-value : Function is { (source, state, owner) } owner
@@ -189,9 +206,11 @@ retained is source-value partial
 delivery is exchange ((retained, current, stage-piece (suffix, true)), mount)
 lost is exchange ((retained, current, stage-piece (suffix, true)), withdrawn)
 denied is exchange ((retained, current, stage-piece (suffix, false)), mount)
-other-source is save-source (3, Some (region, 2, 8, 4096))
+other-source is save-source (pending-read, (3, Some (region, 2, 8, 4096)))
 crossed is exchange ((other-source, current, stage-piece (suffix, true)), mount)
 crossed-state is vfs immutable-file ranges-progress (held-value crossed)
+wrong-file is exchange ((other-file, current, stage-piece (suffix, true)), mount)
+wrong-state is vfs immutable-file ranges-progress (held-value wrong-file)
 suffix-reply is filesystems ext4 root-collection-reply (root-value delivery, mount)
 partial-state is vfs immutable-file ranges-progress current
 held-state is vfs immutable-file ranges-progress (held-value delivery)
@@ -200,6 +219,7 @@ success is mounted-finish (checked, delivery)
 """, [
             ("prefix-reply", display((Some((5, 0, 2)), Some((VIEW, 0, b"a")), Some((VIEW, 1, 1))))),
             ("(partial-state waiting, partial-state ready)", "(true, false)"),
+            ("requested (open-read ((17, retained, current), mount))", "None"),
             ("mounted-offer ((share-table, share-files, mount), partial)", "None"),
             ("suffix-reply", display((Some((5, 0, 2)), Some((VIEW, 1, b"b")), None))),
             ("(held-state waiting, held-state ready)", "(false, true)"),
@@ -211,6 +231,7 @@ success is mounted-finish (checked, delivery)
             ("read-value (mounted-finish (checked, denied))", "None"),
             ("(crossed-state waiting, crossed-state ready)", "(false, false)"),
             ("read-value (mounted-finish (checked, crossed))", "None"),
+            ("(wrong-state waiting, wrong-state ready)", "(false, false)"),
         ])
 
 

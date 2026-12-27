@@ -2031,6 +2031,21 @@ absent. The caller must keep this original source with the delivery
 and discard the full operation on loss. A later window after a
 valid renewal starts with its own assignment.
 
+TK-DEC-855 binds the [original provider window](immutable-file-description.md#tk-vfs-range-advance-001)
+and assignment together before starting the file reader. Derive
+the window from the pending VFS delivery. An absent selection,
+an invalid mount number or a delivery without a fresh window
+cannot establish this source. Pass the file, checked selection and
+fresh request together to the [member loader](#tk-ext4-open-load-001).
+It still checks the exact open and its grant. After a prefix the
+same delivery can continue but cannot start another reader.
+
+Require the saved window as well as the issuing assignment at
+collection, copy and publication. A second open on the same volume
+or another interval on the same open cannot supply this source.
+The portable selection includes neither the target destination
+nor the original register values.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and
