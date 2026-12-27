@@ -233,12 +233,19 @@ request. All eight hosted read comparisons passed.
 The [mounted read start](step-4-source-descriptors.md#starting-a-reader-on-the-saved-window)
 checks that same window at startup, collection, copy and return.
 Two synthetic provider cases and the missing-root case passed.
-The [positional comparison](step-4-source-descriptors.md#clipping-a-mounted-positional-read-at-eof)
+At `a7cb4c45932a` the [positional comparison](step-4-source-descriptors.md#clipping-a-mounted-positional-read-at-eof)
 passed both interpreters and both hosted x86-64 builds. With
 synthetic block data, the ext4 reader and VFS selected the last
 byte and left the next sequential read at offset zero. The test
 models a successful copy receipt. Guest copying and live storage
 remain unverified.
+The [ext4 collection](step-4-source-descriptors.md#keeping-the-mounted-reader-across-storage-waits)
+now retains a waiting reader. The same positional case checks a
+wait, duplicate reports before and after confirmation and loss of
+the original assignment.
+Leave the extended `PositionalDelivery.test_clipped` paused. Both
+interpreters passed. The wrapper reported signal 15 before a confirmed
+`-O0` build. The cause and compiled results are unknown.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

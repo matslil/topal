@@ -1,4 +1,4 @@
-"""TK-DEC-855. Clip a positional read at EOF through the mounted file owner."""
+"""TK-DEC-855/856. Keep a clipped positional read across storage waits."""
 
 import unittest
 
@@ -66,15 +66,21 @@ call is start-read ((files, Some 1), choice)
 delivery is vfs immutable-file ranges-await call
 source is filesystems ext4-vfs delivery-source (delivery, mount)
 start is filesystems ext4-vfs delivery-start ((file, source, delivery), mount)
-reader is filesystems ext4 root-file-read start
-read-request is filesystems ext4 root-read-request
-read-report is filesystems ext4 root-read-return
+reader is filesystems ext4 root-retain-read (filesystems ext4 root-file-read start)
+read-request is filesystems ext4 root-collection-request
+read-report is filesystems ext4 root-collection-return
+reply is filesystems ext4 root-collection-reply
+delayed is read-report ((reader, mount), waiting)
 file-map is used concat (ones9 select-index (8 .. 1024))
-located is read-report ((reader, mount), (waiting is false, delivered is Some (facts, 21, 44032, 1024, file-map)))
+located is read-report ((delayed, mount), (waiting is false, delivered is Some (facts, 21, 44032, 1024, file-map)))
 block is contents concat (pad9 select-index (9 .. 1024))
-loaded is read-report ((located, mount), (waiting is false, delivered is Some (facts, 22, 153600, 1024, block)))
-offer is filesystems ext4 root-read-offer (loaded, mount)
+data-report is (waiting is false, delivered is Some (facts, 22, 153600, 1024, block))
+loaded is read-report ((located, mount), data-report)
+offer is read-report ((loaded, mount), data-report)
 collected is filesystems ext4-vfs collect-delivery ((source, delivery, offer), mount)
+root-value : Function is { (issuing, held, collection) } collection
+late is read-report ((root-value collected, mount), data-report)
+lost is read-report ((root-value collected, (8, assigned)), data-report)
 copy is startup mounted-read offer ((table, files, mount), collected)
 completed is startup mounted-read finish ((table, files, copy, mount), collected)
 value : Function is { (owners, result) } result
@@ -108,7 +114,13 @@ short-index is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ran
             ("confirmed", "Some (5, 1)"),
             ("vfs immutable-file ranges-window call", display(Some((5, MEMBER, 4, 1)))),
             ("read-request (reader, mount)", display(Some((REGION, (21, 44032, 1024, 1024))))),
+            ("read-request (delayed, mount)", display(Some((REGION, (21, 44032, 1024, 1024))))),
+            ("reply (delayed, mount)", "(None, None, None)"),
             ("read-request (located, mount)", display(Some((REGION, (22, 153600, 1024, 1024))))),
+            ("read-request (loaded, mount)", "None"),
+            ("reply (offer, mount)", "(None, None, None)"),
+            ("reply (late, mount)", display((Some((5, 4, 1)), Some((MEMBER, 4, b"l")), None))),
+            ("reply (lost, mount)", "(None, None, None)"),
             ("copy", display(Some((8192, b"l")))),
             ("value completed", "Some 1"),
             ("vfs immutable-file ranges-window following", display(Some((5, MEMBER, 0, 5)))),

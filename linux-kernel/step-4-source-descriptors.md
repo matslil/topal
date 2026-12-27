@@ -972,9 +972,36 @@ copy receipt. The signed result must be 1. A subsequent sequential
 request must still select all five bytes from offset zero.
 This tests the positional contract without performing a user copy.
 
-The comparison passed in both interpreters and in hosted x86-64
+At `a7cb4c45932a` the comparison passed in both interpreters and in hosted x86-64
 builds at `-O0` and `-O2` under a 512 MiB limit. Both compiled
 artifacts passed the source, dependency and executable digest checks.
+
+## Keeping the mounted reader across storage waits
+
+[TK-DEC-856](design/root-block.md#tk-ext4-root-session-001)
+adds an unconfirmed state to the [ext4 collection](kernel/filesystems/ext4.t).
+It holds a complete reader until the VFS confirms a piece. The
+reader can still be walking an index. Only the confirmed variant
+can supply a reply or authorize further work from a retained map.
+
+The [positional comparison](tools/device-tree/test_root_positional.py)
+now sends a wait before the bitmap arrives. Ticket 21 still selects
+the same 1024 bytes at 44032 and the collection has no reply.
+The bitmap selects ticket 22 at 153600. Repeating the data report
+before collection preserves the offer and supplies no confirmation.
+After collection, a duplicate keeps the final reply for description
+5, offset 4 and length 1. Submitting the duplicate on mount 8
+discards that reply even when queried again on mount 7.
+
+Topal lint passed. The first caller redeclared the shared wait
+record. After removing that duplicate the directory and file
+interpreters passed under 512 MiB. The bounded runner then reported
+signal 15 before a confirmed `-O0` build. Its cause and both
+compiled answers are unknown. Leave `PositionalDelivery.test_clipped`
+paused. The earlier compiled comparison predates these changes.
+
+This case uses a leaf extent. Retaining a pending external index
+and resuming after a partial confirmation still need direct coverage.
 
 ## Reading a regular root member through a descriptor
 

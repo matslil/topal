@@ -7007,7 +7007,15 @@ pub root-read-return is fn (
 # Neither the continuation nor the retained map escapes this binding.
 pub RootCollection is Union
   NoRootCollection
+  UncollectedRootFile : RootRead
   CollectedRootFile : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), FileCollection)
+
+# TK-DEC-856. Keep even a pending index walk. Projecting it to a
+# FileLoad before the last index block would discard its cursor.
+pub root-retain-read is fn (read : RootRead) -> RootCollection
+  read
+    NoRootRead then NoRootCollection
+    ReadingRootFile fields then UncollectedRootFile read
 
 # TK-DEC-845. A staged offer retains the checked cursor and mount.
 # It has neither a receipt nor the map for a subsequent window.
@@ -7057,8 +7065,8 @@ pub root-collection-reply is fn (
   collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
   collection
-    NoRootCollection then file-collection-reply (unconfirmed-file NoFileLoad)
     CollectedRootFile fields then file-collection-reply (bound-collection (fields, current))
+    otherwise file-collection-reply (unconfirmed-file NoFileLoad)
 
 resume-bound-read is fn (
   (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
@@ -7073,7 +7081,34 @@ pub root-collection-read is fn (
 ) -> RootRead
   collection
     NoRootCollection then NoRootRead
+    UncollectedRootFile read then root-read-recheck (read, current)
     CollectedRootFile fields then resume-bound-read (fields, current)
+
+pub root-collection-request is fn (
+  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  root-read-request (root-collection-read (collection, current), current)
+
+# Never submit a late storage report as a response to a VFS offer.
+# A lost assignment must still retire the prior reader or receipt.
+keep-confirmation is fn (collection : RootCollection, checked : RootRead) -> RootCollection
+  checked
+    NoRootRead then NoRootCollection
+    ReadingRootFile fields then collection
+
+idle-collection is fn (collection : RootCollection, checked : RootRead) -> RootCollection
+  collection
+    CollectedRootFile fields then keep-confirmation (collection, checked)
+    otherwise root-retain-read checked
+
+pub root-collection-return is fn (
+  (collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootCollection
+  read is root-collection-read (collection, current)
+  root-read-request (read, current)
+    None then idle-collection (collection, read)
+    Some request then root-retain-read (root-read-return ((read, current), report))
 
 # TK-DEC-825. Count the whole next window before spending any of
 # the file's tail. The mount may still own other lookup tickets.
@@ -7101,8 +7136,8 @@ pub root-collection-budget is fn (
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   collection
-    NoRootCollection then absent
     CollectedRootFile fields then bound-window-budget (fields, (current, request))
+    otherwise absent
 
 funded-window? is fn ((id : Int, next : Int, stop : Int, space : Int, count : Int)) -> Boolean
   count <= (stop - next)
@@ -7126,8 +7161,8 @@ pub root-collection-next is fn (
   request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
 ) -> RootRead
   collection
-    NoRootCollection then NoRootRead
     CollectedRootFile fields then next-bound-read (fields, (current, request))
+    otherwise NoRootRead
 
 next-component-load is fn (
   next : RootWalk, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
@@ -8250,8 +8285,8 @@ pub root-file-renewal is fn (
   (request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), supply : (Int, Int, Int, Int))
 ) -> RootFileRenewal
   collection
-    NoRootCollection then NoFileRenewal supply
     CollectedRootFile fields then plan-bound-window (fields, (current, request, supply))
+    otherwise NoFileRenewal supply
 
 file-renewal-request is fn (
   (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), plan : FileReadPlan, supply : (Int, Int, Int, Int))

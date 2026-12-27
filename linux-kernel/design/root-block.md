@@ -2046,6 +2046,22 @@ or another interval on the same open cannot supply this source.
 The portable selection includes neither the target destination
 nor the original register values.
 
+TK-DEC-856 keeps one [collection](#tk-ext4-file-collection-001)
+from the first storage request through confirmation. Before a
+piece is confirmed it may hold the complete reader, including an
+unfinished index walk. This state supplies no reply, map, budget
+or renewal. A confirmed prefix can itself require more storage.
+Use its exact continuation for the next request.
+
+Accept a storage report only for a pending request on the current
+assignment. Retain the reader across a wait. Once storage resumes,
+drop any prefix receipt and obtain the next confirmation from the
+new offer. A late report cannot replace an offer or a completed
+collection. A changed assignment cancels active work and withholds
+any previous confirmation. Restoring the original selection cannot
+revive the returned state. The serialized owner still drains any
+outstanding transport operations.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

@@ -4156,11 +4156,13 @@ directory, allocation and data records to the same ext4 modules.
 Check that a request for eight bytes at offset four of a five-byte
 file offers [one byte at EOF](../../step-4-source-descriptors.md#clipping-a-mounted-positional-read-at-eof).
 After a simulated copy receipt, the next sequential read must
-start at zero.
+start at zero. Check the [storage transitions](../../step-4-source-descriptors.md#keeping-the-mounted-reader-across-storage-waits)
+too. A wait keeps the bitmap request. Duplicate data must leave
+the offer and confirmation intact only on the issuing mount.
 
-```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_root_positional.py -f -v PositionalDelivery.test_clipped
-```
+Leave `PositionalDelivery.test_clipped` paused. The extended
+comparison passed both interpreters before the wrapper reported
+signal 15. Neither compiled result is confirmed for that version.
 
 ## Check a root member through a descriptor
 
