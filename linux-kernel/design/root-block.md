@@ -2011,6 +2011,16 @@ for an unavailable collection. The serialized caller remains
 responsible for keeping the pair together and reporting the current
 assignment truthfully.
 
+TK-DEC-852 connects the [pending VFS delivery](immutable-file-description.md#tk-vfs-range-advance-001)
+to a staged mounted offer. Use the same assignment throughout
+collection. Obtain the piece from the staged cursor, submit the
+VFS report to that cursor and apply only its checked reply. Return
+the delivery and resulting collection as a pair. Keep the saved
+target arguments outside the storage report. For a partial reply
+continue with the returned cursor. For a final reply pass the pair
+directly to the startup binding. On refusal discard both values.
+An absent root or a missing offer cannot satisfy a pending read.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

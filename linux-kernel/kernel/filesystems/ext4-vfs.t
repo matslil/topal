@@ -16,3 +16,18 @@ pub collect-piece is fn (
   reply is filesystems ext4 root-collection-reply (result, current)
   successor is vfs immutable-file range-provider-advance (proposal, reply)
   (successor, result)
+
+# TK-DEC-852. Carry the target invocation through the same exchange.
+# A final delivery retains the proposal for the copy and return checks.
+pub collect-delivery is fn (
+  (delivery : (Delivery : Type), offer : (Collection : Type)),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> (Delivery, Collection)
+  read is filesystems ext4 root-collection-read (offer, current)
+  piece is filesystems ext4 root-read-piece (read, current)
+  proposal is vfs immutable-file ranges-submit (delivery, piece)
+  report is vfs immutable-file ranges-piece-report proposal
+  result is filesystems ext4 root-read-collect ((read, current), report)
+  reply is filesystems ext4 root-collection-reply (result, current)
+  successor is vfs immutable-file ranges-continue (proposal, reply)
+  (successor, result)

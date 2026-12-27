@@ -4121,13 +4121,26 @@ The [binding test](test_mounted_delivery.py) checks the
 [startup adapter](../../kernel/arch/x86_64/startup/mounted-read.t)
 with a test double that answers only for one assignment. Compare
 the [offer and alias position](../../step-4-source-descriptors.md#taking-each-reply-from-the-mounted-collection)
-when the mount changes or the volume disappears. The test reads
-the ext4 declaration as text. The six staged modules are the
-double, startup adapter and the four VFS modules above. No real
-filesystem code runs in this comparison.
+when the mount changes or the volume disappears. The test compares
+four ext4 declarations as text. The binding case stages the double,
+startup adapter and four VFS modules above. The exchange adds the
+[collector](../../kernel/filesystems/ext4-vfs.t). Compare the two
+reports and withhold the last confirmation independently of its bytes.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_delivery.py -f -v MountedDelivery.test_binding
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_delivery.py -f -v \
+  MountedDelivery.test_binding MountedDelivery.test_exchange
+```
+
+The separate [missing-root check](test_root_delivery.py) selects
+the actual ext4 module, directory, extents, extent tree and checksum
+dependencies. It supplies no volume, path, file grant or block data.
+Check the [refused delivery](../../step-4-source-descriptors.md#collecting-a-mounted-delivery-with-its-caller)
+and the position through the alias. This case does not exercise a
+successful mount.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_root_delivery.py -f -v RootDelivery.test_absent
 ```
 
 ## Check a root member through a descriptor

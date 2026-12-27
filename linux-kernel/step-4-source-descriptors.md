@@ -836,6 +836,43 @@ and hosted x86-64 builds, artifact checks and results at `-O0`
 and `-O2` under 512 MiB. These four comparisons supply synthetic
 provider inputs.
 
+## Collecting a mounted delivery with its caller
+
+[TK-DEC-852](design/root-block.md#tk-ext4-root-session-001) keeps
+the [VFS delivery](#carrying-a-delivery-across-confirmed-pieces)
+and [root collection](kernel/filesystems/ext4.t) together. The
+[collector](kernel/filesystems/ext4-vfs.t) takes a staged offer and
+one current assignment. It derives the piece, proposes the report
+and checks the reply internally. The returned pair can pass directly
+to the [startup binding](kernel/arch/x86_64/startup/mounted-read.t)
+when the delivery is ready. A pending delivery still needs the
+loader from the returned collection.
+
+The [missing-root case](tools/device-tree/test_root_delivery.py)
+uses the real ext4 module with no selected volume, path or grant.
+The independent descriptor requests two bytes. There is no block
+request and the collection returns three absent fields. The
+delivery is neither waiting nor ready. It offers no copy and even
+a matching destination and byte list give no signed result. The
+alias still starts at zero. The first compiler comparison lacked
+the extent tree dependency. Selecting it explicitly also checks
+that a one-byte index cannot request a block.
+
+The [two-piece exchange](tools/device-tree/test_mounted_delivery.py)
+uses a synthetic provider in place of ext4. Its four public
+declarations match the production interface. It returns the VFS
+report only on acceptance. The first confirmation includes offset
+1 and one byte remaining. The second keeps the original two-byte
+request, confirms `b` and ends the window. Only then can `ab` go
+to destination 4096. Missing assignment or refused confirmation on
+the second piece prevents publication.
+
+Topal lint passed for the collector. The missing-root case and
+both comparisons with the test double passed both interpreters
+and hosted x86-64 builds, artifact checks and results at `-O0`
+and `-O2` under 512 MiB. Successful delivery from an actual mounted
+file, device operation and user memory copy remain open.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
