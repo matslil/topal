@@ -2,7 +2,7 @@
 
 Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
 find the owner of a decision, the authority it needs and the evidence
-still missing. It covers 41 operations from board discovery to release,
+still missing. It covers 44 operations from board discovery to release,
 including the host, compiler and boot dependencies. This is the first
 review in the [completion plan](q35-completion.md#start-with-these-three-changes).
 The live disk read remains open.
@@ -23,6 +23,8 @@ The live disk read remains open.
    pending. Two busy reads in this comparison leave a failed action.
    The release order is checked with synthetic receipts. Confirm
    exclusive authority, quiescence and physical release separately.
+5. At `release`, compare each role and step with the original
+   `buffers`. Check `dma` for the [native provider limit](#who-can-release-the-allocations).
 
 For a successful read, follow `descriptor`, `capture`, `window`,
 `filesystem` and `schedule`. Follow the request down to `queue` and
@@ -138,7 +140,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the seventeen file or tree identities from
-`71109b721645`, including their modes. Order is immaterial.
+`de2023986bd1`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
