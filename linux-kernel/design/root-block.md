@@ -3060,6 +3060,28 @@ issue neither read and keep the final collection for renewal. A
 zero-ticket range still needs an exact assignment and a valid request.
 The mount's own unspent tickets remain available for other lookups.
 
+TK-DEC-826 uses a [volume reservation](#tk-x64-q35-root-001) to
+fund a later read when the file is short. Use the same mounted
+collection and the driver's current supply. The new interval
+must begin at or beyond the end of the **entire** selection
+that issued the file, even when the file's own grant ends earlier.
+Request all tickets for the window. Keep the provider request
+and verified map in the plan. A covered window, stale owner or
+unusable supply yields the unchanged supply and no proposal.
+
+At handoff require one board report with both selections, the
+exact receipt and the matching successor supply. Check the original
+mount and assignment again. The replacement keeps the partition
+and byte capacity and covers exactly the reserved prefix. Bind
+the new file reader to that replacement. The root session keeps
+its own assignment. It cannot spend the file's replacement, and
+the file cannot consume the session's unused tickets.
+
+The serialized caller keeps the final collection until acceptance,
+consumes the plan once and preserves the driver's successor even
+when the board withdraws the volume. A failed confirmation starts
+no read. Never resubmit the same accepted reservation.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

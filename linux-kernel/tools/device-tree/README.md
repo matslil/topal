@@ -302,6 +302,12 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_mounted_read.py -f -v Ext4MountedWindow.test_exact_tail
 ```
 
+The [mounted file reservation](../../step-4-root-block.md#reserving-tickets-for-a-mounted-file)
+adds the ticket driver to the same file with a leading hole.
+Check the new grant against both the file and mount limits.
+Leave `Ext4MountedWindow.test_fresh_volume` paused after signal 15.
+Both interpreters agreed. Neither build was confirmed.
+
 The [installed slot comparison](../../step-4-root-block.md#reading-through-the-installed-slot)
 adds the x86-64 descriptor adapter, table and immutable file owner.
 Check the provider interval from the installed reference, the storage

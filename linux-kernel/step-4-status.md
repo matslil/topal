@@ -332,6 +332,10 @@ now needs enough file tickets for the entire range before it can
 offer a leading hole or request a bitmap.
 Both boundary comparisons passed the interpreters and hosted
 `-O0`. Both `-O2` builds exceeded the deadline.
+The [file reservation](step-4-root-block.md#reserving-tickets-for-a-mounted-file)
+excludes all tickets assigned to the original mount. Leave
+`Ext4MountedWindow.test_fresh_volume` paused. Both interpreters
+agreed before signal 15. The cause and compiled answers are unknown.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

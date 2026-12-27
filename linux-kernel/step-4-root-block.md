@@ -258,6 +258,31 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Reserving tickets for a mounted file
+
+TK-DEC-826 uses the [mounted file plan](design/root-block.md#tk-ext4-file-renew-001)
+when the last [collection](kernel/filesystems/ext4.t) has too few
+tickets. The [case](tools/device-tree/test_ext4_mounted_read.py)
+ends the file's lookup interval at 22 and its original mount
+assignment at 25. Neither 22 nor 24 can start a reservation.
+Starting at 25 is valid. In the example another reader has already
+advanced the supply to 27. The file receives tickets 27 and 28.
+The [driver](kernel/drivers/block-tickets.t) retains 29 through 35.
+
+The bitmap request at byte 44032 appears only under the new
+selection. Changing the mount, either selection, the capacity,
+the successor supply or the receipt withholds the request.
+The original mount still holds 22 through 24 for lookups.
+The case uses a synthetic board report around a real ticket
+decision. It does not submit a request to a device.
+
+The interpreter rejected a nested tuple parameter containing
+`IndexLoad`. Passing the same three fields separately resolved
+that diagnostic. Topal lint and both interpreter modes passed.
+The runner then reported `direct child terminated by signal 15`
+before confirming a build. Leave `Ext4MountedWindow.test_fresh_volume`
+paused. The cause and both compiled answers remain unknown.
+
 ## Checking the whole mounted read before spending a ticket
 
 TK-DEC-825 applies the [file budget](design/root-block.md#tk-ext4-file-renew-001)

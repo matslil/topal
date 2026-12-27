@@ -8033,6 +8033,120 @@ pub file-plan-load is fn (
     NoFileReadPlan then NoFileLoad
     PlannedFileRead fields then start-planned-file (fields, (current, receipt))
 
+# TK-DEC-826. Only the file changes volumes. The issuing session
+# still owns every unused ticket beyond the file's lookup prefix.
+pub RootFileRenewal is Union
+  NoFileRenewal : (Int, Int, Int, Int)
+  ReservingRootFile : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), FileReadPlan, (Int, Int, Int, Int))
+
+after-assignment? is fn (
+  (region : (Int, Int, Int, Int, Int, Int), start : Int, stop : Int, space : Int), first : Int
+) -> Boolean
+  first >= stop
+
+reserve-file-range is fn (
+  (mount : Int, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), plan : FileReadPlan, supply : (Int, Int, Int, Int)),
+  (device : Int, generation : Int, first : Int, end : Int, limit : Int)
+) -> RootFileRenewal
+  same is supply = (device, generation, first, limit)
+  same and (after-assignment? (selection, first))
+    false then NoFileRenewal supply
+    true then ReservingRootFile ((mount, selection), plan, supply)
+
+reserve-mapped-file is fn (
+  (mount : Int, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (plan : FileReadPlan, supply : (Int, Int, Int, Int))
+) -> RootFileRenewal
+  file-plan-reservation plan
+    None then NoFileRenewal supply
+    Some bounds then reserve-file-range ((mount, selection, plan, supply), bounds)
+
+plan-bound-window is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+    supply : (Int, Int, Int, Int))
+) -> RootFileRenewal
+  active is bound-collection ((owner, collection), current)
+  selected is (file-collection-map active, Some (file-region owner), request)
+  reserve-mapped-file (owner, (plan-from-supply (selected, supply), supply))
+
+plan-from-supply is fn (
+  (load : IndexLoad, region : Optional (Int, Int, Int, Int, Int, Int),
+    request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)),
+  (device : Int, generation : Int, first : Int, limit : Int)
+) -> FileReadPlan
+  mapped-file-plan ((load, region), (request, first, limit))
+
+pub root-file-renewal is fn (
+  (collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  (request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int), supply : (Int, Int, Int, Int))
+) -> RootFileRenewal
+  collection
+    NoRootCollection then NoFileRenewal supply
+    CollectedRootFile fields then plan-bound-window (fields, (current, request, supply))
+
+file-renewal-request is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), plan : FileReadPlan, supply : (Int, Int, Int, Int))
+) -> ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  (supply, file-plan-reservation plan)
+
+pub root-file-renewal-request is fn (
+  plan : RootFileRenewal
+) -> ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  plan
+    NoFileRenewal supply then (supply, absent)
+    ReservingRootFile fields then file-renewal-request fields
+
+renewed-assignment is fn (
+  (region : (Int, Int, Int, Int, Int, Int), start : Int, stop : Int, space : Int),
+  (first : Int, end : Int)
+) -> ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  (region, first, end, space)
+
+renewed-owner is fn (
+  (mount : Int, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (first : Int, end : Int)
+) -> (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+  (mount, renewed-assignment (selection, (first, end)))
+
+check-file-renewal is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), plan : FileReadPlan, mount : Int,
+    report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+      replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+      remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))),
+  (device : Int, generation : Int, first : Int, end : Int, limit : Int)
+) -> RootRead
+  next is renewed-owner (owner, (first, end))
+  prior is file-mount? (owner, (mount, report previous))
+  current is file-mount? (next, (mount, report replacement))
+  advanced is (report remaining) = (device, generation, end, limit)
+  # file-plan-load also checks the exact receipt and retained map.
+  prior and (current and advanced)
+    false then NoRootRead
+    true then ReadingRootFile (next, EndIndex (file-plan-load (plan, (Some (file-region next), report receipt))))
+
+confirm-file-renewal is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), plan : FileReadPlan, supply : (Int, Int, Int, Int)),
+  (mount : Int, report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
+) -> RootRead
+  file-plan-reservation plan
+    None then NoRootRead
+    Some bounds then check-file-renewal ((owner, plan, mount, report), bounds)
+
+pub root-renewal-read is fn (
+  (plan : RootFileRenewal, mount : Int),
+  report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+) -> RootRead
+  plan
+    NoFileRenewal supply then NoRootRead
+    ReservingRootFile fields then confirm-file-renewal (fields, (mount, report))
+
 program-demand is fn ((target : MemberTarget, mapping : ProgramMap), window : FileDemand) -> Optional Int
   mapping
     InitialProgramMap then target-demand (target, window)

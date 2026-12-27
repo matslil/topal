@@ -240,6 +240,54 @@ hole is Some (1, version, 1023, 1)
             ("budget (successor lookup4, live)", "Some (23, 25, 1024)"),
         ], self.first_hole(23))
 
+    def test_fresh_volume(self):
+        # TK-DEC-826. Other consumers used [25, 27). The first new
+        # ticket is 27, even though the file itself stops at 22.
+        cases = [
+            ("order funding", "((7, 3, 27, 36), Some (7, 3, 27, 29, 36))"),
+            ("order (renew-file (active, (stored, (7, 3, 25, 27))))",
+             "((7, 3, 25, 27), Some (7, 3, 25, 27, 27))"),
+            ("order (renew-file (active, (hole, supply)))", "((7, 3, 27, 36), None)"),
+            ("order (renew-file ((first-window, overlap), (stored, supply)))", "((7, 3, 27, 36), None)"),
+            ("allocated-file remaining", "(7, 3, 29, 36)"),
+            ("read-request (started, current-file)", request(27, 44032, 1024)),
+            ("read-request (started, live)", "None"),
+            ("read-request (started, (7, Some (facts, 26, 29, 1024)))", "None"),
+            ("read-request (begin-funded ((funding, 8), report), current-file)", "None"),
+            ("read-request (begin-funded ((funding, 8), report), (8, replacement))", "None"),
+            ("budget (successor lookup4, live)", "Some (22, 25, 1024)"),
+        ]
+        for supply in ((7, 3, 22, 36), (7, 3, 24, 36), (7, 3, 27, 28),
+                       (7, 4, 27, 36), (8, 3, 27, 36)):
+            cases.append((f"order (renew-file (active, (stored, {display(supply)})))",
+                          display((supply, None))))
+        for changed in (
+            "previous is missing-source", "previous is Some (facts, 12, 25, 1024)",
+            "replacement is missing-source", "replacement is Some (facts, 27, 30, 1024)",
+            "replacement is Some (facts, 27, 29, 2048)", "remaining is (7, 3, 28, 36)",
+            "remaining is (7, 3, 29, 37)", "receipt is no-receipt",
+            "receipt is Some (7, 3, 27, 29, 37)",
+        ):
+            changed_read = f"begin-funded ((funding, 7), report with ({changed}))"
+            cases.append((f"read-request ({changed_read}, current-file)", "None"))
+            if changed.startswith("replacement is Some"):
+                observed = changed.removeprefix("replacement is ")
+                cases.append((f"read-request ({changed_read}, (7, {observed}))", "None"))
+        self.compare_read(cases, self.first_hole(22) + """
+renew-file is filesystems ext4 root-file-renewal
+order is filesystems ext4 root-file-renewal-request
+begin-funded is filesystems ext4 root-renewal-read
+supply is (7, 3, 27, 36)
+funding is renew-file (active, (stored, supply))
+allocated-file is drivers block-tickets reserve-on-device (order funding)
+replacement is Some (facts, 27, 29, 1024)
+current-file is (7, replacement)
+no-receipt : Optional (Int, Int, Int, Int, Int) is None
+report is (previous is assigned, replacement is replacement,
+  remaining is allocated-file remaining, receipt is allocated-file receipt)
+started is begin-funded ((funding, 7), report)
+""", tickets=True)
+
 
 if __name__ == "__main__":
     unittest.main()
