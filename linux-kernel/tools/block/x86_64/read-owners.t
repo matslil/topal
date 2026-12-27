@@ -3,7 +3,7 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 3d891ed7173c. Only compare names and Git identities as text.
+# at abcc2d493a59. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
@@ -14,11 +14,13 @@ reviewed is fn () -> List (String, String)
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
   p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
-  p9 is p8 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
-  p10 is p9 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
-  p11 is p10 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
-  p12 is p11 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
-  p12 append ("040000 da4a412db042762d7562b2cd15fc8c36fabbbff3", "src")
+  p9 is p8 append ("100644 23359f723bc109a775d068d01c1d4e516860d591", "linux-kernel/tools/block/x86_64/q35-file.t")
+  p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
+  p11 is p10 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
+  p12 is p11 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
+  p13 is p12 append ("100644 ffb7c6a2a29ea66d8b49cd7f1576372232334517", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
+  p14 is p13 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
+  p14 append ("040000 da4a412db042762d7562b2cd15fc8c36fabbbff3", "src")
 
 # These categories describe the read path under review. No category
 # grants authority or reports a live operation.
@@ -82,16 +84,16 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "Check the live installation across every hardware receipt"
   )
   through-mount is through-grant append (
-    "mount", "filesystems/ext4.t", "root-session, root-issue-file",
-    "Prepared directory, mount identity and current selection", SourceReview,
-    "VolumeDelivery starts with an invented file view",
+    "mount", "filesystems/ext4.t", "prepare-selected-root, root-session, root-session-open, root-issue-file",
+    "Prepared directory, mount identity and current selection", Synthetic,
+    "q35-file.t prepares inode 2 and opens inode 13 from fixed metadata replies",
     "Read root metadata and open an ordinary file from the actual mount"
   )
   through-descriptor is through-mount append (
-    "descriptor", "vfs/descriptors.t", "slots-open-reference, slots-base-reference, slots-io-source",
+    "descriptor", "vfs/descriptors.t", "slots-open-reference, slots-base-reference, slots-io-source, slots-close",
     "Open receipt, live slot and description lifetime", Synthetic,
-    "RangeRead uses an inherited table, opens and a duplicate",
-    "Connect to the process descriptor owner and verify close and reuse"
+    "q35-file.t checks two live serials, the first close and the last release",
+    "Verify live process ownership and slot reuse after the last close"
   )
   through-capture is through-descriptor append (
     "capture", "arch/x86_64/vfs/range-read.t", "capture, request",
@@ -106,16 +108,16 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "Retain the same owner across blocking and partial completion"
   )
   through-filesystem is through-window append (
-    "filesystem", "filesystems/ext4.t", "root-read-offer, root-read-collect, root-collection-reply",
-    "Mount-bound file load and matching piece receipt", Substitute,
-    "MountedDelivery and VolumeDelivery use the file double",
-    "Bind the real extent and data provider to the descriptor"
+    "filesystem", "filesystems/ext4.t", "root-file-read, root-retain-read, root-read-collect, root-collection-reply",
+    "Mount-bound file load and matching piece receipt", Synthetic,
+    "q35-file.t retains a pending bitmap request and checks the file extent and bytes",
+    "Confirm the same read on the ordered queue and actual root disk"
   )
   through-schedule is through-filesystem append (
     "schedule", "filesystems/ext4-vfs.t", "drive-delivery, delivery-request, return-delivery",
     "Issuing mount and original file window", Synthetic,
-    "MountedDelivery.test_schedule",
-    "Feed real ext4 observations and account for each outstanding request"
+    "q35-file.t schedules the allocation bitmap and data block with tickets 13 and 14",
+    "Account for the queue owner across every sector and cancellation"
   )
   through-range is through-schedule append (
     "range", "drivers/block-read.t", "selected-read, block-request, block-complete",
@@ -126,8 +128,8 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-access is through-range append (
     "access", "arch/x86_64/startup/volume-read.t", "access, recheck",
     "Scheduled request, installed grant and current volume", Synthetic,
-    "q35-delivery.t uses the production board with a file fixture",
-    "Supply a request from the mounted ext4 provider"
+    "q35-file.t checks board access for both ext4 requests in the interpreter",
+    "Preserve the live grant through both sectors of each request"
   )
   through-sector is through-access append (
     "sector", "transport/virtio-block.t", "virtio-partition, virtio-read, virtio-return",
@@ -168,7 +170,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-copy is through-recheck append (
     "copy", "arch/x86_64/startup/mounted-read.t", "offer, finish",
     "Current descriptor owners and matching destination receipt", Synthetic,
-    "q35-delivery.t checks the selected bytes and simulates the copy",
+    "q35-file.t checks both copy offers and uses a synthetic receipt",
     "Fault-contained user transfer and exact copied prefix"
   )
   through-destination is through-copy append (
@@ -180,7 +182,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-publish is through-destination append (
     "publish", "vfs/immutable-file.t", "ranges-recheck, range-confirm, ranges-publish-read",
     "Current proposal, copy evidence and permitted position update", Synthetic,
-    "RangeRead.test_provider_delivery and q35-delivery.t compare alias positions",
+    "q35-file.t checks offset 3 on both aliases and zero on withdrawal",
     "Observe process result and alias position after a real copy"
   )
   through-withdraw is through-publish append (

@@ -7,8 +7,10 @@ cancel
 100644 36c73f75dd0243c1edd60d188fbb2178e3c77523 linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json
 100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0 linux-kernel/labs/qemu/x86_64/results/verification.json
 100644 cb632cbd144eed863a39849396f09da67278d82f linux-kernel/tools/block/x86_64/q35-delivery.t
+100644 23359f723bc109a775d068d01c1d4e516860d591 linux-kernel/tools/block/x86_64/q35-file.t
 100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6 linux-kernel/tools/block/x86_64/q35-read.t
 040000 395457face48e7456b4e4fd4dd628910b40968d2 linux-kernel/tools/device-tree
 100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6 linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t
+100644 ffb7c6a2a29ea66d8b49cd7f1576372232334517 linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt
 100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20 scripts/run_bounded.py
 040000 da4a412db042762d7562b2cd15fc8c36fabbbff3 src

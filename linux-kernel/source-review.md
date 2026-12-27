@@ -93,9 +93,10 @@ be cleared by this check.
 
 The selection includes the [read report](plan/x86_64/read-ownership.md),
 its two tests, the [delivery program](tools/block/x86_64/q35-delivery.t),
-its file fixture and the source checker test. Only input and expected
+its file fixture, the [file program](tools/block/x86_64/q35-file.t)
+and the source checker test. Only input and expected
 output text files are omitted from those test directories. This
-selection returned `Checked 102`.
+selection returned `Checked 103`.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -145,6 +146,12 @@ and the same 906 unresolved paths in order. The new comparison removed
 the board double and the Python construction of its caller. The host
 comparison still selects inputs and checks the results, so its path
 remains in the inventory.
+
+With the [production ext4 comparison](step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
+the wider check covered 1,011 paths. The 105 Topal paths, zero assembly
+candidates and the same 906 unresolved paths in order matched the
+independent list. The new comparison uses Topal and a text expectation.
+Its interpreter check needs the standard toolchain and a file comparison.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t
