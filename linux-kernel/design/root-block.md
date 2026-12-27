@@ -1112,6 +1112,24 @@ selects and advances the exact ticket. The owner must use its current
 selection, serialize submissions and retire any outstanding read
 if the board withdraws the volume.
 
+TK-DEC-817 lets the serialized owner renew a [retained mount](#tk-ext4-root-session-001)
+on that same queue. Pair the current volume with the latest device
+supply and the filesystem proposal. Check the original installation,
+device lifetime and supply limit. The new interval must start at
+the current supply cursor, at or beyond the previous volume end,
+and contain at least one ticket. Other users may have advanced the
+supply in the meantime.
+
+Use the [driver](#tk-block-tickets-001) to reserve the prefix once.
+Return its successor supply, exact receipt and a volume covering only
+the reserved tickets. Keep the original board assignment, partition
+and byte allowance. A refusal leaves the supply unchanged and gives
+neither a receipt nor a replacement volume. Confirm the receipt on
+the original filesystem session against the still current selection.
+Before using the pair, check the successor session against the new
+volume. Always retain the driver's successor, even if confirmation
+fails. Do not recover tickets from a discarded volume.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

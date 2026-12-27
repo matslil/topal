@@ -258,6 +258,44 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Renewing the volume on the same queue
+
+TK-DEC-817 connects [board renewal](kernel/arch/x86_64/board/q35-storage.t)
+to the [driver supply](kernel/drivers/block-tickets.t). The board
+checks the installation, original device lifetime and limit before
+asking the driver for the next positive prefix. A single reservation
+result supplies both the receipt and replacement volume. The owner
+keeps the driver's remaining tickets even if the mount loses its
+queue before confirming the renewal.
+
+The [board cases](tools/device-tree/test_q35_storage_scan.py) start
+with a volume ending at 74. Another user takes tickets through 81.
+The next four belong to the replacement volume. A second reservation
+starting at 85 overlaps it and fails. Starting at 86 can use the
+last four tickets. The checks also cover changed device identities,
+limits, buffer labels, missing proposals and lost installations.
+
+The [mount case](tools/device-tree/test_q35_mount_renewal.py) starts
+with exactly four metadata tickets. After inode 2 and a separate
+two-ticket allocation, the mount requests `[65, 69)`. The first
+lookup needs the block bitmap at byte 3072. Relative sector 6 on
+the partition starting at 6144 gives absolute sector 6150. A 1024-byte
+read covers two sectors. The prior volume and a changed queue must
+both withhold the frame.
+
+High-risk self-review followed the supply through both owners,
+including the case where the mount cannot confirm a successful
+reservation. The comparison supplies synthetic identity, GPT and
+metadata reports and uses a fresh installed port to inspect the
+frame. It leaves continuous queue operation, submission, delivery
+and live filesystem access unverified.
+
+The interpreter rejected a result record containing the volume
+union. The board now returns a union with separate projections
+for the driver result and the volume. Topal lint passed. Both
+interpreter modes and hosted x86-64 at `-O0` and `-O2` passed
+the four volume tests and the mount comparison under 512 MiB.
+
 ## Checking the assignment on a retained mount
 
 TK-DEC-816 changes the [ext4 session](kernel/filesystems/ext4.t)

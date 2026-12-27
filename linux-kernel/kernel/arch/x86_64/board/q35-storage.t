@@ -990,6 +990,94 @@ pub current-volume is fn (volume : StorageVolume, storage : RootStorage) -> Opti
     NoVolume then absent
     SelectedVolume fields then live-volume (fields, storage)
 
+# TK-DEC-817. Only the driver advances the shared supply. Preserve
+# the installation and partition while replacing the volume interval.
+pub VolumeReservation is Union
+  NoRenewal : (Int, Int, Int, Int)
+  RenewedVolume : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), StorageVolume)
+
+renewal-result is fn (
+  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int), volume : StorageVolume)
+) -> Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  (remaining is supply, receipt is Some granted)
+
+pub volume-reservation is fn (
+  state : VolumeReservation
+) -> Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  missing : Optional (Int, Int, Int, Int, Int) is None
+  state
+    NoRenewal supply then (remaining is supply, receipt is missing)
+    RenewedVolume fields then renewal-result fields
+
+replacement-volume is fn (
+  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int), volume : StorageVolume)
+) -> StorageVolume
+  volume
+
+pub reserved-volume is fn (state : VolumeReservation) -> StorageVolume
+  state
+    NoRenewal supply then NoVolume
+    RenewedVolume fields then replacement-volume fields
+
+volume-prefix? is fn (
+  (device : Int, generation : Int, initial : Int, limit : Int),
+  (source : Int, lifetime : Int, first : Int, end : Int, stop : Int)
+) -> Boolean
+  same is (device, generation, limit) = (source, lifetime, stop)
+  same and ((initial <= first) and (first < end))
+
+after-volume? is fn (
+  previous : Int, (device : Int, generation : Int, next : Int, limit : Int)
+) -> Boolean
+  next >= previous
+
+renewed-volume is fn (
+  (assignment : StorageAssignment, region : (Int, Int, Int, Int, Int, Int), space : Int),
+  (device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> StorageVolume
+  SelectedVolume (assignment, (region, first, end, space))
+
+reserve-prefix is fn (
+  (assignment : StorageAssignment, region : (Int, Int, Int, Int, Int, Int), space : Int),
+  (supply : (Int, Int, Int, Int), request : (Int, Int, Int, Int, Int))
+) -> VolumeReservation
+  result is drivers block-tickets reserve-on-device (supply, Some request)
+  result receipt
+    None then NoRenewal (result remaining)
+    Some receipt then RenewedVolume (result remaining, receipt, renewed-volume ((assignment, region, space), receipt))
+
+renewable-volume is fn (
+  (region : (Int, Int, Int, Int, Int, Int), start : Int, previous : Int, space : Int),
+  (assignment : StorageAssignment, supply : (Int, Int, Int, Int), request : (Int, Int, Int, Int, Int))
+) -> VolumeReservation
+  valid is volume-prefix? (storage-remaining assignment, request)
+  valid and (after-volume? (previous, supply))
+    false then NoRenewal supply
+    true then reserve-prefix ((assignment, region, space), (supply, request))
+
+reserve-current is fn (
+  (assignment : StorageAssignment, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (storage : RootStorage, supply : (Int, Int, Int, Int), request : (Int, Int, Int, Int, Int))
+) -> VolumeReservation
+  storage-current (assignment, storage)
+    None then NoRenewal supply
+    Some session then renewable-volume (selected, (assignment, supply, request))
+
+reserve-selected is fn (
+  (volume : StorageVolume, storage : RootStorage, supply : (Int, Int, Int, Int)), request : (Int, Int, Int, Int, Int)
+) -> VolumeReservation
+  volume
+    NoVolume then NoRenewal supply
+    SelectedVolume fields then reserve-current (fields, (storage, supply, request))
+
+pub reserve-volume is fn (
+  (volume : StorageVolume, storage : RootStorage),
+  (supply : (Int, Int, Int, Int), proposal : Optional (Int, Int, Int, Int, Int))
+) -> VolumeReservation
+  proposal
+    None then NoRenewal supply
+    Some request then reserve-selected ((volume, storage, supply), request)
+
 within-grant? is fn (
   (first : Int, stop : Int, space : Int), (ticket : Int, offset : Int, count : Int, capacity : Int)
 ) -> Boolean

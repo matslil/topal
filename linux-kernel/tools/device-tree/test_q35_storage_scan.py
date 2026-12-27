@@ -24,6 +24,15 @@ volume is retain ((plan, storage), handed)
 current-volume is (volume, storage)
 primary-read is Some ({VOLUME}, (59, 1024, 1024, 1024))
 """
+RENEWAL = SELECTED + """
+extend is board q35-storage reserve-volume
+report-of is board q35-storage volume-reservation
+replacement is board q35-storage reserved-volume
+proposal is Some (7, 3, 82, 86, 90)
+reservation is extend (current-volume, (next remaining, proposal))
+renewal is report-of reservation
+renewed is (replacement reservation, storage)
+"""
 FUNDED = """
 fund is board q35-storage reserve-startup
 assigned is fund (storage, (supply, 4, 15, 1024))
@@ -296,6 +305,66 @@ overspent is Some (({DISK}, 1, (7, 3, 6144, 4096)), (56, 60, 74, 1024))
         self.compare_scan(cases, self.records() + SELECTED + """
 absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
 """)
+
+    def test_volume_renewal(self):
+        # Another consumer took [74, 82) after the startup allocation.
+        installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        first = Some((VOLUME, (82, 25600, 1024, 1024)))
+        last = Some((VOLUME, (85, 49152, 256, 1024)))
+        self.compare_scan([
+            ("renewal receipt", Some((7, 3, 82, 86, 90))),
+            ("renewal remaining", (7, 3, 86, 90)),
+            ("volume-of renewed", Some((VOLUME, 82, 86, 1024))),
+            ("volume-of (replacement reservation, swapped)", None),
+            ("access (renewed, primary-read)", (None, None)),
+            (f"access (renewed, {display(first)})", (installed, first)),
+            (f"access (renewed, {display(last)})", (installed, last)),
+            (f"access ((replacement reservation, switched), {display(first)})", (None, None)),
+            (f"access (renewed, Some ({VOLUME}, (86, 0, 1, 1024)))", (None, None)),
+            ("overlap receipt", None),
+            ("overlap remaining", (7, 3, 85, 90)),
+            ("volume-of (replacement crossed-interval, storage)", None),
+            ("final receipt", Some((7, 3, 86, 90, 90))),
+            ("final remaining", (7, 3, 90, 90)),
+            ("volume-of (replacement rest, storage)", Some((VOLUME, 86, 90, 1024))),
+        ], self.records() + RENEWAL + REPLACED + """
+crossed-interval is extend (renewed, ((7, 3, 85, 90), Some (7, 3, 85, 87, 90)))
+overlap is report-of crossed-interval
+rest is extend (renewed, (renewal remaining, Some (7, 3, 86, 90, 90)))
+final is report-of rest
+""")
+
+    def test_volume_renewal_refusals(self):
+        following = (7, 3, 82, 90)
+        # Matching proposals and supplies can still belong to another
+        # lifetime, another interval or a replacement installation.
+        attempts = [
+            ("current-volume", following, "no-proposal"),
+            ("current-volume", following, "Some (7, 3, 82, 82, 90)"),
+            ("current-volume", following, "Some (7, 3, 81, 86, 90)"),
+            ("current-volume", following, "Some (7, 3, 82, 91, 90)"),
+            ("current-volume", (7, 3, 73, 90), "Some (7, 3, 73, 77, 90)"),
+            ("current-volume", (7, 3, 82, 91), "Some (7, 3, 82, 86, 91)"),
+            ("current-volume", (8, 3, 82, 90), "Some (8, 3, 82, 86, 90)"),
+            ("current-volume", (7, 4, 82, 90), "Some (7, 4, 82, 86, 90)"),
+            ("(volume, lost)", following, "proposal"),
+            ("(volume, new-used)", following, "proposal"),
+            ("(missing-volume, storage)", following, "proposal"),
+        ]
+        setup = self.records() + RENEWAL + REPLACED + CHANGED + """
+no-proposal : Optional (Int, Int, Int, Int, Int) is None
+missing-volume is retain ((plan, lost), handed)
+"""
+        cases = [("volume-of renewed", Some((VOLUME, 82, 86, 1024)))]
+        for i, (state, supply, proposal) in enumerate(attempts):
+            setup += f"attempt{i} is extend ({state}, ({supply}, {proposal}))\n"
+            setup += f"report{i} is report-of attempt{i}\n"
+            cases.extend([
+                (f"report{i} receipt", None),
+                (f"report{i} remaining", supply),
+                (f"volume-of (replacement attempt{i}, storage)", None),
+            ])
+        self.compare_scan(cases, setup)
 
     def test_partition(self):
         overrun = display(Some(((DISK, 1, (7, 3, 6144, 4096)), (56, 60, 74, 1024))))

@@ -743,13 +743,33 @@ on one interval. A fifth slot requires a second 512-byte page.
 For the [retained volume](../../step-4-root-block.md#keeping-the-partition-with-the-board-assignment)
 check the two ticket boundaries and final byte. Try a changed
 configuration after successful selection as well as during it.
+For [renewal](../../step-4-root-block.md#renewing-the-volume-on-the-same-queue)
+follow the intervening reservation from 74 to 82. Compare the
+receipt, remaining supply and new volume. Try an overlapping
+second interval and a changed queue. Check that the successor
+supply is unchanged on refusal.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
   Q35StorageScan.test_change Q35StorageScan.test_buffers Q35StorageScan.test_features \
   Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_limit \
   Q35StorageScan.test_device_limits Q35StorageScan.test_partition \
-  Q35StorageScan.test_volume Q35StorageScan.test_volume_requests
+  Q35StorageScan.test_volume Q35StorageScan.test_volume_requests \
+  Q35StorageScan.test_volume_renewal Q35StorageScan.test_volume_renewal_refusals
+```
+
+The [mount renewal comparison](test_q35_mount_renewal.py) starts
+from synthetic identity, partition and metadata reports. Review
+the selected board, checksum, driver, filesystem and transport
+modules before running it. Check the exhausted interval at 63,
+the intervening reservation and the first bitmap request at 65.
+The [installed reader](../../kernel/transport/virtio-block.t)
+should select sectors 6150 and 6151 only for the renewed pair.
+It uses a fresh port and stops at the frame. It makes no submission.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v \
+  Q35MountRenewal.test_first_lookup
 ```
 
 In the [replacement cases](../../step-4-root-block.md#rejecting-replacement-buffers),

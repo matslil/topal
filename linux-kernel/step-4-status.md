@@ -291,6 +291,9 @@ The [retained mount](step-4-root-block.md#checking-the-assignment-on-a-retained-
 now checks the whole assignment for budget queries, opens, stat
 requests and renewal. The interrupted startup results above predate
 this interface change.
+The [Q35 reservation](step-4-root-block.md#renewing-the-volume-on-the-same-queue)
+preserves the partition and installation when a mount needs more
+tickets. It returns the driver's remaining supply separately.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.
