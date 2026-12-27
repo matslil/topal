@@ -258,6 +258,47 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping the device cursor between orders
+
+TK-DEC-832 gives the [Q35 ticket owner](kernel/arch/x86_64/board/q35-storage.t)
+one sequence for [volume renewals](design/root-block.md#tk-x64-q35-root-001)
+and [other device reservations](design/root-block.md#tk-block-tickets-001).
+Start `storage-orders` once with the startup assignment. Pass the
+latest state into `order-device` or `order-volume` and keep its
+successor even on refusal. Use `order-result` to plan the next
+order. Give the consumer its own `order-reservation` for later
+confirmation. A device receipt alone cannot release a volume.
+
+The [competing readers](tools/device-tree/test_q35_storage_scan.py)
+start at 74. Another device consumer takes eight tickets. The file
+takes 82 and 83. A late mount order and a changed installation
+both leave 84 available. The next mount receives 84 through 87.
+The file then extends its own volume with 88 and 89. At each
+step the board uses the preceding result for the current supply.
+It refuses a different startup interval or a missing GPT limit
+even when the live queue and next ticket match.
+
+The [mounted lookup](tools/device-tree/test_q35_mount_renewal.py)
+reserves tickets 65 through 68. Another consumer advances the
+cursor to 71. The earlier receipt still confirms the lookup at
+ticket 65, but an order based on its old cursor of 69 fails and
+leaves 71 available. A competing prefix taken before submission
+instead prevents that lookup. Both the sequence and the direct
+driver calculation must give the same receipt and remaining supply
+for the original order.
+
+High-risk self-review covered the assignment, ticket boundaries,
+queue replacement and late confirmation. The first caller reused
+a PCI binding name. The mounted caller needed an explicit ticket
+module selection. The native compiler rejected equality on the
+pair containing the optional receipt, so the comparison checks
+both pairs against the same expected value. Topal lint, five
+board cases and two mounted lookups passed. Both interpreters and
+hosted x86-64 at `-O0` and `-O2` agreed under 512 MiB. The lookup
+stops at a synthetic frame for sectors 6150 and 6151. These checks
+cannot establish live serialization or prevent an owner from
+reusing an old state.
+
 ## Keeping the path and request with the selected inode
 
 TK-DEC-831 gives the [selected inode](design/root-block.md#tk-ext4-lookup-001)

@@ -814,6 +814,11 @@ For [competing orders](../../step-4-root-block.md#checking-competing-reservation
 check the cursor returned to the later reader after refusal.
 Compare two disjoint volumes on the same queue and try each
 request with both selections.
+For the [sequence of orders](../../step-4-root-block.md#keeping-the-device-cursor-between-orders)
+start once from the assignment. Carry each successor through the
+next decision. Check that the same cursor on a different startup
+interval or without the GPT limit cannot fund the original volume.
+A device prefix must never supply a replacement volume.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
@@ -821,7 +826,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_limit \
   Q35StorageScan.test_device_limits Q35StorageScan.test_partition \
   Q35StorageScan.test_volume Q35StorageScan.test_volume_requests \
-  Q35StorageScan.test_competing_orders Q35StorageScan.test_renewal_report \
+  Q35StorageScan.test_competing_orders Q35StorageScan.test_order_assignment \
+  Q35StorageScan.test_renewal_report \
   Q35StorageScan.test_volume_renewal Q35StorageScan.test_volume_renewal_refusals
 ```
 
@@ -833,6 +839,9 @@ the intervening reservation and the first bitmap request at 65.
 The [installed reader](../../kernel/transport/virtio-block.t)
 should select sectors 6150 and 6151 only for the renewed pair.
 Compare the retained renewal plan with the lower-level calls.
+Check the board receipt against the direct ticket calculation.
+After another consumer advances to 71, the report showing 69
+must still confirm the original lookup without restoring 69.
 Both first lookup cases use a fresh port and stop at the frame.
 Neither makes a submission.
 

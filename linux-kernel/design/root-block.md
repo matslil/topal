@@ -1154,6 +1154,24 @@ the next submission, including a request from a different reader.
 This comparison cannot detect replay of both the order and an old
 copy of the driver's state.
 
+TK-DEC-832 starts one sequence of orders from the supply left by
+the storage assignment. Keep the assignment with the latest result.
+Give every participating device consumer the same serialized owner.
+Submit a [device prefix](#tk-block-tickets-001) or a planned volume
+order against that result. The current storage must still match.
+For a volume require the exact original assignment, including its
+startup receipt, space and table limit. A renewed volume retains
+that assignment.
+
+Each decision replaces the previous result. A device receipt alone
+cannot release a volume. A refusal keeps the current cursor and
+clears the last receipt and volume. Take the reservation for a
+successful order separately from the state for the next submission.
+A late confirmation, withdrawal or failure can affect use of the
+reservation but cannot replace the latest supply. Start only once
+and retain only the successor. This pure sequence still requires
+serialization and cannot detect reuse of a discarded state.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

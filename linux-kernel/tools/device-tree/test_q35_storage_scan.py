@@ -24,6 +24,14 @@ volume is retain ((plan, storage), handed)
 current-volume is (volume, storage)
 primary-read is Some ({VOLUME}, (59, 1024, 1024, 1024))
 """
+ORDERS = """
+begin-orders is board q35-storage storage-orders
+consume-prefix is board q35-storage order-device
+submit is board q35-storage order-volume
+outcome is board q35-storage order-result
+allocation-of is board q35-storage order-reservation
+replacement is board q35-storage reserved-volume
+"""
 RENEWAL = SELECTED + """
 extend is board q35-storage reserve-volume
 report-of is board q35-storage volume-reservation
@@ -335,13 +343,19 @@ final is report-of rest
 """)
 
     def test_competing_orders(self):
-        # TK-DEC-827. Both consumers planned at 82. The mounted file
+        # TK-DEC-827, TK-DEC-832. Both consumers planned at 82. The mounted file
         # spends two tickets first. The mount must plan again at 84.
         installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
         first = Some((VOLUME, (82, 44032, 1024, 1024)))
         second = Some((VOLUME, (84, 25600, 1024, 1024)))
         current = (7, 3, 84, 90)
         cases = [
+            ("before remaining", (7, 3, 74, 90)),
+            ("before receipt", None),
+            ("after-device remaining", (7, 3, 82, 90)),
+            ("after-device receipt", Some((7, 3, 74, 82, 90))),
+            ("device-only receipt", None),
+            ("device-only remaining", (7, 3, 82, 90)),
             ("file-result receipt", Some((7, 3, 82, 84, 90))),
             ("file-result remaining", current),
             ("late receipt", None),
@@ -351,28 +365,44 @@ final is report-of rest
             ("replanned remaining", (7, 3, 88, 90)),
             ("lost receipt", None),
             ("lost remaining", current),
+            ("withdrawn replacement", None),
+            ("withdrawn remaining", current),
+            ("at-end receipt", Some((7, 3, 88, 90, 90))),
+            ("at-end remaining", (7, 3, 90, 90)),
+            ("volume-of (replacement last-allocation, storage)", Some((VOLUME, 88, 90, 1024))),
             ("access (file-volume, file-read)", (installed, first)),
             ("access (file-volume, root-read)", (None, None)),
             ("access (root-volume, file-read)", (None, None)),
             ("access (root-volume, root-read)", (installed, second)),
         ]
-        setup = self.records() + SELECTED + REPLACED + f"""
-submit is board q35-storage reserve-planned-volume
+        setup = self.records() + SELECTED + REPLACED + ORDERS + f"""
 report-of is board q35-storage volume-reservation
-replacement is board q35-storage reserved-volume
-initial-supply is (volume, storage, next remaining)
-file-order is (next remaining, Some (7, 3, 82, 84, 90))
-root-order is (next remaining, Some (7, 3, 82, 86, 90))
-file-allocation is submit (initial-supply, file-order)
-file-result is report-of file-allocation
-latest is (volume, storage, file-result remaining)
-outdated is submit (latest, root-order)
+order-start is begin-orders assigned
+before is outcome order-start
+first-state is consume-prefix ((order-start, storage), Some (7, 3, 74, 82, 90))
+after-device is outcome first-state
+device-only is report-of (allocation-of first-state)
+file-order is (after-device remaining, Some (7, 3, 82, 84, 90))
+root-order is (after-device remaining, Some (7, 3, 82, 86, 90))
+file-state is submit ((first-state, volume, storage), file-order)
+file-allocation is allocation-of file-state
+file-result is outcome file-state
+latest is (file-state, volume, storage)
+late-state is submit (latest, root-order)
+outdated is allocation-of late-state
 late is report-of outdated
 revised is Some (7, 3, 84, 88, 90)
 revised-order is (late remaining, revised)
-root-allocation is submit (latest, revised-order)
-replanned is report-of root-allocation
-lost is report-of (submit ((volume, swapped, late remaining), revised-order))
+lost-state is submit ((late-state, volume, swapped), revised-order)
+lost is outcome lost-state
+root-state is submit ((lost-state, volume, storage), revised-order)
+root-allocation is allocation-of root-state
+replanned is outcome root-state
+withdrawn is board q35-storage volume-renewal-report (file-allocation, swapped)
+last-order is (replanned remaining, Some (7, 3, 88, 90, 90))
+last-state is submit ((root-state, replacement file-allocation, storage), last-order)
+last-allocation is allocation-of last-state
+at-end is outcome last-state
 file-volume is (replacement file-allocation, storage)
 root-volume is (replacement root-allocation, storage)
 file-read is {display(first)}
@@ -381,9 +411,55 @@ root-read is {display(second)}
         # Here the proposal itself is current. Changing only its captured
         # supply must also prevent the reservation.
         for i, stale in enumerate(((8, 3, 84, 90), (7, 4, 84, 90), (7, 3, 82, 90), (7, 3, 84, 91))):
-            setup += f"crossed{i} is report-of (submit (latest, ({display(stale)}, revised)))\n"
+            setup += f"crossed{i} is outcome (submit (latest, ({display(stale)}, revised)))\n"
             cases.extend([(f"crossed{i} receipt", None), (f"crossed{i} remaining", current)])
         self.compare_scan(cases, setup)
+
+    def test_order_assignment(self):
+        # TK-DEC-832. The same cursor can follow a different startup
+        # interval or the same interval reserved without a GPT limit.
+        cursor = (7, 3, 74, 90)
+        advanced = (7, 3, 78, 90)
+        self.compare_scan([
+            ("live (manual, storage)", Some(SESSION)),
+            ("live (offset, storage)", Some(SESSION)),
+            ("remaining manual", cursor),
+            ("remaining offset", cursor),
+            ("manual-result receipt", None),
+            ("manual-result remaining", cursor),
+            ("offset-result receipt", None),
+            ("offset-result remaining", cursor),
+            ("refused-result receipt", None),
+            ("refused-result remaining", (7, 3, 55, 90)),
+            ("funded-result receipt", Some((7, 3, 74, 78, 90))),
+            ("funded-result remaining", advanced),
+            ("withdrawn-result receipt", None),
+            ("withdrawn-result remaining", advanced),
+            ("volume-of (replacement (allocation-of withdrawn-state), storage)", None),
+            ("old-result receipt", None),
+            ("old-result remaining", advanced),
+            ("new-result receipt", Some((7, 3, 78, 79, 90))),
+            ("new-result remaining", (7, 3, 79, 90)),
+            ("volume-of (replacement (allocation-of new-state), storage)", None),
+        ], self.records() + SELECTED + REPLACED + ORDERS + """
+manual is reserve (storage, (supply, 19, 1024))
+offset is fund (storage, ((7, 3, 56, 90), 4, 14, 1024))
+refused is fund (storage, (supply, 4, 3, 1024))
+proposal is Some (7, 3, 74, 78, 90)
+planned is (remaining assigned, proposal)
+manual-result is outcome (submit ((begin-orders manual, volume, storage), planned))
+offset-result is outcome (submit ((begin-orders offset, volume, storage), planned))
+refused-result is outcome (consume-prefix ((begin-orders refused, storage), Some (7, 3, 55, 56, 90)))
+funded-state is submit ((begin-orders assigned, volume, storage), planned)
+funded-result is outcome funded-state
+later-order is Some (7, 3, 78, 79, 90)
+withdrawn-state is consume-prefix ((funded-state, swapped), later-order)
+withdrawn-result is outcome withdrawn-state
+old-state is consume-prefix ((withdrawn-state, storage), proposal)
+old-result is outcome old-state
+new-state is consume-prefix ((old-state, storage), later-order)
+new-result is outcome new-state
+""")
 
     def test_renewal_report(self):
         original = Some((VOLUME, 59, 74, 1024))

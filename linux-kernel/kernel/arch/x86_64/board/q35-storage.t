@@ -1116,6 +1116,99 @@ pub reserve-planned-volume is fn (
     false then NoRenewal supply
     true then reserve-volume ((volume, storage), (supply, proposal))
 
+# TK-DEC-832. The serialized owner starts once, then keeps only the
+# successor. Confirmation of an older reservation cannot set its cursor.
+OrderResult is Union
+  DevicePrefix : Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  VolumePrefix : VolumeReservation
+
+pub StorageOrders is Union
+  OrderedStorage : (StorageAssignment, OrderResult)
+
+pub storage-orders is fn (assignment : StorageAssignment) -> StorageOrders
+  missing : Optional (Int, Int, Int, Int, Int) is None
+  OrderedStorage (assignment, DevicePrefix (remaining is storage-remaining assignment, receipt is missing))
+
+latest-order is fn ((assignment : StorageAssignment, result : OrderResult)) -> OrderResult
+  result
+
+order-allocation is fn (
+  result : OrderResult
+) -> Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  result
+    DevicePrefix allocation then allocation
+    VolumePrefix reservation then volume-reservation reservation
+
+pub order-result is fn (
+  state : StorageOrders
+) -> Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  state
+    OrderedStorage fields then order-allocation (latest-order fields)
+
+order-volume-result is fn (result : OrderResult) -> VolumeReservation
+  result
+    DevicePrefix allocation then NoRenewal (allocation remaining)
+    VolumePrefix reservation then reservation
+
+pub order-reservation is fn (state : StorageOrders) -> VolumeReservation
+  state
+    OrderedStorage fields then order-volume-result (latest-order fields)
+
+submit-device is fn (
+  (assignment : StorageAssignment, result : OrderResult),
+  (storage : RootStorage, request : Optional (Int, Int, Int, Int, Int))
+) -> StorageOrders
+  allocation is order-allocation result
+  supply is allocation remaining
+  storage-current (assignment, storage)
+    None then OrderedStorage (assignment, VolumePrefix (NoRenewal supply))
+    Some session then OrderedStorage (assignment, DevicePrefix (drivers block-tickets reserve-on-device (supply, request)))
+
+pub order-device is fn (
+  (state : StorageOrders, storage : RootStorage), request : Optional (Int, Int, Int, Int, Int)
+) -> StorageOrders
+  state
+    OrderedStorage fields then submit-device (fields, (storage, request))
+
+# A matching live queue can have two different startup reservations.
+matches-assignment? is fn (
+  original : ((Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int), List Int, (Int, Int, Int, Int, Int, Int), List (Int, Int))), (Int, Int, Int, Int, Int), Int, Optional Int),
+  candidate : StorageAssignment
+) -> Boolean
+  candidate
+    NoAssignment supply then false
+    AssignedStorage fields then original = fields
+
+volume-assignment? is fn (
+  (candidate : StorageAssignment, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  assignment : StorageAssignment
+) -> Boolean
+  assignment
+    NoAssignment supply then false
+    AssignedStorage fields then matches-assignment? (fields, candidate)
+
+assigned-volume? is fn (volume : StorageVolume, assignment : StorageAssignment) -> Boolean
+  volume
+    NoVolume then false
+    SelectedVolume fields then volume-assignment? (fields, assignment)
+
+submit-volume is fn (
+  (assignment : StorageAssignment, result : OrderResult),
+  (volume : StorageVolume, storage : RootStorage, order : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int)))
+) -> StorageOrders
+  allocation is order-allocation result
+  supply is allocation remaining
+  assigned-volume? (volume, assignment)
+    false then OrderedStorage (assignment, VolumePrefix (NoRenewal supply))
+    true then OrderedStorage (assignment, VolumePrefix (reserve-planned-volume ((volume, storage, supply), order)))
+
+pub order-volume is fn (
+  (state : StorageOrders, volume : StorageVolume, storage : RootStorage),
+  order : ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+) -> StorageOrders
+  state
+    OrderedStorage fields then submit-volume (fields, (volume, storage, order))
+
 within-grant? is fn (
   (first : Int, stop : Int, space : Int), (ticket : Int, offset : Int, count : Int, capacity : Int)
 ) -> Boolean

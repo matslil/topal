@@ -19,7 +19,7 @@ from test_ext4_tree import TREE
 from test_gpt import GPT
 from test_q35_startup import READER, transfer
 from test_q35_storage import BUDGET, DISK, INTERRUPT, NOTICE_SITE, READY, SESSION, STORAGE
-from test_q35_storage_scan import REPLACED, VOLUME
+from test_q35_storage_scan import ORDERS, REPLACED, VOLUME
 from test_virtio_config import CONFIG
 from test_virtio_message import expected as frame
 from test_virtio_pci import LAYOUT, PCI, SETUP
@@ -77,12 +77,12 @@ slot is accept (bitmap, (waiting is false, delivered is Some (facts, 61, 4096, 8
 done is accept (slot, (waiting is false, delivered is Some (facts, 62, 8448, 256, item)))
 session is filesystems ext4 root-session ((done, selected), 7)
 budget is filesystems ext4 root-session-grant
-other is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 63, 65, 90))
 """
         return setup
 
     def mount(self, count):
-        return self.prepared() + f"""
+        return self.prepared() + f"""other is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 63, 65, 90))
+
 need is (65, 90, {count})
 prior-owner is (session, (7, current previous))
 proposal is filesystems ext4 root-session-reservation (prior-owner, need)
@@ -126,28 +126,34 @@ fresh is transport virtio-block open-installed-port (installation, (0, 0))
                           [*modules, VIRTIO, CONFIG, PCI], "(" + ", ".join(expected) + ")", check_file=True)
 
     def test_confirmed_lookup(self):
-        # Only the count is a policy choice. Preserve the driver's
-        # successor even if the queue changes before confirmation.
-        setup = self.prepared() + f"""
+        # TK-DEC-832. The board keeps its latest cursor even if a
+        # previous reservation returns after another consumer advances it.
+        setup = self.prepared() + ORDERS + f"""
+shared is consume-prefix ((begin-orders assigned, storage), Some (7, 3, 63, 65, 90))
+other is outcome shared
 renewal is filesystems ext4 root-renewal ((session, (7, selected), 4), other remaining)
 order is filesystems ext4 root-renewal-request renewal
-reserve-more is board q35-storage reserve-planned-volume
-reservation is reserve-more ((volume, storage, other remaining), order)
-refusal is reserve-more ((volume, swapped, other remaining), order)
-competing is drivers block-tickets reserve-on-device (other remaining, Some (7, 3, 65, 67, 90))
-delayed is reserve-more ((volume, storage, competing remaining), order)
+reference is drivers block-tickets reserve-on-device order
+chosen is submit ((shared, volume, storage), order)
+reservation is allocation-of chosen
+refusal is allocation-of (submit ((shared, volume, swapped), order))
+competing is consume-prefix ((shared, storage), Some (7, 3, 65, 67, 90))
+delayed is allocation-of (submit ((competing, volume, storage), order))
+following is consume-prefix ((chosen, storage), Some (7, 3, 69, 71, 90))
 confirm is board q35-storage volume-renewal-report
 allocation is confirm (reservation, storage)
 unavailable is confirm (reservation, swapped)
+stale-order is (allocation remaining, Some (7, 3, 69, 71, 90))
+after-confirmation is outcome (submit ((following, volume, storage), stale-order))
 unused is confirm (refusal, storage)
 delayed-reply is confirm (delayed, storage)
 finish is filesystems ext4 root-renewal-session
 renewed is finish ((renewal, 7), allocation)
 withdrawn is finish ((renewal, 7), unavailable)
 declined is finish ((renewal, 7), unused)
-successor is board q35-storage reserved-volume reservation
+successor is replacement reservation
 active-volume is (successor, storage)
-replacement is current active-volume
+renewed-selection is current active-volume
 intent is (7, Some name, 1, false, false, true, 3)
 authorization is (Some intent, Some (intent, {ROOT}))
 issue is filesystems ext4 root-renewal-open
@@ -155,29 +161,33 @@ issued is issue ((renewal, 7, allocation), authorization)
 lost is issue ((renewal, 7, unavailable), authorization)
 outdated is issue ((renewal, 7, delayed-reply), authorization)
 query is filesystems ext4 root-issue-request
-request is query (issued, (7, replacement))
+request is query (issued, (7, renewed-selection))
 access is board q35-storage volume-access (active-volume, request)
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, access)
 """
+        expected = "((7, 3, 69, 90), Some (7, 3, 65, 69, 90))"
         self.compare_mount(setup, [
             ("order", "((7, 3, 65, 90), Some (7, 3, 65, 69, 90))"),
+            ("(reference remaining, reference receipt)", expected),
+            ("(allocation remaining, allocation receipt)", expected),
             ("unused remaining", "(7, 3, 65, 90)"),
             ("delayed-reply remaining", "(7, 3, 67, 90)"),
             ("delayed-reply receipt", "None"),
-            ("query (outdated, (7, replacement))", "None"),
+            ("query (outdated, (7, renewed-selection))", "None"),
             ("budget (filesystems ext4 root-issue-session outdated, (7, selected))", "Some (63, 63, 1024)"),
             ("unavailable remaining", "(7, 3, 69, 90)"),
-            ("allocation remaining", "(7, 3, 69, 90)"),
+            ("after-confirmation remaining", "(7, 3, 71, 90)"),
+            ("after-confirmation receipt", "None"),
             ("budget (declined, (7, selected))", "Some (63, 63, 1024)"),
             ("budget (withdrawn, (7, selected))", "Some (63, 63, 1024)"),
-            ("budget (withdrawn, (7, replacement))", "None"),
-            ("query (lost, (7, replacement))", "None"),
+            ("budget (withdrawn, (7, renewed-selection))", "None"),
+            ("query (lost, (7, renewed-selection))", "None"),
             ("budget (filesystems ext4 root-issue-session lost, (7, selected))", "Some (63, 63, 1024)"),
             ("budget (renewed, (7, selected))", "None"),
-            ("budget (renewed, (7, replacement))", "Some (65, 69, 1024)"),
-            ("budget (filesystems ext4 root-issue-session issued, (7, replacement))", "Some (69, 69, 1024)"),
+            ("budget (renewed, (7, renewed-selection))", "Some (65, 69, 1024)"),
+            ("budget (filesystems ext4 root-issue-session issued, (7, renewed-selection))", "Some (69, 69, 1024)"),
             ("request", display(Some((VOLUME, (65, 3072, 1024, 1024))))),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=65)),
         ])

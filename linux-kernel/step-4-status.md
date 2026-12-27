@@ -347,6 +347,11 @@ agreed before signal 15. The cause and compiled answers are unknown.
 The [board submission check](step-4-root-block.md#checking-competing-reservations-at-submission)
 compares a planned order with the current device supply. A delayed
 order cannot restore a cursor already advanced by another reader.
+The [board sequence](step-4-root-block.md#keeping-the-device-cursor-between-orders)
+now carries the startup assignment and current supply across device
+and filesystem reservations. A late renewal report can confirm its
+own lookup without changing the next ticket. The owner must still
+serialize submissions and discard earlier states.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.
