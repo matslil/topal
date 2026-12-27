@@ -503,6 +503,19 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioRoot.test_reader_to_ext4
 ```
 
+## Check one ordered reader session
+
+The [session cases](test_read_session.py) select only the
+[block reader](../../kernel/drivers/block-read.t) and
+[transport](../../kernel/transport/virtio-block.t) with fixed
+observations. Check the [buffer request, drain key and final byte](../../step-4-root-block.md#keeping-the-admission-with-the-ordered-reader).
+No board, disk image, guest or device access is involved.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_read_session.py -f -v \
+  ReadSession.test_owner ReadSession.test_reply
+```
+
 ## Check one split queue across requests
 
 Follow the [hosted source selection](#check-a-root-partition-read)

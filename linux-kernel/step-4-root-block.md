@@ -3058,6 +3058,46 @@ x86-64 builds, artifact checks and result comparisons at
 `-O0` and `-O2` under 512 MiB with the usual 60-second
 timeout per invocation.
 
+## Keeping the admission with the ordered reader
+
+[TK-DEC-859](design/root-block.md#tk-virtio-reader-001) keeps
+the transport reader and its original access pair in a
+[`ReadSession`](kernel/transport/virtio-block.t). Give `read-session`
+the current port and access pair. Refusal preserves the port.
+Retain the first element returned by `session-poll`. The remaining
+four elements describe buffer, publication, notification and
+collection work. Only one can be active. `session-return` checks
+current access again before applying the observed receipt. The
+owner must keep the updated session and discard the old one.
+
+The [owner comparison](tools/device-tree/test_read_session.py)
+selects one byte at offset 2048 from a partition starting at 1048576.
+Ticket 7 selects sector 2052. The installation supplies domain 9.
+Changing the used buffer at poll or the byte allowance at return
+withdraws the reader. Both retain submission 1 and the original
+sector for drain. Restoring access and submitting the earlier
+confirmation cannot restart publication.
+
+The reply comparison confirms each of the 24 publication operations.
+The flags suppress notification. A joint signal requires a separate
+configuration confirmation. After the used index, head, length and
+ownership returns, the copy covers 513 bytes including status.
+Until the copy the handoff reports a wait. The data begins with
+`bc`. Success releases only `b` and an idle port. Status 1 returns
+the idle port without data. Changing the allowance at release
+withholds the port.
+
+The interpreter rejected the initial result record containing
+union fields. A tuple keeps the same observations within the
+supported subset. Both cases passed both interpreters and hosted
+x86-64 compilation, artifact checks and results at `-O0` and
+`-O2` under 512 MiB.
+
+These are synthetic observations over the [block reader](kernel/drivers/block-read.t)
+and transport. The comparison performs no queue operations on a
+device. Physical ownership, access serialization and actual drain
+remain open.
+
 ## Keeping the port after consuming the reply
 
 [TK-DEC-843](design/root-block.md#tk-virtio-reader-001) adds

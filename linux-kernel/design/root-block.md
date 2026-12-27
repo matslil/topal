@@ -902,6 +902,28 @@ the report again preserves the port. A wait or refusal still
 supplies no port. The owner must discard the original reply and
 serialize consumption. This transition cannot revoke earlier copies.
 
+TK-DEC-859 keeps the admitted installation and byte selection with
+an ordered reader for its lifetime. Start from the caller's current
+port. Take the buffer domain from the installation. Before proposing
+work and again before accepting a receipt, check the current pair
+against the active read. A changed installation or request withdraws
+the read with its own admission. Retain the checked successor even
+when no work is proposed. Restoring a previous observation cannot
+restart a withdrawn reader.
+
+Return the buffer request, publication work, notice and collection
+work together. Only the active phase can have a proposal. Each
+receipt carries its observed request and goes through the existing
+ordered transition. Keep signal and configuration observations
+distinct from ordinary collection. Do not infer publication or
+completion from the phase, or advance using a replacement request.
+
+On refusal return the unchanged port. For an admitted reader derive
+the held handoff from its admission. A terminal handoff still needs
+the current release check above before a consumer can use it. The
+owner must keep the original obligation for cleanup on a mismatch.
+It serializes the operation and retires each prior state once.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.

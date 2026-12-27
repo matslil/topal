@@ -2939,3 +2939,152 @@ pub handoff-consumed is fn (result : ReaderHandoff) -> ReaderHandoff
   result
     CollectedRead data then ConsumedRead (collected-port data)
     otherwise result
+
+# TK-DEC-859. Keep the original admission with the ordered reader.
+# The current pair is an observation, never a new admission.
+pub ReadSession is Union
+  InstalledRead : (BlockReader, Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+
+pub read-session is fn (
+  port : BlockPort, (installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReadSession
+  reader is installed-reader (port, (installed, selection))
+  InstalledRead (reader, installed, selection)
+
+session-owner is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockReader
+  reader
+
+pub session-refused is fn (session : ReadSession) -> BlockPort
+  session
+    InstalledRead fields then refused-port (session-owner fields)
+
+private-handoff is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReaderHandoff
+  installed-handoff (reader, (installed, selection))
+
+pub session-handoff is fn (session : ReadSession) -> ReaderHandoff
+  session
+    InstalledRead fields then private-handoff fields
+
+buffer-domain is fn ((domain : Int, table : Int, available : Int, used : Int)) -> Int
+  domain
+
+session-domain is fn (
+  (device : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int))
+) -> Int
+  buffer-domain controls
+
+session-buffers is fn (
+  reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> BufferRequest
+  installed
+    None then NoBuffers
+    Some fields then reader-buffers (reader, session-domain fields)
+
+poll-installed is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> (ReadSession, BufferRequest, QueueWork, QueueNotice, QueueWork)
+  checked is installed-recheck ((reader, (installed, selection)), current)
+  next is InstalledRead (checked, installed, selection)
+  buffers is session-buffers (checked, installed)
+  work is reader-work (checked, installed)
+  notice is reader-notice (checked, installed)
+  collect is reader-collection (checked, installed)
+  (next, buffers, work, notice, collect)
+
+pub session-poll is fn (
+  session : ReadSession, current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> (ReadSession, BufferRequest, QueueWork, QueueNotice, QueueWork)
+  session
+    InstalledRead fields then poll-installed (fields, current)
+
+# No aggregate publication or completion receipts enter this path.
+pub SessionReceipt is Union
+  BufferReceipt : BufferSupply
+  PublicationReceipt : (QueueWork, Boolean)
+  NoticeReceipt : (QueueNotice, List Int, Boolean)
+  CollectionReceipt : (QueueWork, List Int, Boolean)
+  SignalReceipt : (QueueWork, Optional (Boolean, Boolean))
+  ConfigurationReceipt : (QueueWork, Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean))
+
+pub session-supply is fn (supply : BufferSupply) -> SessionReceipt
+  BufferReceipt supply
+
+pub session-publication is fn (work : QueueWork, success : Boolean) -> SessionReceipt
+  PublicationReceipt (work, success)
+
+pub session-notice is fn (report : (QueueNotice, List Int, Boolean)) -> SessionReceipt
+  NoticeReceipt report
+
+pub session-collection is fn (report : (QueueWork, List Int, Boolean)) -> SessionReceipt
+  CollectionReceipt report
+
+pub session-signal is fn (work : QueueWork, indications : Optional (Boolean, Boolean)) -> SessionReceipt
+  SignalReceipt (work, indications)
+
+pub session-configuration is fn (
+  work : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
+) -> SessionReceipt
+  ConfigurationReceipt (work, receipt)
+
+session-published is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (work : QueueWork, success : Boolean)
+) -> BlockReader
+  reader-confirm (reader, (installed, work, success))
+
+session-notified is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (notice : QueueNotice, bytes : List Int, success : Boolean)
+) -> BlockReader
+  reader-resolve (reader, (installed, notice, bytes, success))
+
+session-collected is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (work : QueueWork, bytes : List Int, success : Boolean)
+) -> BlockReader
+  reader-collected (reader, (installed, work, bytes, success))
+
+session-signalled is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (work : QueueWork, indications : Optional (Boolean, Boolean))
+) -> BlockReader
+  reader-signalled (reader, (installed, work, indications))
+
+session-rechecked is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (work : QueueWork, receipt : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean))
+) -> BlockReader
+  reader-rechecked (reader, (installed, work, receipt))
+
+apply-session is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  receipt : SessionReceipt
+) -> BlockReader
+  owner is (reader, installed)
+  receipt
+    BufferReceipt supply then reader-begin (reader, supply)
+    PublicationReceipt fields then session-published (owner, fields)
+    NoticeReceipt fields then session-notified (owner, fields)
+    CollectionReceipt fields then session-collected (owner, fields)
+    SignalReceipt fields then session-signalled (owner, fields)
+    ConfigurationReceipt fields then session-rechecked (owner, fields)
+
+return-installed is fn (
+  (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
+  (receipt : SessionReceipt, current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))))
+) -> ReadSession
+  checked is installed-recheck ((reader, (installed, selection)), current)
+  next is apply-session ((checked, installed), receipt)
+  InstalledRead (next, installed, selection)
+
+pub session-return is fn (
+  (session : ReadSession, receipt : SessionReceipt),
+  current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReadSession
+  session
+    InstalledRead fields then return-installed (fields, (receipt, current))

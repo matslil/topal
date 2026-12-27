@@ -255,6 +255,10 @@ connects that scheduler to the virtio reader. A matching cancellation
 returns a draining port without a file result. The comparison uses
 fixed board and file observations. Live Q35 admission and return
 of actual device bytes remain open.
+The [ordered reader](step-4-root-block.md#keeping-the-admission-with-the-ordered-reader)
+now keeps its original admission while requesting and accepting
+individual operations. A changed installation or request withdraws
+the reader before the next receipt can advance it.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.
