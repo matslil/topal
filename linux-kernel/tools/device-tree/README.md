@@ -1815,11 +1815,22 @@ of tickets.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_index_nested Ext4Groups.test_index_replies Ext4Groups.test_index_exclusions
 ```
 
-Check the local group's index, receipt and open paths with the
-original callers.
+Check the [shared indexed file layout](../../step-4-root-block.md#sharing-the-indexed-file-layout)
+with the local group's synthetic records. Follow the bitmap and
+node tickets into the completed cursor. Sending the file bitmap
+back to the tree must fail. A completed map can supply ranges
+but requires a separate authorized read. Check the original
+interval and ticket handoff, including a hole that must wait
+for the second leaf.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v IndexedFile.test_delivery IndexedFile.test_receipts OpenMap.test_map MemberSchedule.test_binding
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v IndexedFile.test_delivery OpenMap.test_map MemberSchedule.test_binding IndexedFile.test_sparse
+```
+
+For crossed replies also run the receipt case.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_indexed_file.py -f -v IndexedFile.test_receipts
 ```
 
 Verify that the grouped inode leaf still supplies the first

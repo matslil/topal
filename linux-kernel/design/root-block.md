@@ -2107,6 +2107,16 @@ and ELF ticket planning until those owners account for the additional
 I/O. An [open map](#tk-ext4-data-ranges-001) may use the same tree
 walker with no byte request.
 
+TK-DEC-838 keeps one copy of the verified member, block layout
+and file bounds across the three stages of an indexed file.
+While walking, retain the purpose, tickets, tree and pending
+request. At completion keep either the checked runs and open
+description or the checked runs, tickets, interval and validated
+file action. Construct the ordinary cursor from that same member
+and layout when observing or scheduling the action. Neither
+completed result can accept another index receipt. A map alone
+cannot produce a file action.
+
 TK-DEC-672 schedules the index checks for a [direct VFS window](#tk-ext4-file-load-001).
 Require the matching member view and an exact nonempty range before
 starting. Retain the next ticket, exclusive end and block space.

@@ -2967,6 +2967,57 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Sharing the indexed file layout
+
+[TK-DEC-838](design/root-block.md#tk-ext4-indexed-file-001) removes
+two duplicate member and layout fields from the by-value
+representation of [IndexedFile](kernel/filesystems/ext4.t).
+The scheduler still holds the whole indexed file while waiting.
+The internal union constructors changed. Repository callers
+use the request, reply and read functions.
+
+The tree walk keeps its original purpose. A completed interval
+still goes through `begin-file`. Only a successful step supplies
+the cursor fields and action. The direct reader and scheduler
+reconstruct the same step from them. The map-only path retains
+the description and runs without a file action. High-risk
+self-review covered local and grouped placement, fresh tickets,
+the exact interval, grant handoff and late receipts.
+
+The interpreter rejected a tuple result and then an undivided
+tuple parameter. The reader now uses the existing `FileStep`
+result and binds the pending fields separately.
+
+With the same [granted caller](#rechecking-a-granted-file-at-an-external-node),
+compiler and 14 other modules, verified `-O0` LLVM text fell
+by 734,222 bytes. The build child peaked at 420,320 KiB.
+
+| Hosted x86-64 LLVM text | Before | Shared layout |
+|---|---:|---:|
+| Bytes | 18,554,435 | 17,820,213 |
+| Main bytes | 896,651 | 833,597 |
+| `bound-read-report` bytes | 136,256 | 95,537 |
+| `root-read-return` bytes | 109,652 | 77,065 |
+| Private definitions | 1,284 | 1,293 |
+
+- Input SHA-256 `75b42fc78941a2cb338f45df36e2ab439b5218f6a7f848002bb30c731401473a`
+- Private definitions and main SHA-256 `9b78b9a6dce228a921fe317548ec0537c93f8a054ec6c1e99724f77200669e96`
+
+Lint passed. The Q35 comparison passed both interpreters and
+hosted `-O0` including the artifact and result. The `-O2` build
+still exceeded the 60-second subprocess deadline under 512 MiB.
+The [local comparisons](tools/device-tree/test_ext4_indexed_file.py)
+for delivery, mapping, scheduled reads and a sparse file passed
+both interpreters and both hosted builds, artifacts and results.
+The completed cursor rejected the data bitmap as a late index
+reply. The completed map alone supplied no load. The leading
+hole remained unavailable until the second leaf was checked.
+The empty leaf, invalid receipts and [cross-group map](tools/device-tree/test_ext4_groups.py)
+passed the same checks. Inode 141 used bitmap 43 and node 151
+on tickets 21 and 22. With the longer grant its data in another
+group required bitmap 25 on ticket 23. The shorter grant ended
+with the map.
+
 ## Rechecking a granted file at an external node
 
 The [Q35 case](tools/device-tree/test_q35_mount_renewal.py)

@@ -91,6 +91,10 @@ class IndexedFile(IndexedComparison):
             ("unavailable? (finish repeat-map)", "true"),
             ("unavailable? (finish checked)", "true"),
             ("query (loaded, (20, 1024))", "None"),
+            # TK-DEC-838. The completed cursor belongs to the data
+            # reader. Even its expected bitmap cannot resume the tree.
+            ("unavailable? (finish late-bitmap)", "true"),
+            ("query (late-bitmap, (21, 1024))", "None"),
             ("request (reading, (18, 1024))", "None"),
             ("request (reading, (19, 1024))", "None"),
             ("request (reading, (20, 1024))", plan(20, 3)),
@@ -103,6 +107,7 @@ class IndexedFile(IndexedComparison):
             ("result received", result(1, b"bcde")),
         ], MAP + NODE + DATA + """
 repeat-map is give ((checked, 19, 1024), Some (facts, 19, 3072, 1024, bitmap))
+late-bitmap is give ((loaded, 20, 1024), Some (facts, 20, 3072, 1024, bitmap))
 """)
 
     def test_free(self):
@@ -579,6 +584,7 @@ rejected is take (offered, (Some (2, 4096, 3), piece offered, no-window))
             ("pending allocated", plan(19, 32)),
             ("pending mapped", "None"),
             ("piece (handoff mapped)", "None"),
+            ("phase (handoff mapped)", "FileLoadUnavailable"),
             ("intervals (preparing, true)", "None"),
             ("intervals (allocated, true)", "None"),
             ("intervals (mapped, false)", "None"),

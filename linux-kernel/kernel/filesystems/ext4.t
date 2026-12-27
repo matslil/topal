@@ -4047,29 +4047,54 @@ IndexPurpose is Union
 IndexedSource is Union
   IndexOrigin : (MemberTarget, IndexPurpose, FileBlocks, (Int, Int, Int, Int))
 
+# TK-DEC-838. Keep the member and geometry once. Only a completed
+# interval has a file action. A map alone has no read authority.
+IndexProgress is Union
+  LoadingIndex : (IndexPurpose, List Int, ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), WalkRead)
+  IndexComplete : (List Int, Int, Int, List (Int, Int, Int), FileLoadAction)
+  IndexMapped : (List (Int, Int, Int), Int)
+
 pub IndexedFile is Union
   InvalidIndexedFile
-  LoadingIndex : (IndexedSource, List Int, ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), WalkRead)
-  IndexComplete : FileStep
-  IndexMapped : (MemberTarget, FileMap, Int)
+  IndexedMember : (MemberTarget, FileBlocks, (Int, Int, Int, Int), IndexProgress)
 
 finish-indexed-map is fn (
   (target : MemberTarget, purpose : IndexPurpose, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
   (tickets : List Int, runs : List (Int, Int, Int))
 ) -> IndexedFile
-  retained is RetainedMap (storage, bounds, runs)
   purpose
-    MapDescription id then IndexMapped (target, retained, id)
-    ReadInterval interval then read-indexed-map ((target, tickets, retained), interval)
+    MapDescription id then IndexedMember (target, storage, bounds, IndexMapped (runs, id))
+    ReadInterval interval then read-indexed-map ((target, tickets, RetainedMap (storage, bounds, runs)), interval)
 
 read-indexed-map is fn (
   (target : MemberTarget, tickets : List Int, retained : FileMap),
   (position : Int, count : Int)
 ) -> IndexedFile
-  step is begin-file (target, tickets, position, count, retained)
-  step
+  begin-file (target, tickets, position, count, retained)
     NoFileStep then InvalidIndexedFile
-    FileStepAt fields then IndexComplete step
+    FileStepAt fields then retain-index-action fields
+
+retain-index-action is fn ((cursor : FileCursor, action : FileLoadAction)) -> IndexedFile
+  cursor
+    ReadingMember fields then retain-index-cursor (fields, action)
+
+retain-index-cursor is fn (
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap), action : FileLoadAction
+) -> IndexedFile
+  retained
+    RetainedMap fields then retain-index-runs (fields, (target, tickets, position, count, action))
+
+retain-index-runs is fn (
+  (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
+  (target : MemberTarget, tickets : List Int, position : Int, count : Int, action : FileLoadAction)
+) -> IndexedFile
+  IndexedMember (target, storage, bounds, IndexComplete (tickets, position, count, runs, action))
+
+indexed-step is fn (
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
+  (tickets : List Int, position : Int, count : Int, runs : List (Int, Int, Int), action : FileLoadAction)
+) -> FileStep
+  FileStepAt (ReadingMember (target, tickets, position, count, RetainedMap (storage, bounds, runs)), action)
 
 index-plan is fn (
   storage : FileBlocks,
@@ -4081,11 +4106,11 @@ select-index-node is fn (
   (target : MemberTarget, purpose : IndexPurpose, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
   (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), child : (Int, Int, Int, Int))
 ) -> IndexedFile
-  source is IndexOrigin (target, purpose, storage, bounds)
   plan is index-plan (storage, child)
+  pending is LoadingIndex (purpose, tickets, tree, WaitingBlock (plan, NeedMap))
   plan
-    MappedRootBlock fields then LoadingIndex (source, tickets, tree, WaitingBlock (plan, NeedMap))
-    GroupedRootBlock fields then LoadingIndex (source, tickets, tree, WaitingBlock (plan, NeedMap))
+    MappedRootBlock fields then IndexedMember (target, storage, bounds, pending)
+    GroupedRootBlock fields then IndexedMember (target, storage, bounds, pending)
     NoRootBlock then InvalidIndexedFile
 
 index-step is fn (
@@ -4162,23 +4187,43 @@ pub indexed-file is fn (target : MemberTarget, (position : Int, count : Int)) ->
     PreparedWindow fields then index-file (fields, (target, position, count))
 
 index-selection is fn (
-  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
+  (purpose : IndexPurpose, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
   (ticket : Int, space : Int)
 ) -> Selection
   tickets contains-entry ticket
     true then NoSelection
     false then current-read (action, (ticket, space))
 
+member-index-selection is fn (
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int), progress : IndexProgress), input : (Int, Int)
+) -> Selection
+  progress
+    LoadingIndex fields then index-selection (fields, input)
+    otherwise NoSelection
+
 pub index-request is fn (state : IndexedFile, input : (Int, Int)) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
   state
-    LoadingIndex fields then selected-request (index-selection (fields, input))
-    otherwise selected-request NoSelection
+    IndexedMember fields then selected-request (member-index-selection (fields, input))
+    InvalidIndexedFile then selected-request NoSelection
+
+allocated-index-node is fn (
+  (target : MemberTarget, purpose : IndexPurpose, storage : FileBlocks, bounds : (Int, Int, Int, Int)),
+  (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead)
+) -> IndexedFile
+  IndexedMember (target, storage, bounds, LoadingIndex (purpose, tickets, tree, action))
+
+await-index-node is fn (
+  source : IndexedSource,
+  (tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead)
+) -> IndexedFile
+  source
+    IndexOrigin fields then allocated-index-node (fields, (tickets, tree, action))
 
 index-allocated is fn (
   (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int))), allocation : BlockAllocation
 ) -> IndexedFile
   allocation
-    AllocatedRootBlock fields then LoadingIndex (source, tickets, tree, data-action fields)
+    AllocatedRootBlock fields then await-index-node (source, (tickets, tree, data-action fields))
     otherwise InvalidIndexedFile
 
 local-index-block is fn (
@@ -4225,25 +4270,40 @@ index-receipt is fn (
     otherwise InvalidIndexedFile
 
 index-answer is fn (
-  (source : IndexedSource, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
+  (purpose : IndexPurpose, tickets : List Int, tree : ((Int, Int, Int, Int), List (Int, Int, Int, Int), List (Int, Int), List (Int, Int, Int)), action : WalkRead),
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int), input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> IndexedFile
+  source is IndexOrigin (target, purpose, storage, bounds)
+  matched-block (index-selection ((purpose, tickets, tree, action), input), delivery)
+    None then InvalidIndexedFile
+    Some receipt then index-receipt ((source, tickets, tree, action), receipt)
+
+member-index-return is fn (
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int), progress : IndexProgress),
   (input : (Int, Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
 ) -> IndexedFile
-  state is (source, tickets, tree, action)
-  matched-block (index-selection (state, input), delivery)
-    None then InvalidIndexedFile
-    Some receipt then index-receipt (state, receipt)
+  progress
+    LoadingIndex fields then index-answer (fields, (target, storage, bounds, input, delivery))
+    otherwise InvalidIndexedFile
 
 pub index-return is fn (
   (state : IndexedFile, ticket : Int, space : Int), delivery : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
 ) -> IndexedFile
   state
-    LoadingIndex fields then index-answer (fields, ((ticket, space), delivery))
-    otherwise InvalidIndexedFile
+    IndexedMember fields then member-index-return (fields, ((ticket, space), delivery))
+    InvalidIndexedFile then InvalidIndexedFile
+
+member-index-read is fn (
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int), progress : IndexProgress)
+) -> FileRead
+  progress
+    IndexComplete fields then observed-step (indexed-step ((target, storage, bounds), fields))
+    otherwise UnavailableFileRead
 
 pub indexed-read is fn (state : IndexedFile) -> FileRead
   state
-    IndexComplete step then observed-step step
-    otherwise UnavailableFileRead
+    IndexedMember fields then member-index-read fields
+    InvalidIndexedFile then UnavailableFileRead
 
 pending-file is fn (
   (target : MemberTarget, tickets : List Int, position : Int, count : Int, retained : FileMap),
@@ -4561,18 +4621,27 @@ pub IndexLoad is Union
   MappedOpen : (MemberTarget, FileMap, Int, Int, Int, Int)
 
 complete-open-map is fn (
-  (target : MemberTarget, retained : FileMap, id : Int), (ticket : Int, stop : Int, space : Int)
+  (runs : List (Int, Int, Int), id : Int),
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int), ticket : Int, stop : Int, space : Int)
 ) -> IndexLoad
-  MappedOpen (target, retained, id, ticket, stop, space)
+  MappedOpen (target, RetainedMap (storage, bounds, runs), id, ticket, stop, space)
+
+schedule-index-member is fn (
+  (target : MemberTarget, storage : FileBlocks, bounds : (Int, Int, Int, Int), progress : IndexProgress),
+  (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
+) -> IndexLoad
+  grant is (ticket, stop, space, origin)
+  progress
+    LoadingIndex fields then wait-index (IndexedMember (target, storage, bounds, progress), grant)
+    IndexMapped fields then complete-open-map (fields, (target, storage, bounds, ticket, stop, space))
+    IndexComplete fields then EndIndex (schedule-file (indexed-step ((target, storage, bounds), fields), grant))
 
 schedule-index is fn (
-  state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))
+  state : IndexedFile, grant : (Int, Int, Int, Optional (Int, Int, Int))
 ) -> IndexLoad
   state
     InvalidIndexedFile then EndIndex NoFileLoad
-    LoadingIndex fields then wait-index (state, (ticket, stop, space, origin))
-    IndexMapped fields then complete-open-map (fields, (ticket, stop, space))
-    IndexComplete step then EndIndex (schedule-file (step, (ticket, stop, space, origin)))
+    IndexedMember fields then schedule-index-member (fields, grant)
 
 wait-index is fn (state : IndexedFile, (ticket : Int, stop : Int, space : Int, origin : Optional (Int, Int, Int))) -> IndexLoad
   ticket < stop
@@ -6393,7 +6462,7 @@ finish-leaf-map is fn (
 ) -> IndexedFile
   supplied
     None then InvalidIndexedFile
-    Some runs then IndexMapped (target, RetainedMap (storage, bounds, runs), id)
+    Some runs then IndexedMember (target, storage, bounds, IndexMapped (runs, id))
 
 check-map-geometry is fn (
   (storage : FileBlocks, limits : (Int, Int), bounds : (Int, Int, Int, Int), bytes : List Int, containing : (List Int, List (Int, Int)), tickets : List Int),
