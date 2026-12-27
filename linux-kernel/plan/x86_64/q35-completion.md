@@ -83,10 +83,13 @@ architectures remain design inputs.
    The [running queue comparison](../../step-4-source-descriptors.md#checking-one-installed-queue)
    covers the four status bytes and stale receipts. The [release
    comparison](../../step-4-source-descriptors.md#releasing-the-five-buffers)
-   checks all five roles after shutdown. The [provider audit](read-ownership.md#who-can-release-the-allocations)
+   checks all five roles after shutdown. The [Topal pool](../../step-4-source-descriptors.md#reserving-the-five-buffers)
+   reserves the two batches, rejects shortages without consuming
+   labels and checks reuse against stale confirmations. The [provider audit](read-ownership.md#who-can-release-the-allocations)
    found that native allocation is still specific to entropy.
    Next qualify a block provider for the three queue parts and two
-   request buffers. Confirm rollback before publication and exclusive
+   request buffers. Check role, direction, disjoint backing and
+   exact usable extent. Confirm rollback before publication and exclusive
    reset, quiescence and release after exposure.
    The [independent queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
    keeps its file double. Hosted compilation of the file case

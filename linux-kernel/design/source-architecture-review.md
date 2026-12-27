@@ -17,7 +17,7 @@ buffer layout and short-read behavior are observable. The arrangement
 of Linux file objects, callback tables, locks and request queues is
 an implementation choice.
 
-The following is a source review across the 94 implementation paths.
+The following is a source review across the 95 implementation paths.
 The [mapping ledger](linux-to-topal-mapping.md) remains the place to
 trace an upstream change to the responsible service.
 
@@ -105,6 +105,46 @@ contract](../../spec/systems-profile.md#topal-systems-dma-001--dma-ownership-pro
 requires the provider to discharge its own completion and visibility
 obligations. A label never grants access. The same decision applies
 to coherent and noncoherent providers.
+
+## TK-DEC-863 — Reserve storage before exposing a buffer
+
+The [DMA pool](../kernel/drivers/dma-pool.t) belongs to one device,
+lifetime and translation domain. Its provider supplies a finite ordered
+inventory of disjoint slots and a fresh half-open range of labels.
+Slot numbers are opaque names. Neither a slot number nor a label is a
+device address. The provider owns the real capabilities, zeroing,
+transfer direction, mapping, ordering and visibility.
+
+Reserve the three queue parts together before preparing the table.
+Reserve the header and reply together for each command. For each
+requirement in order, take the first free slot whose capacity and
+guaranteed start alignment suffice. The caller can order slots to
+preserve larger ones. Expose only the requested extent. The [queue
+planner](root-block.md#tk-virtio-config-001) still decides each role,
+size and alignment. The [port](root-block.md#tk-virtio-port-001)
+retains the command and selects both message requirements.
+
+Until all slots and labels fit, the candidate is private to the
+reservation. Failure returns the original pool with no claims. No
+provider action can take place inside this calculation. Once a batch
+succeeds, keep its successor even if a later setup step fails. A
+failed publication or a withdrawn grant cannot return storage.
+A provider must account for each live allocation and discharge its
+obligations before returning the matching reservation. Reusing the
+slot consumes a fresh label. Never restart an exhausted range in the
+same lifetime.
+
+The port returns its successor and an optional confirmation together.
+Only an accepted final free supplies the original owner and label.
+Apply that confirmation to the current pool. Earlier steps, failures
+and stale reports cannot make the slot available. The [comparison](../step-4-source-descriptors.md#reserving-the-five-buffers)
+uses a slot again and replays its earlier confirmation.
+
+This is a serialized allocator for a supplied inventory. The [native
+provider](../plan/x86_64/read-ownership.md#who-can-release-the-allocations)
+must prove that storage is real, disjoint, compatible with the
+transfer and under exclusive control. A copied pool value cannot
+prevent a second allocation from an old snapshot.
 
 ## Evidence
 

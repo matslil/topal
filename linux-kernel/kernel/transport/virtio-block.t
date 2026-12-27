@@ -648,6 +648,25 @@ pub BufferRequest is Union
   NoBuffers
   RequestBuffers : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int))
 
+# TK-DEC-863. The provider needs the two extents together. Retain the
+# full request at the port for the independent supply check.
+message-owner is fn (
+  (device : Int, lifetime : Int, revision : Int, ordinal : Int), domain : Int
+) -> (Int, Int, Int)
+  (device, lifetime, domain)
+
+message-parts is fn (
+  (token : (Int, Int, Int, Int), domain : Int, key : (Int, Int, Int, Int, Int), header : (Int, Int), reply : (Int, Int))
+) -> Optional ((Int, Int, Int), List (Int, Int))
+  empty : List (Int, Int) is Empty
+  Some (message-owner (token, domain), empty append header append reply)
+
+pub message-allocation is fn (request : BufferRequest) -> Optional ((Int, Int, Int), List (Int, Int))
+  absent : Optional ((Int, Int, Int), List (Int, Int)) is None
+  request
+    NoBuffers then absent
+    RequestBuffers fields then message-parts fields
+
 buffer-sizes is fn (
   (token : (Int, Int, Int, Int), domain : Int),
   (key : (Int, Int, Int, Int, Int), bytes : List Int, writable : Int)
@@ -2297,13 +2316,22 @@ release-label is fn (
 release-target is fn (
   (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), header : Int, reply : Int,
     broken : Boolean, remaining : Int, index : Int, role : CleanupStep)
-) -> Int
-  release-label (controls, (header, reply, role))
+) -> ((Int, Int, Int), Int)
+  (message-owner (token, buffer-domain controls), release-label (controls, (header, reply, role)))
+
+allocation-key is fn (work : QueueCleanup) -> Optional ((Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int), Int) is None
+  work
+    NoCleanup then absent
+    Clean fields then Some (release-target fields)
+
+allocation-label is fn ((owner : (Int, Int, Int), label : Int)) -> Int
+  label
 
 target-label is fn (work : QueueCleanup) -> Int
-  work
-    NoCleanup then 0
-    Clean fields then release-target fields
+  allocation-key work
+    None then 0
+    Some key then allocation-label key
 
 release-at is fn (order : Order, (cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)) -> ReleaseWork
   work is cleanup-at (order, cursor)
@@ -2342,34 +2370,46 @@ pub port-settled is fn (port : BlockPort, (observed : QueueCleanup, success : Bo
     HeldPort data then accept-cleanup (data, (observed, RequestSettled success))
     otherwise port
 
+# TK-DEC-863. Only the exact final confirmation retires a reservation.
+# Derive its key from the held port before advancing to the next role.
+keep-slot is fn (port : BlockPort) -> (BlockPort, Optional ((Int, Int, Int), Int))
+  absent : Optional ((Int, Int, Int), Int) is None
+  (port, absent)
+
 advance-release is fn (
   (order : Order, cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep), receipt : ReleaseReceipt
-) -> BlockPort
+) -> (BlockPort, Optional ((Int, Int, Int), Int))
   (step, receipt)
-    = (CheckOwner, CpuOwned) then HeldPort (order, Releasing (cursor, DetachReferences))
-    = (CheckOwner, DeviceOwned) then HeldPort (order, Releasing (cursor, ReturnToCpu))
-    = (ReturnToCpu, CpuReturned) then HeldPort (order, Releasing (cursor, DetachReferences))
-    = (DetachReferences, ReferencesRemoved) then HeldPort (order, Releasing (cursor, FreeAllocation))
-    = (FreeAllocation, AllocationFreed) then cleanup-action (cursor, (order, IndividualSteps))
-    otherwise HeldPort (order, ReleaseFailed (cursor, step))
+    = (CheckOwner, CpuOwned) then keep-slot (HeldPort (order, Releasing (cursor, DetachReferences)))
+    = (CheckOwner, DeviceOwned) then keep-slot (HeldPort (order, Releasing (cursor, ReturnToCpu)))
+    = (ReturnToCpu, CpuReturned) then keep-slot (HeldPort (order, Releasing (cursor, DetachReferences)))
+    = (DetachReferences, ReferencesRemoved) then keep-slot (HeldPort (order, Releasing (cursor, FreeAllocation)))
+    = (FreeAllocation, AllocationFreed) then (cleanup-action (cursor, (order, IndividualSteps)), allocation-key (cleanup-at (order, cursor)))
+    otherwise keep-slot (HeldPort (order, ReleaseFailed (cursor, step)))
 
 match-release is fn (
   (order : Order, observed : ReleaseWork, receipt : ReleaseReceipt),
   (cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)
-) -> BlockPort
+) -> (BlockPort, Optional ((Int, Int, Int), Int))
   (not (observed = NoRelease)) and (observed = (release-at (order, (cursor, step))))
-    false then HeldPort (order, Releasing (cursor, step))
+    false then keep-slot (HeldPort (order, Releasing (cursor, step)))
     true then advance-release ((order, cursor, step), receipt)
 
-accept-release is fn ((order : Order, progress : Progress), (observed : ReleaseWork, receipt : ReleaseReceipt)) -> BlockPort
+accept-release is fn ((order : Order, progress : Progress), (observed : ReleaseWork, receipt : ReleaseReceipt)) -> (BlockPort, Optional ((Int, Int, Int), Int))
   progress
     Releasing state then match-release ((order, observed, receipt), state)
-    otherwise HeldPort (order, progress)
+    otherwise keep-slot (HeldPort (order, progress))
 
-pub port-released is fn (port : BlockPort, (observed : ReleaseWork, receipt : ReleaseReceipt)) -> BlockPort
+pub release-return is fn (port : BlockPort, (observed : ReleaseWork, receipt : ReleaseReceipt)) -> (BlockPort, Optional ((Int, Int, Int), Int))
   port
     HeldPort data then accept-release (data, (observed, receipt))
-    otherwise port
+    otherwise keep-slot port
+
+released-port is fn ((port : BlockPort, confirmation : Optional ((Int, Int, Int), Int))) -> BlockPort
+  port
+
+pub port-released is fn (port : BlockPort, (observed : ReleaseWork, receipt : ReleaseReceipt)) -> BlockPort
+  released-port (release-return (port, (observed, receipt)))
 
 # TK-DEC-531. Keep the selection for the entire logical read.
 # Only a finished reader can return the port after admission.

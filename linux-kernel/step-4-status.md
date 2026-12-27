@@ -36,8 +36,9 @@ The [Q35 file comparison](step-4-source-descriptors.md#reading-one-regular-file-
 matched 227 observations with both file and directory input using
 the production board, running configuration checks, revised transport
 and ext4 provider. The [single queue comparison](step-4-source-descriptors.md#checking-one-installed-queue)
-matched 131 observations in both interpreter modes, including
-[55 release checks](step-4-source-descriptors.md#releasing-the-five-buffers).
+matched 183 observations in both interpreter modes, including
+[55 release checks](step-4-source-descriptors.md#releasing-the-five-buffers)
+and [52 reservation checks](step-4-source-descriptors.md#reserving-the-five-buffers).
 The separate 56-observation delivery comparison also passed both
 interpreter modes with this transport. Leave the separate
 expanded file comparison paused after the wrapper reported signal 15

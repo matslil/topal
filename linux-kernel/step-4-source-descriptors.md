@@ -1452,10 +1452,39 @@ Use `port-release` for current work and `port-release-failure` for
 the precise failed stage. The [older failure view](step-4-root-block.md#retiring-an-ordered-submission)
 still reports the failed role. Neither view proves physical release.
 
+#### Reserving the five buffers
+
+For [TK-DEC-863](design/source-architecture-review.md#tk-dec-863--reserve-storage-before-exposing-a-buffer)
+the [pool](kernel/drivers/dma-pool.t) receives five invented slots
+from provider `(7, 3, 9)` with labels 31 through 37. The installation
+and first command take their labels from these reservations.
+
+| Role | Slot | Capacity | Requested bytes | Start alignment | Label |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Table | 81 | 4096 | 4096 | 16 | 31 |
+| Available ring | 37 | 518 | 518 | 2 | 32 |
+| Used ring | 91 | 2054 | 2054 | 4 | 33 |
+| Header | 63 | 16 | 16 | 8 | 34 |
+| Reply | 15 | 4096 | 513 | 1 | 35 |
+
+The last 52 observations check the two plans and assignments (7),
+shortages and rollback (8), invalid inputs and other owners (12),
+retirement (12), rejected confirmations (9) and reuse (4).
+Separate shortages stop before each role. With room for only one
+more label, the pair fails and a header alone still gets 34.
+After settlement, `release-return` supplies one key per confirmed
+free in the original order. Check that five claims fall to zero.
+Reusing slot 81 takes label 36. Replaying the confirmation for 31
+leaves 36 live. Label 37 exhausts the range despite free slots.
+
+The program supplies observations. It cannot prove slot separation,
+hardware access, a provider's exclusive use of the current pool or
+physical rollback after an attempted device operation.
+
 The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
-counts 131 observations. The first 76 include ten four-slot proposals.
-The last 55 cover the six groups above.
-Topal lint and both interpreter comparisons passed using nine
+counts 183 observations. The first 76 include ten four-slot proposals.
+The next 55 cover the six release groups above.
+Topal lint and both interpreter comparisons passed using ten
 production modules. Use a fresh directory, a reviewed release
 interpreter and only these inputs.
 
@@ -1469,7 +1498,7 @@ arch=$kernel/arch/x86_64 &&
 rtk proxy mkdir "$review/board" "$review/checksums" "$review/drivers" "$review/transport" &&
 rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &&
 rtk proxy cp $kernel/checksums/crc32.t "$review/checksums/" &&
-rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t "$review/drivers/" &&
+rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t $kernel/drivers/dma-pool.t "$review/drivers/" &&
 rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t "$review/transport/" &&
 rtk proxy cp linux-kernel/tools/block/x86_64/q35-running.t "$work/caller/application.t" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \

@@ -16,10 +16,43 @@ empty : List (Int, Int) is Empty
 words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
 sample is (7, 3, 11, 42, 42, words)
 inputs is (Some controller, queue, features, selection, sample, (4096, 513, 9))
+# TK-DEC-863. Only the provider knows the backing storage. The
+# numbered slots have independent capacities and start alignments.
+device-owner is (7, 3, 9)
+no-slots : List (Int, Int, Int) is Empty
+one-slot is no-slots append (81, 4096, 16)
+two-slots is one-slot append (37, 518, 2)
+controls-only is two-slots append (91, 2054, 4)
+four-slots is controls-only append (63, 16, 8)
+slots is four-slots append (15, 4096, 1)
+create-pool is drivers dma-pool open-pool
+allocate is drivers dma-pool reserve
+remaining-pool : Function is { (pool, claims) } pool
+claims-of : Function is { (pool, claims) } claims
+live is drivers dma-pool live-claims
+give-back is drivers dma-pool released
+initial-pool is create-pool (device-owner, (31, 38, slots))
+
+bind-controller is board q35-root root-controller
+bind-queue is board q35-root root-queue
+identified is bind-controller (Some controller)
+chosen is bind-queue (identified, queue)
+no-parts : List (((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int) is Empty
+population is transport virtio-config pci-population ((identified, features, selection, sample), (chosen, (4096, 513, 9), no-parts))
+queue-plan is transport virtio-config queue-allocation
+requirements is queue-plan population
+parts is allocate (initial-pool, requirements)
+
+# Resolve the labels in reservation order without treating the slot
+# numbers as labels. A short batch cannot supply the installation.
+control-labels is (claims-of parts) fold (0, 0, 0) { (a, b, c), (label, slot, length, alignment) } (b, c, label)
+table-label : Function is { (a, b, c) } a
+ring-label : Function is { (a, b, c) } b
+used-label : Function is { (a, b, c) } c
 domain is (7, 3, 42, 0, 256, 9)
-table is ((domain, 1, 4096, 16), 31)
-ring is ((domain, 2, 518, 2), 32)
-used is ((domain, 3, 2054, 4), 33)
+table is ((domain, 1, 4096, 16), table-label control-labels)
+ring is ((domain, 2, 518, 2), ring-label control-labels)
+used is ((domain, 3, 2054, 4), used-label control-labels)
 key is (7, 3, 42, 0, 256, 1)
 configure is board q35-storage root-storage
 storage is configure (inputs, (table, ring, used, (key, 11), (key, 15)))
@@ -55,7 +88,12 @@ step : Function is { turn, receipt } poll (accept ((next turn, receipt), access)
 channel : Function is { turn } transport virtio-block handoff-port (transport virtio-block session-handoff (next turn))
 phase : Function is { turn } transport virtio-block port-phase (channel turn)
 initial is poll (open (port, access), access)
-supply is transport virtio-block buffer-supply (installed, (need initial, 34, 35))
+pair-plan is transport virtio-block message-allocation
+messages is pair-plan (need initial)
+pair is allocate (remaining-pool parts, messages)
+pair-labels is (claims-of pair) fold (0, 0) { (a, b), (label, slot, length, alignment) } (b, label)
+supply-for : Function is { (a, b) } transport virtio-block buffer-supply (installed, (need initial, a, b))
+supply is supply-for pair-labels
 building is step (initial, transport virtio-block session-supply supply)
 fields is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
 published is fields fold building { turn, i } step (turn, transport virtio-block session-publication (work turn, true))
@@ -274,4 +312,83 @@ whole is (
   cleanup whole-ring, cleanup whole-table, cleanup whole-reply,
   cleanup whole-header, state-of whole-end, drain whole-end
 )
-(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole)
+
+# TK-DEC-863. Only unstarted work can request a batch. Keep every
+# reservation until the provider confirms the corresponding release.
+all-held is remaining-pool pair
+advance-part is transport virtio-config queue-installed
+batches is (
+  requirements, messages, claims-of parts, claims-of pair,
+  queue-plan (advance-part (population, table)), pair-plan (need building),
+  claims-of (allocate (all-held, messages))
+)
+
+# Stop before each of the five roles. Compare the entire original
+# pool, including the next label, on every failed reservation.
+unchanged-pool? : Function is { pool, batch } ((remaining-pool batch) = pool) and (empty? (claims-of batch))
+short? : Function is { pool, request } unchanged-pool? (pool, allocate (pool, request))
+inventory : Function is { candidates } create-pool (device-owner, (31, 38, candidates))
+no-table is no-slots append (81, 4095, 16)
+weak-used is two-slots append (91, 2054, 2)
+controls-in : Function is { pool } remaining-pool (allocate (pool, requirements))
+limited is controls-in (create-pool (device-owner, (31, 35, slots)))
+one-header is Some (device-owner, empty append (16, 8))
+shortages is (
+  short? (inventory no-table, requirements), short? (inventory one-slot, requirements),
+  short? (inventory two-slots, requirements), short? (controls-in (inventory controls-only), messages),
+  short? (controls-in (inventory four-slots), messages), short? (inventory weak-used, requirements),
+  short? (limited, messages), claims-of (allocate (limited, one-header))
+)
+one-table is empty append (4096, 16)
+for-owner : Function is { source } short? (initial-pool, Some (source, one-table))
+invalid-slot : Function is { slot } short? (inventory (slots append slot), requirements)
+bad-shape : Function is { shape } short? (initial-pool, Some (device-owner, empty append shape))
+invalid-pools is (
+  for-owner (8, 3, 9), for-owner (7, 4, 9), for-owner (7, 3, 10),
+  invalid-slot (81, 16, 8), invalid-slot (0, 16, 8), invalid-slot (92, 0, 1),
+  invalid-slot (92, 16, 3), invalid-slot (92, 18446744073709551616, 1),
+  bad-shape (0, 1), bad-shape (1, 0), bad-shape (1, 3),
+  short? (initial-pool, pair-plan (need building))
+)
+
+# Follow the same provider sequence with its pool. Only the exact
+# final step of each role supplies a key to release.
+receive is transport virtio-block release-return
+port-of : Function is { (state, result) } state
+return-key : Function is { (state, result) } result
+free-one : Function is { state } receive (state, (offer state, freed))
+finish-role : Function is { state } free-one (answer (regain state, detached))
+gone-used is free-one used-free
+gone-ring is finish-role (port-of gone-used)
+gone-table is finish-role (port-of gone-ring)
+gone-reply is finish-role (port-of gone-table)
+gone-header is finish-role (port-of gone-reply)
+after-used is give-back (all-held, return-key gone-used)
+after-ring is give-back (after-used, return-key gone-ring)
+after-table is give-back (after-ring, return-key gone-table)
+after-reply is give-back (after-table, return-key gone-reply)
+after-header is give-back (after-reply, return-key gone-header)
+held-count : Function is { pool } entry-count (live pool)
+retired is (
+  return-key gone-used, return-key gone-ring, return-key gone-table, return-key gone-reply, return-key gone-header,
+  held-count all-held, held-count after-used, held-count after-ring, held-count after-table,
+  held-count after-reply, live after-header, state-of (port-of gone-header)
+)
+preserved? : Function is { receipt } (give-back (all-held, receipt)) = all-held
+denied is (
+  return-key (free-one first), return-key (receive (used-free, (offer used-free, refused))),
+  return-key (receive (ring-start, (offer used-free, freed))), return-key (free-one stopped),
+  preserved? (return-key (free-one first)), preserved? (Some ((8, 3, 9), 33)),
+  preserved? (Some ((7, 4, 9), 33)), preserved? (Some ((7, 3, 10), 33)),
+  preserved? (Some (device-owner, 36))
+)
+
+# The port has stopped. Reuse its provider inventory independently.
+again-table is allocate (after-header, Some (device-owner, one-table))
+after-replay is give-back (remaining-pool again-table, return-key gone-table)
+last-label is allocate (after-replay, one-header)
+reused is (
+  claims-of again-table, live after-replay, claims-of last-label,
+  short? (remaining-pool last-label, Some (device-owner, empty append (513, 1)))
+)
+(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole, batches, shortages, invalid-pools, retired, denied, reused)

@@ -54,7 +54,8 @@ Three comparisons cover different parts of that route.
   Both interpreter modes passed. Compiled answers and physical
   cleanup remain unverified.
 * In the [running queue program](../../tools/block/x86_64/q35-running.t),
-  follow `pending`, `queue`, `notify`, `interrupt` and `configuration`.
+  follow the [reservations](../../step-4-source-descriptors.md#reserving-the-five-buffers),
+  then `pending`, `queue`, `notify`, `interrupt` and `configuration`.
   The [status table](../../step-4-source-descriptors.md#checking-one-installed-queue)
   distinguishes a new wait from permission to return the used ring.
   Check which numbered receipt carries the queue indication across
@@ -78,11 +79,19 @@ obligation left by an interruption.
 
 | Boundary | Topal decision | What the provider must retain |
 | --- | --- | --- |
-| Queue allocation | `publication-buffer` asks for the [three parts](../../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage). The table needs 4096 bytes aligned to 16, available 518 aligned to 2 and used 2054 aligned to 4. | Three disjoint allocations in the selected device domain, their directions and their actual CPU or device ownership. Retain even an unconfirmed allocation. |
+| Queue allocation | `queue-allocation` plans the complete batch before `publication-buffer` asks for the [three parts](../../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage). The table needs 4096 bytes aligned to 16, available 518 aligned to 2 and used 2054 aligned to 4. | Three disjoint allocations in the selected device domain, their directions and their actual CPU or device ownership. Retain even an unconfirmed allocation. |
 | Preparation and activation | `publication-prepared` checks the next receipt. `publication-received` confirms its reference. On interruption `publication-hold` distinguishes the confirmed prefix from a possible last publication. | Every live reference and prepared buffer, including any the board cannot confirm. A rejected activation gives no permission to free them. |
-| Request allocation | `port-buffers` asks for a fresh header and reply. For this read they need 16 bytes aligned to 8 and 513 bytes aligned to 1. `port-begin-ordered` binds them to the three queue labels. | Both actual allocations even if the request loses its grant at acceptance. Track successful stores, bindings and transfers. A provider with an unaccepted supply still owes cleanup. |
+| Request allocation | `message-allocation` takes both shapes from `port-buffers`. For this read they need 16 bytes aligned to 8 and 513 bytes aligned to 1. `port-begin-ordered` binds them to the three queue labels. | Both actual allocations even if the request loses its grant at acceptance. Track successful stores, bindings and transfers. A provider with an unaccepted supply still owes cleanup. |
 | Loss of access | `port-retire` preserves the old command and blocks admission. `storage-reset` and `storage-reset-result` select and check the same status field for the indexed write and reads. | Exclusive access to the original device, gateway and stable layout through reset. Suppress new signals, wait for a zero readback and drain callbacks and outstanding transfers. Loss of access leaves the work pending. |
-| Settlement and release | `port-settled` selects individual work. `port-release` names the action for one role. `port-released` advances only on a matching receipt. | Retain each capability until the provider has CPU access, has removed references and has freed the allocation exactly once. Keep the failed role, step and all remaining obligations on error. |
+| Settlement and release | `port-settled` selects individual work. `port-release` names the action for one role. `release-return` advances only on a matching receipt. Only the free step also returns the owner and label. | Retain each capability until the provider has CPU access, has removed references and has freed the allocation exactly once. Keep the failed role, step and all remaining obligations on error. |
+
+The [Topal pool](../../kernel/drivers/dma-pool.t) checks slot
+capacity and start alignment independently. The used ring needs
+2054 usable bytes even when its start is aligned to four bytes.
+The [reservation comparison](../../step-4-source-descriptors.md#reserving-the-five-buffers)
+shows that a failed batch leaves the pool unchanged. No provider
+action happens inside the batch. After a successful reservation,
+keep the successor and every claim until the provider accounts for it.
 
 **The current native path stops before the first block allocation.**
 The [boot source](../../kernel/arch/x86_64/toolchain-gate.t) creates
@@ -94,8 +103,9 @@ It supplies no block allocation, exclusive reset session or block
 release evidence. Preserve the existing entropy qualification.
 
 Next require a typed provider for the five block allocations.
-Start with failure at each allocation and a distinct live identity
-for every success. Verify rollback of CPU-only storage before
+Require a direction and role for each buffer. Check the same
+shortages with real storage and a distinct live identity for every
+success. Verify rollback of CPU-only storage before
 publication. After possible publication require the original
 device authority and completion obligations before reclaiming
 accessible storage. The [release comparison](../../step-4-source-descriptors.md#releasing-the-five-buffers)

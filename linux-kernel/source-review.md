@@ -1,6 +1,6 @@
 # Kernel and tool language review
 
-The [implementation tree](kernel/) has 94 Topal files, including 27
+The [implementation tree](kernel/) has 95 Topal files, including 27
 under [x86-64](kernel/arch/x86_64/). It has no assembler, foreign
 source, embedded object or linker script. The whole project still
 depends on other languages. In particular, the source of the boot
@@ -97,7 +97,7 @@ its file fixture, the [file program](tools/block/x86_64/q35-file.t),
 the [running queue program](tools/block/x86_64/q35-running.t)
 and the source checker test. Only input and expected
 output text files are omitted from those test directories. This
-selection returned `Checked 104`.
+selection returned `Checked 105`.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -160,6 +160,12 @@ assembly candidates and the ordered list of 906 unresolved names
 matched the independent inventory. The focused case constructs the
 installation, replies and failure cases in Topal. Its expected output
 is plain text. The 386 records under `results/` remain in the count.
+
+With the [Topal DMA pool](kernel/drivers/dma-pool.t) the wider
+comparison covered 1,013 paths. All 107 Topal names and the 906
+unresolved names in order matched the independent inventory.
+There were no assembly candidates. The [reservation checks](step-4-source-descriptors.md#reserving-the-five-buffers)
+run in the existing Topal queue application.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t
