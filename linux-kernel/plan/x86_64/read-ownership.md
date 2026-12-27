@@ -2,7 +2,7 @@
 
 Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
 find the owner of a decision, the authority it needs and the evidence
-still missing. It covers 44 operations from board discovery to release,
+still missing. It covers 46 operations from board discovery to release,
 including the host, compiler and boot dependencies. This is the first
 review in the [completion plan](q35-completion.md#start-with-these-three-changes).
 The live disk read remains open.
@@ -54,7 +54,7 @@ Three comparisons cover different parts of that route.
   Both interpreter modes passed. Compiled answers and physical
   cleanup remain unverified.
 * In the [running queue program](../../tools/block/x86_64/q35-running.t),
-  follow the [reservations](../../step-4-source-descriptors.md#reserving-the-five-buffers),
+  follow `geometry`, `pool` and `buffers` for the [reservations](../../step-4-source-descriptors.md#reserving-the-five-buffers),
   then `pending`, `queue`, `notify`, `interrupt` and `configuration`.
   The [status table](../../step-4-source-descriptors.md#checking-one-installed-queue)
   distinguishes a new wait from permission to return the used ring.
@@ -150,7 +150,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the seventeen file or tree identities from
-`de2023986bd1`, including their modes. Order is immaterial.
+`5efb10c7fd9d`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold

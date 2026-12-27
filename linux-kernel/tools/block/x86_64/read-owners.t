@@ -3,26 +3,26 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at de2023986bd1. Only compare names and Git identities as text.
+# at 5efb10c7fd9d. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
   p2 is p1 append ("100644 3e2113bc23954d202b9a4ff5f21eb8fc0b77a718", "Cargo.toml")
   p3 is p2 append ("040000 6b38d5fe6c32436c12cd56f80bb6f40e6116925d", "library/std")
-  p4 is p3 append ("040000 f36f0c00c3bab939c3661bc1d7c41adde9d4d9d2", "linux-kernel/kernel")
+  p4 is p3 append ("040000 73732f884ee18db5c47935f049a1fb78849fa581", "linux-kernel/kernel")
   p5 is p4 append ("100644 2a45896a0b3c5820755b01e9ecf76e04d7eb13d0", "linux-kernel/labs/qemu/x86_64/manifest.json")
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
   p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
   p9 is p8 append ("100644 43a7e6fdf3aeec8afc6dab2c68561abb94df0195", "linux-kernel/tools/block/x86_64/q35-file.t")
   p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
-  p11 is p10 append ("100644 b7c4e3d13aa45fa49cd4ff4aea2a5215f89d19f7", "linux-kernel/tools/block/x86_64/q35-running.t")
+  p11 is p10 append ("100644 2b27f343aff34283e1d66220ff49a42714fa2945", "linux-kernel/tools/block/x86_64/q35-running.t")
   p12 is p11 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
   p13 is p12 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
   p14 is p13 append ("100644 22bf14fe317bd757f07fed9cc50e545abdec51ca", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
-  p15 is p14 append ("100644 3ff685c1be6df06d44acf80fbcedabcf45514da3", "linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt")
+  p15 is p14 append ("100644 d1ec5ad9f5e3fa5ff722c3a4d4946e674cc3a75f", "linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt")
   p16 is p15 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
-  p16 append ("040000 bee7dfb7d361cd4d6a4dff7ee3d51b5dbe76edb3", "src")
+  p16 append ("040000 3f1cc1498626af85201364869796b02f423802e5", "src")
 
 # These categories describe the read path under review. No category
 # grants authority or reports a live operation.
@@ -55,7 +55,13 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "q35-file.t checks the capacity field, a generation change and an extra report",
     "Verify queue geometry and serial access to the selector"
   )
-  through-install is through-survey append (
+  through-geometry is through-survey append (
+    "geometry", "transport/virtio-config.t", "queue-allocation, queue-storage, queue-needed",
+    "Stable queue survey and empty population in the selected domain", Synthetic,
+    "q35-running.t checks the three queue shapes and withholds a batch after one installation",
+    "Confirm each capacity, usable length and start alignment independently"
+  )
+  through-install is through-geometry append (
     "install", "arch/x86_64/board/q35-storage.t", "storage-publication, publication-buffer, publication-prepared, publication-reference, publication-received, publication-hold",
     "Owned ring buffers and confirmed publication receipts", Synthetic,
     "q35-file.t checks all three references and retains the prefix and prepared part on failure",
@@ -175,10 +181,16 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "q35-read.t",
     "Compare the hardware reply with the original aligned request"
   )
-  through-buffers is through-sector append (
-    "buffers", "transport/virtio-block.t", "port-buffers, buffer-supply, port-begin-ordered, distinct-storage?",
+  through-pool is through-sector append (
+    "pool", "drivers/dma-pool.t", "open-pool, reserve, live-claims, released",
+    "One serialized provider with disjoint slots and a fresh label interval", Synthetic,
+    "q35-running.t checks five shortages, label exhaustion, rollback and replay after reuse",
+    "Prove disjoint backing, exclusive control and physical rollback on failure"
+  )
+  through-buffers is through-pool append (
+    "buffers", "transport/virtio-block.t", "port-buffers, message-allocation, buffer-supply, port-begin-ordered, distinct-storage?",
     "Provider domain, command, five distinct labels and original limits", Synthetic,
-    "q35-running.t uses two header and reply pairs for the same queue and token in independent outcomes",
+    "q35-running.t reserves a header and reply together and checks another pair with the same queue and token",
     "Account for fresh disjoint storage and every rejected supply"
   )
   through-queue is through-buffers append (
@@ -266,9 +278,9 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "Prove rejected supply recovery, reset and physical reclamation under exclusive ownership"
   )
   through-release is through-retire append (
-    "release", "transport/virtio-block.t", "port-settled, port-release, port-released, port-release-failure, release-label, advance-release",
+    "release", "transport/virtio-block.t", "port-settled, port-release, port-released, release-return, port-release-failure, release-label, advance-release",
     "Original allocations after quiescence and settlement of the exact request", Synthetic,
-    "q35-running.t compares five roles under both reporting modes and preserves a failed reference removal",
+    "q35-running.t checks both reporting modes and returns each slot only on the exact final confirmation",
     "The provider must regain CPU access, remove references and free each allocation exactly once"
   )
   through-host is through-release append (
