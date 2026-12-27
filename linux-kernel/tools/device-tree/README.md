@@ -4088,6 +4088,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeFiles.test_before_copy RangeFiles.test_read_alias RangeFiles.test_read_stale RangeFiles.test_read_refusal
 ```
 
+## Check the x86-64 range read binding
+
+The [binding comparisons](test_range_read.py) use four explicit VFS
+modules in an empty library root. The [x86-64 adapter](../../kernel/arch/x86_64/vfs/range-read.t)
+selects a live reference from the table and file collection. Check
+where each read would copy its bytes, then compare the receipt and
+next shared offset. All addresses are ordinary integers. Check slot
+loss and owner loss separately, including what the alias retains.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_read.py -f -v \
+  RangeRead.test_request RangeRead.test_positions RangeRead.test_receipts \
+  RangeRead.test_slot RangeRead.test_without_copy
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a

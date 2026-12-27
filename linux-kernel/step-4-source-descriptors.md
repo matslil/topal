@@ -657,6 +657,42 @@ passed both interpreters, hosted x86-64 builds, artifact checks and
 results at `-O0` and `-O2` under 512 MiB. The data and copy receipts
 are synthetic. User memory access and live serialization remain open.
 
+## Returning a range read through the x86-64 adapter
+
+[TK-DEC-847](design/immutable-file-description.md#tk-x64-range-read-001)
+puts selection, copy offer and publication in the
+[x86-64 range binding](kernel/arch/x86_64/vfs/range-read.t).
+The serialized caller keeps the original descriptor, destination,
+count and offset words together. At each step the binding uses the
+[argument decoder](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [slot table](kernel/vfs/descriptors.t) to confirm the current
+file reference. Only selected range descriptions enter this path.
+The portable file request never contains the destination.
+
+The [comparisons](tools/device-tree/test_range_read.py) use a
+five-byte file opened twice. A sequential read on slot 4 offers
+`ab` at 4096. After receipt, its alias in slot 6 sees offset 2.
+A positional read of `de` at file offset 3 uses destination 8192
+and leaves that shared offset at 2. Slot 5 stays at offset 0.
+Changing only the destination or bytes on the receipt withholds
+the result. So does changing the slot or current owner. Repeating
+a sequential receipt cannot advance the position again. Closing
+the original slot leaves the alias live.
+
+EOF and a zero count need no copy and return zero. Capacity for
+only one of two bytes gives `-14` without requesting data. An
+unsolicited receipt at EOF suppresses the result, including one
+for a different destination. The words are fixed numerical inputs.
+No live mapping, actual user copy, erasure or guest execution is
+verified here.
+
+The selection check also confirms that descriptor word 4294967300
+selects slot 4. A stream, missing slot, absent file owner or negative
+positional offset yields no range request. Topal lint passed. All five
+[comparisons](tools/device-tree/README.md#check-the-x86-64-range-read-binding)
+passed both interpreter modes and the hosted x86-64 builds, artifact
+checks and results at `-O0` and `-O2` under 512 MiB.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

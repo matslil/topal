@@ -1,0 +1,81 @@
+use language (version is v0.1)
+use library vfs (version is v0.1)
+
+# TK-DEC-847. The serialized caller retains the original words and
+# supplies the current table and range owners together at each step.
+observe is fn (
+  (table : (Table : Type), files : (Files : Type)), selected : Optional Int
+) -> Record (descriptor : Optional Int, missing : Boolean, owner : Optional (Int, Int), reference : Optional (Int, Int))
+  codes is vfs descriptor-arguments descriptor-results ()
+  entry is vfs descriptors slots-base-reference (table, selected)
+  file is vfs immutable-file ranges-file (files, entry)
+  seen is vfs immutable-file range-io-reference (file, entry)
+  vfs descriptors slots-io-source ((table, codes limit), (selected, seen))
+
+# Only a selected reference enters ranges-call. Immediate results and
+# other providers remain with the descriptor dispatcher.
+pub request is fn (
+  (table : (Table : Type), files : (Files : Type)),
+  (initial : List (Int, Int), words : (Int, Int, Int, Optional Int))
+) -> Record (reference : Optional (Int, Int), offset : Optional Int, count : Int)
+  args is vfs descriptor-arguments decode-read words
+  selected is vfs descriptor-arguments read-descriptor args
+  source is observe ((table, files), selected)
+  plan is vfs descriptor-arguments descriptor-read (args, (initial, source))
+  vfs descriptor-arguments descriptor-read-request plan
+
+destination is fn ((fd : Int, candidate : Int, count : Int, supplied : Optional Int)) -> Int
+  candidate
+
+pub offer is fn (
+  (table : (Table : Type), files : (Files : Type), call : (Call : Type)),
+  (initial : List (Int, Int), words : (Int, Int, Int, Optional Int))
+) -> Optional (Int, List Int)
+  absent : Optional (Int, List Int) is None
+  current is request ((table, files), (initial, words))
+  vfs immutable-file ranges-transfer ((files, call), current)
+    None then absent
+    Some bytes then Some (destination words, bytes)
+
+received is fn (
+  candidate : Int, (address : Int, bytes : List Int)
+) -> Record (matches : Boolean, copied : Optional List Int)
+  (matches is candidate = address, copied is Some bytes)
+
+delivery is fn (
+  candidate : Int, receipt : Optional (Int, List Int)
+) -> Record (matches : Boolean, copied : Optional List Int)
+  absent : Optional List Int is None
+  receipt
+    None then (matches is true, copied is absent)
+    Some pair then received (candidate, pair)
+
+publish is fn (
+  (files : (Files : Type), call : (Call : Type), plan : (Plan : Type)),
+  copied : Optional List Int
+) -> (Files, Optional Int)
+  pending is vfs immutable-file range-confirm (call, copied)
+  outcome is vfs immutable-file range-outcome pending
+  decision is vfs descriptor-arguments descriptor-read-return (plan, outcome)
+  result is vfs immutable-file ranges-publish-read ((files, pending), decision)
+  (vfs immutable-file ranges-after-read result, vfs immutable-file ranges-read-value result)
+
+selected-file? is fn (reference : Optional (Int, Int)) -> Boolean
+  reference
+    None then false
+    Some pair then true
+
+pub finish is fn (
+  (table : (Table : Type), files : (Files : Type), call : (Call : Type)),
+  (initial : List (Int, Int), words : (Int, Int, Int, Optional Int), receipt : Optional (Int, List Int))
+) -> (Files, Optional Int)
+  absent : Optional Int is None
+  args is vfs descriptor-arguments decode-read words
+  selected is vfs descriptor-arguments read-descriptor args
+  source is observe ((table, files), selected)
+  plan is vfs descriptor-arguments descriptor-read (args, (initial, source))
+  current is vfs descriptor-arguments descriptor-read-request plan
+  returned is delivery (destination words, receipt)
+  (returned matches) and (selected-file? (current reference))
+    false then (files, absent)
+    true then publish ((files, call, plan), returned copied)

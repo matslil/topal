@@ -674,3 +674,23 @@ when opening and when checking a result. The [root member](root-block.md#tk-ext4
 supplies the file view and bytes. The table supplies the description
 identity. A read grant, confirmation of delivery and the target's
 decision still have separate owners.
+
+TK-DEC-847 joins these checks for a process reading an installed
+range file. The serialized owner retains the original x86-64 words,
+inherited descriptions and private call. At request, offer and
+return, select the slot from the decoded arguments. Require the
+live file collection to confirm the exact pair and the table to
+confirm its status. Use the existing descriptor adapter for rights,
+interval and offset checks. Only a request with an owner belongs to
+this path. Leave immediate results and other providers to their
+ordinary handlers.
+
+Keep the destination in the target binding. Pass only the portable
+request and checked capacity to the range owner. Pair a nonempty
+[current offer](#tk-vfs-range-files-001) with the original numerical
+destination. Require the same destination on the copy receipt, then
+check the bytes, derive the signed decision from that exact outcome
+and publish it with the current collection. Missing or extra receipts
+still follow the ordinary range checks. Never turn a wrong destination
+into an absent receipt. A refused result retains the current collection.
+Word equality cannot establish writable memory or actual delivery.
