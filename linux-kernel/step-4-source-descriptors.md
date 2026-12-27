@@ -843,7 +843,7 @@ the [VFS delivery](#carrying-a-delivery-across-confirmed-pieces)
 and [root collection](kernel/filesystems/ext4.t) together. The
 [collector](kernel/filesystems/ext4-vfs.t) takes a staged offer and
 one current assignment. It derives the piece, proposes the report
-and checks the reply internally. The returned pair can pass directly
+and checks the reply internally. The returned values can pass directly
 to the [startup binding](kernel/arch/x86_64/startup/mounted-read.t)
 when the delivery is ready. A pending delivery still needs the
 loader from the returned collection.
@@ -872,6 +872,36 @@ both comparisons with the test double passed both interpreters
 and hosted x86-64 builds, artifact checks and results at `-O0`
 and `-O2` under 512 MiB. Successful delivery from an actual mounted
 file, device operation and user memory copy remain open.
+
+## Keeping a delivery on its issuing assignment
+
+[TK-DEC-853](design/root-block.md#tk-ext4-root-session-001) addresses
+a case that comparing the provider replies alone cannot detect.
+A different mounted collection could confirm the same description,
+view, interval and bytes. Capture the original assignment with
+[`delivery-source`](kernel/filesystems/ext4-vfs.t) at the first
+request. Give `collect-delivery` the saved source, pending delivery
+and staged offer. For another piece keep the returned source and
+delivery. For [copy and return](kernel/arch/x86_64/startup/mounted-read.t)
+pass the complete result along with a fresh observation each time.
+
+The [synthetic provider](tools/device-tree/test_mounted_delivery.py)
+would confirm the current collection. Keeping it fixed while
+changing the issuing mount, assigned interval or capacity now
+withholds the copy offer. A missing original selection cannot gain
+authority later. The second piece also fails when the original
+interval starts at ticket 2 and the current one starts at 1.
+The [absent root](tools/device-tree/test_root_delivery.py) has
+no original assignment or confirmation.
+
+Both edited Topal modules passed lint. The binding, exchange and
+missing-root comparisons passed both interpreters and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+under 512 MiB.
+
+The serialized owner must keep the original source with the call.
+These checks cannot establish whether the owner replaced the
+entire operation or supplied an outdated volume observation.
 
 ## Reading a regular root member through a descriptor
 

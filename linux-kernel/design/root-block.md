@@ -2015,11 +2015,21 @@ TK-DEC-852 connects the [pending VFS delivery](immutable-file-description.md#tk-
 to a staged mounted offer. Use the same assignment throughout
 collection. Obtain the piece from the staged cursor, submit the
 VFS report to that cursor and apply only its checked reply. Return
-the delivery and resulting collection as a pair. Keep the saved
+the delivery and resulting collection together. Keep the saved
 target arguments outside the storage report. For a partial reply
-continue with the returned cursor. For a final reply pass the pair
-directly to the startup binding. On refusal discard both values.
+continue with the returned cursor. For a final reply pass the
+result directly to the startup binding. On refusal discard it.
 An absent root or a missing offer cannot satisfy a pending read.
+
+TK-DEC-853 retains the issuing assignment alongside that delivery
+from the first request. A replacement collection can have the same
+file view, request and bytes. Check the original mount number,
+partition, assigned interval and capacity independently of the
+collection at each piece, copy offer and publication. On loss pass
+no volume to the filesystem. An absent initial assignment remains
+absent. The caller must keep this original source with the delivery
+and discard the full operation on loss. A later window after a
+valid renewal starts with its own assignment.
 
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).

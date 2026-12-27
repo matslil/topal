@@ -28,6 +28,7 @@ no-volume : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 no-open : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int) is None
 no-grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)) is None
 mount is (3, no-volume)
+issuing is filesystems ext4-vfs delivery-source mount
 preparation is filesystems ext4 prepare-selected-root no-volume
 session is filesystems ext4 root-session ((preparation, no-volume), 3)
 issue is filesystems ext4 root-session-open ((session, no-volume, 0, 0), (no-open, no-grant))
@@ -35,9 +36,9 @@ file is filesystems ext4 root-issue-file ((issue, 3, no-volume), no-grant)
 reader is filesystems ext4 root-file-read ((file, mount), start-window first)
 staged is filesystems ext4 root-read-offer (reader, mount)
 pending-read is vfs immutable-file ranges-await first
-collected is filesystems ext4-vfs collect-delivery ((pending-read, staged), mount)
-held-value : Function is { (delivery, collection) } delivery
-root-value : Function is { (delivery, collection) } collection
+collected is filesystems ext4-vfs collect-delivery ((issuing, pending-read, staged), mount)
+held-value : Function is { (source, delivery, collection) } delivery
+root-value : Function is { (source, delivery, collection) } collection
 check-delivery is vfs immutable-file ranges-progress (held-value collected)
 reply is filesystems ext4 root-collection-reply (root-value collected, mount)
 receipt is Some (4096, head)

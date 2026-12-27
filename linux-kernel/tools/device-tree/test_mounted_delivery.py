@@ -106,6 +106,8 @@ region is (7, 3, 1048576, 2097152, 0, 0)
 selection-now is Some (region, 1, 8, 4096)
 no-volume : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 mount is (3, selection-now)
+save-source is filesystems ext4-vfs delivery-source
+issuing is save-source mount
 withdrawn is (3, no-volume)
 receipt is Some (4096, head)
 checked is (share-table, share-files, receipt, mount)
@@ -117,8 +119,12 @@ replacement is (4, selection-now)
 reassigned is (3, Some (region, 8, 16, 4096))
 mount-reply is filesystems ext4 root-collection-reply (collection, mount)
 held is vfs immutable-file ranges-hold (propose (first, piece), mount-reply)
-delivery is (held, collection)
-different is (held, filesystems ext4 fixed (Some (6, 0, 2), piece, complete))
+delivery is (issuing, held, collection)
+different is (issuing, held, filesystems ext4 fixed (Some (6, 0, 2), piece, complete))
+other-mount is (save-source replacement, held, collection)
+other-window is (save-source reassigned, held, collection)
+other-limit is (save-source (3, Some (region, 1, 8, 2048)), held, collection)
+missing-source is (save-source withdrawn, held, collection)
 lost is mounted-finish ((share-table, share-files, receipt, withdrawn), delivery)
 success is mounted-finish (checked, delivery)
 """
@@ -127,7 +133,7 @@ success is mounted-finish (checked, delivery)
 class MountedDelivery(PublishedComparison):
     show_stages = True
 
-    def compare_delivery(self, setup, cases, bridge=False):
+    def compare_delivery(self, setup, cases):
         # Compare declarations as text before staging only the test double.
         def declaration(text, name):
             start = text.index(f"pub {name} is fn (")
@@ -139,9 +145,7 @@ class MountedDelivery(PublishedComparison):
         source = self.work / "double/filesystems/ext4.t"
         source.parent.mkdir(parents=True)
         source.write_text(REPLIES, encoding="utf-8")
-        modules = [source, MOUNTED, *MODULES, BINDING]
-        if bridge:
-            modules.insert(1, BRIDGE)
+        modules = [source, BRIDGE, MOUNTED, *MODULES, BINDING]
         calls, expected = zip(*cases, strict=True)
         body = CALLER + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, LIBRARIES, modules, "(" + ", ".join(expected) + ")",
@@ -155,6 +159,13 @@ class MountedDelivery(PublishedComparison):
             ("mounted-offer ((share-table, share-files, withdrawn), delivery)", "None"),
             ("mounted-offer ((share-table, share-files, mount), different)", "None"),
             ("read-value (mounted-finish (checked, different))", "None"),
+            # The collection would confirm each of these on the current mount.
+            ("mounted-offer ((share-table, share-files, mount), other-mount)", "None"),
+            ("mounted-offer ((share-table, share-files, mount), other-window)", "None"),
+            ("mounted-offer ((share-table, share-files, mount), other-limit)", "None"),
+            ("read-value (mounted-finish (checked, other-mount))", "None"),
+            ("read-value (mounted-finish (checked, other-window))", "None"),
+            ("read-value (mounted-finish (checked, missing-source))", "None"),
             ("read-value lost", "None"),
             ("window (begin (after-read lost, (alias-command, Some 2)))", provider(5, 0)),
             ("read-value success", "Some 2"),
@@ -166,16 +177,21 @@ class MountedDelivery(PublishedComparison):
 stage-piece is filesystems ext4 stage
 exchange is filesystems ext4-vfs collect-delivery
 pending-read is vfs immutable-file ranges-await first
-held-value : Function is { (state, owner) } state
-root-value : Function is { (state, owner) } owner
+source-value : Function is { (source, state, owner) } source
+held-value : Function is { (source, state, owner) } state
+root-value : Function is { (source, state, owner) } owner
 prefix is stage-piece ((view, 0, head select-index (0 .. 1)), true)
 suffix is (view, 1, head select-index (1 .. 2))
-partial is exchange ((pending-read, prefix), mount)
+partial is exchange ((issuing, pending-read, prefix), mount)
 prefix-reply is filesystems ext4 root-collection-reply (root-value partial, mount)
 current is held-value partial
-delivery is exchange ((current, stage-piece (suffix, true)), mount)
-lost is exchange ((current, stage-piece (suffix, true)), withdrawn)
-denied is exchange ((current, stage-piece (suffix, false)), mount)
+retained is source-value partial
+delivery is exchange ((retained, current, stage-piece (suffix, true)), mount)
+lost is exchange ((retained, current, stage-piece (suffix, true)), withdrawn)
+denied is exchange ((retained, current, stage-piece (suffix, false)), mount)
+other-source is save-source (3, Some (region, 2, 8, 4096))
+crossed is exchange ((other-source, current, stage-piece (suffix, true)), mount)
+crossed-state is vfs immutable-file ranges-progress (held-value crossed)
 suffix-reply is filesystems ext4 root-collection-reply (root-value delivery, mount)
 partial-state is vfs immutable-file ranges-progress current
 held-state is vfs immutable-file ranges-progress (held-value delivery)
@@ -193,7 +209,9 @@ success is mounted-finish (checked, delivery)
             ("read-value (mounted-finish (checked, lost))", "None"),
             ("(denied-state waiting, denied-state ready)", "(false, false)"),
             ("read-value (mounted-finish (checked, denied))", "None"),
-        ], bridge=True)
+            ("(crossed-state waiting, crossed-state ready)", "(false, false)"),
+            ("read-value (mounted-finish (checked, crossed))", "None"),
+        ])
 
 
 if __name__ == "__main__":

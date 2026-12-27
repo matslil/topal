@@ -4122,10 +4122,12 @@ The [binding test](test_mounted_delivery.py) checks the
 with a test double that answers only for one assignment. Compare
 the [offer and alias position](../../step-4-source-descriptors.md#taking-each-reply-from-the-mounted-collection)
 when the mount changes or the volume disappears. The test compares
-four ext4 declarations as text. The binding case stages the double,
-startup adapter and four VFS modules above. The exchange adds the
-[collector](../../kernel/filesystems/ext4-vfs.t). Compare the two
+four ext4 declarations as text. Both cases stage the double,
+startup adapter, [collector](../../kernel/filesystems/ext4-vfs.t)
+and four VFS modules above. Compare the two
 reports and withhold the last confirmation independently of its bytes.
+Keep the collection and current observation fixed when varying the
+[issuing assignment](../../step-4-source-descriptors.md#keeping-a-delivery-on-its-issuing-assignment).
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_delivery.py -f -v \

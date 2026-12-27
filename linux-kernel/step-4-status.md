@@ -224,6 +224,9 @@ now returns that delivery with the root collection. The real ext4
 module withheld delivery for a missing root. Two comparisons with
 a synthetic provider passed, including a two-piece transfer.
 Reading from a live mounted file remains open.
+The [issuing assignment](step-4-source-descriptors.md#keeping-a-delivery-on-its-issuing-assignment)
+now accompanies the read through each piece, copy and publication.
+All three comparisons passed with the additional checks.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.
