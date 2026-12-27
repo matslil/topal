@@ -493,6 +493,10 @@ with the current installation before releasing the successor.
 [Q35 startup](step-4-root-block.md#releasing-a-held-lookup-or-file-reply-on-q35)
 now derives that selection again from the pending lookup or file
 read. The synthetic release checks cover cancelled requests.
+The [lookup completion](step-4-root-block.md#returning-a-q35-bitmap-to-the-pending-lookup)
+returns the next lookup with the checked handoff. Both interpreter
+modes passed. Leave `Q35MountRenewal.test_lookup_completion` paused
+after signal 15. The cause and both compiled answers are unknown.
 The [pending read check](step-4-root-block.md#rechecking-a-pending-read-when-storage-changes)
 now derives the current observation from startup. Hosted cases
 cover a pending directory lookup and a refused file grant.

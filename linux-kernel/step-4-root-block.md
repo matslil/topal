@@ -2902,6 +2902,37 @@ cancellation and drain. The [checks](tools/device-tree/README.md#check-partition
 assume one serialized owner. Live ownership, queue I/O, mounting
 and boot still need independent evidence.
 
+## Returning a Q35 bitmap to the pending lookup
+
+[TK-DEC-842](design/root-block.md#tk-x64-q35-root-001) connects
+[startup](kernel/arch/x86_64/startup/root.t) to the
+[issued lookup](kernel/filesystems/ext4.t). Pass `complete-lookup`
+the held reply and the current operation with its board observation
+and mount. Retain the new issue even when there is no port. Take
+the port only from the returned handoff. The owner must discard
+old states and retain responsibility for any unreleased reader.
+
+The [synthetic comparison](tools/device-tree/test_q35_mount_renewal.py)
+starts on the original grant with a two-sector allocation bitmap.
+The first fixture supplied the index before returning control of
+the used ring. The resulting broken port now has its own check.
+After a queue signal and the control return, the successful copy
+advances ticket 63 at byte 3072 to ticket 64 at byte 25600 and
+returns an idle port. A repeat of the bitmap on the next request
+leaves the directory pending and releases no port. A device error
+ends the read with an idle port. The malformed order ends it with
+a broken port retaining submission 1 and sectors 6150 and 6151.
+Losing the assignment cancels the lookup even on a wait. No late
+delivery restores it or refunds the four issued tickets.
+
+High-risk self-review covered the difference between withheld
+and failed replies, cancellation and retention of the actual
+successor. Startup lint and both interpreter modes passed.
+Leave `Q35MountRenewal.test_lookup_completion` paused. The
+bounded runner reported signal 15 for its direct child before
+confirming the first hosted build. The cause, both compiled
+results and live device behavior remain unknown.
+
 ## Releasing a held lookup or file reply on Q35
 
 [TK-DEC-841](design/root-block.md#tk-x64-q35-root-001) connects

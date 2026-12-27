@@ -67,3 +67,22 @@ pub release-file is fn (
 ) -> Handoff
   current is file-access ((volume, storage), (read, mount))
   transport virtio-block installed-release (result, current)
+
+# TK-DEC-842. A withheld reply is not a storage failure. Still
+# present the observation so ext4 can cancel a withdrawn assignment.
+completion-report is fn (
+  checked : (Handoff : Type)
+) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  transport virtio-block handoff-terminal? checked
+    false then (waiting is true, delivered is absent)
+    true then transport virtio-block handoff-report checked
+
+pub complete-lookup is fn (
+  result : (Handoff : Type),
+  (volume : (Volume : Type), storage : (Storage : Type), issue : (Issue : Type), mount : Int)
+) -> (Issue, Handoff)
+  checked is release-lookup (result, (volume, storage, issue, mount))
+  owner is (mount, board q35-storage current-volume (volume, storage))
+  successor is filesystems ext4 root-issue-return ((issue, owner), completion-report checked)
+  (successor, checked)

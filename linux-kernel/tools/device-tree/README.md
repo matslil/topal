@@ -913,6 +913,13 @@ must leave it unavailable.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v Q35MountRenewal.test_lookup_release Q35MountRenewal.test_index_release
 ```
 
+The [lookup completion](../../step-4-root-block.md#returning-a-q35-bitmap-to-the-pending-lookup)
+supplies one synthetic allocation bitmap. Check ticket 64 on
+success and replay, distinguish a missing reply from a device
+error and preserve the original drain key on a broken return.
+Leave `Q35MountRenewal.test_lookup_completion` paused. Both
+interpreters passed before signal 15. Neither build was confirmed.
+
 For the [two-block file order](../../step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
 the startup reservation ends at 71. A five-byte collection leaves
 the file with no tickets. The directory receives 71 through 74.

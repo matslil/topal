@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 822, 833 to 837 and 841. Recheck synthetic mount and file grants."""
+"""TK-DEC-816 to 822, 833 to 837 and 841 to 842. Check synthetic mount and file grants."""
 
 import unittest
 
@@ -32,6 +32,37 @@ INODES = marked({2, 8, 9, 13, 64})
 MODULES = [BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT, EXT4, DIRECTORY, EXTENTS]
 STARTUP_ROOT = BOARD.parents[1] / "startup/root.t"
 STARTUP = "use library startup (version is v0.1)\n"
+# One installed 1024-byte request. Confirm construction, observe
+# suppressed notification and confirm the queue signal. Supply the final
+# status separately so success and I/O error have the same prefix.
+INSTALLED_BLOCK = """
+empty-data : List Int is Empty
+steps is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 28))
+returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
+needs is transport virtio-block reader-buffers (reader, 9)
+buffers is transport virtio-block buffer-supply (installation, (needs, 34, 35))
+started is transport virtio-block reader-begin (reader, buffers)
+action is transport virtio-block reader-work
+confirm is transport virtio-block reader-confirm
+posted is steps fold started { state, n } confirm (state, (installation, action (state, installation), true))
+flags is transport virtio-block reader-notice (posted, installation)
+sent is transport virtio-block reader-resolve (posted, (installation, flags, empty-data append 1 append 0, true))
+signal-step is transport virtio-block reader-collection (sent, installation)
+signalled is transport virtio-block reader-signalled (sent, (installation, signal-step, Some (true, false)))
+step-read : Function is { state, observed, data } transport virtio-block reader-collected (state, (observed, transport virtio-block reader-collection (state, observed), data, true))
+visible is step-read (signalled, installation, empty-data)
+indexed is step-read (visible, installation, empty-data append 1 append 0)
+head is step-read (indexed, installation, pad1)
+length is step-read (head, installation, empty-data append 1 append 4 append 0 append 0)
+before-copy is returns fold length { state, n } step-read (state, installation, empty-data)
+take is transport virtio-block installed-handoff
+pending is take (before-copy, access)
+held is take (step-read (before-copy, installation, payload append 0), access)
+failed is take (step-read (before-copy, installation, payload append 1), access)
+after : Function is { (state, reply) } state
+channel : Function is { (state, reply) } transport virtio-block handoff-port reply
+phase is transport virtio-block port-phase
+"""
 ORDERED = NOTICE_SITE + """
 tag is (7, 3, 42, 1)
 """ + INTERRUPT + READER + """
@@ -426,9 +457,9 @@ lost is release (held, (volume, swapped, node, 7))
             ("terminal? (release (held, (volume, storage, node, 8)))", "false"),
         ], startup=True, tree=True, stop=73)
 
-    def test_lookup_release(self):
-        # TK-DEC-841. Start from the first grant, without a renewal.
-        setup = self.prepared(stop=67) + f"""
+    def lookup_reader(self):
+        # Start from the first grant, without a renewal.
+        return self.prepared(stop=67) + f"""
 funding is drivers block-tickets reserve-on-device (supply, Some (7, 3, 55, 67, 90))
 intent is (7, Some name, 1, false, false, true, 3)
 authorization is (Some intent, Some (intent, {ROOT}))
@@ -437,6 +468,11 @@ access is startup root lookup-access (previous, (issued, 7))
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 reader is transport virtio-block installed-reader (fresh, access)
+"""
+
+    def test_lookup_release(self):
+        # TK-DEC-841. Withdraw before submission.
+        setup = self.lookup_reader() + """
 withdrawn is transport virtio-block installed-withdraw (reader, access)
 take is transport virtio-block installed-handoff
 pending is take (reader, access)
@@ -462,6 +498,50 @@ lost is release (held, (volume, swapped, issued, 7))
             ("drain (channel lost)", "None"),
             ("terminal? (release (lost, present))", "false"),
             ("terminal? (release (held, (volume, storage, issued, 8)))", "false"),
+        ], startup=True, stop=67)
+
+    def test_lookup_completion(self):
+        # TK-DEC-842. Accept one bitmap, then try it again while
+        # the same lookup needs the directory on the next ticket.
+        setup = (self.lookup_reader() + ONES + self.bind("used", BLOCKS)
+                 + "payload is used concat (ones9 select-index (8 .. 1024))\n"
+                 + INSTALLED_BLOCK + """
+live is (7, selected)
+present is (volume, storage, issued, 7)
+finish is startup root complete-lookup
+query is filesystems ext4 root-issue-request
+status is filesystems ext4 root-issue-phase
+waiting is finish (pending, present)
+accepted is finish (held, present)
+replay is finish (held, (volume, storage, after accepted, 7))
+error is finish (failed, present)
+skipped is step-read (sent, installation, empty-data)
+broken is finish (take (step-read (skipped, installation, empty-data append 1 append 0), access), present)
+lost is finish (held, (volume, swapped, issued, 7))
+late is finish (held, (volume, storage, after lost, 7))
+removed is finish (pending, (volume, storage, issued, 8))
+""")
+        bitmap = display(Some((VOLUME, (63, 3072, 1024, 1024))))
+        directory = display(Some((VOLUME, (64, 25600, 1024, 1024))))
+        self.compare_mount(setup, [
+            ("funding remaining", "(7, 3, 67, 90)"),
+            ("query (after waiting, live)", bitmap),
+            ("phase (channel waiting)", "Unavailable"),
+            ("query (after accepted, live)", directory),
+            ("phase (channel accepted)", "Idle"),
+            ("query (after replay, live)", directory),
+            ("phase (channel replay)", "Unavailable"),
+            ("status (after error, live)", "ComponentReadFailed"),
+            ("phase (channel error)", "Idle"),
+            ("status (after broken, live)", "ComponentReadFailed"),
+            ("phase (channel broken)", "Broken"),
+            ("transport virtio-block port-drain (channel broken)", "Some ((7, 3, 42, 1), (7, 3, 63, 6150, 2))"),
+            ("status (after lost, live)", "ComponentCancelled"),
+            ("phase (channel lost)", "Unavailable"),
+            ("status (after late, live)", "ComponentCancelled"),
+            ("phase (channel late)", "Unavailable"),
+            ("status (after removed, live)", "ComponentCancelled"),
+            ("budget (filesystems ext4 root-issue-session (after lost), live)", "Some (67, 67, 1024)"),
         ], startup=True, stop=67)
 
     def test_unopened_file(self):

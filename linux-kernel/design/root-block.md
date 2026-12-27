@@ -1258,6 +1258,18 @@ successor. Only the matching terminal result can supply either.
 Keep the original reader until the owner commits the transition
 or takes responsibility for withdrawal and cleanup.
 
+TK-DEC-842 joins that release to the [lookup transition](#tk-ext4-root-session-001).
+Give startup the held reply and the current operation, mount,
+volume and storage together. Return the updated issue and checked
+handoff together. Only a terminal handoff supplies a storage report
+and its successor port. Treat a withheld handoff as a wait with
+no bytes. This keeps a valid lookup pending on a foreign reply,
+while the filesystem still cancels work on a lost assignment.
+A matching device failure ends the read and returns its real port.
+Retain only the new issue. A subsequent request has its own ticket,
+so replaying the old reply against that request releases nothing.
+The owner still serializes transitions and drains withdrawn work.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned
