@@ -308,6 +308,9 @@ compiled answers remain unknown.
 The [renewal plan](step-4-root-block.md#binding-a-reservation-to-its-mount)
 now derives its request from the driver's supply and checks both
 assignments and the remaining tickets before changing the mount.
+The [Q35 report](step-4-root-block.md#confirming-both-volumes-on-the-same-queue)
+now supplies both selections from one reservation. A replaced queue
+withholds both while preserving the driver's updated supply.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

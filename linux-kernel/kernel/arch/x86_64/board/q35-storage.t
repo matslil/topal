@@ -994,10 +994,11 @@ pub current-volume is fn (volume : StorageVolume, storage : RootStorage) -> Opti
 # the installation and partition while replacing the volume interval.
 pub VolumeReservation is Union
   NoRenewal : (Int, Int, Int, Int)
-  RenewedVolume : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), StorageVolume)
+  RenewedVolume : ((Int, Int, Int, Int), (Int, Int, Int, Int, Int), ((Int, Int, Int, Int, Int, Int), Int, Int, Int), StorageVolume)
 
 renewal-result is fn (
-  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int), volume : StorageVolume)
+  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int),
+    previous : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), volume : StorageVolume)
 ) -> Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
   (remaining is supply, receipt is Some granted)
 
@@ -1010,7 +1011,8 @@ pub volume-reservation is fn (
     RenewedVolume fields then renewal-result fields
 
 replacement-volume is fn (
-  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int), volume : StorageVolume)
+  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int),
+    previous : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), volume : StorageVolume)
 ) -> StorageVolume
   volume
 
@@ -1018,6 +1020,32 @@ pub reserved-volume is fn (state : VolumeReservation) -> StorageVolume
   state
     NoRenewal supply then NoVolume
     RenewedVolume fields then replacement-volume fields
+
+# TK-DEC-821. Both selections belong to the same installation.
+# Losing it after reservation does not give the tickets back.
+prior-selection is fn (
+  (supply : (Int, Int, Int, Int), granted : (Int, Int, Int, Int, Int),
+    previous : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), volume : StorageVolume),
+  current : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  current
+    None then current
+    Some selected then Some previous
+
+previous-selection is fn (
+  state : VolumeReservation, current : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  missing : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+  state
+    NoRenewal supply then missing
+    RenewedVolume fields then prior-selection (fields, current)
+
+pub volume-renewal-report is fn (
+  state : VolumeReservation, storage : RootStorage
+) -> Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  current is current-volume (reserved-volume state, storage)
+  allocation is volume-reservation state
+  (previous is previous-selection (state, current), replacement is current, remaining is allocation remaining, receipt is allocation receipt)
 
 volume-prefix? is fn (
   (device : Int, generation : Int, initial : Int, limit : Int),
@@ -1038,13 +1066,13 @@ renewed-volume is fn (
   SelectedVolume (assignment, (region, first, end, space))
 
 reserve-prefix is fn (
-  (assignment : StorageAssignment, region : (Int, Int, Int, Int, Int, Int), space : Int),
+  (assignment : StorageAssignment, region : (Int, Int, Int, Int, Int, Int), start : Int, previous : Int, space : Int),
   (supply : (Int, Int, Int, Int), request : (Int, Int, Int, Int, Int))
 ) -> VolumeReservation
   result is drivers block-tickets reserve-on-device (supply, Some request)
   result receipt
     None then NoRenewal (result remaining)
-    Some receipt then RenewedVolume (result remaining, receipt, renewed-volume ((assignment, region, space), receipt))
+    Some receipt then RenewedVolume (result remaining, receipt, (region, start, previous, space), renewed-volume ((assignment, region, space), receipt))
 
 renewable-volume is fn (
   (region : (Int, Int, Int, Int, Int, Int), start : Int, previous : Int, space : Int),
@@ -1053,7 +1081,7 @@ renewable-volume is fn (
   valid is volume-prefix? (storage-remaining assignment, request)
   valid and (after-volume? (previous, supply))
     false then NoRenewal supply
-    true then reserve-prefix ((assignment, region, space), (supply, request))
+    true then reserve-prefix ((assignment, region, start, previous, space), (supply, request))
 
 reserve-current is fn (
   (assignment : StorageAssignment, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),

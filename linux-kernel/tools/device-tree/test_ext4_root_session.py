@@ -249,12 +249,18 @@ final-session is renew (next-owner, (amount, final-reservation receipt))
                        "(assigned, wider, allocation)", "(assigned, fresh, wrong-limit)",
                        "(assigned, fresh, wrong-cursor)", "(assigned, fresh, wrong-generation)",
                        "(assigned, fresh, no-receipt)", "(assigned, fresh, other-receipt)"):
-            cases.append((f"budget (finish ((renewal, 7), {report}), live)", AFTER))
+            cases.append((f"budget (finish ((renewal, 7), observation {report}), live)", AFTER))
         self.compare_session(cases, PLANNED + """
 allocation is drivers block-tickets reserve-on-device (order renewal)
 finish is filesystems ext4 root-renewal-session
 fresh is Some (facts, 29, 34, 1024)
-good is (assigned, fresh, allocation)
+observation is fn ((
+  old : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  new : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  grant : Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+)) -> Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+  (previous is old, replacement is new, remaining is grant remaining, receipt is grant receipt)
+good is observation (assigned, fresh, allocation)
 approved is finish ((renewal, 7), good)
 declined is draw ((remaining, live, 4), supply)
 unavailable : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None

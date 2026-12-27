@@ -258,6 +258,44 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Confirming both volumes on the same queue
+
+TK-DEC-821 connects the [Q35 reservation](kernel/arch/x86_64/board/q35-storage.t)
+to the [ext4 renewal plan](kernel/filesystems/ext4.t). The board
+retains the previous selection alongside the replacement volume
+on the original installation. One observation of the current
+queue determines whether to publish both selections. The report
+always includes the driver's remaining tickets and receipt.
+
+The [board cases](tools/device-tree/test_q35_storage_scan.py)
+start with `[59, 74)` and skip tickets already assigned to another
+consumer. They distinguish these outcomes for a request at 82.
+
+| Observation | Previous selection | Replacement | Next driver ticket |
+| --- | --- | --- | ---: |
+| Same installation | 59–73 | 82–85 | 86 |
+| Queue changed before reservation | Absent | Absent | 82 |
+| Buffers swapped, domain changed or queue lost after reservation | Absent | Absent | 86 |
+| Second reservation on the same queue | 82–85 | 86–89 | 90 |
+
+The [mount comparison](tools/device-tree/test_q35_mount_renewal.py)
+passes the filesystem request straight to the board, then passes
+the report back to the same plan. In this example the old mount
+is exhausted at 63. A refusal leaves the supply at 65. Losing
+the queue after reservation leaves the mount unchanged but the
+driver at 69. The matching pair permits the first bitmap request
+on ticket 65 for sectors 6150 and 6151.
+
+The interpreter rejected a tuple containing the allocation record
+as a return type. The board now publishes one record with four
+named fields. The comparisons use named functions to inspect and
+construct reports. Both modules passed lint. Three board cases,
+one ext4 case and both first-frame cases passed both interpreter
+modes and hosted x86-64 at `-O0` and `-O2` under 512 MiB. High-risk
+self-review covered the shared installation, changed queue and
+irreversible driver advance. These are synthetic inputs. The frame
+is never submitted.
+
 ## Binding a reservation to its mount
 
 TK-DEC-820 moves the choice of renewal bounds into

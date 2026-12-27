@@ -1,4 +1,4 @@
-"""TK-DEC-816/817/818/819. A synthetic mount exhausts its grant before lookup."""
+"""TK-DEC-816 to 821. A synthetic mount exhausts its grant before lookup."""
 
 import unittest
 
@@ -50,7 +50,7 @@ release is filesystems ext4 root-issue-result
 class Q35MountRenewal(HeaderComparison):
     show_stages = True
 
-    def mount(self, count):
+    def prepared(self):
         # Identity, GPT handoff and completed metadata reads are inputs.
         row = descriptor(bitmap=3, allocation=4, bitmap_crc=crc32c(INODES, SEED),
                          block_crc=crc32c(BLOCKS, SEED), width=32)
@@ -78,6 +78,11 @@ done is accept (slot, (waiting is false, delivered is Some (facts, 62, 8448, 256
 session is filesystems ext4 root-session ((done, selected), 7)
 budget is filesystems ext4 root-session-grant
 other is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3, 63, 65, 90))
+"""
+        return setup
+
+    def mount(self, count):
+        return self.prepared() + f"""
 need is (65, 90, {count})
 prior-owner is (session, (7, current previous))
 proposal is filesystems ext4 root-session-reservation (prior-owner, need)
@@ -100,7 +105,6 @@ access is board q35-storage volume-access
 installation is board q35-storage storage-installation (assigned, storage)
 fresh is transport virtio-block open-installed-port (installation, (0, 0))
 """
-        return setup
 
     def compare_mount(self, setup, checks, *, tree=False):
         controls = [
@@ -120,6 +124,51 @@ fresh is transport virtio-block open-installed-port (installation, (0, 0))
         body = setup + "(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT,
                           [*modules, VIRTIO, CONFIG, PCI], "(" + ", ".join(expected) + ")", check_file=True)
+
+    def test_confirmed_lookup(self):
+        # Only the count is a policy choice. Preserve the driver's
+        # successor even if the queue changes before confirmation.
+        setup = self.prepared() + f"""
+renewal is filesystems ext4 root-renewal ((session, (7, selected), 4), other remaining)
+order is filesystems ext4 root-renewal-request renewal
+reserve-more is board q35-storage reserve-volume
+reservation is reserve-more (previous, order)
+refusal is reserve-more ((volume, swapped), order)
+confirm is board q35-storage volume-renewal-report
+allocation is confirm (reservation, storage)
+unavailable is confirm (reservation, swapped)
+unused is confirm (refusal, storage)
+finish is filesystems ext4 root-renewal-session
+renewed is finish ((renewal, 7), allocation)
+withdrawn is finish ((renewal, 7), unavailable)
+declined is finish ((renewal, 7), unused)
+successor is board q35-storage reserved-volume reservation
+active-volume is (successor, storage)
+replacement is current active-volume
+intent is (7, Some name, 1, false, false, true, 3)
+authorization is (Some intent, Some (intent, {ROOT}))
+issue is filesystems ext4 root-session-open
+issued is issue ((renewed, replacement, 65, 69), authorization)
+query is filesystems ext4 root-issue-request
+request is query (issued, (7, replacement))
+access is board q35-storage volume-access (active-volume, request)
+installation is board q35-storage storage-installation (assigned, storage)
+fresh is transport virtio-block open-installed-port (installation, (0, 0))
+reader is transport virtio-block installed-reader (fresh, access)
+"""
+        self.compare_mount(setup, [
+            ("order", "((7, 3, 65, 90), Some (7, 3, 65, 69, 90))"),
+            ("unused remaining", "(7, 3, 65, 90)"),
+            ("unavailable remaining", "(7, 3, 69, 90)"),
+            ("allocation remaining", "(7, 3, 69, 90)"),
+            ("budget (declined, (7, selected))", "Some (63, 63, 1024)"),
+            ("budget (withdrawn, (7, selected))", "Some (63, 63, 1024)"),
+            ("budget (withdrawn, (7, replacement))", "None"),
+            ("budget (renewed, (7, selected))", "None"),
+            ("budget (renewed, (7, replacement))", "Some (65, 69, 1024)"),
+            ("request", display(Some((VOLUME, (65, 3072, 1024, 1024))))),
+            ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=65)),
+        ])
 
     def test_first_lookup(self):
         setup = self.mount(4) + """

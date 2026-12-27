@@ -334,6 +334,31 @@ rest is extend (renewed, (renewal remaining, Some (7, 3, 86, 90, 90)))
 final is report-of rest
 """)
 
+    def test_renewal_report(self):
+        original = Some((VOLUME, 59, 74, 1024))
+        successor = Some((VOLUME, 82, 86, 1024))
+        advanced = ((7, 3, 86, 90), Some((7, 3, 82, 86, 90)))
+        # Compare withdrawal after allocation with refusal before it.
+        self.compare_scan([
+            ("fields (confirmation (reservation, storage))", (original, successor, *advanced)),
+            ("fields (confirmation (reservation, swapped))", (None, None, *advanced)),
+            ("fields (confirmation (reservation, switched))", (None, None, *advanced)),
+            ("fields (confirmation (reservation, lost))", (None, None, *advanced)),
+            ("fields (confirmation (refusal, storage))", (None, None, (7, 3, 82, 90), None)),
+            ("fields (confirmation (rest, storage))",
+             (successor, Some((VOLUME, 86, 90, 1024)), (7, 3, 90, 90), Some((7, 3, 86, 90, 90)))),
+        ], self.records() + RENEWAL + REPLACED + CHANGED + """
+confirmation is board q35-storage volume-renewal-report
+fields is fn (
+  grant : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+) -> (Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), (Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  (grant previous, grant replacement, grant remaining, grant receipt)
+refusal is extend ((volume, swapped), (next remaining, proposal))
+rest is extend (renewed, (renewal remaining, Some (7, 3, 86, 90, 90)))
+""")
+
     def test_volume_renewal_refusals(self):
         following = (7, 3, 82, 90)
         # Matching proposals and supplies can still belong to another

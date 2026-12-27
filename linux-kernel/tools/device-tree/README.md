@@ -763,6 +763,9 @@ follow the intervening reservation from 74 to 82. Compare the
 receipt, remaining supply and new volume. Try an overlapping
 second interval and a changed queue. Check that the successor
 supply is unchanged on refusal.
+For the [paired report](../../step-4-root-block.md#confirming-both-volumes-on-the-same-queue),
+compare a queue swap before and after the reservation. Both must
+withhold the two selections. Only the latter consumes four tickets.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
@@ -770,7 +773,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_limit \
   Q35StorageScan.test_device_limits Q35StorageScan.test_partition \
   Q35StorageScan.test_volume Q35StorageScan.test_volume_requests \
-  Q35StorageScan.test_volume_renewal Q35StorageScan.test_volume_renewal_refusals
+  Q35StorageScan.test_renewal_report Q35StorageScan.test_volume_renewal Q35StorageScan.test_volume_renewal_refusals
 ```
 
 The [mount renewal comparison](test_q35_mount_renewal.py) starts
@@ -780,8 +783,9 @@ modules before running it. Check the exhausted interval at 63,
 the intervening reservation and the first bitmap request at 65.
 The [installed reader](../../kernel/transport/virtio-block.t)
 should select sectors 6150 and 6151 only for the renewed pair.
-The first lookup case uses a fresh port and stops at the frame.
-It makes no submission.
+Compare the retained renewal plan with the lower-level calls.
+Both first lookup cases use a fresh port and stop at the frame.
+Neither makes a submission.
 
 For the [file window](../../step-4-root-block.md#from-a-renewed-mount-to-the-first-file-bytes),
 also review the [six ordered transfers](test_q35_startup.py)
@@ -796,7 +800,7 @@ The following command selects only the first frame.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v \
-  Q35MountRenewal.test_first_lookup
+  Q35MountRenewal.test_confirmed_lookup Q35MountRenewal.test_first_lookup
 ```
 
 In the [replacement cases](../../step-4-root-block.md#rejecting-replacement-buffers),

@@ -5510,18 +5510,18 @@ unchanged-root is fn ((state : RootSession, supply : (Int, Int, Int, Int))) -> R
 
 confirm-renewal is fn (
   (state : RootSession, device : Int, generation : Int, first : Int, end : Int, stop : Int),
-  (mount : Int, previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  (mount : Int, allocation : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
     replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
-    allocation : Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
 ) -> RootSession
   # root-session-renew recomputes and compares the full receipt
   # using this retained range and the original session.
   advanced is (allocation remaining) = (device, generation, end, stop)
   needed is (first, stop, end - first)
-  candidate is root-session-renew ((state, (mount, previous)), (needed, allocation receipt))
+  candidate is root-session-renew ((state, (mount, allocation previous)), (needed, allocation receipt))
   advanced
     false then state
-    true then checked-renewal ((state, candidate), (mount, replacement))
+    true then checked-renewal ((state, candidate), (mount, allocation replacement))
 
 checked-renewal is fn (
   (state : RootSession, candidate : RootSession),
@@ -5533,13 +5533,13 @@ checked-renewal is fn (
 
 pub root-renewal-session is fn (
   (plan : RootRenewal, mount : Int),
-  (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+  report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
     replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
-    allocation : Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
 ) -> RootSession
   plan
     NoRootRenewal data then unchanged-root data
-    ReservingRoot data then confirm-renewal (data, (mount, previous, replacement, allocation))
+    ReservingRoot data then confirm-renewal (data, (mount, report))
 
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.

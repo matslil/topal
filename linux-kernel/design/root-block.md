@@ -1130,6 +1130,14 @@ Before using the pair, check the successor session against the new
 volume. Always retain the driver's successor, even if confirmation
 fails. Do not recover tickets from a discarded volume.
 
+TK-DEC-821 supplies the [mount renewal report](#tk-ext4-root-session-001)
+from one board reservation. Retain the previous selection alongside
+the replacement, which carries the same installation. Recheck that
+installation against one current queue observation. On a match
+report both selections. Otherwise withhold both. Report the driver's
+remaining supply and receipt in either case. A rejected reservation
+has neither selection nor a receipt and keeps the original supply.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned
