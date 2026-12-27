@@ -5,6 +5,11 @@ and executed bounded static userspace under pinned x86-64 QEMU. The
 [saved evidence](#diagnostic-handoff) does not verify the current source.
 Distribution, Docker/Podman and VM-host qualification remain open.
 
+The [language review](source-review.md) identifies remaining compiler
+and tool dependencies. The [design review](design/source-architecture-review.md)
+follows one read through the current owners. The [Q35 completion plan](plan/x86_64/q35-completion.md)
+orders the remaining work and defines the evidence needed at each step.
+
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
@@ -2548,7 +2553,9 @@ merely because a PR is open.
 [PR #1027](https://github.com/matslil/topal/pull/1027) merged the earlier
 Step 4 work and text-only artifact policy into `main` at `d474409854eb`.
 The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041)
-now targets `main`. Check GitHub for the current base, head and
-review state before updating the PR. Keep each further
-stage in its own commit on the active follow-up. Earlier increment PRs
-retain their historical evidence. No automatic merge is authorized.
+ends at stage 464. The [language review](https://github.com/matslil/topal/pull/1043)
+builds on that work. The [design review](https://github.com/matslil/topal/pull/1044)
+builds on the language review and includes the plan in a separate
+commit. Verify the current bases and heads before further work.
+Earlier PRs retain their historical evidence. Each merge remains a
+human decision.
