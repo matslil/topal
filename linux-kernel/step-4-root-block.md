@@ -2971,6 +2971,31 @@ x86-64 builds, artifact checks and result comparisons at
 `-O0` and `-O2` under 512 MiB with the usual 60-second
 timeout per invocation.
 
+## Keeping the port after consuming the reply
+
+[TK-DEC-843](design/root-block.md#tk-virtio-reader-001) adds
+`handoff-consumed` to the [reader](kernel/transport/virtio-block.t).
+Use it after applying the checked report. The resulting handoff
+holds only the actual successor port. It has no terminal report
+left to apply. A second release check cannot produce a port or
+bytes from it. Taking the port directly still works, including
+after a second call to discard the report.
+
+The [comparisons](tools/device-tree/test_virtio_reader.py) use
+two transfers to return five bytes. Both success and a device
+error leave the queue idle. A short copy leaves it broken and
+cancellation leaves it draining. Both retain submission 2,
+ticket 11 and sector 2049. Neither the partial read nor a wrong
+selection can produce a port.
+
+High-risk self-review followed the original reader through
+completion, withdrawal and drain obligations. This removes
+the payload from the successor value. It does not erase any
+earlier copies, free device memory or serialize the owner.
+Transport lint passed. Both the consumption and delayed release
+comparisons passed both interpreters and hosted x86-64 at
+`-O0` and `-O2` under 512 MiB, including artifact checks.
+
 ## Rechecking a held reply before release
 
 [TK-DEC-840](design/root-block.md#tk-virtio-reader-001) preserves

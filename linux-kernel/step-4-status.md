@@ -490,6 +490,8 @@ labels before cancellation and cleanup.
 For a [held reply](step-4-root-block.md#rechecking-a-held-reply-before-release)
 the transport retains the full byte selection and verifies it
 with the current installation before releasing the successor.
+After [consuming the report](step-4-root-block.md#keeping-the-port-after-consuming-the-reply)
+the owner can keep just the port and its cleanup obligations.
 [Q35 startup](step-4-root-block.md#releasing-a-held-lookup-or-file-reply-on-q35)
 now derives that selection again from the pending lookup or file
 read. The synthetic release checks cover cancelled requests.

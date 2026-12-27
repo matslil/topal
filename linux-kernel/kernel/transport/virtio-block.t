@@ -2853,6 +2853,7 @@ pub ReaderHandoff is Union
   NoReadHandoff
   WaitingHandoff
   CollectedRead : (ReadRange, ReaderResult, BlockPort)
+  ConsumedRead : BlockPort
 
 pending-handoff is fn (matches : Boolean) -> ReaderHandoff
   matches
@@ -2921,6 +2922,7 @@ pub handoff-report is fn (
     NoReadHandoff then empty-report false
     WaitingHandoff then empty-report true
     CollectedRead data then collected-report data
+    ConsumedRead port then empty-report false
 
 collected-port is fn ((range : ReadRange, answer : ReaderResult, port : BlockPort)) -> BlockPort
   port
@@ -2928,4 +2930,12 @@ collected-port is fn ((range : ReadRange, answer : ReaderResult, port : BlockPor
 pub handoff-port is fn (result : ReaderHandoff) -> BlockPort
   result
     CollectedRead data then collected-port data
+    ConsumedRead port then port
     otherwise NoPort
+
+# TK-DEC-843. After applying a checked reply, carry the port forward
+# without retaining its payload or a second releasable report.
+pub handoff-consumed is fn (result : ReaderHandoff) -> ReaderHandoff
+  result
+    CollectedRead data then ConsumedRead (collected-port data)
+    otherwise result

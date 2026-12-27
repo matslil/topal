@@ -364,9 +364,11 @@ review the synthetic two-sector return and the device error,
 short copy and cancellation. Keep the queue and byte request
 fixed while changing only the result allowance. Check the
 terminal decision, bytes, successor and outstanding drain key.
+After [consumption](../../step-4-root-block.md#keeping-the-port-after-consuming-the-reply)
+require the same port with no report or second release.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v VirtioReader.test_installed_release
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v VirtioReader.test_consumed_handoff VirtioReader.test_installed_release
 ```
 
 In the [report tests](test_virtio_reader.py) a different view covers

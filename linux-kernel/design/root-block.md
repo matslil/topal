@@ -893,6 +893,15 @@ obligation for cleanup. A waiting reader stays with its owner.
 Consume a terminal reply once, including a device error or a
 port requiring drain.
 
+TK-DEC-843 lets the consumer keep just the port after applying
+a checked reply. Discard the selection, outcome and backing bytes
+from the returned value. Keep the actual port, including any
+outstanding drain key. A consumed reply no longer tests as a
+terminal report and cannot pass another release check. Dropping
+the report again preserves the port. A wait or refusal still
+supplies no port. The owner must discard the original reply and
+serialize consumption. This transition cannot revoke earlier copies.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.

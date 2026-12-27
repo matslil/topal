@@ -463,6 +463,49 @@ cancelled is cancel (right10, owner)
                           (f"phase (channel pair{i})", port)])
         self.compare_reader(cases, setup)
 
+    def test_consumed_handoff(self):
+        # TK-DEC-843. Only the port survives consumption, including
+        # the exact second submission on withdrawal or broken return.
+        setup = INSTALLED + CLOSE + """
+take is transport virtio-block installed-handoff
+check is transport virtio-block installed-release
+ready? is transport virtio-block handoff-terminal?
+note is transport virtio-block handoff-report
+channel is transport virtio-block handoff-port
+consume is transport virtio-block handoff-consumed
+original is (installed, selection)
+bad-copy is returned (right10, (installed, second-copy, right, true))
+stopped is cancel (right10, owner)
+pending is consume (take (half, original))
+pending-note is note pending
+refusal is consume (check (take (done, original), (installed, other)))
+"""
+        cases = [
+            ("phase (channel pending)", "Unavailable"),
+            ("pending-note waiting", "true"),
+            ("phase (channel refusal)", "Unavailable"),
+            ("drain (channel spent2)", DRAIN),
+            ("drain (channel spent3)", DRAIN),
+        ]
+        for i, (reader, port) in enumerate([
+                ("done", "Idle"), ("error", "Idle"),
+                ("bad-copy", "Broken"), ("stopped", "Draining")]):
+            setup += f"""
+live{i} is check (take ({reader}, original), original)
+spent{i} is consume live{i}
+report{i} is note spent{i}
+"""
+            cases.extend([
+                (f"ready? live{i}", "true"),
+                (f"ready? spent{i}", "false"),
+                (f"report{i} waiting", "false"),
+                (f"report{i} delivered", "None"),
+                (f"phase (channel spent{i})", port),
+                (f"phase (channel (consume spent{i}))", port),
+                (f"phase (channel (check (spent{i}, original)))", "Unavailable"),
+            ])
+        self.compare_reader(cases, setup)
+
     def test_installed_release(self):
         # TK-DEC-840. Even a matching delivery lacks the result allowance.
         # Hold the outcome and its successor until the final observation.
