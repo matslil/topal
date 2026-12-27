@@ -411,12 +411,23 @@ append-read is fn (
     false then result
     true then result append (gate, bar, offset, length, delta, width)
 
+# TK-DEC-786. Resolve each permitted region once per sample. Missing
+# regions still carry kind zero and cannot pass the width check.
+running-region is fn (
+  kind : Int, (common : (Int, Int, Int, Int, Int, Int), block : (Int, Int, Int, Int, Int, Int))
+) -> (Int, Int, Int, Int, Int, Int)
+  kind
+    = 1 then common
+    = 4 then block
+    otherwise (0, 0, 0, 0, 0, 0)
+
 selected-reads is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)), reads : List (Int, Int, Int)
 ) -> List (Int, Int, Int, Int, Int, Int)
   empty : List (Int, Int, Int, Int, Int, Int) is Empty
   gate is gate-position (region-of (rows, 5))
-  fields is reads fold empty { result, (kind, delta, width) } append-read ((result, gate, delta, width), region-of (rows, kind))
+  regions is (region-of (rows, 1), region-of (rows, 4))
+  fields is reads fold empty { result, (kind, delta, width) } append-read ((result, gate, delta, width), running-region (kind, regions))
   (entry-count fields) = (entry-count reads)
     true then fields
     false then empty

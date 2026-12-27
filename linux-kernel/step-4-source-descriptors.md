@@ -1370,6 +1370,77 @@ with invented receipts. Keeping exclusive access after loss of
 ordinary admission, reclaiming rejected supplies and releasing every
 allocation exactly once still require provider evidence.
 
+### Checking one installed queue
+
+The [running queue comparison](tools/block/x86_64/q35-running.t)
+takes one invented installation, a region starting at 1048576 and a
+one-byte request at offset 2048. Ticket 7 therefore needs sector
+2052. The test stops at the proposal to return the used ring. It
+performs no device or file I/O.
+
+For [TK-DEC-859](design/root-block.md#tk-virtio-reader-001), check
+all four proposal slots at each phase. Start with a buffer request
+for header 16 and reply 513. After receiving labels 34 and 35 the
+first publication checks ownership. After 24 acknowledgements the
+reader needs the two-byte suppression field. A value of one skips
+the write. Zero requires the matching queue-zero write through
+gateway 132 in BAR 4 at displacement 4092 within the last region.
+Both routes reach the same numbered wait. Changing the used-ring
+label before the receipt must withhold confirmation.
+
+For [TK-DEC-782/783](design/root-block.md#tk-virtio-port-001),
+compare four separate outcomes of the first status observation.
+
+| Byte | Next action | After a matching configuration receipt |
+| ---: | --- | --- |
+| 0 | New wait numbered 1 | No configuration request |
+| 1 | Return used ring 33 at operation 1 | No configuration request |
+| 2 | Check configuration with no saved queue indication | Wait at operation 2 |
+| 3 | Check configuration with the queue indication saved | Return used ring 33 at operation 2 |
+
+The clear-on-read field is the first byte of the region at 4096.
+A reply for wait zero cannot confirm wait one. Compare the thirteen
+[configuration fields](step-4-root-block.md#checking-an-enabled-queue)
+in order. Common status and device block size both have displacement
+20 and differ in region and width. A bad field anywhere invalidates
+the entire plan. Cover missing regions, a changed source, generation,
+gateway, width or offset, a replaced queue, a missing or extra report,
+a changed queue indication and a stale notification token.
+
+An inconsistent receipt leaves a broken port with its original
+drain key. Changing only the read allowance withdraws an active
+session. Check that the successor stays inactive after restoring
+the original access. Also compare admission for an ordinary request,
+an empty range at the end, one byte beyond and the final valid byte.
+
+The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
+counts 76 observations. These include ten four-slot proposals.
+Topal lint and both interpreter comparisons passed using nine
+production modules. Use a fresh directory, a reviewed release
+interpreter and only these inputs.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+work=$(rtk proxy mktemp -d linux-kernel/.cache/file-XXXXXXXX) &&
+review=$work/library &&
+rtk proxy mkdir "$review" "$work/caller" &&
+kernel=linux-kernel/kernel &&
+arch=$kernel/arch/x86_64 &&
+rtk proxy mkdir "$review/board" "$review/checksums" "$review/drivers" "$review/transport" &&
+rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &&
+rtk proxy cp $kernel/checksums/crc32.t "$review/checksums/" &&
+rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t "$review/drivers/" &&
+rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t "$review/transport/" &&
+rtk proxy cp linux-kernel/tools/block/x86_64/q35-running.t "$work/caller/application.t" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  --library-root "$review" "$work/caller" > "$work/directory.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt "$work/directory.txt" &&
+rtk proxy printf 'Directory comparison passed\n' &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  --library-root "$review" linux-kernel/tools/block/x86_64/q35-running.t > "$work/actual.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt "$work/actual.txt"
+```
+
 ### Reproduce the file comparison
 
 Review the 22 production modules below. Build the release interpreter

@@ -2396,10 +2396,14 @@ pub refused-port is fn (reader : BlockReader) -> BlockPort
     DeclinedRead then reader-port reader
     otherwise NoPort
 
-active-port is fn (reader : BlockReader) -> BlockPort
-  read-progress reader
-    ActiveRead data then reader-port reader
+active-reader-port is fn ((port : BlockPort, state : ReadProgress)) -> BlockPort
+  state
+    ActiveRead data then port
     otherwise NoPort
+
+active-port is fn (reader : BlockReader) -> BlockPort
+  reader
+    Reader fields then active-reader-port fields
 
 pub reader-phase is fn (reader : BlockReader) -> PortPhase
   port-phase (active-port reader)
@@ -2797,14 +2801,21 @@ active-selection? is fn (
 
 # TK-DEC-837. A new observation can invalidate the read. Only the
 # original owner may withdraw it. Never take a result during this check.
-keep-reader? is fn (
-  reader : BlockReader,
+keep-state? is fn (
+  (port : BlockPort, state : ReadProgress),
   (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
     selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
 ) -> Boolean
-  read-progress reader
-    ActiveRead data then (active-selection? (data, selection)) and (on-installation? (reader-port reader, installation))
+  state
+    ActiveRead data then (active-selection? (data, selection)) and (on-installation? (port, installation))
     otherwise true
+
+keep-reader? is fn (
+  reader : BlockReader,
+  current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> Boolean
+  reader
+    Reader fields then keep-state? (fields, current)
 
 pub installed-recheck is fn (
   (reader : BlockReader, retained : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))),
@@ -2978,11 +2989,11 @@ session-domain is fn (
   buffer-domain controls
 
 session-buffers is fn (
-  reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  port : BlockPort, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> BufferRequest
   installed
     None then NoBuffers
-    Some fields then reader-buffers (reader, session-domain fields)
+    Some fields then port-buffers (port, session-domain fields)
 
 poll-installed is fn (
   (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
@@ -2990,11 +3001,16 @@ poll-installed is fn (
 ) -> (ReadSession, BufferRequest, QueueWork, QueueNotice, QueueWork)
   checked is installed-recheck ((reader, (installed, selection)), current)
   next is InstalledRead (checked, installed, selection)
-  buffers is session-buffers (checked, installed)
-  work is reader-work (checked, installed)
-  notice is reader-notice (checked, installed)
-  collect is reader-collection (checked, installed)
-  (next, buffers, work, notice, collect)
+  # TK-DEC-859. Only one proposal can be current. Select it from
+  # the rechecked reader and keep the successor in every outcome.
+  port is active-port checked
+  port-phase port
+    Prepared then (next, session-buffers (port, installed), NoWork, NoNotice, NoWork)
+    Building then (next, NoBuffers, port-work (port, installed), NoNotice, NoWork)
+    Published then (next, NoBuffers, NoWork, port-notice (port, installed), NoWork)
+    Notifying then (next, NoBuffers, NoWork, port-notice (port, installed), NoWork)
+    Completing then (next, NoBuffers, NoWork, NoNotice, port-collection (port, installed))
+    otherwise (next, NoBuffers, NoWork, NoNotice, NoWork)
 
 pub session-poll is fn (
   session : ReadSession, current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))

@@ -123,6 +123,20 @@ publication leaves the already confirmed parts and the prepared part
 with their owner. A change of labels at activation withholds the
 installation even if the status byte is correct.
 
+For a [running queue](../step-4-source-descriptors.md#checking-one-installed-queue)
+the board asks the [block reader](../kernel/drivers/block-read.t)
+whether a fully checked window still needs a transfer. The issuer
+alone needs to construct the aligned command. Only `WaitingWindow`
+has one. An empty read finishes without one.
+
+The transport rechecks access once per poll. It projects the active
+port once and asks only the selector for that phase. Every branch
+returns the checked successor. The selector still checks the
+installation. The board constructs one running check at receipt
+and uses it for both field selection and value comparison. PCI
+resolves the common and device regions once per plan. Nothing
+is cached across the poll and receipt.
+
 The same port starts with the identity command. The board keeps
 the discovery grant with the installation. The GPT cursor selects
 each read. Startup rechecks both owners at handoff. Replacing only
