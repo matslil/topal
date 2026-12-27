@@ -37,6 +37,17 @@ records as data. No archive or old program needs to be restored.
 | Lab | 7 Topal, 194 Python, 51 C, 8 Rust, 3 LLVM IR and one C header | Separate guest applications and independent reference checks from host orchestration. Move work owned by the kernel out of the host. |
 | Compiler | 53 files named `kernel_*.ll` in the [runtime](../src/topal-compiler/src/runtime/) plus Rust emitters | Audit the linked subset per artifact. File counts cannot tell which routines execute. |
 
+The 216 remaining tool paths break down as follows. The name filter
+alone misses tests, programs constructed inside strings and code that
+can become part of a boot image. Track each role separately.
+
+| Location | Paths | Next review |
+| --- | ---: | --- |
+| [User memory](tools/user-memory/) and [process memory](tools/process-memory/) | 185 | Separate the 181 Python paths from the two C and two Rust paths. Identify which decisions belong in the kernel. Preserve independent comparisons and safety pauses. |
+| [Toolchain gate](tools/toolchain-gate-builder/) | 16 | Separate the [packaging adapter](tools/toolchain-gate-builder/src/main.rs) from the 15 files under `tests/`. Inspect generated Topal and native callers before replacing any fixture. |
+| [Device Tree](tools/device-tree/) | 6 | Move fixed workloads to Topal scripts first. Preserve independent expected values, input checks and host process limits. |
+| [Inventory](tools/inventory_linux.py), [source audit](tools/systems-source-audit/), [publication](tools/archive-publication/) and [qualification](tools/rust-qualification/) | 9 | Port text transformations independently of filesystem, compiler and archive operations. |
+
 The [frame dispatcher](../src/topal-compiler/src/systems_frame_target.rs)
 and [process memory emitter](../src/topal-compiler/src/systems_process_mm.rs)
 include handwritten LLVM IR. [Device lowering](../src/topal-compiler/src/systems_root_encoder_devices.rs)
@@ -82,14 +93,47 @@ The kernel and two new tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
 interrupted manually. In batches of 40 paths, the same check classified
 all 1,004 names. All 98 Topal names and all 906 rejected names matched
-the independent Git inventory. No assembly candidate occurred. Use
-small lists for the wider review. Include historical code when counting,
-but never run it for this check.
+the independent Git inventory. No assembly candidate occurred.
 
 An empty input returned `NoSources`. In a mixed list the two x86-64
 assembly suffixes required review. A parent path, a similar architecture
 name, assembly outside the target, foreign sources and an unrelated
 Topal path were all rejected.
+
+### Reproduce the wider check
+
+The checker now reads prefixes at 1,024-character intervals. It
+retains the start of an unfinished path and classifies each complete
+line once. It still holds the input and results in memory. An unusually
+long line can span several intervals. On the first 160 paths the
+same interpreter and 512 MiB limit took 17.1 seconds before this
+change and 3.8 seconds after it, with identical output.
+
+Run from the root. Git supplies only names, including historical
+paths. Do not execute anything named in the output.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
+rtk proxy git ls-files --cached --others --exclude-standard -- \
+  'linux-kernel/kernel/*' 'linux-kernel/tools/*.t' 'linux-kernel/tools/*.rs' \
+  'linux-kernel/tools/*.py' 'linux-kernel/tools/*.c' 'linux-kernel/tools/*.h' \
+  'linux-kernel/tools/*.ld' 'linux-kernel/tools/*.gdb' 'linux-kernel/tools/*.s' \
+  'linux-kernel/tools/*.S' > "$review/paths.txt" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
+```
+
+With the new [boundary test](tools/tests/source/paths.t), the language
+review covered 1,005 paths in one run of about 33 seconds. The Topal
+count of 99 and the ordered list of 906 unresolved names matched the
+independent inventory. Review other tool suffixes separately. The test
+places one split after a newline and one inside an assembly name.
+It also checks a single backslash, which is literal in
+[Topal strings](../docs/syntax.md#string-literals).
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t
+```
 
 ## Check the Q35 disk
 
