@@ -4151,6 +4151,17 @@ successful mount.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_root_delivery.py -f -v RootDelivery.test_absent
 ```
 
+The [positional test](test_root_positional.py) supplies synthetic
+directory, allocation and data records to the same ext4 modules.
+Check that a request for eight bytes at offset four of a five-byte
+file offers [one byte at EOF](../../step-4-source-descriptors.md#clipping-a-mounted-positional-read-at-eof).
+After a simulated copy receipt, the next sequential read must
+start at zero.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_root_positional.py -f -v PositionalDelivery.test_clipped
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a

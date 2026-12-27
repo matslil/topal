@@ -233,6 +233,12 @@ request. All eight hosted read comparisons passed.
 The [mounted read start](step-4-source-descriptors.md#starting-a-reader-on-the-saved-window)
 checks that same window at startup, collection, copy and return.
 Two synthetic provider cases and the missing-root case passed.
+The [positional comparison](step-4-source-descriptors.md#clipping-a-mounted-positional-read-at-eof)
+passed both interpreters and both hosted x86-64 builds. With
+synthetic block data, the ext4 reader and VFS selected the last
+byte and left the next sequential read at offset zero. The test
+models a successful copy receipt. Guest copying and live storage
+remain unverified.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

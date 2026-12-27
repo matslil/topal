@@ -948,6 +948,34 @@ the missing-root case passed the two interpreters and hosted
 x86-64 builds, artifact checks and results at `-O0` and `-O2`
 under 512 MiB. The successful provider is a test double here.
 
+## Clipping a mounted positional read at EOF
+
+The [positional comparison](tools/device-tree/test_root_positional.py)
+uses the [ext4 reader](kernel/filesystems/ext4.t),
+[file collector](kernel/filesystems/ext4-vfs.t), [VFS owner](kernel/vfs/immutable-file.t)
+and [x86-64 adapter](kernel/arch/x86_64/startup/mounted-read.t)
+together. The [prepared directory](tools/device-tree/test_ext4_root_prepare.py)
+contains a five-byte file named `hello`. The test constructs metadata
+and data as ordinary values. No storage device or guest is involved.
+
+The lookup consumes tickets 17 through 20. The table installs
+description 5 in slot 4 with serial 1. The caller requests eight
+bytes at offset 4 with room for one byte. The original provider
+window must select exactly that last byte. The file requests the
+allocation bitmap with ticket 21 and the data block with ticket 22.
+Ticket 23 stays with the mount.
+
+The block begins with `TopalTAIL`. Only `Topal` belongs to the file.
+The [checked delivery](#starting-a-reader-on-the-saved-window)
+offers `l` at 8192. The test passes that offer back as a successful
+copy receipt. The signed result must be 1. A subsequent sequential
+request must still select all five bytes from offset zero.
+This tests the positional contract without performing a user copy.
+
+The comparison passed in both interpreters and in hosted x86-64
+builds at `-O0` and `-O2` under a 512 MiB limit. Both compiled
+artifacts passed the source, dependency and executable digest checks.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
