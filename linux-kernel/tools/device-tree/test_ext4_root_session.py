@@ -45,6 +45,13 @@ proposal is propose (owner, needed)
 allocated is reserve ((7, 3, 29, 40), proposal)
 renewed is renew (owner, (needed, allocated receipt))
 """
+PLANNED = """
+draw is filesystems ext4 root-renewal
+order is filesystems ext4 root-renewal-request
+remaining is successor (issue (prefix, authorization))
+supply is (7, 3, 29, 40)
+renewal is draw ((remaining, live, 5), supply)
+"""
 STAT = """
 inspect is filesystems ext4 root-session-stat
 inspected is filesystems ext4 component-stat-request
@@ -214,6 +221,52 @@ replayed is renew (next-owner, (needed, allocated receipt))
 amount is (34, 40, 6)
 final-reservation is reserve (allocated remaining, propose (next-owner, amount))
 final-session is renew (next-owner, (amount, final-reservation receipt))
+""", tickets=True)
+
+    def test_supply(self):
+        self.compare_session([
+            ("order renewal", "((7, 3, 29, 40), Some (7, 3, 29, 34, 40))"),
+            ("order (draw ((remaining, live, 11), supply))",
+             "((7, 3, 29, 40), Some (7, 3, 29, 40, 40))"),
+            ("order (draw ((remaining, live, 12), supply))", "((7, 3, 29, 40), None)"),
+            ("order (draw ((remaining, live, 4), supply))", "((7, 3, 29, 40), None)"),
+            ("order (draw ((remaining, live, 5), (7, 4, 29, 40)))", "((7, 4, 29, 40), None)"),
+            ("order (draw ((remaining, live, 5), (8, 3, 29, 40)))", "((8, 3, 29, 40), None)"),
+            ("order (draw ((remaining, live, 5), (7, 3, 24, 40)))", "((7, 3, 24, 40), None)"),
+            ("order (draw ((remaining, (8, assigned), 5), supply))", "((7, 3, 29, 40), None)"),
+        ], PLANNED)
+
+    def test_confirmation(self):
+        cases = [
+            ("allocation remaining", "(7, 3, 34, 40)"),
+            ("budget (approved, live)", "None"),
+            ("budget (approved, (7, fresh))", "Some (29, 34, 1024)"),
+            ("budget (finish ((renewal, 8), good), live)", AFTER),
+            ("budget (finish ((declined, 7), good), live)", AFTER),
+        ]
+        for report in ("(unavailable, fresh, allocation)", "(assigned, unavailable, allocation)",
+                       "(shifted, fresh, allocation)", "(assigned, larger, allocation)",
+                       "(assigned, wider, allocation)", "(assigned, fresh, wrong-limit)",
+                       "(assigned, fresh, wrong-cursor)", "(assigned, fresh, wrong-generation)",
+                       "(assigned, fresh, no-receipt)", "(assigned, fresh, other-receipt)"):
+            cases.append((f"budget (finish ((renewal, 7), {report}), live)", AFTER))
+        self.compare_session(cases, PLANNED + """
+allocation is drivers block-tickets reserve-on-device (order renewal)
+finish is filesystems ext4 root-renewal-session
+fresh is Some (facts, 29, 34, 1024)
+good is (assigned, fresh, allocation)
+approved is finish ((renewal, 7), good)
+declined is draw ((remaining, live, 4), supply)
+unavailable : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
+shifted is Some (facts, 12, 25, 1024)
+larger is Some (facts, 29, 40, 1024)
+wider is Some (facts, 29, 34, 2048)
+wrong-limit is (remaining is (7, 3, 34, 41), receipt is allocation receipt)
+wrong-cursor is (remaining is (7, 3, 33, 40), receipt is allocation receipt)
+wrong-generation is (remaining is (7, 4, 34, 40), receipt is allocation receipt)
+absent : Optional (Int, Int, Int, Int, Int) is None
+no-receipt is (remaining is allocation remaining, receipt is absent)
+other-receipt is (remaining is allocation remaining, receipt is Some (7, 3, 29, 34, 41))
 """, tickets=True)
 
     def test_proposal(self):

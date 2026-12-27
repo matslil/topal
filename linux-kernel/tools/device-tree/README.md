@@ -224,9 +224,15 @@ also selects the [ticket driver](../../kernel/drivers/block-tickets.t).
 Check both the driver's successor and the new range on the mount.
 Confirm that the previous assignment and the full driver supply
 both fail to identify the renewed mount.
+For the [retained plan](../../step-4-root-block.md#binding-a-reservation-to-its-mount),
+check the original four-ticket tail, the intervening driver cursor
+at 29 and the five-ticket reservation. Change the reported remaining
+supply independently of the receipt. Only the matching report
+and pair of selections should move the mount to 29.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
+  Ext4RootSession.test_confirmation Ext4RootSession.test_supply \
   Ext4RootSession.test_renew Ext4RootSession.test_proposal Ext4RootSession.test_receipt
 ```
 

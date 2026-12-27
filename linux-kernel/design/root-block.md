@@ -1723,6 +1723,21 @@ session unchanged. Never roll back an accepted driver reservation,
 even when the session refuses its receipt. Keep the reservation,
 receipt and successor private to the serialized owner.
 
+TK-DEC-820 binds one renewal to the retained session. Give the
+filesystem the current device supply and a count. It derives the
+request from that supply, checks the device lifetime and retains
+the exact proposal until confirmation. A refusal still passes the
+unchanged supply to the driver with no request.
+
+Confirm using the mount and a single report containing the previous
+and replacement selections, receipt and remaining device supply.
+Require the exact proposed receipt and its corresponding successor
+cursor and limit. Check the original session against the previous
+selection and the renewed session against the replacement. On any
+failure keep the original session and discard the replacement. The
+driver's successor remains authoritative even if neither selection
+is available. A report never restores a spent prefix.
+
 TK-DEC-730 uses the same prefix allocation for a [stat search](#tk-ext4-stat-path-001)
 and a subsequent open. The stat request identifies the mount, suffix,
 follow choice and link allowance. Verify its own directory decision.

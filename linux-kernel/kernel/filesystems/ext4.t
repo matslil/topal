@@ -5464,6 +5464,83 @@ pub root-session-renew is fn (
     None then state
     Some approved then renew-current ((state, current), (proposal, approved))
 
+# TK-DEC-820. Derive the range once from the driver's actual supply.
+# Keep the session with that request until both selections are known.
+pub RootRenewal is Union
+  NoRootRenewal : (RootSession, (Int, Int, Int, Int))
+  ReservingRoot : (RootSession, Int, Int, Int, Int, Int)
+
+plan-renewal is fn (
+  (state : RootSession, supply : (Int, Int, Int, Int)),
+  (device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> RootRenewal
+  supply = (device, generation, first, stop)
+    false then NoRootRenewal (state, supply)
+    true then ReservingRoot (state, device, generation, first, end, stop)
+
+pub root-renewal is fn (
+  (state : RootSession, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), count : Int),
+  (device : Int, generation : Int, first : Int, stop : Int)
+) -> RootRenewal
+  supply is (device, generation, first, stop)
+  root-session-reservation ((state, current), (first, stop, count))
+    None then NoRootRenewal (state, supply)
+    Some request then plan-renewal ((state, supply), request)
+
+skip-renewal is fn (
+  (state : RootSession, supply : (Int, Int, Int, Int))
+) -> ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  missing : Optional (Int, Int, Int, Int, Int) is None
+  (supply, missing)
+
+planned-renewal is fn (
+  (state : RootSession, device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  ((device, generation, first, stop), Some (device, generation, first, end, stop))
+
+pub root-renewal-request is fn (
+  plan : RootRenewal
+) -> ((Int, Int, Int, Int), Optional (Int, Int, Int, Int, Int))
+  plan
+    NoRootRenewal data then skip-renewal data
+    ReservingRoot data then planned-renewal data
+
+unchanged-root is fn ((state : RootSession, supply : (Int, Int, Int, Int))) -> RootSession
+  state
+
+confirm-renewal is fn (
+  (state : RootSession, device : Int, generation : Int, first : Int, end : Int, stop : Int),
+  (mount : Int, previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    allocation : Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
+) -> RootSession
+  # root-session-renew recomputes and compares the full receipt
+  # using this retained range and the original session.
+  advanced is (allocation remaining) = (device, generation, end, stop)
+  needed is (first, stop, end - first)
+  candidate is root-session-renew ((state, (mount, previous)), (needed, allocation receipt))
+  advanced
+    false then state
+    true then checked-renewal ((state, candidate), (mount, replacement))
+
+checked-renewal is fn (
+  (state : RootSession, candidate : RootSession),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootSession
+  live-session (candidate, current)
+    NoRootSession then state
+    RetainedRoot data then candidate
+
+pub root-renewal-session is fn (
+  (plan : RootRenewal, mount : Int),
+  (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    allocation : Record (remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
+) -> RootSession
+  plan
+    NoRootRenewal data then unchanged-root data
+    ReservingRoot data then confirm-renewal (data, (mount, previous, replacement, allocation))
+
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.
 open-child-name is fn (

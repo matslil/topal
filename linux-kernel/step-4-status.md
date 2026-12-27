@@ -305,6 +305,9 @@ from a renewed volume to a file window returned `bcd` in both
 interpreters. Leave `Q35MountRenewal.test_ordered_window` paused
 after signal 15 before a confirmed build. The cause and both
 compiled answers remain unknown.
+The [renewal plan](step-4-root-block.md#binding-a-reservation-to-its-mount)
+now derives its request from the driver's supply and checks both
+assignments and the remaining tickets before changing the mount.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

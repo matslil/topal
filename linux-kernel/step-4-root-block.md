@@ -258,6 +258,36 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Binding a reservation to its mount
+
+TK-DEC-820 moves the choice of renewal bounds into
+[ext4](kernel/filesystems/ext4.t). The owner gives `root-renewal`
+the session, live mount, count and device supply. It sends
+`root-renewal-request` directly to the [driver](kernel/drivers/block-tickets.t).
+At confirmation `root-renewal-session` uses that same plan. The
+owner cannot change the count or resupply the original bounds.
+
+The [synthetic mount](tools/device-tree/test_ext4_root_session.py)
+has four tickets left in `[21, 25)`. Another consumer has advanced
+the driver to 29. A request for four needs no renewal. Five takes
+`[29, 34)`, eleven reaches the limit of 40 and twelve cannot fit.
+The comparison also changes the device, generation, supply cursor
+and mount before asking for tickets.
+
+For five tickets the report must give both the previous assignment
+and the new one. A missing selection, changed start, expanded grant,
+different capacity, missing or mismatched receipt, or inconsistent
+driver remainder leaves the mount at 21. The owner still keeps the
+driver's actual successor. These cases use invented board selections.
+They do not exercise a queue or confirm a live mount.
+
+The first build rejected equality on an optional five-field tuple.
+The final code uses the existing receipt check after unpacking the
+option. Topal lint and five cases passed under 512 MiB in both
+interpreter modes and on hosted x86-64 at `-O0` and `-O2`. High-risk
+self-review covered stale selections, exact receipt matching and
+preservation of the driver's cursor on refusal.
+
 ## From a renewed mount to the first file bytes
 
 TK-DEC-819 joins the [mounted lookup](kernel/filesystems/ext4.t)
