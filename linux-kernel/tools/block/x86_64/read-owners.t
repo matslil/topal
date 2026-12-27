@@ -3,7 +3,7 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 1daa33142922. Only compare names and Git identities as text.
+# at 6972edba0032. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
@@ -22,11 +22,11 @@ reviewed is fn () -> List (String, String)
   p14 is p13 append ("100644 22bf14fe317bd757f07fed9cc50e545abdec51ca", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
   p15 is p14 append ("100644 1e460420664833202ddec28c089fc6dcb29530a5", "linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt")
   p16 is p15 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
-  p16 append ("040000 3f1cc1498626af85201364869796b02f423802e5", "src")
+  p16 append ("040000 db373989485bd365bd9feea60ea374f863a01237", "src")
 
 # These categories describe the read path under review. No category
 # grants authority or reports a live operation.
-Evidence is Enum (SourceReview, Synthetic, Substitute, HostProcess, Historical)
+Evidence is Enum (SourceReview, Synthetic, Substitute, HostProcess, ObjectLayout, Historical)
 
 # Key, owner, functions, required authority, evidence, basis and open work.
 operations is fn () -> List (String, String, String, String, Evidence, String, String)
@@ -301,7 +301,13 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "Hosted interpreter and compiler comparisons",
     "Move remaining generated callers into Topal and preserve independent expectations"
   )
-  through-dma is through-host append (
+  through-backing is through-host append (
+    "backing", "src/topal-compiler/src/systems_dma_storage.rs", "append_initial, append_storage",
+    "Private extents, alignment limits and the selected provider budget", ObjectLayout,
+    "The entropy object retains both pages. Data-only objects fit the five extents with either exact or private capacity",
+    "Bind and verify the actual block allocation, physical separation and device grant at runtime"
+  )
+  through-dma is through-backing append (
     "dma", "src/topal-compiler/src/systems_root_encoder_devices.rs", "create_dma_buffer, prepare_dma_buffer_for_device",
     "Opaque provider allocations and the selected device and translation domain", SourceReview,
     "The current x86 encoder checks the two buffers for the entropy device",
