@@ -3,7 +3,7 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 6417848566ea. Only compare names and Git identities as text.
+# at 4571a190aa13. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
@@ -14,11 +14,11 @@ reviewed is fn () -> List (String, String)
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
   p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
-  p9 is p8 append ("100644 e871ef35775b4b01d8fd8279ae0600d17e097e4a", "linux-kernel/tools/block/x86_64/q35-file.t")
+  p9 is p8 append ("100644 bd7924368bea6457719af9dd1f115f18751f7522", "linux-kernel/tools/block/x86_64/q35-file.t")
   p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
   p11 is p10 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
   p12 is p11 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
-  p13 is p12 append ("100644 56fc001ee15cfe1033b4deefd160e4866e3c89ce", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
+  p13 is p12 append ("100644 22bf14fe317bd757f07fed9cc50e545abdec51ca", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
   p14 is p13 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
   p14 append ("040000 bee7dfb7d361cd4d6a4dff7ee3d51b5dbe76edb3", "src")
 
@@ -42,18 +42,30 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "Live PCI observation and interrupt route"
   )
   through-negotiate is through-board append (
-    "negotiate", "arch/x86_64/board/q35-storage.t", "storage-negotiation, storage-survey, storage-activation",
-    "Accepted features, confirmed limits and queue geometry", SourceReview,
-    "The board check uses fixed queue observations",
-    "Confirm the real controller through activation"
+    "negotiate", "arch/x86_64/board/q35-storage.t", "storage-negotiation, storage-operation",
+    "A retained controller, regions and ordered feature reports", Synthetic,
+    "q35-file.t checks the pending write and supplies the 15 feature observations",
+    "Verify ordered feature reads and writes with the actual PCI owner"
   )
-  through-install is through-negotiate append (
-    "install", "arch/x86_64/board/q35-storage.t", "storage-publication, publication-prepared, publication-received, storage-installation",
-    "Owned ring buffers and confirmed publication receipts", SourceReview,
-    "ReadSession starts with installation labels",
-    "Prove the lifetime of the installed ring and DMA mapping"
+  through-survey is through-negotiate append (
+    "survey", "arch/x86_64/board/q35-storage.t", "storage-survey, storage-field, storage-changed?",
+    "Accepted features and a stable queue and device generation", Synthetic,
+    "q35-file.t checks the capacity field, a generation change and an extra report",
+    "Verify queue geometry and serial access to the selector"
   )
-  through-inquiry is through-install append (
+  through-install is through-survey append (
+    "install", "arch/x86_64/board/q35-storage.t", "storage-publication, publication-buffer, publication-prepared, publication-reference, publication-received, publication-hold",
+    "Owned ring buffers and confirmed publication receipts", Synthetic,
+    "q35-file.t checks all three references and retains the prefix and prepared part on failure",
+    "Verify DMA ownership and release on a failed or partial publication"
+  )
+  through-activate is through-install append (
+    "activate", "arch/x86_64/board/q35-storage.t", "published-activation, activation-field, activation-received, activated-storage, storage-installation",
+    "Three published references, original limits and labels, matching final status", Synthetic,
+    "q35-file.t checks 18 observations and withholds the installation on a changed label",
+    "Verify actual queue activation, buffer lifetime and failure cleanup"
+  )
+  through-inquiry is through-activate append (
     "inquiry", "transport/virtio-block.t", "selected-identity, installed-inquiry-return, inquiry-observation, inquiry-port",
     "Installed port, original identity ticket and submission token", Synthetic,
     "q35-file.t spends the first token and withholds the serial on loss of the installation",

@@ -2,7 +2,7 @@
 
 Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
 find the owner of a decision, the authority it needs and the evidence
-still missing. It covers 36 operations from board discovery to release,
+still missing. It covers 38 operations from board discovery to release,
 including the host, compiler and boot dependencies. This is the first
 review in the [completion plan](q35-completion.md#start-with-these-three-changes).
 The live disk read remains open.
@@ -33,8 +33,11 @@ explains why the first observation expires before publication.
 Two comparisons cover different parts of that route.
 
 * In the [file program](../../tools/block/x86_64/q35-file.t), start at
-  `pci` for the controller and queue. Check the supplied observations
-  at `negotiate` and `install` before relying on this result. Follow
+  `pci` for the controller. Follow `negotiate`, `survey`, `install`
+  and `activate` through the [ordered board checks](../../step-4-source-descriptors.md#from-pci-observations-to-an-installed-port).
+  Check for a generation change before requesting buffers. Compare
+  the confirmed prefix with the prepared part on a failed publication.
+  Only the final status under the original binding admits the port. Follow
   `inquiry`, `identity`, `partition` and `discovery` from the first
   queue token to the [last GPT page](../../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page).
   Check `assign`, `grant`, `metadata` and `mount` through the
@@ -93,7 +96,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the fifteen file or tree identities from
-`6417848566ea`, including their modes. Order is immaterial.
+`4571a190aa13`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
