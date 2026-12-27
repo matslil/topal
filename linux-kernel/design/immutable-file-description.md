@@ -657,6 +657,20 @@ ordinary piece report go to storage. Neither contains the caller
 value. A partial confirmation keeps the remaining window with the
 existing loader and cannot start another provider.
 
+TK-DEC-849 keeps the final proposal with the invocation when the
+provider can withdraw its confirmation. Accept it for delivery only
+after a matching reply completes a nonempty transfer. A later reply
+cannot repair a rejected or partial delivery. Before offering a copy
+and again before publication, require a current reply matching that
+same proposal. Compare the last piece, even if a different division
+of the same bytes could produce the same completed transfer.
+
+On disagreement discard the delivery. Withhold the copy offer or
+return the current file collection without a signed result. This
+check supplements the live descriptor, description and copy receipt
+checks. The serialized owner supplies each fresh observation, keeps
+the delivery with its provider and retires both on failure.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)

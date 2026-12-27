@@ -746,6 +746,39 @@ and results at `-O0` and `-O2` under 512 MiB. The caller must still
 serialize each operation and preserve the returned pair. The checks
 do not establish live storage, user copy or erasure.
 
+## Checking the final provider reply before copy and return
+
+[TK-DEC-849](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the original invocation and the final provider proposal
+together. Use [`ranges-hold`](kernel/vfs/immutable-file.t) for a
+completed delivery. A partial confirmation belongs to the existing
+loader. Passing it to this operation discards the assembly instead.
+Both [target operations](kernel/arch/x86_64/vfs/range-read.t) check
+the current provider reply before the usual slot and file checks.
+
+The [synthetic comparison](tools/device-tree/test_range_read.py)
+assembles `ab` from two pieces. Only the receipt for `b` at offset 1
+with the original two-byte request can confirm the last step. A
+receipt for `ab` at zero, a new owner, a different byte or a further
+window blocks the copy. Restoring a missing reply cannot repair a
+refused delivery. Withdrawal after the offer withholds the result
+even given an exact copy receipt. The alias still reads at zero.
+With a current reply at both checks and a matching copy at 4096,
+the caller receives 2 and the alias starts at 2.
+
+Topal lint and all seven binding comparisons passed under 512 MiB.
+Both interpreters agreed with the expected values. Hosted x86-64
+builds, artifact checks and results passed at `-O0` and `-O2`.
+The interpreter rejected an earlier optional tuple result containing
+a generic context and a named call. The delivery keeps the existing
+failed call on refusal, so both branches return the ordinary pair.
+
+The [mounted owner](design/root-block.md#tk-ext4-root-session-001)
+must obtain each reply from the same collection on the current
+assignment. The comparison supplies replies directly. It cannot
+establish that a caller obtained a fresh observation, performed a
+copy or retired the delivery once.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

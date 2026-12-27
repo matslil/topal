@@ -1994,6 +1994,13 @@ and service any pending storage request before staging another offer.
 Keep the final transfer private until copy and publication decisions.
 Identical immutable values do not enforce exclusive use or revocation.
 
+For [TK-DEC-849](immutable-file-description.md#tk-vfs-range-advance-001)
+retain the final collection with the proposed delivery. Take its
+checked reply on the current assignment when accepting the delivery,
+when offering the copy and when publishing the result. Never replay
+an earlier reply across these observations. Losing the assignment
+after a copy prevents publication but cannot undo the copy.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

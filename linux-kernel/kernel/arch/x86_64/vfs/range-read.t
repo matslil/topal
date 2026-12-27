@@ -105,3 +105,18 @@ pub finish is fn (
 ) -> (Files, Optional Int)
   invocation
     SavedRead saved then finish-current ((table, files, call, receipt), saved)
+
+# TK-DEC-849. Require a fresh provider reply at each boundary.
+pub provider-offer is fn (
+  (table : (Table : Type), files : (Files : Type), current : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))),
+  held : (Held : Type)
+) -> Optional (Int, List Int)
+  pending is vfs immutable-file ranges-recheck (held, current)
+  offer ((table, files), pending)
+
+pub provider-finish is fn (
+  (table : (Table : Type), files : (Files : Type), receipt : Optional (Int, List Int), current : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))),
+  held : (Held : Type)
+) -> (Files, Optional Int)
+  pending is vfs immutable-file ranges-recheck (held, current)
+  finish ((table, files, receipt), pending)

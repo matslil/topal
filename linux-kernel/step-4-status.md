@@ -207,6 +207,11 @@ The [retained invocation](step-4-source-descriptors.md#keeping-the-original-dest
 now carries the original arguments through each provider confirmation.
 All six read comparisons passed with the updated tools. Two calls
 with identical storage windows rejected one another's copy receipts.
+The [provider delivery](step-4-source-descriptors.md#checking-the-final-provider-reply-before-copy-and-return)
+retains the final piece and checks a current reply before copy and
+return. All seven hosted binding cases passed. Withdrawal after an
+offer withheld the result and left the shared offset unchanged.
+The test supplied synthetic replies. Live storage remains open.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

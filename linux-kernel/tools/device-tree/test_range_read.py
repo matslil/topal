@@ -1,4 +1,4 @@
-"""TK-DEC-847 and TK-DEC-848. Synthetic slots, range calls and copy receipts."""
+"""TK-DEC-847 through TK-DEC-849. Synthetic slots, range calls and copy receipts."""
 
 import unittest
 
@@ -143,6 +143,56 @@ crossed is finish-read (other-copy, ready)
             ("window (begin (after-read crossed, (alias-command, Some 2)))", provider(5, 0)),
             ("offer (process, wrong)", "None"),
             ("read-value (finish-read (original-copy, wrong))", "None"),
+        ])
+
+    def test_provider_delivery(self):
+        # A reply for the whole transfer is not the final piece receipt.
+        # Recheck after a successful offer even if the copy matches.
+        self.compare_read("""
+hold is vfs immutable-file ranges-hold
+copy-offer is vfs range-read provider-offer
+finish-held is vfs range-read provider-finish
+no-origin : Optional (Int, Int, Int) is None
+no-piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+withdrawn is (no-origin, no-piece, complete)
+origin is Some (5, 0, 2)
+prefix is Some (view, 0, head select-index (0 .. 1))
+suffix is Some (view, 1, head select-index (1 .. 2))
+initial-report is (origin, prefix, Some (view, 1, 1))
+last-report is (origin, suffix, complete)
+whole is (origin, Some (view, 0, head), complete)
+changed is (origin, Some (view, 1, tail select-index (1 .. 2)), complete)
+other is (Some (6, 0, 2), suffix, complete)
+extra is (origin, suffix, Some (view, 2, 1))
+one is propose (first, prefix)
+two is propose (advance (one, initial-report), suffix)
+partial is hold (one, initial-report)
+denied is hold (two, withdrawn)
+crossed is hold (two, whole)
+held is hold (two, last-report)
+confirmed-owner is (share-table, share-files, last-report)
+receipt is Some (4096, head)
+copied is (share-table, share-files, receipt, last-report)
+lost is finish-held ((share-table, share-files, receipt, withdrawn), held)
+success is finish-held (copied, held)
+""", [
+            ("copy-offer ((share-table, share-files, initial-report), partial)", "None"),
+            ("copy-offer (confirmed-owner, denied)", "None"),
+            ("read-value (finish-held (copied, crossed))", "None"),
+            ("copy-offer ((share-table, share-files, withdrawn), held)", "None"),
+            ("copy-offer ((share-table, share-files, whole), held)", "None"),
+            ("copy-offer ((share-table, share-files, changed), held)", "None"),
+            ("copy-offer ((share-table, share-files, other), held)", "None"),
+            ("copy-offer ((share-table, share-files, extra), held)", "None"),
+            ("copy-offer (confirmed-owner, held)", display(Some((4096, b"ab")))),
+            ("read-value lost", "None"),
+            ("read-value (finish-held ((share-table, share-files, missing, withdrawn), held))", "None"),
+            ("window (begin (after-read lost, (alias-command, Some 2)))", provider(5, 0)),
+            ("read-value (finish-held ((share-table, share-files, receipt, whole), held))", "None"),
+            ("read-value (finish-held ((share-table, share-files, Some (8192, head), last-report), held))", "None"),
+            ("read-value success", "Some 2"),
+            ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
+            ("copy-offer ((share-table, after-read success, last-report), held)", "None"),
         ])
 
     def test_receipts(self):

@@ -2417,15 +2417,18 @@ agreed-proposal? is fn (
   same is (same-start? (origin, key)) and (same-collected? (accepted, received))
   same and (same-next? (remaining, following))
 
+reject-call is fn (call : RangeCall) -> RangeCall
+  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
+  range-call-receive (call, absent)
+
 advance-proposal is fn (
   collection : RangeCollection,
   confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> RangeCall
   call is range-collected-call collection
-  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
   agreed-proposal? (collected-proposal collection, confirmed)
     true then call
-    false then range-call-receive (call, absent)
+    false then reject-call call
 
 pub range-provider-advance is fn (
   proposal : RangeProposal,
@@ -3239,6 +3242,29 @@ pub ranges-advance is fn (
   confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> (Context, RangeCall)
   (invocation, range-provider-advance (proposal, confirmed))
+
+# TK-DEC-849. Keep the final piece as well as the assembled bytes.
+# Only a completed, confirmed read may be checked again for delivery.
+pub RangeDelivery is Union
+  RefusedDelivery : RangeCall
+  FinalDelivery : RangeProposal
+
+pub ranges-hold is fn (
+  (invocation : (Context : Type), proposal : RangeProposal),
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> (Context, RangeDelivery)
+  call is range-provider-advance (proposal, confirmed)
+  range-call-transfer call
+    None then (invocation, RefusedDelivery (reject-call call))
+    Some bytes then (invocation, FinalDelivery proposal)
+
+pub ranges-recheck is fn (
+  (invocation : (Context : Type), delivery : RangeDelivery),
+  current : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> (Context, RangeCall)
+  delivery
+    RefusedDelivery failed then (invocation, failed)
+    FinalDelivery proposal then (invocation, range-provider-advance (proposal, current))
 
 same-open? is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),

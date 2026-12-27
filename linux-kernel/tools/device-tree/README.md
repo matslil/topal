@@ -4100,11 +4100,16 @@ For the [retained destination](../../step-4-source-descriptors.md#keeping-the-or
 case compare two calls with identical storage windows. Check both
 piece reports, the absence of an intermediate offer and rejection
 of each crossed receipt.
+For [provider delivery](../../step-4-source-descriptors.md#checking-the-final-provider-reply-before-copy-and-return)
+vary the final reply independently of the copy receipt. Compare the
+last piece with a reply for the whole transfer, then withdraw the
+reply after the offer and check the position through the alias.
+These cases supply synthetic observations without a mounted volume.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_read.py -f -v \
   RangeRead.test_request RangeRead.test_positions RangeRead.test_retained_destination RangeRead.test_receipts \
-  RangeRead.test_slot RangeRead.test_without_copy
+  RangeRead.test_slot RangeRead.test_without_copy RangeRead.test_provider_delivery
 ```
 
 ## Check a root member through a descriptor
