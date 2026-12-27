@@ -1168,11 +1168,10 @@ is an input.
 | 9–12 | (3072, 1024), (25600, 1024), (4096, 8), (11264, 256) | The name `q35` resolves to inode 13. The open reserves through ticket 14, leaving 15 through 17 to the mount. |
 | 13–14 | (3072, 1024), (26624, 1024) | The file reader checks the allocation bitmap and block 26. Each request covers two sectors. |
 
-The first eight replies use fixed records. Keep the pending read
+All ten replies go through the production [ordered transport](kernel/transport/virtio-block.t).
+The fixed records only check the result. Keep the pending file read
 with `root-retain-read`. The alternative `root-read-offer` requires
 a piece already in hand and would discard the pending bitmap request.
-For the last two requests the production filesystem, board and
-[ordered transport](kernel/transport/virtio-block.t) run together.
 Keep the separate [queue case](tools/block/x86_64/q35-delivery.t)
 for its file double and independent failure cases.
 
@@ -1185,21 +1184,64 @@ invalidates serial 1 and leaves serial 2 at offset 3. Only the close
 of fd 5 reports the last reference. This tests logical release. DMA
 and physical teardown require their own evidence.
 
+### From root preparation through lookup
+
+The [startup adapter](kernel/arch/x86_64/startup/root.t) obtains
+the current board selection on each poll, receipt and handoff.
+For [root preparation](design/root-block.md#tk-ext4-root-prepare-001)
+the filesystem checks the original grant with `selected-root-request`.
+The board independently checks the byte range. For [lookup](design/root-block.md#tk-x64-q35-root-001)
+the filesystem also requires the mount identity. Each client pairs
+its access and receipt functions in one Topal record. One queue
+driver exercises all three clients, including the later file read.
+
+The serial and GPT result are still supplied observations. Open
+one port immediately after that boundary. In each row compare the
+checked handoff with the expected ticket, range and bytes. Use the
+port from the consumed handoff for the next row. Require an idle
+port and no second terminal reply after consumption.
+
+| Ticket | Read | Sector | Token ordinal | Bytes in sectors, end excluded |
+| --- | --- | --- | --- | --- |
+| 5 | Primary | 2050, 2051 | 1, 2 | 0–1024 |
+| 6 | Group descriptor | 2052 | 3 | 0–32 |
+| 7 | Inode bitmap | 2056 | 4 | 0–8 |
+| 8 | Root inode | 2064 | 5 | 256–512 |
+| 9 | Block bitmap | 2054, 2055 | 6, 7 | 0–1024 |
+| 10 | Directory | 2098, 2099 | 8, 9 | 0–1024 |
+| 11 | Inode bitmap | 2056 | 10 | 0–8 |
+| 12 | File inode | 2070 | 11 | 0–256 |
+
+Fill unused bytes around short fields with 171. Check both visits
+to the inode bitmap under their own tokens. In separate outcomes
+verify that each owner rejects the wrong evidence.
+
+* Replay the primary reply against ticket 6. The descriptor request
+  stays pending and the old reply releases no port.
+* Withdraw the board before receiving the second primary buffer.
+  Preparation is cancelled. Only the original transport retains
+  the drain key for token 2 and sector 2051. Restoring the old
+  observation cannot produce another buffer request.
+* Replace the upper ticket bound 18 with 17. The range of ticket
+  5 still fits, yet preparation on the original grant must stop.
+* Change the mount from 3 to 4 at lookup completion. The previous
+  mount cannot recover the request or the port.
+* Clear the second primary sector. A complete transport reply
+  returns its idle port, while ext4 rejects the damaged checksum.
+
 ### Passing both blocks through one ordered port
 
 [TK-DEC-859](design/root-block.md#tk-virtio-reader-001) and
 [TK-DEC-860](design/root-block.md#tk-x64-q35-root-001) apply to
-both file requests. After the eight metadata records, the board
-grant for ticket 13 supplies the initial installation. The example
-uses one fresh queue at that boundary. Only the consumed bitmap
-handoff can supply the next port for ticket 14.
+both file requests. Continue on the port returned after ticket 12.
+Only the consumed bitmap handoff can supply the port for ticket 14.
 
 | Ticket | Block | Sector | Token ordinal | Buffer labels |
 | --- | --- | --- | --- | --- |
-| 13 | Allocation bitmap | 2054 | 1 | 34, 35 |
-| 13 | Allocation bitmap | 2055 | 2 | 36, 37 |
-| 14 | File data | 2100 | 3 | 38, 39 |
-| 14 | File data | 2101 | 4 | 40, 41 |
+| 13 | Allocation bitmap | 2054 | 12 | 56, 57 |
+| 13 | Allocation bitmap | 2055 | 13 | 58, 59 |
+| 14 | File data | 2100 | 14 | 60, 61 |
+| 14 | File data | 2101 | 15 | 62, 63 |
 
 Each sector starts with fresh header and reply labels. Follow buffer supply
 with 24 ordered publication receipts, the notice flags, a joint signal,
@@ -1219,13 +1261,13 @@ port must be idle and the reply cannot authorize another release.
 In separate outcomes withdraw the volume between polling for the
 second sector and receiving its buffer supply. Restoring the old
 observation must expose neither a request nor a copy. The draining
-port keeps token 2 with sector 2055 or token 4 with sector 2101.
+port keeps token 13 with sector 2055 or token 15 with sector 2101.
 The read cannot restart. Actual reset and release of the physical
 resources remain open.
 
 ### Reproduce the file comparison
 
-Review the 21 production modules below. Build the release interpreter
+Review the 22 production modules below. Build the release interpreter
 from the same revision and stop on failure. Use an empty library root
 and only the named caller. The two comparisons stop on the first
 failed prerequisite or different output. Run from the repository root.
@@ -1248,7 +1290,7 @@ rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &
 rtk proxy cp $kernel/checksums/crc32.t $kernel/checksums/crc32c.t "$review/checksums/" &&
 rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t "$review/drivers/" &&
 rtk proxy cp $kernel/filesystems/ext4.t $kernel/filesystems/ext4-directory.t $kernel/filesystems/ext4-extents.t $kernel/filesystems/ext4-tree.t $kernel/filesystems/ext4-vfs.t "$review/filesystems/" &&
-rtk proxy cp $arch/startup/mounted-read.t $arch/startup/volume-read.t "$review/startup/" &&
+rtk proxy cp $arch/startup/root.t $arch/startup/mounted-read.t $arch/startup/volume-read.t "$review/startup/" &&
 rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t "$review/transport/" &&
 rtk proxy cp $arch/vfs/descriptor-arguments.t $arch/vfs/range-read.t "$review/vfs/" &&
 rtk proxy cp $kernel/vfs/descriptors.t $kernel/vfs/immutable-file.t "$review/vfs/" &&
@@ -1262,16 +1304,16 @@ rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/top
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
 ```
 
-Topal lint passed. Both interpreter modes matched the original
-45 observations, 18 ordered transport observations and nine on
-withdrawal. With the same four sectors and 60-second limit, the
-release interpreter timed out before it shared captured overload
-sets. With [sharing](../src/topal-language/src/source/session_evaluate_block.rs)
-the file run took 10.38 seconds on this host. This measures the
-interpreter on synthetic input. It says nothing about device speed.
+Topal lint passed. Both interpreter modes matched 126 observations.
+The first 72 cover structure, owner transitions, both file requests
+and withdrawals. The remaining 54 check 11 metadata buffer requests,
+eight triples of reply, port and consumption, and 19 observations
+of refusal or cancellation. The file run took 21.96 seconds on
+this host with [shared overloads](../src/topal-language/src/source/session_evaluate_block.rs).
+This measures the interpreter on synthetic input.
 
 The earlier hosted build rejected an optional payload containing an
-inferred length. The fixed replies now declare their lengths explicitly.
+inferred length. The expected records declare their lengths explicitly.
 At the next hosted `-O0` build the 512 MiB wrapper reported that its
 direct child ended on signal 9. The cause and build outcome are
 unknown. Leave that build paused. Neither compiled result nor a live

@@ -70,11 +70,12 @@ architectures remain design inputs.
    evidence. It includes [the board check](../../tools/block/x86_64/q35-read.t)
    and outstanding host, compiler and provider dependencies. Recheck
    the source identities before relying on a row.
-2. **Ordered file read in the interpreter.** The [file comparison](../../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
-   joins the production board, ext4 and queue for both sectors
-   of each file request. It checks the returned port, the same
-   three bytes and release sequence, and loss of the volume
-   between sectors. The first eight metadata replies remain fixed.
+2. **Ordered file read in the interpreter.** The [file comparison](../../step-4-source-descriptors.md#from-root-preparation-through-lookup)
+   joins the production board, ext4 and queue across ten requests
+   and 15 sectors. It checks the returned port, the same three
+   bytes and release sequence, and loss of the volume between
+   sectors. Carry the port back through disk identification and
+   the GPT scan next. Both still use supplied results here.
    The [independent queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
    keeps its file double. Hosted compilation of the file case
    and physical cleanup are still unverified.

@@ -3,6 +3,15 @@ use library board (version is v0.1)
 use library filesystems (version is v0.1)
 use library transport (version is v0.1)
 
+# TK-DEC-760/815. Keep the original reservation with the filesystem.
+# The board also checks the actual byte range against its current grant.
+pub preparation-access is fn (
+  state : (Preparation : Type), (volume : (Volume : Type), storage : (Storage : Type))
+) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  current is board q35-storage current-volume (volume, storage)
+  request is filesystems ext4 selected-root-request (state, current)
+  board q35-storage volume-access ((volume, storage), request)
+
 # TK-DEC-834. Keep the board and filesystem values opaque here.
 # Their defining modules check each concrete argument.
 pub submit-renewal is fn (
@@ -77,6 +86,24 @@ completion-report is fn (
   transport virtio-block handoff-terminal? checked
     false then (waiting is true, delivered is absent)
     true then transport virtio-block handoff-report checked
+
+# A foreign handoff cannot fail a current read. Loss of the original
+# grant cancels preparation even if the old handoff would have succeeded.
+finish-preparation is fn (
+  (state : (Preparation : Type), checked : (Handoff : Type)),
+  (installed : (Installation : Type), request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> Preparation
+  request
+    None then filesystems ext4 cancel-root-preparation state
+    Some fields then filesystems ext4 root-preparation-return (state, completion-report checked)
+
+pub complete-preparation is fn (
+  result : (Handoff : Type),
+  (volume : (Volume : Type), storage : (Storage : Type), state : (Preparation : Type))
+) -> (Preparation, Handoff)
+  current is preparation-access (state, (volume, storage))
+  checked is transport virtio-block installed-release (result, current)
+  (finish-preparation ((state, checked), current), checked)
 
 pub complete-lookup is fn (
   result : (Handoff : Type),
