@@ -1,4 +1,4 @@
-"""TK-DEC-816 to 821. A synthetic mount exhausts its grant before lookup."""
+"""TK-DEC-816 to 822. A synthetic mount exhausts its grant before lookup."""
 
 import unittest
 
@@ -147,8 +147,9 @@ active-volume is (successor, storage)
 replacement is current active-volume
 intent is (7, Some name, 1, false, false, true, 3)
 authorization is (Some intent, Some (intent, {ROOT}))
-issue is filesystems ext4 root-session-open
-issued is issue ((renewed, replacement, 65, 69), authorization)
+issue is filesystems ext4 root-renewal-open
+issued is issue ((renewal, 7, allocation), authorization)
+lost is issue ((renewal, 7, unavailable), authorization)
 query is filesystems ext4 root-issue-request
 request is query (issued, (7, replacement))
 access is board q35-storage volume-access (active-volume, request)
@@ -164,8 +165,11 @@ reader is transport virtio-block installed-reader (fresh, access)
             ("budget (declined, (7, selected))", "Some (63, 63, 1024)"),
             ("budget (withdrawn, (7, selected))", "Some (63, 63, 1024)"),
             ("budget (withdrawn, (7, replacement))", "None"),
+            ("query (lost, (7, replacement))", "None"),
+            ("budget (filesystems ext4 root-issue-session lost, (7, selected))", "Some (63, 63, 1024)"),
             ("budget (renewed, (7, selected))", "None"),
             ("budget (renewed, (7, replacement))", "Some (65, 69, 1024)"),
+            ("budget (filesystems ext4 root-issue-session issued, (7, replacement))", "Some (69, 69, 1024)"),
             ("request", display(Some((VOLUME, (65, 3072, 1024, 1024))))),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=65)),
         ])

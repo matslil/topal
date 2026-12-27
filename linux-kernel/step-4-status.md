@@ -311,6 +311,9 @@ assignments and the remaining tickets before changing the mount.
 The [Q35 report](step-4-root-block.md#confirming-both-volumes-on-the-same-queue)
 now supplies both selections from one reservation. A replaced queue
 withholds both while preserving the driver's updated supply.
+The [confirmed prefix](step-4-root-block.md#opening-or-inspecting-the-renewed-root)
+feeds open or stat directly. A permission refusal preserves the
+new interval. A failed renewal cannot spend the old tail.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

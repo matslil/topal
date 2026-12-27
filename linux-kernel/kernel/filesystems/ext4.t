@@ -5508,28 +5508,57 @@ pub root-renewal-request is fn (
 unchanged-root is fn ((state : RootSession, supply : (Int, Int, Int, Int))) -> RootSession
   state
 
+# TK-DEC-822. Give open and stat the exact confirmed prefix. Even a
+# valid former selection must not let a failed renewal start a lookup.
+RootPrefix is Union
+  NoRootPrefix : RootSession
+  ReservedRootPrefix : (RootSession, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), Int, Int)
+
+matched-prefix is fn (
+  (state : RootSession, candidate : RootSession, replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), first : Int, end : Int),
+  (next : Int, stop : Int, space : Int)
+) -> RootPrefix
+  (next, stop) = (first, end)
+    false then NoRootPrefix state
+    true then ReservedRootPrefix (candidate, replacement, first, end)
+
+checked-renewal is fn (
+  (state : RootSession, candidate : RootSession, first : Int, end : Int),
+  (mount : Int, replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootPrefix
+  root-session-grant (candidate, (mount, replacement))
+    None then NoRootPrefix state
+    Some grant then matched-prefix ((state, candidate, replacement, first, end), grant)
+
 confirm-renewal is fn (
   (state : RootSession, device : Int, generation : Int, first : Int, end : Int, stop : Int),
   (mount : Int, allocation : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
     replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
     remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int)))
-) -> RootSession
+) -> RootPrefix
   # root-session-renew recomputes and compares the full receipt
   # using this retained range and the original session.
   advanced is (allocation remaining) = (device, generation, end, stop)
   needed is (first, stop, end - first)
   candidate is root-session-renew ((state, (mount, allocation previous)), (needed, allocation receipt))
   advanced
-    false then state
-    true then checked-renewal ((state, candidate), (mount, allocation replacement))
+    false then NoRootPrefix state
+    true then checked-renewal ((state, candidate, first, end), (mount, allocation replacement))
 
-checked-renewal is fn (
-  (state : RootSession, candidate : RootSession),
-  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+root-renewal-prefix is fn (
+  (plan : RootRenewal, mount : Int),
+  report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
+) -> RootPrefix
+  plan
+    NoRootRenewal data then NoRootPrefix (unchanged-root data)
+    ReservingRoot data then confirm-renewal (data, (mount, report))
+
+renewal-session is fn (
+  (state : RootSession, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), first : Int, end : Int)
 ) -> RootSession
-  live-session (candidate, current)
-    NoRootSession then state
-    RetainedRoot data then candidate
+  state
 
 pub root-renewal-session is fn (
   (plan : RootRenewal, mount : Int),
@@ -5537,9 +5566,20 @@ pub root-renewal-session is fn (
     replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
     remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
 ) -> RootSession
-  plan
-    NoRootRenewal data then unchanged-root data
-    ReservingRoot data then confirm-renewal (data, (mount, report))
+  root-renewal-prefix ((plan, mount), report)
+    NoRootPrefix state then state
+    ReservedRootPrefix data then renewal-session data
+
+pub root-renewal-open is fn (
+  (plan : RootRenewal, mount : Int, report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))),
+  authorization : (Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
+    Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootIssue
+  root-renewal-prefix ((plan, mount), report)
+    NoRootPrefix state then RefusedRootIssue state
+    ReservedRootPrefix data then root-session-open (data, authorization)
 
 # Only the selected member supplies the path and directory. A missing
 # next component must never turn this request into a listing.
@@ -6761,6 +6801,17 @@ pub root-session-stat is fn (
   request
     None then RefusedRootIssue state
     Some intent then stat-on-mount ((state, source, first, end, permission), intent)
+
+pub root-renewal-stat is fn (
+  (plan : RootRenewal, mount : Int, report : Record (previous : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    replacement : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int),
+    remaining : (Int, Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))),
+  authorization : (Optional (Int, List Int, Boolean, Int),
+    Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
+) -> RootIssue
+  root-renewal-prefix ((plan, mount), report)
+    NoRootPrefix state then RefusedRootIssue state
+    ReservedRootPrefix data then root-session-stat (data, authorization)
 
 stat-searched is fn (
   (name : List Int, request : (Int, List Int, Boolean, Int)),

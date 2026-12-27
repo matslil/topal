@@ -275,6 +275,40 @@ no-receipt is (remaining is allocation remaining, receipt is absent)
 other-receipt is (remaining is allocation remaining, receipt is Some (7, 3, 29, 34, 41))
 """, tickets=True)
 
+    def test_renewal_prefix(self):
+        # Open and stat are alternative users of the same starting state.
+        self.compare_session([
+            ("pending (opened, owner)", request(29, 25600, 1024)),
+            ("pending (queried, owner)", request(29, 25600, 1024)),
+            ("budget (successor opened, owner)", "Some (34, 34, 1024)"),
+            ("budget (successor queried, owner)", "Some (34, 34, 1024)"),
+            ("pending (denied, owner)", "None"),
+            ("budget (successor denied, owner)", "Some (29, 34, 1024)"),
+            ("pending (crossed, live)", "None"),
+            ("budget (successor crossed, live)", AFTER),
+            ("pending (unneeded, live)", "None"),
+            ("budget (successor unneeded, live)", AFTER),
+        ], PLANNED + """
+allocation is drivers block-tickets reserve-on-device (order renewal)
+fresh is Some (facts, 29, 34, 1024)
+owner is (7, fresh)
+good is (previous is assigned, replacement is fresh, remaining is allocation remaining, receipt is allocation receipt)
+absent : Optional (Int, Int, Int, Int, Int) is None
+stale is (previous is assigned, replacement is assigned, remaining is allocation remaining, receipt is absent)
+open-prefix is filesystems ext4 root-renewal-open
+stat-prefix is filesystems ext4 root-renewal-stat
+path is (7, name, false, 3)
+access is (Some path, Some (path, root-id))
+granted is (renewal, 7, good)
+opened is open-prefix (granted, authorization)
+queried is stat-prefix (granted, access)
+other is (7, Some name, 2, false, false, true, 3)
+denied is open-prefix (granted, (Some other, permit))
+crossed is open-prefix ((renewal, 7, stale), authorization)
+enough is draw ((remaining, live, 4), supply)
+unneeded is stat-prefix ((enough, 7, good), access)
+""", tickets=True)
+
     def test_proposal(self):
         high = 2 ** 64
         self.compare_session([

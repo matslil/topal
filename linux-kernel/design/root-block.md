@@ -1746,6 +1746,17 @@ failure keep the original session and discard the replacement. The
 driver's successor remains authoritative even if neither selection
 is available. A report never restores a spent prefix.
 
+TK-DEC-822 lets the owner take the confirmation directly into
+one open or stat search. Consume the current report in the same
+call and keep the prefix private. Use the renewed session, selection
+and exact reserved interval for the search. Check that the
+confirmed cursor and exclusive end equal the proposal. A failed
+or unnecessary renewal returns the old session without a prefix.
+It cannot spend even the previous tail.
+After confirmation, a refused search keeps the renewed interval
+available. Once the first read is issued, retire the entire prefix
+as for any other search. Use only one successor.
+
 TK-DEC-730 uses the same prefix allocation for a [stat search](#tk-ext4-stat-path-001)
 and a subsequent open. The stat request identifies the mount, suffix,
 follow choice and link allowance. Verify its own directory decision.

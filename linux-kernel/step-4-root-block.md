@@ -258,6 +258,40 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Opening or inspecting the renewed root
+
+TK-DEC-822 gives [open and stat](kernel/filesystems/ext4.t) a
+confirmed prefix directly. The filesystem checks the renewed
+cursor and exclusive end against the saved proposal. The caller
+supplies the authorization without restating either bound. Choose
+one operation and keep its successor. Immutable values still
+require a serialized owner to prevent replay.
+
+The [portable cases](tools/device-tree/test_ext4_root_session.py)
+compare independent searches from the same starting state. Open
+and stat each request ticket 29 and leave the cursor at 34. A
+different description proposal fails the permission check and
+leaves all five renewed tickets available. A report that repeats
+the previous selection without a receipt cannot spend the old
+tail. A request that fits the old tail cannot claim an unrelated
+renewal either.
+
+The [Q35 case](tools/device-tree/test_q35_mount_renewal.py)
+passes the board report into the prefix check. A successful
+open consumes tickets 65 through 68 on issue. Withdrawing the
+queue before confirmation leaves the cursor at 63 and offers
+no read.
+
+The interpreter rejected a tuple result containing the session
+type. The final implementation uses a private union and takes
+the current report in the same call as the authorization. Topal
+lint, the portable search and confirmation comparisons and both
+Q35 first-frame comparisons passed under 512 MiB. Both interpreter
+modes and hosted x86-64 at `-O0` and `-O2` agreed. High-risk
+self-review covered the old tail, the fresh grant and the point
+at which a search consumes tickets. Live submission and storage
+remain unverified.
+
 ## Confirming both volumes on the same queue
 
 TK-DEC-821 connects the [Q35 reservation](kernel/arch/x86_64/board/q35-storage.t)
