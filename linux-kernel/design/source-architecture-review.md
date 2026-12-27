@@ -278,3 +278,30 @@ This is a serialized provider protocol over supplied observations.
 The provider still holds the real capabilities. It must keep the latest
 pool and batch together and establish the physical properties above.
 The sealed entropy implementation remains separate.
+
+## TK-DEC-865 — Keep private backing separate from transport policy
+
+The [Topal owner](../kernel/transport/virtio-storage.t) decides which
+buffers the queue needs and which transitions a receipt can confirm.
+The [provider object writer](../../src/topal-compiler/src/systems_dma_storage.rs)
+can place a bounded set of named storage slots in an uninitialized
+data section. It needs each slot's usable extent, private capacity
+and start alignment. The layout calculation has no authority to
+select a driver, interpret descriptors or grant access to a device.
+
+Plan the whole section before emitting it. Align each start, include
+intervening padding in the provider budget and keep padding outside
+the preceding symbol. Reserve each private tail while limiting the
+symbol to the usable extent. Check the provider alignment limit
+independently of its byte budget. Reject duplicate names, invalid
+extents or alignments, overflow and insufficient space. Keep offsets
+private to the object. This calculation is independent of CPU instruction
+selection and device address translation.
+
+Use the [initial profile](../../spec/systems-profile.md#topal-systems-dma-buffer-001--bounded-cpu-owned-dma-buffers)
+as the production caller. Derive the two entropy storage slots from
+its typed declarations and keep the existing 8192-byte budget.
+The five split queue extents are a separate data-only comparison.
+An uninitialized object section cannot establish runtime zeroing,
+disjoint physical mappings, domain compatibility, visibility, CPU
+ownership or authorization for another device.

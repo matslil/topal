@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 
+#[path = "systems_dma_storage.rs"]
+mod dma_storage;
 #[path = "systems_file_region.rs"]
 pub(crate) mod file_region;
 #[path = "systems_process_frame_memory.rs"]

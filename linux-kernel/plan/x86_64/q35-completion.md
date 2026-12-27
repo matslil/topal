@@ -91,8 +91,10 @@ architectures remain design inputs.
    confirmed rollback. Unknown outcomes retain the failed action.
    The [provider audit](read-ownership.md#who-can-release-the-allocations)
    found that native allocation is still specific to entropy.
-   Next bind the typed actions to a native provider for the three queue parts and two
-   request buffers. Check role, direction, disjoint backing and
+   The [object layout check](read-ownership.md#where-can-the-five-slots-fit)
+   covers the five storage extents and private capacity. Next bind
+   the typed actions to a native provider for the three queue parts
+   and two request buffers. Check role, direction, disjoint backing and
    exact usable extent. Confirm rollback before publication and exclusive
    reset, quiescence and release after exposure.
    The [independent queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)

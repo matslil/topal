@@ -123,6 +123,38 @@ accessible storage. The [release comparison](../../step-4-source-descriptors.md#
 checks decision order on supplied data. Neither a successful
 comparison nor a zero status byte grants a DMA capability.
 
+### Where can the five slots fit?
+
+[TK-DEC-865](../../design/source-architecture-review.md#tk-dec-865--keep-private-backing-separate-from-transport-policy)
+separates static placement in the [compiler](../../../src/topal-compiler/src/systems_dma_storage.rs)
+from the grant for a live allocation. The object writer accepts a
+private capacity for each symbol and a separate usable length. The
+[Topal reservation](../../step-4-source-descriptors.md#reserving-the-five-buffers)
+uses a 4096-byte slot for a 513-byte reply. The following comparison
+uses one uninitialized data section with start alignment 16. The
+offsets are relative to that section. They never reach the kernel.
+
+| Part | Offset | Usable bytes | Capacity | Padding before |
+| --- | ---: | ---: | ---: | ---: |
+| Table | 0 | 4096 | 4096 | 0 |
+| Available ring | 4096 | 518 | 518 | 0 |
+| Used ring | 4616 | 2054 | 2054 | 2 |
+| Header | 6672 | 16 | 16 | 2 |
+| Reply | 6688 | 513 | 4096 | 0 |
+
+All five symbols end by byte 7201 exclusive. With exact capacities
+that is the section size. With the larger private reply slot the
+section needs 10784 bytes. Both cases must reject a budget one byte
+short without emitting partial storage. The tests also cover invalid
+shapes, collisions, overflow and an independent alignment limit.
+
+Six in-memory object tests passed. The two entropy slots matched
+the previous data-only object byte for byte. A seventh test checked
+the actual [provider section and symbols](../../../src/topal-compiler/src/systems_provider_object_tests.rs)
+with the existing retained test profile. The production emitter
+still selects only the two entropy buffers. The five-slot comparison
+does not change the selected image or qualify the live block path.
+
 ## Query a committed revision
 
 From the repository root, use a reviewed Topal interpreter and a fresh

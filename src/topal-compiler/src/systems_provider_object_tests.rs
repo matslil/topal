@@ -295,6 +295,7 @@ fn retains_checked_storage_and_provider_provenance() {
         .section_by_name(X86_SYSTEMS_DMA_STORAGE_SECTION)
         .unwrap();
     assert_eq!(dma_storage.kind(), SectionKind::UninitializedData);
+    assert!(dma_storage.file_range().is_none());
     assert_eq!(dma_storage.size(), 8192);
     assert_eq!(dma_storage.align(), 4096);
     let control = file
@@ -303,9 +304,10 @@ fn retains_checked_storage_and_provider_provenance() {
     let payload = file
         .symbol_by_name(X86_SYSTEMS_DMA_ENTROPY_PAYLOAD_SYMBOL)
         .unwrap();
-    assert_eq!(control.size(), 4096);
-    assert_eq!(payload.size(), 4096);
-    assert_eq!(payload.address() - control.address(), 4096);
+    assert_eq!(control.section_index(), Some(dma_storage.index()));
+    assert_eq!(payload.section_index(), Some(dma_storage.index()));
+    assert_eq!((control.address(), control.size()), (0, 4096));
+    assert_eq!((payload.address(), payload.size()), (4096, 4096));
     let entropy_storage = file
         .section_by_name(X86_SYSTEMS_ENTROPY_STORAGE_SECTION)
         .unwrap();

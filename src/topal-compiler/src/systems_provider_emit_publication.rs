@@ -822,33 +822,7 @@ fn generate_provider_selected(
             framed,
         )?;
     }
-    let dma_storage = object.add_section(
-        Vec::new(),
-        X86_SYSTEMS_DMA_STORAGE_SECTION.as_bytes().to_vec(),
-        SectionKind::UninitializedData,
-    );
-    let control_offset = object.append_section_bss(dma_storage, 4096, 4096);
-    object.add_symbol(Symbol {
-        name: X86_SYSTEMS_DMA_VIRTQUEUE_CONTROL_SYMBOL.as_bytes().to_vec(),
-        value: control_offset,
-        size: 4096,
-        kind: SymbolKind::Data,
-        scope: SymbolScope::Linkage,
-        weak: false,
-        section: SymbolSection::Section(dma_storage),
-        flags: SymbolFlags::None,
-    });
-    let payload_offset = object.append_section_bss(dma_storage, 4096, 4096);
-    object.add_symbol(Symbol {
-        name: X86_SYSTEMS_DMA_ENTROPY_PAYLOAD_SYMBOL.as_bytes().to_vec(),
-        value: payload_offset,
-        size: 4096,
-        kind: SymbolKind::Data,
-        scope: SymbolScope::Linkage,
-        weak: false,
-        section: SymbolSection::Section(dma_storage),
-        flags: SymbolFlags::None,
-    });
+    dma_storage::append_initial(&mut object)?;
 
     let entropy_storage = object.add_section(
         Vec::new(),
