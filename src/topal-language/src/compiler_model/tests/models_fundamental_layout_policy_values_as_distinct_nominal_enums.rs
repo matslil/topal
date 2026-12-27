@@ -187,6 +187,69 @@ fn models_nominal_union_and_variant_payload_decisions() {
 }
 
 #[test]
+fn generic_call_preserves_collection_prefixed_nominal_types() {
+    // TOPAL-TYPE-UNION-001, TOPAL-FUNCTION-CAPABILITY-GENERIC-001,
+    // TOPAL-COMPILER-LIBRARY-GENERIC-001. A constructor and a type
+    // variable are separate tokens even when their spelling joins
+    // to the name of a visible union.
+    let source = r#"use language (version is v0.1)
+RangeCall is Union
+  Request : Int
+
+forward is fn (item : RangeCall) -> RangeCall
+  item
+
+pass is fn (item : (Call : Type)) -> Call
+  forward item
+
+pass (Request 42)
+"#;
+    for prefix in ["Range", "List", "Optional", "Set", "Bag"] {
+        let name = format!("{prefix}Call");
+        let input = source.replace("RangeCall", &name);
+        let program = analyze_for_compiler(&input).unwrap();
+        assert_eq!(program.main.result.value_type.name(), name);
+        let wrong = input.replace("pass (Request 42)", "pass 42");
+        assert_eq!(
+            analyze_for_compiler(&wrong).unwrap_err().code,
+            "E-NO-APPLICABLE-OVERLOAD"
+        );
+    }
+}
+
+#[test]
+fn generic_collection_application_keeps_its_element_type() {
+    // TOPAL-FUNCTION-GENERIC-HEADER-001, TOPAL-COMPILER-LIBRARY-GENERIC-001
+    let source = r#"use language (version is v0.1)
+RangeCall is Union
+  Request : Int
+
+keep is fn (item : (Call : Type), values : Range Call) -> Range Call
+  values
+
+keep (4, (1 .. 5))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    assert_eq!(
+        program.main.result.value_type,
+        CompilerType::Range(Box::new(CompilerType::Int))
+    );
+    let wrong = source.replace("(1 .. 5)", "Request 1");
+    assert_eq!(
+        analyze_for_compiler(&wrong).unwrap_err().code,
+        "E-NO-APPLICABLE-OVERLOAD"
+    );
+    let pairs = source
+        .replace("Range Call", "(RangeCall, Range   Call)")
+        .replace("(1 .. 5)", "(Request 1, (1 .. 5))");
+    let program = analyze_for_compiler(&pairs).unwrap();
+    assert_eq!(
+        program.main.result.value_type.name(),
+        "(RangeCall, Range Int)"
+    );
+}
+
+#[test]
 fn sum_payload_products_resolve_only_visible_nominal_types() {
     // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-UNION-001, TOPAL-COMPILER-SUM-001
     let source = r#"use language (version is v0.1)

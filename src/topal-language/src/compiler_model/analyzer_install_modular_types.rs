@@ -638,8 +638,10 @@ impl Analyzer {
             });
         }
         if !self.classifier_substitutions.is_empty()
-            && let Some(value_type) =
-                parse_substituted_classifier(&classifier, &self.classifier_substitutions, &|name| {
+            && let Some(value_type) = parse_substituted_classifier(
+                &specialization_classifier(self.source.slice(span)),
+                &self.classifier_substitutions,
+                &|name| {
                     scope
                         .enums
                         .get(name)
@@ -658,7 +660,8 @@ impl Analyzer {
                                 .filter(|(_, declaration)| declaration.end <= span.start)
                                 .map(|(sum, _)| CompilerType::Sum(sum.clone()))
                         })
-                })
+                },
+            )
         {
             return Ok(value_type);
         }
@@ -729,7 +732,7 @@ impl Analyzer {
         actual: &CompilerType,
         substitutions: &mut BTreeMap<String, CompilerType>,
     ) -> Result<Option<CompilerType>, Diagnostic> {
-        let classifier = compact_classifier(self.source.slice(span));
+        let classifier = specialization_classifier(self.source.slice(span));
         let generic_pattern = classifier_uses_substitution(&classifier, substitutions);
         let scope = self.nominals_at(span);
         if infer_classifier_substitutions(&classifier, actual, substitutions, &|name| {

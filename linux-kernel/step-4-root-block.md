@@ -550,6 +550,25 @@ The one-ticket read passed both interpreters and hosted `-O0`.
 The `-O2` build still exceeded the 60-second deadline under 512 MiB
 at this stage. Both grants later passed with the [shared file geometry](#keeping-one-file-geometry-across-allocation-groups).
 
+## Distinguishing RangeCall from Range Call
+
+The mounted reader passes a VFS `RangeCall` through a function
+whose type parameter is named `Call`. The hosted compiler reported
+`E-NO-APPLICABLE-OVERLOAD` at `range-provider-collect` even though
+the argument had the declared type. Removing all whitespace before
+matching the parameter had made the union name indistinguishable
+from an application of `Range` to `Call`.
+
+The [compiler model](../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+now keeps the boundary between the collection constructor and
+its argument during inference and substitution. The
+[regression tests](../src/topal-language/src/compiler_model/tests/models_fundamental_layout_policy_values_as_distinct_nominal_enums.rs)
+reproduce the failure without the file reader. They check five
+collection prefixes, a real generic range, both spellings in one
+pair and rejection of the wrong argument in either direction.
+All 290 compiler model tests and two selected code generation tests
+passed. This follows the existing union and generic function rules.
+
 ## Copying nested fields in the mounted reader
 
 TK-DEC-828 measures the [short grant](#checking-the-whole-mounted-read-before-spending-a-ticket)

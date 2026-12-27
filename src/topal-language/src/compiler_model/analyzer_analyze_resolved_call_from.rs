@@ -169,7 +169,7 @@ impl Analyzer {
             ));
         };
         for (parameter, argument) in declaration.parameters.iter().zip(&arguments) {
-            let classifier = compact_classifier(self.source.slice(parameter.classifier));
+            let classifier = specialization_classifier(self.source.slice(parameter.classifier));
             let Some((input_classifier, output_classifier)) =
                 split_compact_function_classifier(&classifier)
             else {
@@ -215,8 +215,9 @@ impl Analyzer {
                             continue;
                         };
                         let mut nested_substitutions = classifier_substitutions.clone();
-                        let parameter_classifier =
-                            compact_classifier(self.source.slice(callable_parameter.classifier));
+                        let parameter_classifier = specialization_classifier(
+                            self.source.slice(callable_parameter.classifier),
+                        );
                         if !infer_classifier_substitutions(
                             &parameter_classifier,
                             &input_type,
@@ -226,7 +227,7 @@ impl Analyzer {
                             continue;
                         }
                         let result_classifier =
-                            compact_classifier(self.source.slice(callable.result));
+                            specialization_classifier(self.source.slice(callable.result));
                         if let Some(result) = parse_substituted_classifier(
                             &result_classifier,
                             &nested_substitutions,
@@ -857,7 +858,9 @@ impl Analyzer {
                 let tuple = if matches!(argument.kind, CompilerExpressionKind::Local(_)) {
                     argument.clone()
                 } else {
-                    let facts = self.known_structural_value_facts(argument, environment).ok();
+                    let facts = self
+                        .known_structural_value_facts(argument, environment)
+                        .ok();
                     self.retain_packaged_product(argument, facts, &mut argument_bindings)
                 };
                 package
@@ -1008,7 +1011,8 @@ impl Analyzer {
         );
         self.next_private_binding += 1;
         if let Some(facts) = facts {
-            self.private_binding_static_facts.insert(storage_name.clone(), facts);
+            self.private_binding_static_facts
+                .insert(storage_name.clone(), facts);
         }
         argument_bindings.push(CompilerArgumentBinding {
             storage_name: storage_name.clone(),
@@ -1168,7 +1172,9 @@ impl Analyzer {
                         argument.clone()
                     } else {
                         self.retain_packaged_product(
-                            argument, Some(facts.clone()), &mut argument_bindings,
+                            argument,
+                            Some(facts.clone()),
+                            &mut argument_bindings,
                         )
                     };
                     flattened.extend(
