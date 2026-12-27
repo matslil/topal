@@ -484,6 +484,16 @@ establish publication and completion separately. The binding is
 evidence about provider observations. Exclusive access and actual
 buffer identity remain obligations of the device provider.
 
+TK-DEC-813 checks the [current installation at handoff](../step-4-root-block.md#matching-the-port-at-handoff).
+For a bound inquiry or logical read, compare the complete session,
+queue budget and ordered set of control labels again before taking
+the result. This check covers the interval between the last copy
+and consumption. An unbound port cannot establish a match. On loss
+or mismatch withhold the observation and leave the original state
+with its owner. On a match require the usual inquiry key or full
+reader selection. Retain the actual successor even when a read
+failed and requires retirement. Only take a terminal result once.
+
 TK-DEC-527 proposes the header, writable size and segment split
 from the retained command. Move to outstanding only on confirmation
 of that proposal after publication. Ignore another submission's

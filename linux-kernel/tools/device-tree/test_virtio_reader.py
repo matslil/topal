@@ -155,6 +155,16 @@ right0 is resolve (sending, (installed, notice (sending, installed), no-value, t
 second-copy is collection (right10, installed)
 """
 SECOND = ORDERED + NEXT_TRANSFER
+INSTALLED = ORDERED_SETUP + REPORT + TRANSFER + """
+bind is transport virtio-block open-installed-port
+bound is bind (installed, (0, 0))
+idle is refused (begin (bound, missing))
+empty is begin (idle, Some (region, (10, 510, 0, 0)))
+tracking is begin (ack (empty, Some (region, (10, 510, 0, 0))), selection)
+""" + FIRST_TRANSFER + NEXT_TRANSFER + """
+done is returned (right10, (installed, second-copy, right append 0, true))
+error is returned (right10, (installed, second-copy, right append 1, true))
+"""
 
 
 class VirtioReader(PublishedComparison):
@@ -391,15 +401,7 @@ done is returned (stale, (installed, second-copy, right append 0, true))
     def test_installed(self):
         # Enter through the general reader on a bound port. A rejected
         # request and a zero-byte read must preserve the initial binding.
-        setup = ORDERED_SETUP + REPORT + TRANSFER + """
-bind is transport virtio-block open-installed-port
-bound is bind (installed, (0, 0))
-idle is refused (begin (bound, missing))
-empty is begin (idle, Some (region, (10, 510, 0, 0)))
-tracking is begin (ack (empty, Some (region, (10, 510, 0, 0))), selection)
-""" + FIRST_TRANSFER + NEXT_TRANSFER + """
-done is returned (right10, (installed, second-copy, right append 0, true))
-error is returned (right10, (installed, second-copy, right append 1, true))
+        setup = INSTALLED + """
 following-read is ordered (ack (done, selection), other)
 after-error is begin (release (error, owner), other)
 """
@@ -419,6 +421,46 @@ after-error is begin (release (error, owner), other)
             for key in changed:
                 other = f"Some (session, (42, 256, 4096, 254, 513), {display(key)})"
                 cases.append((f"step (build ({state}, provide ({other}, {receipt})))", "Prepared"))
+        self.compare_reader(cases, setup)
+
+    def test_installed_handoff(self):
+        setup = INSTALLED + CLOSE + """
+start is transport virtio-block installed-reader
+take is transport virtio-block installed-handoff
+note is transport virtio-block handoff-report
+channel is transport virtio-block handoff-port
+absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+resized is Some ((7, 3, 25165825, 512, 512), (42, 256, 4096, 254, 513), (9, 31, 32, 33))
+different is Some (session, (42, 256, 4096, 254, 514), (9, 31, 32, 33))
+moved is Some (session, (42, 256, 4096, 254, 513), (9, 31, 32, 38))
+broken is returned (right10, (installed, second-copy, right, true))
+cancelled is cancel (right10, owner)
+"""
+        answer = Some(((7, 3, 1048576, 2097152, 512, 512), 11, 510, 5, bytes(range(11, 16))))
+        cases = [
+            ("frame (start (bound, (installed, selection)))", expected(2048)),
+            ("frame (start (port, (installed, selection)))", "None"),
+            ("phase (refused (start (bound, (moved, selection))))", "Idle"),
+            ("drain (channel (take (broken, (installed, selection))))", DRAIN),
+            ("drain (channel (take (cancelled, (installed, selection))))", DRAIN),
+        ]
+        for i, (state, queue, request, waiting, data, port) in enumerate([
+                ("reading", "installed", "selection", False, None, "Unavailable"),
+                ("half", "installed", "selection", True, None, "Unavailable"),
+                ("half", "moved", "selection", False, None, "Unavailable"),
+                ("done", "absent", "selection", False, None, "Unavailable"),
+                ("done", "resized", "selection", False, None, "Unavailable"),
+                ("done", "different", "selection", False, None, "Unavailable"),
+                ("done", "moved", "selection", False, None, "Unavailable"),
+                ("done", "installed", "other", False, None, "Unavailable"),
+                ("done", "installed", "selection", False, answer, "Idle"),
+                ("error", "installed", "selection", False, None, "Idle"),
+                ("broken", "moved", "selection", False, None, "Unavailable"),
+                ("broken", "installed", "selection", False, None, "Broken"),
+                ("cancelled", "installed", "selection", False, None, "Draining")]):
+            setup += f"pair{i} is take ({state}, ({queue}, {request}))\nreport{i} is note pair{i}\n"
+            cases.extend([(f"report{i} waiting", display(waiting)), (f"report{i} delivered", display(data)),
+                          (f"phase (channel pair{i})", port)])
         self.compare_reader(cases, setup)
 
     def test_ordered_signals(self):

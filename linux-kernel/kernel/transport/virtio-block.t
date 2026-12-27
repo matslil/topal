@@ -1904,6 +1904,53 @@ pub inquiry-return is fn (
     None then NoInquiryReply port
     Some fields then consume-selected (port, (fields, token))
 
+# TK-DEC-813. Recheck the whole installation at owner boundaries.
+# A cursor opened with the layout alone carries no such evidence.
+position-matches? is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int)),
+  current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  binding
+    None then false
+    Some controls then current = (session, budget, controls)
+
+cursor-matches? is fn (
+  cursor : Cursor, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  cursor
+    Position data then position-matches? (data, current)
+
+reserved-cursor is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)) -> Cursor
+  cursor
+
+held-cursor is fn ((order : Order, progress : Progress)) -> Cursor
+  order
+    Reserved fields then reserved-cursor fields
+
+port-matches? is fn (
+  port : BlockPort, current : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  port
+    IdlePort cursor then cursor-matches? (cursor, current)
+    HeldPort fields then cursor-matches? (held-cursor fields, current)
+    otherwise false
+
+on-installation? is fn (
+  port : BlockPort, installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> Boolean
+  installation
+    None then false
+    Some current then port-matches? (port, current)
+
+pub installed-inquiry-return is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int), Int), token : (Int, Int, Int, Int))
+) -> InquiryReturn
+  on-installation? (port, installation)
+    false then NoInquiryReply port
+    true then inquiry-return (port, (selection, token))
+
 reusable-port is fn (
   (port : BlockPort, observation : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
 ) -> BlockPort
@@ -2325,6 +2372,15 @@ pub ordered-reader is fn (
   read-progress reader
     ActiveRead data then require-collection (reader-port reader, data)
     otherwise reader
+
+pub installed-reader is fn (
+  port : BlockPort,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockReader
+  on-installation? (port, installation)
+    false then decline port
+    true then ordered-reader (port, selection)
 
 # A filesystem can select a relative range before its backing region
 # is available. The same admission checks apply in either order.
@@ -2781,6 +2837,18 @@ pub reader-handoff is fn (
 ) -> ReaderHandoff
   report is reader-report (reader, selection)
   CollectedRead (report waiting, report delivered, reader-acknowledged (reader, selection))
+
+# Keep the reader with its owner on a mismatch. A broken port
+# still needs its original drain operation even if the board changed.
+pub installed-handoff is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> ReaderHandoff
+  absent : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+  on-installation? (reader-port reader, installation)
+    false then CollectedRead (false, absent, NoPort)
+    true then reader-handoff (reader, selection)
 
 collected-report is fn (
   (busy : Boolean, bytes : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int), port : BlockPort)

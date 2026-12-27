@@ -298,7 +298,7 @@ including the original drain key on cancellation.
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
   VirtioReader.test_waiting_report VirtioReader.test_matched_report VirtioReader.test_failed_report \
-  VirtioReader.test_handoff
+  VirtioReader.test_handoff VirtioReader.test_installed_handoff
 ```
 
 The [combined case](test_virtio_root.py) assigns one interval
@@ -705,6 +705,10 @@ review the [caller](test_q35_startup.py), [board observations](test_q35_storage.
 [invented GPT entries](test_gpt_read.py) and [hosted runner](published_directory.py).
 Check the three read frames, notifications and interrupt indications,
 refusal before the reply copy and the remaining ticket range.
+Change the used ring after the copy and check that the [installed
+handoff](../../step-4-root-block.md#matching-the-port-at-handoff)
+withholds the report bytes and the port. Repeat between commands
+and check that the next read has no frame.
 Confirm that the modified second entry invalidates the table
 even though the read succeeds and the first entry still matches.
 

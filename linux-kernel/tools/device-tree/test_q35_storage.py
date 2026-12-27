@@ -146,7 +146,7 @@ next is drivers block-tickets reserve-on-device (remaining assigned, Some (7, 3,
 """
 OBSERVATIONS = READY + "assigned is reserve (storage, (supply, 19, 1024))\n" + FOLLOWING
 DISK = (7, 3, 0, 12 * 1024**3, 512, 1024)
-IDENTITY_START = field("name", b"topal-root" + bytes(10)) + """
+IDENTITY_CALLS = field("name", b"topal-root" + bytes(10)) + """
 issue is transport virtio-block selected-identity
 post is transport virtio-block port-posted
 used is transport virtio-block port-used
@@ -155,11 +155,15 @@ consume is transport virtio-block inquiry-return
 observe-id is transport virtio-block inquiry-observation
 successor is transport virtio-block inquiry-port
 scan is board q35-storage storage-discovery
-fresh is transport virtio-block open-port (reserved assigned, (0, 0))
+"""
+IDENTITY_ORDER = """
 selected is inquiry assigned
 order is issue (fresh, selected)
 tag is (7, 3, 42, 1)
 """
+IDENTITY_START = IDENTITY_CALLS + """
+fresh is transport virtio-block open-port (reserved assigned, (0, 0))
+""" + IDENTITY_ORDER
 IDENTITY_POST = IDENTITY_START + """
 posted is post (order, (tag, (0, 1, 0), (0, 512, 20)))
 """
@@ -280,7 +284,7 @@ confirmed-joint is recheck (joint, (refreshed, check-joint, joint-receipt))
 confirmed-only is recheck (only, (refreshed, check-only, only-receipt))
 """
 RECHECK = ORDERED_POST + CHECK_CONFIGURATION
-COLLECT_IDENTITY = """
+COPY_IDENTITY = """
 advance : Function is { state, current, data } transport virtio-block port-collected (state, (current, transport virtio-block port-collection (state, current), data, true))
 visible is advance (confirmed-joint, refreshed, no-value)
 indexed is advance (visible, refreshed, queue-byte append 0)
@@ -290,6 +294,8 @@ count is advance (head, refreshed, no-value append 21 append 0 append 0 append 0
 returns is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 5))
 before-copy is returns fold count { state, i } advance (state, refreshed, no-value)
 copied is advance (before-copy, refreshed, name append 0)
+"""
+COLLECT_IDENTITY = COPY_IDENTITY + """
 result is consume (copied, (selected, tag))
 answer is observe-id result
 """

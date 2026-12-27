@@ -276,6 +276,9 @@ the original assignment through volume selection.
 The [installed port](step-4-root-block.md#keeping-the-installation-between-commands)
 retains the domain and three queue labels even between commands.
 An installed reader requires ordered completion for every transfer.
+The [handoff](step-4-root-block.md#matching-the-port-at-handoff)
+rechecks the installation after the last copy and before releasing
+the identity or a table page on this path.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

@@ -290,6 +290,35 @@ interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
 This tests decisions over labels. Live storage and exclusive
 ownership remain unverified.
 
+## Matching the port at handoff
+
+TK-DEC-813 uses the [installed port](#keeping-the-installation-between-commands)
+for [ordered Q35 startup](tools/device-tree/test_q35_startup.py).
+The board supplies its current installation when opening the port,
+consuming the identity, starting each read and taking the resulting
+report and port together. Each table request also uses the current
+funded selection. A separate layout or an old queue with the right
+limits cannot provide the evidence needed by this path.
+
+Replacing just the used ring after the identity copy leaves the
+reply on the port and supplies no observation. Doing so between
+reads yields no next frame. Replacing it after the table copy
+withholds both the bytes and the idle port. A wrong read ticket
+also fails, even on the right installation.
+
+The [logical read comparison](tools/device-tree/test_virtio_reader.py)
+checks admission, waiting, successful delivery, device error,
+short copy and cancellation. The owner keeps the reader when the
+installation no longer matches. On the original installation a short
+copy returns a broken port and cancellation returns a draining one,
+both with the key for submission two. Neither supplies bytes.
+
+High-risk self-review followed the pending command and the idle
+cursor separately. The owner must serialize consumption and keep
+the original reader for recovery. No provider or device was run.
+Both comparisons passed in directory and file mode and on hosted
+x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ## From queue publication to a partition
 
 TK-DEC-811 carries a single [synthetic startup](tools/device-tree/test_q35_startup.py)
