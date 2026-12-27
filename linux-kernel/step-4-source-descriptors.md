@@ -1467,7 +1467,7 @@ and first command take their labels from these reservations.
 | Header | 63 | 16 | 16 | 8 | 34 |
 | Reply | 15 | 4096 | 513 | 1 | 35 |
 
-The last 52 observations check the two plans and assignments (7),
+The 52 reservation checks cover the two plans and assignments (7),
 shortages and rollback (8), invalid inputs and other owners (12),
 retirement (12), rejected confirmations (9) and reuse (4).
 Separate shortages stop before each role. With room for only one
@@ -1481,10 +1481,33 @@ The program supplies observations. It cannot prove slot separation,
 hardware access, a provider's exclusive use of the current pool or
 physical rollback after an attempted device operation.
 
+#### Creating and rolling back CPU-owned buffers
+
+For [TK-DEC-864](design/source-architecture-review.md#tk-dec-864--confirm-creation-before-using-the-reservation)
+the [transport](kernel/transport/virtio-storage.t) checks each provider
+observation before exposing the labels to the queue and command
+owners. Keep the original plan, pool successor, batch and outstanding
+action together. The provider reports a successful creation only after
+confirming exclusive CPU access, disjoint storage, zero initialization,
+managed visibility, capacity and alignment. The comparison supplies
+those observations without allocating device storage.
+
+| Group | Checks | Expected observations |
+| --- | ---: | --- |
+| Creation | 15 | The device reads the table, available ring and header. It writes the used ring and reply. Only complete batches supply labels. Creation never returns a slot. |
+| Admission | 14 | Withhold work for an absent grant, wrong batch, changed owner, repeated or zero label or slot, short reply or changed alignment. |
+| Queue rollback | 21 | On failure at the table, cancel 31, 32 and 33. At the available ring cancel 32 and 33, then release 31. At the used ring cancel 33, then release 32 and 31. |
+| Command rollback and reuse | 16 | Cancel both unused slots or cancel 35 and release 34. Preserve the three queue buffers. A fresh command gets 36 and 37. The independent queue rollback leaves no live slots. |
+| Incomplete creation | 6 | Remove one guarantee at a time for the available ring. Retain the exact failed action. |
+| Stale and uncertain replies | 22 | Withhold return keys for unconfirmed operations. Replay a creation and cancellation with identical slot and shape after reuse. Stop on mismatched outcomes for the current action. Keep completed and stopped states closed. |
+
+This rollback ends at the original batch handoff. After possible device
+exposure, require the [separate shutdown checks](#releasing-the-five-buffers).
+
 The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
-counts 183 observations. The first 76 include ten four-slot proposals.
-The next 55 cover the six release groups above.
-Topal lint and both interpreter comparisons passed using ten
+counts 277 observations. The first 76 include ten four-slot proposals.
+The next 55 cover release, 52 cover reservation and the last 94 cover
+creation and rollback. Topal lint and both interpreter modes passed using eleven
 production modules. Use a fresh directory, a reviewed release
 interpreter and only these inputs.
 
@@ -1499,7 +1522,7 @@ rtk proxy mkdir "$review/board" "$review/checksums" "$review/drivers" "$review/t
 rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &&
 rtk proxy cp $kernel/checksums/crc32.t "$review/checksums/" &&
 rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t $kernel/drivers/dma-pool.t "$review/drivers/" &&
-rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t "$review/transport/" &&
+rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t $kernel/transport/virtio-storage.t "$review/transport/" &&
 rtk proxy cp linux-kernel/tools/block/x86_64/q35-running.t "$work/caller/application.t" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
   --library-root "$review" "$work/caller" > "$work/directory.txt" &&

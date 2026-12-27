@@ -17,7 +17,7 @@ buffer layout and short-read behavior are observable. The arrangement
 of Linux file objects, callback tables, locks and request queues is
 an implementation choice.
 
-The following is a source review across the 95 implementation paths.
+The following is a source review across the 96 implementation paths.
 The [mapping ledger](linux-to-topal-mapping.md) remains the place to
 trace an upstream change to the responsible service.
 
@@ -241,3 +241,40 @@ These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or
 allocation cost. Evaluate performance separately from the reduction
 in duplicated decisions.
+
+## TK-DEC-864 — Confirm creation before using the reservation
+
+[Reservation](#tk-dec-863--reserve-storage-before-exposing-a-buffer)
+selects slots. The [split queue owner](../kernel/transport/virtio-storage.t)
+also needs confirmation of the [CPU-owned buffers](../../spec/systems-profile.md#topal-systems-dma-buffer-001--bounded-cpu-owned-dma-buffers)
+before using those slots. Match the batch to the original device,
+lifetime, domain and ordered shapes. Keep authority to install the
+queue or supply a command with the existing transport owners.
+
+| Role | Device access |
+| --- | --- |
+| Descriptor table, available ring, command header | Read |
+| Used ring, reply including status | Write |
+
+Request only the access needed by each role. These directions describe
+device access. CPU initialization, including the status sentinel, still
+requires exclusive CPU ownership. The provider must ensure the requested
+extent and alignment, disjoint backing, initial zeroes and managed
+visibility on coherent and noncoherent machines. Retain the identity
+of the slot and the fresh label throughout.
+
+Accept a reply only for the current action. A batch supplies its labels
+together after the last creation. No creation publishes a reference,
+transfers ownership or requests device access. On confirmed absence of
+storage, cancel each unused reservation from the failing part onward,
+then release each created CPU buffer in reverse order. Each return
+requires its own confirmation. An uncertain outcome or a failed return
+leaves the owner stopped with the unresolved work and unreleased slots.
+Neither a stale observation nor closing a completed batch can start
+rollback. After handoff use the [ordinary retirement sequence](#tk-dec-862--account-for-each-allocation-during-retirement)
+when exposure is possible.
+
+This is a serialized provider protocol over supplied observations.
+The provider still holds the real capabilities. It must keep the latest
+pool and batch together and establish the physical properties above.
+The sealed entropy implementation remains separate.

@@ -112,19 +112,42 @@ reserve-next is fn (attempt : Attempt, item : ((Int, Int, Int), (Int, Int))) -> 
 
 reserve-all is fn (pool : Pool, (source : (Int, Int, Int), shapes : List (Int, Int))) -> Attempt
   initial is Pending (pool, empty)
-  shapes fold initial { state, shape } reserve-next (state, (source, shape))
+  empty? shapes
+    true then Shortage
+    false then shapes fold initial { state, shape } reserve-next (state, (source, shape))
 
-try-reserve is fn (pool : Pool, request : Optional ((Int, Int, Int), List (Int, Int))) -> Attempt
-  request
-    None then Shortage
-    Some data then reserve-all (pool, data)
+# TK-DEC-864. Return the grant with its batch. Only a successful
+# reservation can supply the owner and claims to the caller.
+absent : Optional ((Int, Int, Int), List (Int, Int, Int, Int)) is None
+
+claimed is fn (
+  (pool : Pool, batch : List (Int, Int, Int, Int)), source : (Int, Int, Int)
+) -> (Pool, Optional ((Int, Int, Int), List (Int, Int, Int, Int)))
+  (pool, Some (source, batch))
+
+reserve-shapes is fn (
+  pool : Pool, (source : (Int, Int, Int), shapes : List (Int, Int))
+) -> (Pool, Optional ((Int, Int, Int), List (Int, Int, Int, Int)))
+  reserve-all (pool, (source, shapes))
+    Shortage then (pool, absent)
+    Pending data then claimed (data, source)
 
 pub reserve is fn (
   pool : Pool, request : Optional ((Int, Int, Int), List (Int, Int))
-) -> (Pool, List (Int, Int, Int, Int))
-  try-reserve (pool, request)
-    Shortage then (pool, empty)
-    Pending data then data
+) -> (Pool, Optional ((Int, Int, Int), List (Int, Int, Int, Int)))
+  request
+    None then (pool, absent)
+    Some data then reserve-shapes (pool, data)
+
+batch-claims is fn ((owner : (Int, Int, Int), claims : List (Int, Int, Int, Int))) -> List (Int, Int, Int, Int)
+  claims
+
+pub claims-of is fn (
+  (pool : Pool, assignment : Optional ((Int, Int, Int), List (Int, Int, Int, Int)))
+) -> List (Int, Int, Int, Int)
+  assignment
+    None then empty
+    Some data then batch-claims data
 
 # A label is unique within this provider's device, lifetime and domain.
 # An old confirmation cannot retire a reused slot with a fresh label.

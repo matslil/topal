@@ -85,9 +85,13 @@ architectures remain design inputs.
    comparison](../../step-4-source-descriptors.md#releasing-the-five-buffers)
    checks all five roles after shutdown. The [Topal pool](../../step-4-source-descriptors.md#reserving-the-five-buffers)
    reserves the two batches, rejects shortages without consuming
-   labels and checks reuse against stale confirmations. The [provider audit](read-ownership.md#who-can-release-the-allocations)
+   labels and checks reuse against stale confirmations. The [creation
+   comparison](../../step-4-source-descriptors.md#creating-and-rolling-back-cpu-owned-buffers)
+   orders the CPU-owned requests and follows partial failures through
+   confirmed rollback. Unknown outcomes retain the failed action.
+   The [provider audit](read-ownership.md#who-can-release-the-allocations)
    found that native allocation is still specific to entropy.
-   Next qualify a block provider for the three queue parts and two
+   Next bind the typed actions to a native provider for the three queue parts and two
    request buffers. Check role, direction, disjoint backing and
    exact usable extent. Confirm rollback before publication and exclusive
    reset, quiescence and release after exposure.

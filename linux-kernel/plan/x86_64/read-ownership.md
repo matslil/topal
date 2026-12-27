@@ -93,6 +93,16 @@ shows that a failed batch leaves the pool unchanged. No provider
 action happens inside the batch. After a successful reservation,
 keep the successor and every claim until the provider accounts for it.
 
+The [creation owner](../../kernel/transport/virtio-storage.t) uses
+that assignment to request CPU storage for the exact role, direction,
+owner, slot, label and shape. `next-action` and `observe` select and
+confirm one action at a time. Only `ready-labels` on a complete batch
+may supply the next owner. The [rollback comparison](../../step-4-source-descriptors.md#creating-and-rolling-back-cpu-owned-buffers)
+distinguishes confirmed nonallocation from an uncertain result.
+A missing guarantee leaves the action in `failed-action` and
+the provider retains its obligations. For a confirmed failure
+before exposure, apply each returned key once to the current pool.
+
 **The current native path stops before the first block allocation.**
 The [boot source](../../kernel/arch/x86_64/toolchain-gate.t) creates
 two page-sized buffers for entropy. The [x86 encoder](../../../src/topal-compiler/src/systems_root_encoder_devices.rs)
@@ -102,8 +112,8 @@ also expects that sequence. This matches the [initial profile](../../../spec/sys
 It supplies no block allocation, exclusive reset session or block
 release evidence. Preserve the existing entropy qualification.
 
-Next require a typed provider for the five block allocations.
-Require a direction and role for each buffer. Check the same
+Next bind these five typed creation requests to a native provider.
+Verify transfer direction and role on each mapping. Check the same
 shortages with real storage and a distinct live identity for every
 success. Verify rollback of CPU-only storage before
 publication. After possible publication require the original
