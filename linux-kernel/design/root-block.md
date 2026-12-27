@@ -869,6 +869,17 @@ device reply or a submission without tracked buffers. If the owner
 cannot start retirement it retains the reader and its original
 handoff obligations. The owner takes a terminal result once.
 
+TK-DEC-836 binds withdrawal and retirement of an installed
+reader to the same [installation and selection](#tk-virtio-port-001)
+that admitted it. Retain the original pair when starting the read.
+When the board withdraws access, use that retained pair to stop
+the read and take cleanup. The replacement installation has no
+claim on the earlier port even if it serves the same ticket and
+byte range. An absent binding, a changed session, budget or control
+buffer, or a different selection leaves the reader unchanged and
+releases no cleanup port. Keep the existing rules for an active
+read, a terminal result and an outstanding ordered submission.
+
 These are decisions over immutable values on x86-64 or arm64.
 The [device provider](../../docs/systems-profile.md#devices-and-dma)
 still owns buffer transfer, memory ordering and actual quiescence.

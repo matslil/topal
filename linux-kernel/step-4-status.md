@@ -484,6 +484,9 @@ now checks the Q35 reset field through the last buffer release.
 The [split reader](step-4-root-block.md#withdrawing-a-split-read)
 checks the complete selection before withdrawal and returns the
 current sector's cleanup work after failure.
+For an [installed reader](step-4-root-block.md#checking-the-installation-during-reader-cleanup)
+the owner can also check the original session, budget and control
+labels before cancellation and cleanup.
 Live queue ownership, reset and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

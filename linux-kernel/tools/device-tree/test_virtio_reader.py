@@ -565,6 +565,60 @@ late is returned (cancelled, (installed, second-copy, right append 0, true))
 active is retire (late, (selection, 2))
 """)
 
+    def test_installed_retirement(self):
+        # TK-DEC-836. Keep the queue and byte request as one admission
+        # record, including after the first sector has been returned.
+        setup = ORDERED_SETUP + REPORT + CLOSE + """
+bind is transport virtio-block open-installed-port
+original is (installed, selection)
+tracking is transport virtio-block installed-reader (bind (installed, (0, 0)), original)
+""" + FIRST_TRANSFER + NEXT_TRANSFER + """
+withdraw is transport virtio-block installed-withdraw
+retire is transport virtio-block installed-retirement
+cleanup is transport virtio-block port-cleanup
+absent : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+swapped is Some (session, (42, 256, 4096, 254, 513), (9, 32, 31, 33))
+unrelated is withdraw (right10, (swapped, selection))
+complete is returned (unrelated, (installed, second-copy, right append 0, true))
+error is returned (right10, (installed, second-copy, right append 1, true))
+broken is returned (right10, (installed, second-copy, right, true))
+cancelled is withdraw (unrelated, original)
+late is returned (cancelled, (installed, second-copy, right append 0, true))
+active is retire ((late, 2), original)
+"""
+        choices = ["(absent, selection)", "(installed, missing)", "(swapped, selection)"]
+        # Change every session, budget, control, region and request field
+        # individually. Every other field stays equal to the original.
+        fields = [(7, 3, 25165824, 512, 512), (42, 256, 4096, 254, 513), (9, 31, 32, 33),
+                  (7, 3, 1048576, 2097152, 512, 512), (11, 510, 5, 5)]
+        for i, group in enumerate(fields):
+            for j, value in enumerate(group):
+                changed = fields.copy()
+                changed[i] = (*group[:j], value + 1, *group[j + 1:])
+                choices.append(display((Some(tuple(changed[:3])), Some(tuple(changed[3:])))))
+        cases = []
+        for choice in choices:
+            cases.extend([
+                (f"step (withdraw (right10, {choice}))", "Completing"),
+                (f"phase (retire ((cancelled, 2), {choice}))", "Unavailable"),
+            ])
+        self.compare_reader(cases + [
+            ("step (withdraw (reading, original))", "Prepared"),
+            ("result (withdraw (complete, original), owner)", "Received " + display(bytes(range(11, 16)))),
+            ("phase (retire ((complete, 2), original))", "Unavailable"),
+            ("phase (retire ((error, 2), original))", "Unavailable"),
+            ("phase (retire ((right10, 2), original))", "Unavailable"),
+            ("phase (retire ((cancelled, 0), original))", "Unavailable"),
+            ("result (late, owner)", "CancelledRead"),
+            ("deliver (late, owner)", "None"),
+            ("phase active", "Draining"),
+            ("drain active", DRAIN),
+            ("cleanup active", "Clean ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                               "(9, 31, 32, 33), 36, 37, false, 2, 0, MaskSignals)"),
+            ("cleanup (retire ((broken, 1), original))", "Clean ((7, 3, 42, 2), (7, 3, 11, 2049, 1), "
+                                                      "(9, 31, 32, 33), 36, 37, true, 1, 0, MaskSignals)"),
+        ], setup)
+
     def test_ordered_retirement(self):
         self.compare_reader([
             ("result (failed, owner)", "FailedRead"),

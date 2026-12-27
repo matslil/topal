@@ -414,6 +414,12 @@ Neither may release a prefix or lose the drain identity.
 For [withdrawal](../../step-4-root-block.md#withdrawing-a-split-read),
 keep the ticket while changing the region, offset, count or output
 allowance. Inspect the second sector's labels and last release.
+For [installed withdrawal](../../step-4-root-block.md#checking-the-installation-during-reader-cleanup)
+keep the request fixed while changing each installation field,
+then repeat with only one request field changed. Check both the
+unfinished copy and the cancelled reader. A control label swap
+must preserve all five bytes. Only the original pair can take the
+second submission's cleanup.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
@@ -421,6 +427,7 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   VirtioReader.test_construction VirtioReader.test_construction_failure \
   VirtioReader.test_ordered VirtioReader.test_installed VirtioReader.test_ordered_failure VirtioReader.test_ordered_admission \
   VirtioReader.test_ordered_signals VirtioReader.test_ordered_withdrawal VirtioReader.test_ordered_retirement \
+  VirtioReader.test_installed_retirement \
   VirtioReader.test_ring_transfer VirtioReader.test_ring_keys \
   VirtioReader.test_transfer VirtioReader.test_transfer_keys \
   VirtioReader.test_partial_transfer VirtioReader.test_transfer_failure VirtioReader.test_transfer_order

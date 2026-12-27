@@ -2967,6 +2967,38 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Checking the installation during reader cleanup
+
+[TK-DEC-836](design/root-block.md#tk-virtio-reader-001) keeps
+the initial installation and request together through withdrawal
+and cleanup. The scheduler retains the pair supplied to
+`installed-reader`. If the board withdraws access, use that pair
+with [`installed-withdraw`](kernel/transport/virtio-block.t).
+After accepting a terminal failure, use it again with
+`installed-retirement` and a positive poll count. A refusal leaves
+the reader and its original cleanup obligation with the owner.
+
+The [split read](tools/device-tree/test_virtio_reader.py) spans
+sectors 2048 and 2049. At the second copy, changing any of the
+14 installation fields or ten request fields prevents withdrawal
+and release of the cleanup port. A missing installation, a missing
+request and a swap of control labels 31 and 32 do the same.
+After the swap is refused, all five bytes can still arrive.
+
+With the original pair, withdrawal discards the first two bytes
+and ignores a late copy. Cleanup starts at the second submission
+with labels 36 and 37. A short copy retains the broken state.
+Neither a completed read nor a device error needs this cleanup.
+The linter rejected a nested parameter binding. Pairing the poll
+count with the reader kept the original access pair intact.
+
+High-risk self-review covered the original queue, exact range,
+partial bytes and terminal cleanup. Topal lint, the new case
+and three handoff, withdrawal and retirement regressions passed
+under 512 MiB in both interpreters and hosted x86-64 at `-O0`
+and `-O2`. These checks use synthetic sectors and buffer labels.
+Live queue ownership and device shutdown remain unverified.
+
 ## Withdrawing a split read
 
 [TK-DEC-792](design/root-block.md#tk-virtio-reader-001) lets a

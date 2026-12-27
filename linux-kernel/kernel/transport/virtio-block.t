@@ -2774,6 +2774,16 @@ pub reader-withdraw is fn (
     ActiveRead data then withdraw-range (data, (reader-port reader, selection))
     otherwise reader
 
+# TK-DEC-836. After board withdrawal use the pair retained at admission.
+pub installed-withdraw is fn (
+  reader : BlockReader,
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockReader
+  on-installation? (reader-port reader, installation)
+    false then reader
+    true then reader-withdraw (reader, selection)
+
 empty-report is fn (
   waiting : Boolean
 ) -> Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
@@ -2826,6 +2836,15 @@ pub reader-retirement is fn (
   reader : BlockReader, (selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)), polls : Int)
 ) -> BlockPort
   take-cleanup (port-retire (reader-acknowledged (reader, selection), polls))
+
+pub installed-retirement is fn (
+  (reader : BlockReader, polls : Int),
+  (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+    selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> BlockPort
+  on-installation? (reader-port reader, installation)
+    false then NoPort
+    true then reader-retirement (reader, (selection, polls))
 
 # TK-DEC-757. Collect the report and its port with one selection.
 # A waiting owner keeps the reader until the next observation.
