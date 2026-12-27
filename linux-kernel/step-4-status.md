@@ -273,6 +273,9 @@ configuration recheck and handoff to partition discovery.
 The [combined comparison](step-4-root-block.md#from-queue-publication-to-a-partition)
 uses the returned port for each ordered primary GPT read and retains
 the original assignment through volume selection.
+The [installed port](step-4-root-block.md#keeping-the-installation-between-commands)
+retains the domain and three queue labels even between commands.
+An installed reader requires ordered completion for every transfer.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

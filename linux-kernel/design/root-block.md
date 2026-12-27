@@ -470,6 +470,20 @@ ordinal N + 1. This ordinal can distinguish successive transfers
 of one read even when they share a ticket. It never goes on the
 wire. The owner must use a fresh lifetime when restarting a queue.
 
+TK-DEC-812 binds an [installed port](../step-4-root-block.md#keeping-the-installation-between-commands)
+to the domain and three distinct positive queue labels supplied
+at opening. Require both indices zero and the same session and
+budget checks as for an unbound port. Keep the binding through
+refusals, inquiry consumption, each sector window, empty reads and
+completed device errors. Select buffers only in that domain and
+require all three labels in their original roles before construction.
+Use ordered completion for every command on this port. Neither a
+whole publication receipt nor an untracked construction can replace
+those steps. Other owners may still open an unbound port when they
+establish publication and completion separately. The binding is
+evidence about provider observations. Exclusive access and actual
+buffer identity remain obligations of the device provider.
+
 TK-DEC-527 proposes the header, writable size and segment split
 from the retained command. Move to outstanding only on confirmation
 of that proposal after publication. Ignore another submission's

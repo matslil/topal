@@ -258,6 +258,38 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping the installation between commands
+
+TK-DEC-812 adds `open-installed-port` to the [block transport](kernel/transport/virtio-block.t).
+The older layout contained the geometry and queue budget. A second
+queue with exactly those bounds could supply different labels for
+the next command. The new port keeps the original domain, table,
+available ring and used ring in its cursor, including while idle.
+
+The [port comparison](tools/device-tree/test_virtio_port.py) opens
+with domain 9 and labels 31, 32 and 33. A receipt built entirely in
+domain 10 works on an unbound port but supplies no construction or
+stores on this one. Changing an index, aliasing two labels or leaving
+no byte for status prevents opening. Whole publication and untracked
+construction keep the installed inquiry pending.
+
+The [reader comparison](tools/device-tree/test_virtio_reader.py)
+selects five bytes starting at offset 510. A refused selection and an
+empty read leave the first submission available. The general reader
+then requires ordered evidence on the installed port. Replacing any
+one label or exchanging the two ring roles fails before the first
+transfer, between transfers and after success or a device error.
+The original installation supplies bytes 11 through 15 on success.
+The next command uses submission three even after an error on two.
+
+High-risk self-review followed the cursor through each constructor
+and release. The first test caller captured a function value the
+hosted compiler could not lower. Binding each synthetic receipt
+directly preserved the comparison. The new cases passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+This tests decisions over labels. Live storage and exclusive
+ownership remain unverified.
+
 ## From queue publication to a partition
 
 TK-DEC-811 carries a single [synthetic startup](tools/device-tree/test_q35_startup.py)

@@ -280,6 +280,36 @@ class VirtioPort(PublishedComparison):
             ("phase (send (port, Some (7, 3, 11, 0, 66048)))", "Idle"),
         ])
 
+    def test_installed(self):
+        controls = [(0, 31, 32, 33), (9, -1, 32, 33), (9, 31, 0, 33), (9, 31, 32, 0),
+                    (9, 31, 31, 33), (9, 31, 32, 31), (9, 31, 32, 32)]
+        self.compare_port([
+            ("phase fixed", "Idle"),
+            ("phase (bind (missing-installation, (0, 0)))", "Unavailable"),
+            ("phase (bind (installed, (1, 0)))", "Unavailable"),
+            ("phase (bind (installed, (0, 1)))", "Unavailable"),
+            ("phase (bind (small, (0, 0)))", "Unavailable"),
+            *((f"phase (bind (Some (session, geometry, {display(row)}), (0, 0)))", "Unavailable")
+              for row in controls),
+            ("frame held", INQUIRY),
+            ("needs (held, 10)", "NoBuffers"),
+            ("phase (publish (held, (tag, slot, (0, 4096, 20))))", "Prepared"),
+            ("phase (begin (held, inquiry-buffers))", "Prepared"),
+            ("phase (ordered (held, inquiry-buffers))", "Building"),
+            ("phase (ordered (held, foreign))", "Prepared"),
+            ("stores (held, foreign)", "Empty"),
+            ("phase (ordered (inquiry, foreign))", "Building"),
+        ], POST + BUILD + """
+bind is transport virtio-block open-installed-port
+missing-installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+small is Some (session, (0, 256, 4096, 254, 65536), controls)
+fixed is bind (installed, (0, 0))
+held is identify (identify (fixed, 0), 55)
+ordered is transport virtio-block port-begin-ordered
+other-domain is Some (session, geometry, (10, 31, 32, 33))
+foreign is supply (other-domain, (needs (inquiry, 10), 34, 35))
+""")
+
     def test_budget(self):
         session = (7, 3, 25165824, 512, 65536)
         cases = [("phase port", "Idle")]

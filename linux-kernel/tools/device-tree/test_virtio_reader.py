@@ -118,9 +118,10 @@ last is prefix fold resumed { state, i } confirm (state, (installed, work (state
 final-work is work (last, installed)
 """
 
-ORDERED = BUILD + f"""
+ORDERED_SETUP = BUILD + """
 ordered is transport virtio-block ordered-reader
-tracking is ordered (port, selection)
+"""
+FIRST_TRANSFER = f"""
 collection is transport virtio-block reader-collection
 returned is transport virtio-block reader-collected
 head : List Int is {display(pack("<I", 0))}
@@ -130,6 +131,7 @@ started is build (tracking, initial)
 published is operations fold started {{ state, i }} confirm (state, (installed, work (state, installed), true))
 left0 is resolve (published, (installed, notice (published, installed), skip-flags, true))
 """
+ORDERED = ORDERED_SETUP + "tracking is ordered (port, selection)\n" + FIRST_TRANSFER
 
 
 def collect_piece(prefix, index):
@@ -141,7 +143,7 @@ def collect_piece(prefix, index):
     return "\n".join(states) + "\n"
 
 
-SECOND = ORDERED + collect_piece("left", "one") + """
+NEXT_TRANSFER = collect_piece("left", "one") + """
 first-copy is collection (left10, installed)
 half is returned (left10, (installed, first-copy, left append 0, true))
 replacement is provide (installed, (needs (half, 9), 36, 37))
@@ -152,6 +154,7 @@ right0 is resolve (sending, (installed, notice (sending, installed), no-value, t
 """ + collect_piece("right", "two") + """
 second-copy is collection (right10, installed)
 """
+SECOND = ORDERED + NEXT_TRANSFER
 
 
 class VirtioReader(PublishedComparison):
@@ -384,6 +387,39 @@ closed is cancel (wrong-owner, owner)
 stale is returned (right10, (installed, first-copy, left append 0, true))
 done is returned (stale, (installed, second-copy, right append 0, true))
 """)
+
+    def test_installed(self):
+        # Enter through the general reader on a bound port. A rejected
+        # request and a zero-byte read must preserve the initial binding.
+        setup = ORDERED_SETUP + REPORT + TRANSFER + """
+bind is transport virtio-block open-installed-port
+bound is bind (installed, (0, 0))
+idle is refused (begin (bound, missing))
+empty is begin (idle, Some (region, (10, 510, 0, 0)))
+tracking is begin (ack (empty, Some (region, (10, 510, 0, 0))), selection)
+""" + FIRST_TRANSFER + NEXT_TRANSFER + """
+done is returned (right10, (installed, second-copy, right append 0, true))
+error is returned (right10, (installed, second-copy, right append 1, true))
+following-read is ordered (ack (done, selection), other)
+after-error is begin (release (error, owner), other)
+"""
+        changed = [(9, 41, 32, 33), (9, 31, 42, 33), (9, 31, 32, 43), (9, 31, 33, 32)]
+        cases = [
+            ("step (transfer (tracking, receipts))", "Prepared"),
+            ("step left0", "Completing"),
+            ("step right0", "Completing"),
+            ("result (done, owner)", "Received " + display(bytes(range(11, 16)))),
+            ("result (error, owner)", "FailedRead"),
+            ("plan following-read", "PublishChain ((7, 3, 42, 3), (2, 3, 0), (0, 4096, 512))"),
+        ]
+        for state in ("tracking", "half", "following-read", "after-error"):
+            receipt = f"receipt-{state}"
+            setup += f"{receipt} is (needs ({state}, 9), 38, 39)\n"
+            cases.append((f"step (build ({state}, provide (installed, {receipt})))", "Building"))
+            for key in changed:
+                other = f"Some (session, (42, 256, 4096, 254, 513), {display(key)})"
+                cases.append((f"step (build ({state}, provide ({other}, {receipt})))", "Prepared"))
+        self.compare_reader(cases, setup)
 
     def test_ordered_signals(self):
         prefix = "Perform ((7, 3, 42, 2), (7, 3, 11, 2049, 1), (9, 31, 32, 33), 36, 37, "

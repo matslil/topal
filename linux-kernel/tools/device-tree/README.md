@@ -348,7 +348,7 @@ allowance. Inspect the second sector's labels and last release.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_reader.py -f -v \
   VirtioReader.test_used_fields VirtioReader.test_used_failure \
   VirtioReader.test_construction VirtioReader.test_construction_failure \
-  VirtioReader.test_ordered VirtioReader.test_ordered_failure VirtioReader.test_ordered_admission \
+  VirtioReader.test_ordered VirtioReader.test_installed VirtioReader.test_ordered_failure VirtioReader.test_ordered_admission \
   VirtioReader.test_ordered_signals VirtioReader.test_ordered_withdrawal VirtioReader.test_ordered_retirement \
   VirtioReader.test_ring_transfer VirtioReader.test_ring_keys \
   VirtioReader.test_transfer VirtioReader.test_transfer_keys \
@@ -453,10 +453,14 @@ exhaust the status reads and fail each retirement. Confirm that
 the failed step survives a second close without reissuing work.
 Cross the [reset receipts](../../step-4-root-block.md#distinguishing-reset-reads-from-the-write)
 while keeping the reported byte equal to zero.
+For an [installed port](../../step-4-root-block.md#keeping-the-installation-between-commands),
+compare a fully consistent receipt from a different domain with the
+same receipt on an unbound port. Check each label again between
+the two transfers of the [reader](test_virtio_reader.py).
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_virtio_port.py -f -v \
-  VirtioPort.test_open VirtioPort.test_budget VirtioPort.test_geometry \
+  VirtioPort.test_open VirtioPort.test_installed VirtioPort.test_budget VirtioPort.test_geometry \
   VirtioPort.test_reservation VirtioPort.test_wrap VirtioPort.test_publication \
   VirtioPort.test_buffers VirtioPort.test_buffer_stores VirtioPort.test_buffer_supply VirtioPort.test_buffer_sector \
   VirtioPort.test_begin VirtioPort.test_build VirtioPort.test_build_failure VirtioPort.test_build_identity \

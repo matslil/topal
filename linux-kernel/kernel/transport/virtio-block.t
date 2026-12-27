@@ -308,7 +308,7 @@ pub session-read is fn (
 # TK-DEC-526. Queue zero has one outstanding chain. Keep the
 # completed count at full precision across both ring wrap points.
 Cursor is Union
-  Position : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int)
+  Position : ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), Int, Optional (Int, Int, Int, Int))
 
 ReturnPolicy is Union
   WholeReturn
@@ -429,11 +429,12 @@ layout-fits? is fn (
   (current and (depth? size)) and ((bounds and count) and (payload and disk))
 
 fresh-port is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int))
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int)),
+  binding : Optional (Int, Int, Int, Int)
 ) -> BlockPort
   (session? session) and (layout-fits? (session, budget))
     false then NoPort
-    true then IdlePort (Position (session, budget, 0))
+    true then IdlePort (Position (session, budget, 0, binding))
 
 pub open-port is fn (
   layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int)), (available : Int, used : Int)
@@ -445,9 +446,33 @@ pub open-port is fn (
 initial-port is fn (
   layout : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
 ) -> BlockPort
+  unbound : Optional (Int, Int, Int, Int) is None
   layout
     None then NoPort
-    Some fields then fresh-port fields
+    Some fields then fresh-port (fields, unbound)
+
+# TK-DEC-812. Bind queue storage before taking the first command.
+# Only the header and reply labels change between submissions.
+valid-controls? is fn ((domain : Int, table : Int, available : Int, used : Int)) -> Boolean
+  distinct is not ((table = available) or ((table = used) or (available = used)))
+  live is ((domain > 0) and (table > 0)) and ((available > 0) and (used > 0))
+  distinct and live
+
+installed-port is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int)),
+  (available : Int, used : Int)
+) -> BlockPort
+  ((available = 0) and (used = 0)) and (valid-controls? controls)
+    false then NoPort
+    true then fresh-port ((session, budget), Some controls)
+
+pub open-installed-port is fn (
+  installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
+  indices : (Int, Int)
+) -> BlockPort
+  installation
+    None then NoPort
+    Some fields then installed-port (fields, indices)
 
 room is fn ((revision : Int, entries : Int, segment : Int, slots : Int, space : Int)) -> Int
   space
@@ -458,10 +483,10 @@ reserve is fn (cursor : Cursor, command : BlockCommand) -> BlockPort
     otherwise HeldPort (Reserved (cursor, command, WholeReturn), AwaitingPublication)
 
 prepare-read is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int)),
   requested : Optional (Int, Int, Int, Int, Int)
 ) -> BlockPort
-  cursor is Position (session, budget, completed)
+  cursor is Position (session, budget, completed, binding)
   reserve (cursor, read-command ((session, room budget), requested))
 
 queue-read is fn (cursor : Cursor, requested : Optional (Int, Int, Int, Int, Int)) -> BlockPort
@@ -474,9 +499,10 @@ pub reserve-read is fn (port : BlockPort, requested : Optional (Int, Int, Int, I
     otherwise port
 
 prepare-identity is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int), ticket : Int
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int)),
+  ticket : Int
 ) -> BlockPort
-  cursor is Position (session, budget, completed)
+  cursor is Position (session, budget, completed, binding)
   reserve (cursor, identity-command (session, (ticket, room budget)))
 
 queue-identity is fn (cursor : Cursor, ticket : Int) -> BlockPort
@@ -491,7 +517,7 @@ pub reserve-identity is fn (port : BlockPort, ticket : Int) -> BlockPort
 # TK-DEC-724. The identity request must belong to this session,
 # including its negotiated transfer geometry.
 cursor-session is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int))
 ) -> (Int, Int, Int, Int, Int)
   session
 
@@ -583,7 +609,7 @@ order-fields is fn (
   (token, entry, split-payload (length, segment))
 
 cursor-order is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int)),
   command : BlockCommand
 ) -> ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
   order-fields ((session, completed, payload command), budget)
@@ -632,7 +658,33 @@ order-buffers is fn (
 pub port-buffers is fn (port : BlockPort, domain : Int) -> BufferRequest
   order-at (port, Prepared)
     Inactive then NoBuffers
-    Current order then order-buffers (proposal order, (domain, command-frame (retained order)))
+    Current order then request-buffers (order, domain)
+
+cursor-binding is fn (
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int)
+  binding
+
+reserved-binding is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)) -> Optional (Int, Int, Int, Int)
+  cursor
+    Position data then cursor-binding data
+
+order-binding is fn (order : Order) -> Optional (Int, Int, Int, Int)
+  order
+    Reserved fields then reserved-binding fields
+
+same-domain? is fn ((domain : Int, table : Int, available : Int, used : Int), requested : Int) -> Boolean
+  domain = requested
+
+accepts-domain? is fn (order : Order, domain : Int) -> Boolean
+  order-binding order
+    None then true
+    Some controls then same-domain? (controls, domain)
+
+request-buffers is fn (order : Order, domain : Int) -> BufferRequest
+  accepts-domain? (order, domain)
+    false then NoBuffers
+    true then order-buffers (proposal order, (domain, command-frame (retained order)))
 
 # TK-DEC-771. Keep the installation and the provider's original
 # request together. Labels describe observations, never addresses.
@@ -647,10 +699,8 @@ distinct-storage? is fn (
   (domain : Int, table : Int, available : Int, used : Int), (message : Int, reply : Int)
 ) -> Boolean
   controls is (table, available, used)
-  distinct is not ((table = available) or ((table = used) or (available = used)))
-  live is ((domain > 0) and (table > 0)) and ((available > 0) and (used > 0))
   fresh is (fresh-label? (message, controls)) and (fresh-label? (reply, controls))
-  (distinct and live) and (fresh and (not (message = reply)))
+  (valid-controls? (domain, table, available, used)) and (fresh and (not (message = reply)))
 
 reported-supply is fn (
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int)),
@@ -684,7 +734,7 @@ matching-buffers? is fn (expected : BufferRequest, observed : BufferRequest) -> 
     RequestBuffers fields then same-buffers? (fields, observed)
 
 cursor-layout is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int))
 ) -> ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int))
   (session, budget)
 
@@ -698,13 +748,18 @@ order-layout is fn (order : Order) -> ((Int, Int, Int, Int, Int), (Int, Int, Int
   order
     Reserved fields then reserved-layout fields
 
+matching-installation? is fn (order : Order, controls : (Int, Int, Int, Int)) -> Boolean
+  order-binding order
+    None then true
+    Some expected then expected = controls
+
 construction is fn (
   order : Order,
   (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int),
     request : BufferRequest, message : Int, reply : Int)
 ) -> Construction
   distinct is distinct-storage? (controls, (message, reply))
-  distinct and ((order-layout order) = (session, budget))
+  (distinct and (matching-installation? (order, controls))) and ((order-layout order) = (session, budget))
     false then NoConstruction
     true then check-receipt ((order, request, message, reply), controls)
 
@@ -912,10 +967,27 @@ begin-fields is fn (
 ) -> BlockPort
   HeldPort (order, BuildingFields ((domain, table, available, used), message, reply, 0))
 
-pub port-begin is fn (port : BlockPort, supply : BufferSupply) -> BlockPort
+unbound-construction is fn (port : BlockPort, supply : BufferSupply) -> BlockPort
   construction-at (port, supply)
     NoConstruction then port
     Construct data then begin-fields data
+
+# Whole publication and untracked completion cannot confirm the
+# installed queue. Keep those paths for the original unbound port.
+unbound-order is fn (port : BlockPort) -> Reservation
+  order-at (port, Prepared)
+    Inactive then Inactive
+    Current order then check-unbound order
+
+check-unbound is fn (order : Order) -> Reservation
+  order-binding order
+    None then Current order
+    Some controls then Inactive
+
+pub port-begin is fn (port : BlockPort, supply : BufferSupply) -> BlockPort
+  unbound-order port
+    Inactive then port
+    Current order then unbound-construction (port, supply)
 
 # TK-DEC-779. Select the completion protocol before any store.
 track-reservation is fn (
@@ -1268,7 +1340,7 @@ published is fn (
 pub port-posted is fn (
   port : BlockPort, observed : ((Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int))
 ) -> BlockPort
-  order-at (port, Prepared)
+  unbound-order port
     Current order then published (order, observed)
     otherwise port
 
@@ -1765,9 +1837,9 @@ pub selected-identity-reply is fn (
     Some fields then checked-inquiry (port, fields)
 
 increment is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int)
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int))
 ) -> BlockPort
-  IdlePort (Position (session, budget, completed + 1))
+  IdlePort (Position (session, budget, completed + 1, binding))
 
 advance is fn ((cursor : Cursor, command : BlockCommand, policy : ReturnPolicy)) -> BlockPort
   cursor
@@ -1794,10 +1866,10 @@ pub InquiryReturn is Union
   ConsumedInquiry : (BlockPort, ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, List Int)))
 
 return-serial is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int)),
   reply : IdentityReply
 ) -> InquiryReturn
-  next is increment (session, budget, completed)
+  next is increment (session, budget, completed, binding)
   reply
     DeviceIdentity fields then ConsumedInquiry (next, (session, budget, fields))
     otherwise NoInquiryReply next
@@ -2199,15 +2271,22 @@ begin-read is fn (port : BlockPort, range : ReadRange) -> BlockReader
     Prepared then Reader (reserved, ActiveRead (range, empty))
     otherwise empty-read (port, range)
 
+admitted-range is fn (
+  binding : Optional (Int, Int, Int, Int), fields : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+) -> ReadRange
+  binding
+    None then ChosenRange fields
+    Some controls then OrderedRange fields
+
 admit-range is fn (
-  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int),
+  (session : (Int, Int, Int, Int, Int), budget : (Int, Int, Int, Int, Int), completed : Int, binding : Optional (Int, Int, Int, Int)),
   (region : (Int, Int, Int, Int, Int, Int), request : (Int, Int, Int, Int))
 ) -> BlockReader
-  position is (session, budget, completed)
+  position is (session, budget, completed, binding)
   port is IdlePort (Position position)
   matches-region? (session, region)
     false then decline port
-    true then begin-read (port, ChosenRange (region, request))
+    true then begin-read (port, admitted-range (binding, (region, request)))
 
 choose-read is fn (
   cursor : Cursor, selection : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
