@@ -6903,12 +6903,49 @@ pub root-collection-read is fn (
     NoRootCollection then NoRootRead
     CollectedRootFile fields then resume-bound-read (fields, current)
 
+# TK-DEC-825. Count the whole next window before spending any of
+# the file's tail. The mount may still own other lookup tickets.
+selection-region is fn (
+  (region : (Int, Int, Int, Int, Int, Int), start : Int, stop : Int, space : Int)
+) -> (Int, Int, Int, Int, Int, Int)
+  region
+
+file-region is fn (
+  (mount : Int, selection : ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> (Int, Int, Int, Int, Int, Int)
+  selection-region selection
+
+bound-window-budget is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> Optional (Int, Int, Int, Int, Int)
+  active is bound-collection ((owner, collection), current)
+  mapped-file-budget (file-collection-map active, (Some (file-region owner), request))
+
+pub root-collection-budget is fn (
+  (collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> Optional (Int, Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int, Int) is None
+  collection
+    NoRootCollection then absent
+    CollectedRootFile fields then bound-window-budget (fields, (current, request))
+
+funded-window? is fn ((id : Int, next : Int, stop : Int, space : Int, count : Int)) -> Boolean
+  count <= (stop - next)
+
+can-fund-window? is fn (budget : Optional (Int, Int, Int, Int, Int)) -> Boolean
+  budget
+    None then false
+    Some fields then funded-window? fields
+
 next-bound-read is fn (
   (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
   (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
     request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> RootRead
-  file-mount? (owner, current)
+  can-fund-window? (bound-window-budget ((owner, collection), (current, request)))
     false then NoRootRead
     true then ReadingRootFile (owner, EndIndex (file-collection-next (collection, request)))
 

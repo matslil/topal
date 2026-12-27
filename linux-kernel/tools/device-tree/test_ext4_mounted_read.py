@@ -1,4 +1,4 @@
-"""TK-DEC-823 and TK-DEC-824. Read and confirm bytes on an invented mount."""
+"""TK-EXT4-ROOT-SESSION-001. Read and confirm bytes on an invented mount."""
 
 import unittest
 
@@ -41,10 +41,10 @@ another is filesystems ext4 root-collection-next
 
 
 class MountedFixture(FirstReadFixture):
-    def mounted(self, *, end=23, opening=OPEN, window=WINDOW, unwritten=False):
+    def mounted(self, *, end=23, opening=OPEN, window=WINDOW, unwritten=False, leading_holes=0):
         used = marked({150, *range(186, 193)}, first=129)
         return (self.member_records(25, file_crc=crc32c(used, SEED), opening=opening,
-                                    unwritten=unwritten)
+                                    unwritten=unwritten, leading_holes=leading_holes)
                 + SESSION + self.bind("used", used) + f"""
 lookup0 is issue ((session, assigned, 17, {end}), authorization)
 """ + deliveries("lookup", 17) + MOUNT + window + """
@@ -193,6 +193,52 @@ stale is confirm (changed, Some copied)
 accepted is publish ((files, exact), decide (operation, result exact))
 rejected is publish ((files, stale), decide (operation, result stale))
 """)
+
+
+class Ext4MountedWindow(MountedFixture):
+    def first_hole(self, end):
+        # A hole ends at 1024. The next five bytes come from block 150.
+        version = (*MEMBER[:6], 1029, *MEMBER[7:])
+        window = f"""
+version is {display(version)}
+call is Some (1, version, 1020, 4)
+"""
+        return self.mounted(end=end, window=window, leading_holes=1) + COLLECTION + """
+need is filesystems ext4 root-collection-budget
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+offered is read-piece (ready, live)
+receipt is (Some (1, 1020, 4), offered, no-more)
+first-window is take-piece ((ready, live), receipt)
+active is (first-window, live)
+stored is Some (1, version, 1024, 5)
+crossing is Some (1, version, 1023, 2)
+hole is Some (1, version, 1023, 1)
+"""
+
+    def test_short_tail(self):
+        # TK-DEC-825. Ticket 21 could pay for the bitmap alone. The mount
+        # keeps tickets 22 through 24 for lookups, outside the file grant.
+        self.compare_read([
+            ("need (active, hole)", "Some (1, 21, 22, 1024, 0)"),
+            ("need (active, crossing)", "Some (1, 21, 22, 1024, 2)"),
+            ("need (active, stored)", "Some (1, 21, 22, 1024, 2)"),
+            ("need ((first-window, overlap), stored)", "None"),
+            ("need (active, Some (2, version, 1024, 5))", "None"),
+            ("need (active, Some (1, version, 1024, 6))", "None"),
+            ("read-request (another (active, stored), live)", "None"),
+            ("read-piece (another (active, crossing), live)", "None"),
+            ("read-phase (another (active, hole), live)", "FileLoadOffering"),
+            ("budget (successor lookup4, live)", "Some (22, 25, 1024)"),
+        ], self.first_hole(22))
+
+    def test_exact_tail(self):
+        self.compare_read([
+            ("need (active, stored)", "Some (1, 21, 23, 1024, 2)"),
+            ("read-request (another (active, stored), live)", request(21, 44032, 1024)),
+            ("read-request (another ((first-window, overlap), stored), live)", "None"),
+            ("read-phase (another (active, crossing), live)", "FileLoadOffering"),
+            ("budget (successor lookup4, live)", "Some (23, 25, 1024)"),
+        ], self.first_hole(23))
 
 
 if __name__ == "__main__":

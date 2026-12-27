@@ -327,6 +327,11 @@ Leave `Ext4MountedCollection.test_receipt` and
 `Ext4MountedSlot.test_publication` paused. Both interpreters
 agreed on the unwritten extent and the installed descriptor before
 signal 15 in each run. The causes and compiled answers are unknown.
+The [next mounted window](step-4-root-block.md#checking-the-whole-mounted-read-before-spending-a-ticket)
+now needs enough file tickets for the entire range before it can
+offer a leading hole or request a bitmap.
+Both boundary comparisons passed the interpreters and hosted
+`-O0`. Both `-O2` builds exceeded the deadline.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

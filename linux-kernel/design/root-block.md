@@ -3047,6 +3047,19 @@ including any unused tickets still held for later lookups. Confirm
 the second window in both directions. At EOF return zero without
 requesting tickets or issuing another load.
 
+TK-DEC-825 applies the count before starting a later window on the
+[mounted reader](#tk-ext4-root-session-001). Check the mount and
+the entire current selection before consulting its final collection.
+Derive the region, retained map and ticket interval from those
+values. Report the description, next ticket, exclusive end, space
+and demand only for a valid provider request.
+
+Start directly only when the file interval covers the entire request.
+One remaining ticket cannot fund a bitmap and its data. In that case
+issue neither read and keep the final collection for renewal. A
+zero-ticket range still needs an exact assignment and a valid request.
+The mount's own unspent tickets remain available for other lookups.
+
 ## TK-EXT4-DESCENT-001
 
 TK-DEC-492 checks the two [leading entries](../knowledge/common/kernel-design.md#lk-core-ext4-011--child-directories)

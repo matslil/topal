@@ -291,6 +291,17 @@ for either case. The initialized file case adds the descriptor
 adapter, slot table and immutable file owner. Compare the next
 offset after accepting or withholding the same byte confirmation.
 
+The [next window](../../step-4-root-block.md#checking-the-whole-mounted-read-before-spending-a-ticket)
+starts on either side of a 1024-byte hole. Compare one file ticket
+with two. Check that the retained mount budget cannot make up a
+shortfall. Select each case separately so the second result does
+not depend on the first compilation.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_mounted_read.py -f -v Ext4MountedWindow.test_short_tail
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_mounted_read.py -f -v Ext4MountedWindow.test_exact_tail
+```
+
 The [installed slot comparison](../../step-4-root-block.md#reading-through-the-installed-slot)
 adds the x86-64 descriptor adapter, table and immutable file owner.
 Check the provider interval from the installed reference, the storage

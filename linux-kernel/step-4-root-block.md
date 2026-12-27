@@ -258,6 +258,30 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Checking the whole mounted read before spending a ticket
+
+TK-DEC-825 applies the [file budget](design/root-block.md#tk-ext4-file-renew-001)
+to a [mounted collection](kernel/filesystems/ext4.t).
+The [synthetic file](tools/device-tree/test_ext4_mounted_read.py)
+has a 1024-byte hole and five initialized bytes in block 150.
+The first request ends at the hole boundary and needs no storage.
+The next request might cover one zero, all five stored bytes or
+one byte on each side of the boundary.
+
+The zero costs no tickets. Both other windows need two tickets,
+one for the bitmap and one for the data block. With only ticket
+21 left the reader must withhold both the bitmap request and
+the leading zero of the crossing window. The mount still owns
+tickets 22 through 24. With two tickets left the stored read
+can request the bitmap at 44032 and the crossing window can
+offer the leading zero. The mount still owns 23 and 24.
+
+Topal lint passed. Both cases agreed in the two interpreter modes
+and hosted x86-64 at `-O0`, including the artifact checks. Both
+`-O2` builds exceeded 60 seconds under 512 MiB. The first timeout
+stopped the batch. The exact grant ran separately. The optimized
+results and live storage remain unverified.
+
 ## Confirming mounted bytes with the VFS
 
 TK-DEC-824 keeps the [mount assignment](design/root-block.md#tk-ext4-root-session-001)
