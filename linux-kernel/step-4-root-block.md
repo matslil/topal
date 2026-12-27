@@ -2967,6 +2967,50 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Sharing the block mapping across allocation groups
+
+[TK-DEC-839](design/root-block.md#tk-ext4-block-001) keeps one
+copy of the region, four metadata tickets, group geometry,
+checksums and selected block in [BlockPlan](kernel/filesystems/ext4.t).
+The printed Topal value now uses `MappedRootBlock` with either
+`LocalMetadata` or `ScannedMetadata`. The latter replaces
+`GroupedRootBlock`. The requests and Linux application interface
+are unchanged.
+
+The [local comparison](tools/device-tree/test_ext4_blocks.py)
+checks both bitmap locations and the inode table. The
+[three-group case](tools/device-tree/test_ext4_groups.py)
+retains all eleven reservations, including the table on blocks
+123 through 138 that crosses into group 2. The bitmap at block
+43 belongs to group 2 even though it resides in group 0. Tickets
+15 and 16 were spent on descriptors. Ticket 17 returns the
+bitmap. Ticket 18 requests data block 154 at byte 157,696.
+Clearing the bit for block 138 still rejects the entire bitmap.
+
+High-risk self-review covered descriptor ticket exclusions on
+both requests, the two checksum seeds, local metadata, scanned
+reservations and the first directory block's ticket history.
+Only a local plan can supply bounds to the local child walk.
+The grouped walk retains its existing history.
+
+With the same [granted caller](#rechecking-a-granted-file-at-an-external-node),
+compiler and 14 other modules, verified `-O0` LLVM text fell
+from [17,820,213](#sharing-the-indexed-file-layout) to 17,093,443
+bytes. Main fell from 833,597 to 817,413 bytes. The build child
+peaked at 403,292 KiB. These observations cannot establish which
+stage caused the earlier timeouts.
+
+- Input SHA-256 `86853c553b344ee226cf6b530563106c8d39772fb98677ba30fb0c480f39967c`
+- Private definitions and main SHA-256 `c3ea71f7831b00193264e4f69a4895d6b5a8bd9d6c8b8b5de837228c73f90bf9`
+
+The unchanged Q35 case passed both interpreters and hosted
+x86-64 at `-O0` and `-O2`, including artifact and result checks,
+under 512 MiB and 60 seconds per invocation. It stops before
+device submission. Lint and [eleven block, directory and file
+cases](tools/device-tree/README.md#check-a-root-data-block)
+passed. The cases used the same two interpreter modes, hosted
+profiles, artifact checks and limits.
+
 ## Sharing the indexed file layout
 
 [TK-DEC-838](design/root-block.md#tk-ext4-indexed-file-001) removes
@@ -3006,6 +3050,8 @@ by 734,222 bytes. The build child peaked at 420,320 KiB.
 Lint passed. The Q35 comparison passed both interpreters and
 hosted `-O0` including the artifact and result. The `-O2` build
 still exceeded the 60-second subprocess deadline under 512 MiB.
+The [later block layout](#sharing-the-block-mapping-across-allocation-groups)
+passed the same comparison.
 The [local comparisons](tools/device-tree/test_ext4_indexed_file.py)
 for delivery, mapping, scheduled reads and a sparse file passed
 both interpreters and both hosted builds, artifacts and results.

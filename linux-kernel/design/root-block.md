@@ -2029,6 +2029,17 @@ also needs the complete metadata exclusion map, journal handling,
 supported feature checks and a stable view during the read. No block
 observation can publish a directory entry on its own.
 
+TK-DEC-839 shares the region, four metadata tickets, physical
+group layout, checksums and extent mapping between the two block
+plans. Keep the allocation evidence distinct. The local plan
+identifies both bitmaps and its table. The [complete scan](#tk-ext4-groups-001)
+identifies the physical group's bitmap, the excluded descriptor
+ticket interval and all reserved ranges. Check that interval for
+both the bitmap and the data request. Only the local plan can
+start the local child walk. This changes the printed Topal plan
+inside the kernel, with no change to the storage requests or
+Linux application interface.
+
 ## TK-EXT4-EXTERNAL-TREE-001
 
 TK-DEC-669 extends the [block decoder](#tk-ext4-block-001) with

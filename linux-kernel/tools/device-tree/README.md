@@ -1669,6 +1669,17 @@ available. An earlier table can overlap a later backup header.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_scan Ext4Groups.test_overlap Ext4Groups.test_future_prefix Ext4Groups.test_ordinary
 ```
 
+For the [shared block mapping](../../step-4-root-block.md#sharing-the-block-mapping-across-allocation-groups),
+check the printed plan before and after allocation. Compare the
+local bitmaps and table with the scanned group's descriptor
+ticket interval and all eleven physical reservations. Check both
+request types against earlier tickets and the bitmap receipt.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_blocks.Ext4Blocks.test_bitmap test_ext4_groups.Ext4Groups.test_tickets test_ext4_blocks.Ext4Blocks.test_location
+rtk scripts/run_bounded.py --memory-limit 512M -- env PYTHONPATH=linux-kernel/tools/device-tree python3 -B -m unittest -f -v test_ext4_groups.Ext4Groups.test_block_placement test_ext4_blocks.Ext4Blocks.test_select_data test_ext4_groups.Ext4Groups.test_table_bit test_ext4_blocks.Ext4Blocks.test_delivery test_ext4_groups.Ext4Groups.test_delivery test_ext4_follow.Ext4Follow.test_child test_ext4_indexed_file.IndexedFile.test_delivery test_ext4_groups.Ext4Groups.test_index_map
+```
+
 For a [root block outside group zero](../../step-4-root-block.md#reading-a-root-block-in-another-group)
 check the bitmap location and data position independently. Require
 both halves of the table crossing the group boundary and all

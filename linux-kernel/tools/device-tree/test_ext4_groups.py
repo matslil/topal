@@ -11,7 +11,7 @@ from test_ext4_descriptor import SEED
 from test_ext4_directory import DirectoryComparison, change, entries, expected, record, sealed_leaf
 from test_ext4_extents import leaf
 from test_ext4_indexed_file import external
-from test_ext4_inode import GENERATION, descriptor, inode
+from test_ext4_inode import GENERATION, descriptor, inode, inode_seed
 from test_ext4_integrity import sealed
 from test_ext4_iteration import HEAD, LINUX, TAIL, plan
 from test_ext4_tree import TREE, index
@@ -237,6 +237,27 @@ read is filesystems ext4 directory-block
 result is filesystems ext4 root-listing
 rows is filesystems ext4 root-rows
 """)
+
+    def test_block_placement(self):
+        # TK-DEC-839. Group 1's table reaches block 138 in group 2.
+        # The plan must still retain the reservations of all three groups.
+        ranges = [(1, 3), (3, 4), (4, 5), (8, 24),
+                  (65, 67), (25, 26), (26, 27), (123, 139),
+                  (43, 44), (44, 45), (45, 61)]
+        prefix = marked({*range(129, 139), 154, *range(186, 193)}, first=129)
+        checks = (SEED, crc32c(prefix, SEED) & 0xFFFF, -1, inode_seed(2, GENERATION))
+        fields = [display(REGION), display((11, 12, 13, 14)),
+                  display((1024, 129, 186, 64, 3, 0x242, 192)),
+                  "ScannedMetadata " + display(((43, 15, 17), ranges)),
+                  display(checks), display((1024, 0x80000, 0, 154))]
+        expected = "MappedRootBlock (" + ", ".join(fields) + ")"
+        self.grouped([
+            ("candidate", expected),
+            ("allocation", f"AllocatedRootBlock ({expected}, 17)"),
+            ("fetch (allocation, (16, 1024))", "None"),
+            ("fetch (allocation, (17, 1024))", "None"),
+            ("fetch (allocation, (18, 1024))", display(Some((REGION, (18, 157696, 1024, 1024))))),
+        ])
 
     def test_tickets(self):
         self.grouped([
