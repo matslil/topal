@@ -282,6 +282,15 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4MountedRead.test_assignment Ext4MountedRead.test_exhausted
 ```
 
+For [mounted collection](../../step-4-root-block.md#confirming-mounted-bytes-with-the-vfs)
+check the assignment at submission and on return to the VFS.
+Leave `Ext4MountedCollection.test_receipt` and
+`Ext4MountedSlot.test_publication` paused after signal 15 in
+each run. Both interpreters agreed. Neither build was confirmed
+for either case. The initialized file case adds the descriptor
+adapter, slot table and immutable file owner. Compare the next
+offset after accepting or withholding the same byte confirmation.
+
 The [installed slot comparison](../../step-4-root-block.md#reading-through-the-installed-slot)
 adds the x86-64 descriptor adapter, table and immutable file owner.
 Check the provider interval from the installed reference, the storage

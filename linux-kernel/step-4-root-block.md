@@ -258,6 +258,40 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Confirming mounted bytes with the VFS
+
+TK-DEC-824 keeps the [mount assignment](design/root-block.md#tk-ext4-root-session-001)
+on the [ext4 collection](kernel/filesystems/ext4.t).
+The collector checks the assignment when accepting a
+[VFS proposal](design/immutable-file-description.md#tk-vfs-range-advance-001)
+and again before returning the confirmation. The owner uses
+the same check for a partial read or the next window of a
+completed file. No unbound map or reusable grant is returned.
+
+The [receipt case](tools/device-tree/test_ext4_mounted_read.py)
+selects an unwritten extent on inode 141. Lookup consumes
+the entire interval from 17 up to but excluding 21. Reading
+three zeros at offset 2 needs no more tickets. A changed byte
+or description yields no confirmation. A changed mount on
+submission cancels the offer. A change at reply time hides
+all three fields. Only the matching final collection can offer
+the first two zeros for a fresh positional request.
+
+The installed slot case uses an initialized extent and an
+ordinary three-byte read on descriptor 4. Description 5
+requests offset 0. The expected bytes are `mou`. The two
+outcomes use the same copy report. With the original mount the
+next request starts at 3 and ends at 5. Changing the assignment
+after collection prevents transfer and publication. The next
+request still starts at 0.
+
+Topal lint passed. Both interpreter modes agreed on both cases.
+Each separate run then reported `direct child terminated by signal 15`
+before confirming a build. Leave `Ext4MountedCollection.test_receipt`
+and `Ext4MountedSlot.test_publication` paused. The causes and
+compiled answers remain unknown. Live I/O, retirement and
+serialized use remain unverified.
+
 ## Keeping the file on the issuing mount
 
 TK-DEC-823 carries the [mount assignment](design/root-block.md#tk-ext4-root-session-001)

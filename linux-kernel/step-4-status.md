@@ -321,6 +321,12 @@ Leave `Ext4MountedRead.test_withdrawal` paused. Both interpreters
 agreed before signal 15. The cause and compiled answers are unknown.
 Ticket exhaustion passed both interpreters and hosted `-O0`. The
 `-O2` compiler exceeded the 60-second limit.
+The [mounted collection](step-4-root-block.md#confirming-mounted-bytes-with-the-vfs)
+checks the assignment again when returning the VFS confirmation.
+Leave `Ext4MountedCollection.test_receipt` and
+`Ext4MountedSlot.test_publication` paused. Both interpreters
+agreed on the unwritten extent and the installed descriptor before
+signal 15 in each run. The causes and compiled answers are unknown.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

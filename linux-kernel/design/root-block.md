@@ -1803,6 +1803,20 @@ only the index consumes the report. Advance to allocation and data
 using that loader's remaining tickets. Do not retry a failed index
 as a leaf or treat a failed read as a hole.
 
+TK-DEC-824 retains this assignment through the
+[collection](#tk-ext4-file-collection-001) and any
+[following read](#tk-ext4-file-series-001). Accept a VFS proposal
+only against the current assignment. Loss at submission cancels
+active work without confirming anything. Check again when returning
+the confirmation to the [VFS](immutable-file-description.md#tk-vfs-range-advance-001).
+Withhold the entire reply on mismatch, even when the bytes agree.
+
+Return the partial loader or start the next window only on this
+same assignment. Keep the grant, backing and map inside the mounted
+reader. Only a final confirmation can supply a subsequent window.
+The serialized owner must discard a stale collection, retire
+outstanding work and resolve publication before the next request.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

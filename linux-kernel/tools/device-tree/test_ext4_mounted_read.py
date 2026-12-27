@@ -1,4 +1,4 @@
-"""TK-DEC-823. The first regular file read on an invented three-group mount."""
+"""TK-DEC-823 and TK-DEC-824. Read and confirm bytes on an invented mount."""
 
 import unittest
 
@@ -8,7 +8,7 @@ from test_ext4_blocks import marked
 from test_ext4_descriptor import SEED
 from test_ext4_root_load import request
 from test_ext4_root_prepare import MEMBER, OPEN
-from test_ext4_root_session import SESSION, FirstReadFixture, deliveries
+from test_ext4_root_session import INSTALLED, PUBLISH, SESSION, SLOT, FirstReadFixture, deliveries
 
 
 MOUNT = """
@@ -32,11 +32,19 @@ version is {display(MEMBER)}
 call is Some (1, version, 2, 3)
 """
 
+COLLECTION = """
+take-piece is filesystems ext4 root-read-collect
+reply is filesystems ext4 root-collection-reply
+resume is filesystems ext4 root-collection-read
+another is filesystems ext4 root-collection-next
+"""
+
 
 class MountedFixture(FirstReadFixture):
-    def mounted(self, *, end=23, opening=OPEN, window=WINDOW):
+    def mounted(self, *, end=23, opening=OPEN, window=WINDOW, unwritten=False):
         used = marked({150, *range(186, 193)}, first=129)
-        return (self.member_records(25, file_crc=crc32c(used, SEED), opening=opening)
+        return (self.member_records(25, file_crc=crc32c(used, SEED), opening=opening,
+                                    unwritten=unwritten)
                 + SESSION + self.bind("used", used) + f"""
 lookup0 is issue ((session, assigned, 17, {end}), authorization)
 """ + deliveries("lookup", 17) + MOUNT + window + """
@@ -110,6 +118,81 @@ discarded is read-report ((offering, (8, assigned)), waiting)
             ("read-piece (short, live)", "None"),
             ("budget (successor lookup4, live)", "Some (22, 25, 1024)"),
         ], self.mounted(end=22) + "short is read-report ((ready, live), bitmap-report)\n")
+
+
+class Ext4MountedCollection(MountedFixture):
+    def test_receipt(self):
+        # With no storage tickets left, an unwritten extent still offers
+        # zeros. Its receipt must identify this exact description and mount.
+        empty = "(None, None, None)"
+        self.compare_read([
+            ("read-request (ready, live)", "None"),
+            ("bytes", display(Some((MEMBER, 2, bytes(3))))),
+            ("reply (confirmed, live)", display((Some((1, 2, 3)), Some((MEMBER, 2, bytes(3))), None))),
+            ("reply (confirmed, overlap)", empty),
+            ("reply (confirmed, withdrawn)", empty),
+            ("reply (changed, live)", empty),
+            ("reply (other, live)", empty),
+            ("reply (lost, live)", empty),
+            ("read-phase (resume (lost, live), live)", "FileLoadCancelled"),
+            ("read-phase (resume (confirmed, overlap), live)", "FileLoadUnavailable"),
+            ("read-phase (finished, live)", "FileLoadComplete"),
+            ("reply (take-piece ((finished, live), exact), live)", empty),
+            ("read-piece (another ((confirmed, live), prefix-call), live)",
+             display(Some((MEMBER, 0, bytes(2))))),
+            ("read-piece (another ((confirmed, overlap), prefix-call), live)", "None"),
+            ("read-piece (another ((confirmed, live), alien), live)", "None"),
+            ("read-piece (another ((lost, live), prefix-call), live)", "None"),
+            ("budget (successor lookup4, live)", "Some (21, 25, 1024)"),
+        ], self.mounted(end=21, unwritten=True) + COLLECTION + """
+bytes is read-piece (ready, live)
+no-more : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+exact is (Some (1, 2, 3), bytes, no-more)
+confirmed is take-piece ((ready, live), exact)
+finished is resume (confirmed, live)
+wrong-byte is zero concat zero append 1
+changed is take-piece ((ready, live), (Some (1, 2, 3), Some (version, 2, wrong-byte), no-more))
+other is take-piece ((ready, live), (Some (2, 2, 3), bytes, no-more))
+lost is take-piece ((ready, (8, assigned)), exact)
+prefix-call is Some (1, version, 0, 2)
+alien is Some (2, version, 0, 2)
+""")
+
+
+class Ext4MountedSlot(MountedFixture):
+    with_slots = True
+
+    def test_publication(self):
+        # Lose the mount between the storage acknowledgement and the
+        # descriptor decision. Even a matching copy cannot commit that read.
+        window = """
+errors is vfs descriptor-arguments link-read-errors ()
+lookup-result is outcome ((file, live), (errors exhausted, errors not-directory))
+limits is vfs descriptor-arguments descriptor-read-open proposed
+opened is vfs immutable-file range-open-member (limits, describe (file, live))
+""" + INSTALLED
+        self.compare_read([
+            ("vfs descriptors slots-return-value installed", "Some 4"),
+            ("reference", "Some (5, 1)"),
+            ("call", display(Some((5, MEMBER, 0, 3)))),
+            ("transfer", display(Some(b"mou"))),
+            ("value accepted", "Some 3"),
+            ("provider (invoke (updated accepted, (command, Some 3)))", display(Some((5, MEMBER, 3, 2)))),
+            ("vfs immutable-file range-call-transfer changed", "None"),
+            ("value rejected", "None"),
+            ("provider (invoke (updated rejected, (command, Some 3)))", display(Some((5, MEMBER, 0, 3)))),
+        ], self.mounted(opening=SLOT, window=window) + self.data() + COLLECTION + """
+piece is vfs immutable-file range-provider-collect (planned, read-piece (offering, live))
+feedback is vfs immutable-file range-provider-report piece
+stored is take-piece ((offering, live), feedback)
+ack is reply (stored, live)
+""" + PUBLISH + self.bind("copied", b"mou") + """
+changed is vfs immutable-file range-provider-advance (piece, reply (stored, overlap))
+exact is confirm (agreed, Some copied)
+stale is confirm (changed, Some copied)
+accepted is publish ((files, exact), decide (operation, result exact))
+rejected is publish ((files, stale), decide (operation, result stale))
+""")
 
 
 if __name__ == "__main__":

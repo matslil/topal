@@ -6850,6 +6850,76 @@ pub root-read-return is fn (
     NoRootRead then read
     ReadingRootFile fields then bound-read-report (fields, (current, report))
 
+# TK-DEC-824. Check the assignment on both sides of VFS collection.
+# Neither the continuation nor the retained map escapes this binding.
+pub RootCollection is Union
+  NoRootCollection
+  CollectedRootFile : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), FileCollection)
+
+collect-bound-read is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)))
+) -> RootCollection
+  file-mount? (owner, current)
+    false then CollectedRootFile (owner, unconfirmed-file (index-load-file (cancel-root-load load)))
+    true then CollectedRootFile (owner, file-load-collect (index-load-file load, report))
+
+pub root-read-collect is fn (
+  (read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RootCollection
+  read
+    NoRootRead then NoRootCollection
+    ReadingRootFile fields then collect-bound-read (fields, (current, report))
+
+bound-collection is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> FileCollection
+  file-mount? (owner, current)
+    false then unconfirmed-file NoFileLoad
+    true then collection
+
+pub root-collection-reply is fn (
+  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+  collection
+    NoRootCollection then file-collection-reply (unconfirmed-file NoFileLoad)
+    CollectedRootFile fields then file-collection-reply (bound-collection (fields, current))
+
+resume-bound-read is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootRead
+  file-mount? (owner, current)
+    false then NoRootRead
+    true then ReadingRootFile (owner, EndIndex (file-collected-load collection))
+
+pub root-collection-read is fn (
+  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootRead
+  collection
+    NoRootCollection then NoRootRead
+    CollectedRootFile fields then resume-bound-read (fields, current)
+
+next-bound-read is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), collection : FileCollection),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RootRead
+  file-mount? (owner, current)
+    false then NoRootRead
+    true then ReadingRootFile (owner, EndIndex (file-collection-next (collection, request)))
+
+pub root-collection-next is fn (
+  (collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> RootRead
+  collection
+    NoRootCollection then NoRootRead
+    CollectedRootFile fields then next-bound-read (fields, (current, request))
+
 next-component-load is fn (
   next : RootWalk, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
 ) -> ComponentLoad

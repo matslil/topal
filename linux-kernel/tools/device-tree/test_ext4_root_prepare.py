@@ -152,13 +152,14 @@ class PreparedFixture(HeaderComparison):
                          bitmap_crc=inode_crc, block_crc=file_crc)
         return setup + self.bind("one", one) + self.bind("two", two) + ROWS
 
-    def member_records(self, stop, *, file_crc=0, opening=OPEN):
+    def member_records(self, stop, *, file_crc=0, opening=OPEN, unwritten=False):
         # The directory data belongs to group 1 and the file to group 2.
         used = marked({65, 66, 100}, first=65)
         occupied = marked({13, 64})
         page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
                            + record(141, b"hello", 1, 988))
-        target = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, 1, 150)))
+        length = 0x8001 if unwritten else 1
+        target = inode(141, mode=0o100755, size=5, sectors=2, mapping=leaf((0, length, 150)))
         return (START.format(stop=stop)
                 + self.records(block_crc=crc32c(used, SEED), inode_crc=crc32c(occupied, SEED),
                                file_crc=file_crc)

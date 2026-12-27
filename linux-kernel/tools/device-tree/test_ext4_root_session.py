@@ -415,8 +415,14 @@ b0 is issue ((successor a4, assigned, 21, 25), authorization)
 
 
 class FirstReadFixture(PreparedFixture):
+    with_slots = False
+
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        super().compare_text(body, libraries, [*modules, TREE], answer, check_file=check_file)
+        sources = [*modules, TREE]
+        if self.with_slots:
+            libraries += VFS_LIBRARY
+            sources.extend(MODULES)
+        super().compare_text(body, libraries, sources, answer, check_file=check_file)
 
     def compare_read(self, cases, setup, *, tickets=False):
         # The same entry checks both a direct leaf and an external tree.
@@ -523,12 +529,7 @@ description is fn (id : Optional Int) -> Int
     Some number then number
 """ + opening_request("description proposed")
 
-CALL = """
-picked is selected-open selected
-errors is vfs descriptor-arguments link-read-errors ()
-lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
-limits is vfs descriptor-arguments descriptor-read-open proposed
-opened is vfs immutable-file range-open-member (limits, backing picked)
+INSTALLED = """
 confirmation is vfs descriptors slots-report (vfs immutable-file range-acquired opened)
 installed is vfs descriptors slots-open-return ((original, proposal, confirmation), (lookup-result, codes))
 committed is vfs descriptors slots-return-state installed
@@ -551,11 +552,14 @@ planned is invoke (files, (command, Some 3))
 call is provider planned
 """
 
-EXCHANGE = """
-piece is vfs immutable-file range-provider-collect (planned, offered complete)
-feedback is vfs immutable-file range-provider-report piece
-stored is take-piece (complete, feedback)
-ack is filesystems ext4 file-collection-reply stored
+CALL = """
+picked is selected-open selected
+errors is vfs descriptor-arguments link-read-errors ()
+lookup-result is filesystems ext4 open-outcome (picked, (errors exhausted, errors not-directory))
+limits is vfs descriptor-arguments descriptor-read-open proposed
+opened is vfs immutable-file range-open-member (limits, backing picked)""" + INSTALLED
+
+PUBLISH = """
 agreed is vfs immutable-file range-provider-advance (piece, ack)
 transfer is vfs immutable-file range-call-transfer agreed
 confirm is vfs immutable-file range-confirm
@@ -567,11 +571,15 @@ updated is vfs immutable-file ranges-after-read
 """
 
 
+EXCHANGE = """
+piece is vfs immutable-file range-provider-collect (planned, offered complete)
+feedback is vfs immutable-file range-provider-report piece
+stored is take-piece (complete, feedback)
+ack is filesystems ext4 file-collection-reply stored""" + PUBLISH
+
+
 class Ext4SlotRead(FirstReadFixture):
-    def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        # FirstReadFixture appends the extent tree after the filesystem modules.
-        PreparedFixture.compare_text(self, body, libraries + VFS_LIBRARY, [*modules, TREE, *MODULES],
-                                     answer, check_file=check_file)
+    with_slots = True
 
     def test_delivery(self):
         self.compare_read([
