@@ -2967,6 +2967,36 @@ in the directory and file interpreters and hosted x86-64 at
 `-O0` and `-O2` under 512 MiB. Lint passed. All receipts, used
 fields and sectors were synthetic.
 
+## Rechecking a granted file at an external node
+
+The [Q35 case](tools/device-tree/test_q35_mount_renewal.py)
+for [TK-DEC-837](design/root-block.md#tk-x64-q35-root-001) opens
+inode 13 with a five-byte read grant. The lookup spends tickets
+63 through 66. The file receives the rest of that reservation
+through 70. Two tickets remain with the root session.
+
+The allocation reply for ticket 67 admits a read of external
+extent block 32. The earlier bitmap access cannot withdraw the
+reader for ticket 68. The current observation keeps its frame
+for sectors 6208 and 6209. With the original access, a different
+mount, the earlier request or exchanged queue buffers each cancel
+it. Restoring the observation leaves the frame absent. This
+synthetic comparison stops before submission.
+
+Both interpreters and hosted x86-64 at `-O0` agreed under 512 MiB.
+The `-O2` build exceeded the 60-second subprocess deadline.
+Five [measurement checks](tools/device-tree/test_ext4_measurement.py)
+passed. The [same caller and 15 modules](tools/device-tree/README.md#measure-the-granted-file-llvm-text)
+produced 18,554,435 bytes of verified unoptimized LLVM text.
+The 1,284 private definitions include 135,612 bytes for
+`schedule-index` and 109,652 for `root-read-return`.
+The main function took 896,651 bytes. The build child peaked
+at 420,416 KiB. These sizes alone cannot establish what took
+the optimizer's time.
+
+- Input SHA-256 `e4c7de6fdaf6625c647694895722bc72a59c63ad11f64d2022ae989e1e80ffcc`
+- Private definitions and main SHA-256 `76d9322e6ca5824b0a540e8099112eef0b6c196803234a18f9b0a1679d9846df`
+
 ## Rechecking a pending read when storage changes
 
 TK-DEC-837 separates two questions. Does the [current board
@@ -2999,8 +3029,9 @@ rechecks now share the selection predicate. High-risk self-review
 covered the two observations, terminal states and cleanup ownership.
 Both modules passed lint. The portable case, waiting report, installed
 handoff and two Q35 cases passed both interpreters and hosted x86-64
-at `-O0` and `-O2` under 512 MiB. The file recheck covers refusal.
-Rechecking a granted file and live queue changes remain unverified.
+at `-O0` and `-O2` under 512 MiB. These cases cover file refusal.
+The [granted case](#rechecking-a-granted-file-at-an-external-node)
+is separate. Live queue changes remain unverified.
 
 ## Checking the installation during reader cleanup
 

@@ -490,7 +490,8 @@ labels before cancellation and cleanup.
 The [pending read check](step-4-root-block.md#rechecking-a-pending-read-when-storage-changes)
 now derives the current observation from startup. Hosted cases
 cover a pending directory lookup and a refused file grant.
-Rechecking an admitted file remains open.
+The [granted file check](step-4-root-block.md#rechecking-a-granted-file-at-an-external-node)
+passed both interpreters and `-O0`. The `-O2` build timed out.
 Live queue ownership, reset and device I/O remain open.
 The [Q35 identity request](step-4-root-block.md#assigning-the-q35-identity-and-table-reads)
 now spends the first ticket of a checked device reservation and keeps

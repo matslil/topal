@@ -880,6 +880,17 @@ reader or withdraw the directory request.
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v Q35MountRenewal.test_unopened_file
 ```
 
+For the [granted file](../../step-4-root-block.md#rechecking-a-granted-file-at-an-external-node),
+also review the [index root](test_ext4_tree.py) and the bitmap
+for block 32. Check the original file backing, the two distinct
+access pairs and the frame retained for the node. A stale pair
+cannot cancel the node. A stale observation with the right pair
+must cancel it permanently. Stop before submitting the frame.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_mount_renewal.py -f -v Q35MountRenewal.test_index_access
+```
+
 For the [two-block file order](../../step-4-root-block.md#renewing-an-open-file-after-the-directory-changes-volumes)
 the startup reservation ends at 71. A five-byte collection leaves
 the file with no tickets. The directory receives 71 through 74.
@@ -3485,6 +3496,29 @@ application runs. For behavior use the original grouped file cases.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --group-map
+```
+
+### Measure the granted file LLVM text
+
+Review [the Q35 caller](test_q35_mount_renewal.py) and the 15
+modules in [index_access_case](measure_ext4_queue.py). Check
+that the measurement uses the ordinary caller and modules,
+stops on missing startup inputs and withholds counts on a
+manifest mismatch. Run the measurement only after these pass.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_measurement.py -f -v IndexAccessInputChecks MeasurementChecks.test_completed_child MeasurementChecks.test_definition_bytes MeasurementChecks.test_mismatch_withholds_all_counts
+```
+
+Use the [hosted tools](#build-the-tools-for-paired-ext4-reads).
+The measurement verifies unoptimized LLVM text without executing
+the caller. It reports the ten largest private definitions with
+debug references by byte count, including the header and closing
+line. A missing name appears as `?`. Compare with the same caller
+and compiler and record any changed modules.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/measure_ext4_queue.py --index-access
 ```
 
 ### Measure the mounted read LLVM text

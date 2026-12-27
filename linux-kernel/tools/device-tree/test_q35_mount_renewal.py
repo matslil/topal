@@ -15,7 +15,7 @@ from test_ext4_extents import leaf
 from test_ext4_inode import GENERATION, descriptor, inode
 from test_ext4_integrity import sealed
 from test_ext4_root_prepare import CLEAN
-from test_ext4_tree import TREE
+from test_ext4_tree import TREE, index
 from test_gpt import GPT
 from test_q35_startup import READER, transfer
 from test_q35_storage import BUDGET, DISK, INTERRUPT, NOTICE_SITE, READY, SESSION, STORAGE
@@ -334,6 +334,65 @@ reader is transport virtio-block installed-reader (fresh, access)
             ("admit ((destination, swapped), (reading, 7))", "(None, None)"),
             ("transport virtio-block reader-frame reader", frame(6150, 2, ticket=75)),
         ], startup=True, tree=True, stop=71)
+
+    def test_index_access(self):
+        # TK-DEC-837. A granted file needs its external extent node.
+        # Feed only the directory records and the node's allocation map.
+        blocks = marked(USED | {30, 32})
+        page = sealed_leaf(record(2, b".", 2) + record(2, b"..", 2)
+                           + record(13, b"hello", 1, 988))
+        target = inode(13, mode=0o100755, size=5, sectors=4, mapping=index((0, 32)))
+        setup = (self.prepared(stop=73, blocks=blocks) + ONES
+                 + self.bind("used", blocks) + self.bind("member", target)
+                 + DirectoryComparison.bind_block(self, "page", page) + f"""
+no-ranges : List (Int, Int) is Empty
+empty-tree is filesystems ext4-tree tree-begin ((3, 58, 1024, 0), (zero, no-ranges))
+funding is drivers block-tickets reserve-on-device (supply, Some (7, 3, 55, 73, 90))
+mask is used concat (ones9 select-index (8 .. 1024))
+intent is (7, Some name, 1, false, false, true, 3)
+authorization is (Some intent, Some (intent, {ROOT}))
+live is (7, selected)
+opening is filesystems ext4 root-session-open ((session, selected, 63, 71), authorization)
+reported is filesystems ext4 root-issue-return
+directory is reported ((opening, live), (waiting is false, delivered is Some (facts, 63, 3072, 1024, mask)))
+entry is reported ((directory, live), (waiting is false, delivered is Some (facts, 64, 25600, 1024, page)))
+allocated is reported ((entry, live), (waiting is false, delivered is Some (facts, 65, 4096, 8, bits)))
+opened is reported ((allocated, live), (waiting is false, delivered is Some (facts, 66, 11264, 256, member)))
+file is filesystems ext4 root-issue-file ((opened, 7, selected), Some (intent, {MEMBER}))
+mapping is filesystems ext4 root-file-read ((file, live), Some (1, {MEMBER}, 0, 5))
+node is filesystems ext4 root-read-return ((mapping, live), (waiting is false, delivered is Some (facts, 67, 3072, 1024, mask)))
+access is startup root file-access
+bitmap-access is access (previous, (mapping, 7))
+node-access is access (previous, (node, 7))
+installation is board q35-storage storage-installation (assigned, storage)
+fresh is transport virtio-block open-installed-port (installation, (0, 0))
+reader is transport virtio-block installed-reader (fresh, node-access)
+review is startup root recheck-file
+observation is (volume, storage, node, 7)
+changed is (volume, swapped, node, 7)
+other is review ((reader, bitmap-access), changed)
+kept is review ((other, node-access), observation)
+pending is (kept, node-access)
+cancelled is review (pending, changed)
+restored is review ((cancelled, node-access), observation)
+answer-of is transport virtio-block reader-result
+who is (7, 3, 68)
+""")
+        installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        self.compare_mount(setup, [
+            ("funding remaining", "(7, 3, 73, 90)"),
+            ("remaining assigned", "(7, 3, 73, 90)"),
+            ("budget (filesystems ext4 root-issue-session opened, live)", "Some (71, 73, 1024)"),
+            ("filesystems ext4 root-file-backing (file, live)", display(Some((1, MEMBER, MEMBER)))),
+            ("bitmap-access", display((installed, Some((VOLUME, (67, 3072, 1024, 1024)))))),
+            ("node-access", display((installed, Some((VOLUME, (68, 32768, 1024, 1024)))))),
+            ("transport virtio-block reader-frame kept", frame(6208, 2, ticket=68)),
+            ("answer-of (review (pending, (volume, storage, node, 8)), who)", "CancelledRead"),
+            ("answer-of (review (pending, (volume, storage, mapping, 7)), who)", "CancelledRead"),
+            ("answer-of (cancelled, who)", "CancelledRead"),
+            ("answer-of (restored, who)", "CancelledRead"),
+            ("transport virtio-block reader-frame restored", "None"),
+        ], startup=True, tree=True, stop=73)
 
     def test_unopened_file(self):
         # A proposed grant during lookup cannot authorize a file reader

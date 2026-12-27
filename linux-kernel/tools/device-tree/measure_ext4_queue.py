@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sys
 import unittest
 
@@ -81,6 +82,8 @@ class Measurement:
         # Compare functions across temporary workspaces without rewriting the
         # source paths in debug metadata or relaxing the whole-file check.
         functions = hashlib.sha256()
+        names = {}
+        sizes = []
         private = main = False
         main_bytes = main_calls = main_joins = main_inserts = 0
         integers = integer_bytes = 0
@@ -88,6 +91,10 @@ class Measurement:
         constants = set()
         with result.open("rb") as stream:
             for line in stream:
+                if line.startswith(b"!") and b" = distinct !DISubprogram(" in line:
+                    name = re.match(rb'!(\d+) = distinct !DISubprogram\(name: "([^"]+)"', line)
+                    if name:
+                        names[name[1]] = name[2]
                 if line.startswith(b"!") and b" = !DILocation(" in line:
                     locations += 1
                     location_bytes += len(line)
@@ -99,18 +106,24 @@ class Measurement:
                     self.assertFalse(private or main)
                     private = True
                     definitions += 1
+                    location = re.search(rb" !dbg !(\d+) \{$", line)
+                    private_bytes = 0
                 if line.startswith(b"define internal void @topal.main()"):
                     self.assertFalse(private or main)
                     self.assertEqual(main_bytes, 0)
                     main = True
                 if private or main:
                     functions.update(line)
+                if private:
+                    private_bytes += len(line)
                 if main:
                     main_bytes += len(line)
                     main_calls += b"call fastcc " in line
                     main_joins += b" = phi " in line
                     main_inserts += b" = insertvalue " in line
                 if line.startswith(b"}"):
+                    if private and location:
+                        sizes.append((private_bytes, location[1]))
                     private = main = False
                 if b" = phi " in line:
                     joins += 1
@@ -131,6 +144,8 @@ class Measurement:
               "phi lines", main_joins, "insertvalue lines", main_inserts)
         print("Integer definitions", integers, "distinct", len(constants), "bytes", integer_bytes)
         print("Source locations", locations, "bytes", location_bytes)
+        for size, key in sorted(sizes, reverse=True)[:10]:
+            print("Private definition bytes", size, "name", repr(names.get(key, b"?")))
 
 
 def segment_case(*, optimized=False):
@@ -179,6 +194,26 @@ def mounted_window_case():
     return WindowText("test_short_tail")
 
 
+def index_access_case():
+    from test_q35_mount_renewal import (
+        CHECKSUMS, CONFIG, CRC32, DRIVERS, FILESYSTEMS, GPT, PCI, PROFILE, STARTUP,
+        STARTUP_ROOT, STORAGE, TICKETS, TRANSPORT, TREE, Q35MountRenewal,
+    )
+
+    class IndexAccessText(Measurement, Q35MountRenewal):
+        def compare_text(self, body, libraries, modules, answer, *, check_file=False, separate_libraries=False):
+            self.assertFalse(self.measured)
+            self.assertTrue(check_file and separate_libraries)
+            self.assertEqual(libraries, PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + STARTUP + TRANSPORT)
+            self.assertEqual(modules, [
+                BOARD, STORAGE, CRC32, CRC, BLOCK, TICKETS, GPT, EXT4, DIRECTORY, EXTENTS,
+                TREE, STARTUP_ROOT, VIRTIO, CONFIG, PCI,
+            ])
+            self.measure(PREAMBLE + libraries + body, modules)
+
+    return IndexAccessText("test_index_access")
+
+
 def child_case(arguments):
     cases = {
         (): "test_child_read",
@@ -188,7 +223,7 @@ def child_case(arguments):
     method = cases.get(arguments)
     if method is None:
         sys.exit("Expected no arguments, --publication, --retry, --group-map, "
-                 "--mounted-window or --segments [--optimized].")
+                 "--mounted-window, --index-access or --segments [--optimized].")
 
     class ReadText(Measurement, queue.Ext4QueuePath):
         pass
@@ -204,6 +239,8 @@ if __name__ == "__main__":
         case = group_map_case()
     elif arguments == ("--mounted-window",):
         case = mounted_window_case()
+    elif arguments == ("--index-access",):
+        case = index_access_case()
     else:
         case = child_case(arguments)
     run = case.run(unittest.TestResult())

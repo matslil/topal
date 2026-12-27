@@ -16,6 +16,29 @@ FUNCTIONS = (b"define internal fastcc void @sample() {\n  ret void\n}\n"
              b"define internal void @topal.main() {\n  call fastcc void @sample()\n  ret void\n}\n")
 
 
+class IndexAccessInputChecks(unittest.TestCase):
+    def test_index_access_selection(self):
+        from test_q35_mount_renewal import Q35MountRenewal
+
+        case = measure.index_access_case()
+        self.assertTrue(case.id().endswith(".test_index_access"))
+        with patch.object(case, "measure") as build, patch.object(case, "output") as output:
+            case.test_index_access()
+        output.assert_not_called()
+        with patch.object(PublishedComparison, "compare_text") as comparison:
+            Q35MountRenewal().test_index_access()
+        comparison.assert_called_once()
+        body, libraries, modules, _ = comparison.call_args.args
+        self.assertEqual(comparison.call_args.kwargs, {"check_file": True, "separate_libraries": True})
+        build.assert_called_once_with(measure.PREAMBLE + libraries + body, modules)
+
+    def test_missing_startup_stops_before_build(self):
+        case = measure.index_access_case()
+        with patch.object(case, "measure") as build, self.assertRaises(AssertionError):
+            case.compare_mount("", [], tree=True, stop=73)
+        build.assert_not_called()
+
+
 class MountedWindowInputChecks(unittest.TestCase):
     def test_short_tail_selection(self):
         from test_ext4_mounted_read import Ext4MountedWindow
@@ -168,6 +191,16 @@ class MeasurementChecks(measure.Measurement, PublishedComparison):
         self.assertTrue(self.measured)
         self.assertIn(hashlib.sha256(FUNCTIONS).hexdigest(), report.getvalue())
         self.assertIn("LLVM text build child max RSS (KiB) 1234\n", report.getvalue())
+
+    def test_definition_bytes(self):
+        private, main = FUNCTIONS.split(b"define internal void")
+        first = private.replace(b"() {", b"() !dbg !123 {")
+        text = first + b"define internal void" + main + b'!123 = distinct !DISubprogram(name: "sample")\n'
+        report = io.StringIO()
+        with patch.object(self, "output", side_effect=lambda command: self.fixture(command, text=text)), \
+                contextlib.redirect_stdout(report):
+            self.measure("true\n", [])
+        self.assertIn(f"Private definition bytes {len(first)} name b'sample'\n", report.getvalue())
 
     def test_prior_usage_is_not_a_measurement(self):
         report = io.StringIO()
