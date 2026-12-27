@@ -101,9 +101,12 @@ uses production ext4 with the same board owner. A pending read
 must retain the cursor, even when it has no piece to offer yet.
 The filesystem determines the next request. The descriptor owner
 publishes the shared offset and reports the last reference. Both
-interpreter modes matched 45 observations, including the denied
-publication after losing the volume. Joining this path to the
-ordered queue, compiled results and live operation remain open.
+interpreter modes matched the original 45 observations and 27
+[queue and withdrawal checks](../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port).
+The port returned by the bitmap handoff supplies the data request.
+Losing the volume on either second sector retains the drain key
+and withholds the copy. The first eight metadata replies are fixed.
+Compiled results and live operation remain open.
 
 These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or

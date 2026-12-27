@@ -36,6 +36,73 @@ place is fn (bytes : List Int, (at : Int, field : List Int)) -> List Int
 fields is fn (bytes : List Int, rows : List (Int, Int)) -> List Int
   rows fold bytes { data, (at, value) } place (data, (at, short value))
 
+# TK-DEC-859/860. Poll and accept each observation separately.
+# Each poll returns the session that must consume the receipt.
+QueueObservation is Union
+  Supply : Int
+  Publish
+  Notice
+  Signal
+  Configuration
+  Collect : List Int
+
+# Project the single poll result. Keep the queue's returned state
+# even when there is no proposal for the requested observation.
+installation : Function is { (hardware, selection) } hardware
+next : Function is { (state, buffers, publish, notice, collect) } state
+need : Function is { (state, buffers, publish, notice, collect) } buffers
+work : Function is { (state, buffers, publish, notice, collect) } publish
+flags : Function is { (state, buffers, publish, notice, collect) } notice
+reply : Function is { (state, buffers, publish, notice, collect) } collect
+access is startup volume-read access
+submit is startup volume-read accept
+poll is transport virtio-block session-poll
+provide is transport virtio-block buffer-supply
+supplied is transport virtio-block session-supply
+published-field is transport virtio-block session-publication
+suppression is transport virtio-block session-notice
+signalled is transport virtio-block session-signal
+checked is transport virtio-block session-configuration
+recheck is transport virtio-block recheck-request
+collected is transport virtio-block session-collection
+suppressed is short 1
+both : List Int is Entry (3, Empty)
+signals is transport virtio-pci interrupt-bits both
+
+advance-queue is fn (
+  (pending : (Pending : Type), session : (Session : Type)),
+  (current : (Board : Type), at-return : Board, observation : QueueObservation)
+) -> (Pending, Session)
+  admitted is access (pending, current)
+  turn is poll (session, admitted)
+  state is next turn
+  observation
+    Supply label then submit ((pending, state, supplied (provide (installation admitted, (need turn, label, label + 1)))), at-return)
+    Publish then submit ((pending, state, published-field (work turn, true)), at-return)
+    Notice then submit ((pending, state, suppression (flags turn, suppressed, true)), at-return)
+    Signal then submit ((pending, state, signalled (reply turn, signals)), at-return)
+    Configuration then submit ((pending, state, checked (reply turn, recheck (reply turn))), at-return)
+    Collect bytes then submit ((pending, state, collected (reply turn, bytes, true)), at-return)
+
+# These inputs describe a single outstanding chain with head zero.
+# Each sector has its own token, buffer pair and used index.
+sector is fn (
+  (pending : (Pending : Type), session : (Session : Type)),
+  (current : (Board : Type), index : Int, bytes : List Int)
+) -> (Pending, Session)
+  empty : List QueueObservation is Empty
+  none : List Int is Empty
+  start is empty append (Supply (32 + (2 * index)))
+  fields is collect (0 iterate ({ i } i + 1) take-while ({ i } i < 24))
+  stores is fields fold start { events, i } events append Publish
+  notified is stores append Notice append Signal append Configuration
+  # Control, used index, head, written count including status.
+  used is notified append (Collect none) append (Collect (short index)) append (Collect (word 0)) append (Collect (word 513))
+  # Table, available ring, header, reply, rearm and copied data.
+  returned is used append (Collect none) append (Collect none) append (Collect none)
+  events is returned append (Collect none) append (Collect none) append (Collect (bytes append 0))
+  events fold (pending, session) { pair, event } advance-queue (pair, (current, current, event))
+
 # A 1 KiB block, 64 inodes, 57 actual blocks after the boot block.
 # Store the independently computed CRC-32C values with each structure.
 empty : List (Int, Int) is Empty
@@ -197,9 +264,7 @@ reader is filesystems ext4 root-file-read opening-read
 staged is filesystems ext4 root-retain-read reader
 pending is filesystems ext4-vfs drive-delivery ((issuing, pending-read, staged), mount)
 
-# At the sector boundary use independent addresses and lengths.
-# Only the selected request goes to the reader. These are synthetic
-# virtio responses, without a queue, interrupts or a physical device.
+# Independent block control. It never advances the ordered reader.
 sectors is fn (
   selected : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
   (ticket : Int, address : Int, bytes : List Int)
@@ -225,14 +290,51 @@ digest is fn (copy : Optional (Int, List Int)) -> Optional Int
     Some pair then checksums crc32 crc32 (0, bytes pair)
 
 selected : Function is { (hardware, request) } request
-access is startup volume-read access
-send is filesystems ext4-vfs return-delivery
-bitmap-request is selected (access (pending, now))
-bitmap-answer is sectors (bitmap-request, (13, 1051648, bitmap))
-located is send (pending, (mount, bitmap-answer))
-data-request is selected (access (located, now))
-data-answer is sectors (data-request, (14, 1075200, contents))
-finished is send (located, (mount, data-answer))
+call-of : Function is { (pending, session) } pending
+owner-of : Function is { (pending, session) } session
+open is transport virtio-block read-session
+hold is transport virtio-block session-handoff
+complete is startup volume-read complete
+port is transport virtio-block handoff-port
+phase is transport virtio-block port-phase
+terminal is transport virtio-block handoff-terminal?
+drain is transport virtio-block port-drain
+answer is transport virtio-block handoff-report
+
+# Only this first admission opens the synthetic installed port.
+bitmap-access is access (pending, now)
+bitmap-request is selected bitmap-access
+initial-port is transport virtio-block open-installed-port (installation bitmap-access, (0, 0))
+initial is open (initial-port, bitmap-access)
+map-first is poll (initial, bitmap-access)
+map-half is sector ((pending, next map-first), (now, 1, bitmap select-index (0 .. 512)))
+map-second is poll (owner-of map-half, access (call-of map-half, now))
+map-ready is (call-of map-half, next map-second)
+map-full is sector (map-ready, (now, 2, bitmap select-index (512 .. 1024)))
+map-handoff is hold (owner-of map-full)
+map-complete is complete ((call-of map-full, map-handoff), now)
+located is call-of map-complete
+successor-port is port (owner-of map-complete)
+
+# Admit file data on the port returned after the bitmap.
+data-access is access (located, now)
+data-request is selected data-access
+reading is open (successor-port, data-access)
+data-first is poll (reading, data-access)
+data-half is sector ((located, next data-first), (now, 3, contents select-index (0 .. 512)))
+data-second is poll (owner-of data-half, access (call-of data-half, now))
+data-ready is (call-of data-half, next data-second)
+data-full is sector (data-ready, (now, 4, contents select-index (512 .. 1024)))
+data-handoff is hold (owner-of data-full)
+data-complete is complete ((call-of data-full, data-handoff), now)
+finished is call-of data-complete
+
+# Separate outcomes. Loss before the next buffer receipt must
+# invalidate the file and retain the second sector's drain key.
+lost-map is advance-queue (map-ready, (now, lost, Supply 36))
+lost-data is advance-queue (data-ready, (now, lost, Supply 40))
+map-stop is hold (owner-of lost-map)
+data-stop is hold (owner-of lost-data)
 target is (share-table, share-files, finished)
 copy is startup volume-read copy-offer (target, now)
 actual is (share-table, share-files, copy, finished)
@@ -311,4 +413,29 @@ delivery is (
   digest copy
 )
 
-(metadata, opening-steps, delivery, lifetime)
+# Compare the two ordered reports byte for byte with the independent
+# sector projection. Only the consumed session feeds the next operation.
+offer is startup volume-read copy-offer
+map-control is sectors (bitmap-request, (13, 1051648, bitmap))
+data-control is sectors (data-request, (14, 1075200, contents))
+map-progress is answer (hold (owner-of map-half))
+data-progress is answer (hold (owner-of data-half))
+ordered is (
+  need map-first, map-progress waiting, map-progress delivered,
+  offer ((share-table, share-files, call-of map-half), now),
+  need map-second, terminal map-handoff, (answer map-handoff) = map-control,
+  phase successor-port, terminal (owner-of map-complete),
+  need data-first, data-progress waiting, data-progress delivered,
+  offer ((share-table, share-files, call-of data-half), now),
+  need data-second, terminal data-handoff, (answer data-handoff) = data-control,
+  phase (port (owner-of data-complete)), terminal (owner-of data-complete)
+)
+withdrawal is (
+  selected (access (call-of lost-map, now)), phase (port map-stop), drain (port map-stop),
+  offer ((share-table, share-files, call-of lost-map), now),
+  selected (access (call-of lost-data, now)), phase (port data-stop), drain (port data-stop),
+  offer ((share-table, share-files, call-of lost-data), now),
+  need (poll (owner-of lost-data, data-access))
+)
+
+(metadata, opening-steps, delivery, lifetime, ordered, withdrawal)

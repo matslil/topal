@@ -201,3 +201,10 @@ The [file fixture](tools/tests/x86_64/volume/filesystems/ext4.t)
 is explicit Topal source, separate from the production filesystem.
 Follow the [comparison instructions](tools/device-tree/README.md#check-one-scheduled-volume-handoff)
 to keep those modules distinct.
+
+The [file application](tools/block/x86_64/q35-file.t) uses the
+production provider. Its Topal code builds synthetic metadata,
+drives four ordered sector transfers and checks two withdrawals.
+Compare its output with the [independent text result](tools/tests/x86_64/volume/q35-file.expected.txt)
+using the [isolated module list](step-4-source-descriptors.md#reproduce-the-file-comparison).
+Keep the earlier file fixture outside this library root.

@@ -1171,10 +1171,10 @@ is an input.
 The first eight replies use fixed records. Keep the pending read
 with `root-retain-read`. The alternative `root-read-offer` requires
 a piece already in hand and would discard the pending bitmap request.
-For the last two requests, check the board grant and feed the sector
-replies through the block reader. The separate [queue case](tools/block/x86_64/q35-delivery.t)
-covers ordered transport with a file double. These two examples do
-not yet drive the real filesystem through that queue in one run.
+For the last two requests the production filesystem, board and
+[ordered transport](kernel/transport/virtio-block.t) run together.
+Keep the separate [queue case](tools/block/x86_64/q35-delivery.t)
+for its file double and independent failure cases.
 
 An eight-byte read of fd 4 ends at three bytes, even though the block
 also contains a trailing `!`. Both copy offers must contain just
@@ -1185,11 +1185,55 @@ invalidates serial 1 and leaves serial 2 at offset 3. Only the close
 of fd 5 reports the last reference. This tests logical release. DMA
 and physical teardown require their own evidence.
 
+### Passing both blocks through one ordered port
+
+[TK-DEC-859](design/root-block.md#tk-virtio-reader-001) and
+[TK-DEC-860](design/root-block.md#tk-x64-q35-root-001) apply to
+both file requests. After the eight metadata records, the board
+grant for ticket 13 supplies the initial installation. The example
+uses one fresh queue at that boundary. Only the consumed bitmap
+handoff can supply the next port for ticket 14.
+
+| Ticket | Block | Sector | Token ordinal | Buffer labels |
+| --- | --- | --- | --- | --- |
+| 13 | Allocation bitmap | 2054 | 1 | 34, 35 |
+| 13 | Allocation bitmap | 2055 | 2 | 36, 37 |
+| 14 | File data | 2100 | 3 | 38, 39 |
+| 14 | File data | 2101 | 4 | 40, 41 |
+
+Each sector starts with fresh header and reply labels. Follow buffer supply
+with 24 ordered publication receipts, the notice flags, a joint signal,
+a configuration check and ten collection receipts. The used
+index advances once per sector. Head zero writes 512 bytes and
+one status byte into a 513-byte reply. Recheck access on each
+poll and receipt. Preserve both the session returned by the poll
+and the delivery returned at acceptance.
+
+After each first sector the reader must still be waiting. It has
+no report bytes and no copy offer, even when the whole file fits
+in the first sector. Compare each completed report to a separate
+two-sector block calculation using fixed addresses. Only the
+ordered handoff may advance the file owner. After consumption the
+port must be idle and the reply cannot authorize another release.
+
+In separate outcomes withdraw the volume between polling for the
+second sector and receiving its buffer supply. Restoring the old
+observation must expose neither a request nor a copy. The draining
+port keeps token 2 with sector 2055 or token 4 with sector 2101.
+The read cannot restart. Actual reset and release of the physical
+resources remain open.
+
 ### Reproduce the file comparison
 
-Review the 21 production modules below. Use an empty library root
+Review the 21 production modules below. Build the release interpreter
+from the same revision and stop on failure. Use an empty library root
 and only the named caller. The two comparisons stop on the first
 failed prerequisite or different output. Run from the repository root.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 \
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 cargo build --offline --locked --release -j1 -p topal-interpreter --bin topal
+```
 
 ```sh
 rtk proxy mkdir -p linux-kernel/.cache &&
@@ -1209,17 +1253,24 @@ rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t 
 rtk proxy cp $arch/vfs/descriptor-arguments.t $arch/vfs/range-read.t "$review/vfs/" &&
 rtk proxy cp $kernel/vfs/descriptors.t $kernel/vfs/immutable-file.t "$review/vfs/" &&
 rtk proxy cp linux-kernel/tools/block/x86_64/q35-file.t "$work/caller/application.t" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/debug/topal \
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
   --library-root "$review" "$work/caller" > "$work/directory.txt" &&
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/directory.txt" &&
 rtk proxy printf 'Directory comparison passed\n' &&
-rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/debug/topal \
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
   --library-root "$review" linux-kernel/tools/block/x86_64/q35-file.t > "$work/actual.txt" &&
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
 ```
 
-Topal lint and both interpreter comparisons passed all 45 observations.
-The first hosted build rejected an optional payload containing an
+Topal lint passed. Both interpreter modes matched the original
+45 observations, 18 ordered transport observations and nine on
+withdrawal. With the same four sectors and 60-second limit, the
+release interpreter timed out before it shared captured overload
+sets. With [sharing](../src/topal-language/src/source/session_evaluate_block.rs)
+the file run took 10.38 seconds on this host. This measures the
+interpreter on synthetic input. It says nothing about device speed.
+
+The earlier hosted build rejected an optional payload containing an
 inferred length. The fixed replies now declare their lengths explicitly.
 At the next hosted `-O0` build the 512 MiB wrapper reported that its
 direct child ended on signal 9. The cause and build outcome are
