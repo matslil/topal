@@ -779,6 +779,33 @@ assignment. The comparison supplies replies directly. It cannot
 establish that a caller obtained a fresh observation, performed a
 copy or retired the delivery once.
 
+## Taking each reply from the mounted collection
+
+[TK-DEC-850](design/root-block.md#tk-ext4-root-session-001) connects
+the [startup binding](kernel/arch/x86_64/startup/mounted-read.t)
+to the [file owner](kernel/filesystems/ext4.t). Pair the held
+delivery with the collection that confirmed it. Both `offer` and
+`finish` take a mount number and current volume selection. Each
+obtains its own reply from that collection before calling the
+[target adapter](kernel/arch/x86_64/vfs/range-read.t).
+
+The [binding test](tools/device-tree/test_mounted_delivery.py)
+compares the public declaration of `root-collection-reply` with
+the declaration in a small test double. Only the double goes into
+the test library. It has its own opaque collection and answers for
+one fixed assignment. An unchanged assignment offers `ab` at 4096
+and a matching receipt advances the alias to offset 2. A new mount,
+a changed assignment or a missing volume withholds the offer.
+Losing the volume at return leaves the alias at zero. A different
+description in the collection reply blocks both operations even
+on the right assignment.
+
+Topal lint passed for the binding. Both interpreters and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+passed under 512 MiB. This checks how the adapter uses the public
+interface. Actual ext4 collection, live assignment observations,
+memory copies and guest execution remain unverified here.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

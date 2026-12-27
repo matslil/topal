@@ -2001,6 +2001,16 @@ when offering the copy and when publishing the result. Never replay
 an earlier reply across these observations. Losing the assignment
 after a copy prevents publication but cannot undo the copy.
 
+TK-DEC-850 places that last pair of checks in the x86-64 startup
+binding. Retain the held VFS delivery and its root collection
+together. The caller supplies the current mount and volume selection
+alongside the current table and files at each boundary. Take the
+reply directly from the retained collection. Neither operation
+accepts a separate reply. A matching copy receipt cannot stand in
+for an unavailable collection. The serialized caller remains
+responsible for keeping the pair together and reporting the current
+assignment truthfully.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

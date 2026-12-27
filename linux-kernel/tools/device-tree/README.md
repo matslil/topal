@@ -4112,6 +4112,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   RangeRead.test_slot RangeRead.test_without_copy RangeRead.test_provider_delivery
 ```
 
+## Check how the startup binding obtains the final reply
+
+The [binding test](test_mounted_delivery.py) checks the
+[startup adapter](../../kernel/arch/x86_64/startup/mounted-read.t)
+with a test double that answers only for one assignment. Compare
+the [offer and alias position](../../step-4-source-descriptors.md#taking-each-reply-from-the-mounted-collection)
+when the mount changes or the volume disappears. The test reads
+the ext4 declaration as text. The six staged modules are the
+double, startup adapter and the four VFS modules above. No real
+filesystem code runs in this comparison.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_delivery.py -f -v MountedDelivery.test_binding
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a
