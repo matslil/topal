@@ -903,6 +903,27 @@ The serialized owner must keep the original source with the call.
 These checks cannot establish whether the owner replaced the
 entire operation or supplied an outdated volume observation.
 
+## Checking the original provider window
+
+[TK-DEC-854](design/immutable-file-description.md#tk-vfs-range-advance-001)
+separates starting a cursor from checking its identity. The
+[file owner](kernel/vfs/immutable-file.t) supplies the initial
+request through `ranges-delivery-window`. After a confirmed prefix
+the provider can still compare its saved window with
+`ranges-for-window?`. It cannot obtain a second request.
+
+The [delivery comparison](tools/device-tree/test_range_read.py)
+keeps description 5 at offset zero for two bytes. After receiving
+`a`, the suffix alone fails the identity check. After `b`, changing
+only the description, generation, offset or length also fails.
+A refused delivery rejects even the original window. The compiler
+rejected direct equality on the optional tuple. The comparison now
+handles absence explicitly before comparing the two windows.
+
+Topal lint passed. All eight binding comparisons passed both
+interpreters and hosted x86-64 builds, artifact checks and results at
+`-O0` and `-O2` under 512 MiB. The provider inputs are synthetic.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

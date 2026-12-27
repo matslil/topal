@@ -227,6 +227,9 @@ Reading from a live mounted file remains open.
 The [issuing assignment](step-4-source-descriptors.md#keeping-a-delivery-on-its-issuing-assignment)
 now accompanies the read through each piece, copy and publication.
 All three comparisons passed with the additional checks.
+The [provider window](step-4-source-descriptors.md#checking-the-original-provider-window)
+remains comparable after a confirmed prefix without issuing a new
+request. All eight hosted read comparisons passed.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

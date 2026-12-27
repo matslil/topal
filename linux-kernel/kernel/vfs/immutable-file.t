@@ -2260,22 +2260,30 @@ pub range-call-request is fn (call : RangeCall) -> Optional ((Int, Int, Int, Int
 
 # TK-DEC-545. The live reference was checked before ReadingRange.
 # Aliases share the description. A new open of the same view does not.
-provider-window is fn (
+provider-key is fn (
   (id : Int, view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), position : Int, next : Int, live : List Int, maximum : Int, quantum : Int),
-  (offset : Int, amount : Int, data : List Int)
+  (offset : Int, amount : Int)
 ) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
-  (empty? data) and (amount > 0)
+  amount > 0
     false then absent
     true then Some (id, view, offset, amount)
 
-initial-provider is fn (
+assembly-key is fn (
   (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
 ) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
   state
     NoRangeFile then absent
-    LiveRange fields then provider-window (fields, (offset, amount, data))
+    LiveRange fields then provider-key (fields, (offset, amount))
+
+initial-provider is fn (
+  (state : RangeDescription, sequential : Boolean, offset : Int, amount : Int, data : List Int)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  empty? data
+    false then absent
+    true then assembly-key (state, sequential, offset, amount, data)
 
 pub range-provider-request is fn (call : RangeCall) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
@@ -3279,15 +3287,49 @@ pub ranges-progress is fn (
     RefusedDelivery failed then (waiting is false, ready is false)
     FinalDelivery proposal then (waiting is false, ready is true)
 
-reject-extra is fn (proposal : RangeProposal) -> RangeCall
+# TK-DEC-854. A match after a prefix confirms the original window.
+# Only an empty assembly may release a request for a new cursor.
+pub ranges-delivery-window is fn (
+  (invocation : (Context : Type), delivery : RangeDelivery)
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  absent : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  delivery
+    AwaitingPiece call then range-provider-request call
+    otherwise absent
+
+proposal-call is fn (proposal : RangeProposal) -> RangeCall
   proposal
-    AwaitingProvider collection then reject-call (range-collected-call collection)
+    AwaitingProvider collection then range-collected-call collection
+
+same-window? is fn (
+  observed : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+  expected : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> Boolean
+  observed
+    None then false
+    Some window then window = expected
+
+matches-window? is fn (
+  call : RangeCall, expected : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> Boolean
+  call-stage call
+    NoRangeTransfer fields then false
+    ReadingRange fields then same-window? (assembly-key fields, expected)
+
+pub ranges-for-window? is fn (
+  (invocation : (Context : Type), delivery : RangeDelivery),
+  expected : (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> Boolean
+  delivery
+    RefusedDelivery failed then false
+    AwaitingPiece call then matches-window? (call, expected)
+    FinalDelivery proposal then matches-window? (proposal-call proposal, expected)
 
 receiving-call is fn (delivery : RangeDelivery) -> RangeCall
   delivery
     AwaitingPiece call then call
     RefusedDelivery failed then failed
-    FinalDelivery proposal then reject-extra proposal
+    FinalDelivery proposal then reject-call (proposal-call proposal)
 
 pub ranges-submit is fn (
   (invocation : (Context : Type), delivery : RangeDelivery),

@@ -202,6 +202,9 @@ wait-for-piece is vfs immutable-file ranges-await
 submit-piece is vfs immutable-file ranges-submit
 continue-read is vfs immutable-file ranges-continue
 progress is vfs immutable-file ranges-progress
+fresh-window is vfs immutable-file ranges-delivery-window
+for-window? is vfs immutable-file ranges-for-window?
+original-window is (5, view, 0, 2)
 copy-offer is vfs range-read provider-offer
 finish-held is vfs range-read provider-finish
 prefix is Some (view, 0, head select-index (0 .. 1))
@@ -229,15 +232,28 @@ copied is (share-table, share-files, Some (4096, head), last-report)
 success is finish-held (copied, held)
 """, [
             ("(check-start waiting, check-start ready)", "(true, false)"),
+            ("fresh-window starting", provider(5, 0)),
+            ("for-window? (starting, original-window)", "true"),
             ("(check-part waiting, check-part ready)", "(true, false)"),
+            ("fresh-window partial", "None"),
+            ("for-window? (partial, original-window)", "true"),
+            ("for-window? (partial, (5, view, 1, 1))", "false"),
             ("copy-offer ((share-table, share-files, initial-report), partial)", "None"),
             ("read-value (finish-held (copied, partial))", "None"),
             ("piece-report two", display((Some((5, 0, 2)), Some((VIEW, 1, b"b")), None))),
             ("(check-end waiting, check-end ready)", "(false, true)"),
+            ("fresh-window held", "None"),
+            ("for-window? (held, original-window)", "true"),
+            ("for-window? (held, (6, view, 0, 2))", "false"),
+            (f"for-window? (held, (5, {display((*VIEW[:5], 1, *VIEW[6:]))}, 0, 2))", "false"),
+            ("for-window? (held, (5, view, 1, 2))", "false"),
+            ("for-window? (held, (5, view, 0, 1))", "false"),
             ("copy-offer (confirmed-owner, held)", display(Some((4096, b"ab")))),
             ("read-value success", "Some 2"),
             ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
             ("(check-wrong waiting, check-wrong ready)", "(false, false)"),
+            ("fresh-window wrong", "None"),
+            ("for-window? (wrong, original-window)", "false"),
             ("(check-resumed waiting, check-resumed ready)", "(false, false)"),
             ("(check-extra waiting, check-extra ready)", "(false, false)"),
             ("(check-restart waiting, check-restart ready)", "(false, false)"),

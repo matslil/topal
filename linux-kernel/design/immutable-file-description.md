@@ -685,6 +685,15 @@ return. Refuse an extra piece after completion and all subsequent
 pieces after failure. The separate operation that requires a final
 piece still refuses partial confirmations.
 
+TK-DEC-854 lets a provider bind one delivery to its original
+window. Only the initial pending delivery can supply that request.
+For each pending or completed delivery the provider can check
+whether a saved request still matches. Require the exact description,
+file view, starting offset and selected amount. A confirmed prefix
+changes the remaining window but keeps this identity. A refusal
+matches no request. Checking a match never releases data or starts
+a new cursor.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)

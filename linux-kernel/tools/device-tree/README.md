@@ -4108,6 +4108,9 @@ These cases supply synthetic observations without a mounted volume.
 For [delivery progress](../../step-4-source-descriptors.md#carrying-a-delivery-across-confirmed-pieces)
 compare the waiting and ready flags after each piece. Check a false
 end at the prefix, an attempted restart and an extra piece.
+Compare the [original window](../../step-4-source-descriptors.md#checking-the-original-provider-window)
+after each confirmation. Only the initial state can start a cursor.
+Vary the description, file generation, offset and amount separately.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_read.py -f -v \
