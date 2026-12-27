@@ -267,6 +267,21 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Ext4FirstRead.test_file_bound Ext4FirstRead.test_data
 ```
 
+The [mounted reader](test_ext4_mounted_read.py) uses the same
+group and inode constructors with invented contents. Review the
+[assignment cases](../../step-4-root-block.md#keeping-the-file-on-the-issuing-mount)
+and the selected modules before running them. Compare observations
+against an overlapping range with reports against that range.
+The latter must cancel the read. Check the last ticket when the
+bitmap fits and the stored data does not.
+Leave `Ext4MountedRead.test_withdrawal` paused after signal 15.
+Both interpreters passed. Neither build was confirmed.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_mounted_read.py -f -v \
+  Ext4MountedRead.test_assignment Ext4MountedRead.test_exhausted
+```
+
 The [installed slot comparison](../../step-4-root-block.md#reading-through-the-installed-slot)
 adds the x86-64 descriptor adapter, table and immutable file owner.
 Check the provider interval from the installed reference, the storage

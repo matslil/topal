@@ -6698,6 +6698,158 @@ pub component-file-load is fn (
     NoComponentFile then EndIndex NoFileLoad
     OpenedComponent data then first-member-load (data, request)
 
+# TK-DEC-823. Keep the issuing selection with the file, without
+# retaining a second spendable copy of the mount's successor.
+pub RootFile is Union
+  NoRootFile
+  GrantedRootFile : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), ComponentFile)
+
+retain-root-file is fn (
+  file : ComponentFile, owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootFile
+  file
+    NoComponentFile then NoRootFile
+    OpenedComponent fields then GrantedRootFile (owner, file)
+
+pub root-issue-file is fn (
+  (issue : RootIssue, mount : Int, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  grant : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+) -> RootFile
+  result is root-issue-result (issue, (mount, source))
+  source
+    None then NoRootFile
+    Some selection then retain-root-file (component-file (result, grant), (mount, selection))
+
+file-mount? is fn (
+  owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+  (mount : Int, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Boolean
+  source
+    None then false
+    Some selection then owner = (mount, selection)
+
+granted-opening is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), file : ComponentFile),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> MemberOpen
+  file-mount? (owner, current)
+    false then NoMemberOpen
+    true then component-file-open file
+
+root-file-opening is fn (
+  file : RootFile, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> MemberOpen
+  file
+    NoRootFile then NoMemberOpen
+    GrantedRootFile fields then granted-opening (fields, current)
+
+pub root-file-backing is fn (
+  file : RootFile, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))
+  open-backing (root-file-opening (file, current))
+
+pub root-file-outcome is fn (
+  (file : RootFile, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))), errors : (Int, Int)
+) -> Record (copy-error : Optional Int, no-slot : Boolean, lookup-error : Optional Int, selected : Optional Int)
+  open-outcome (root-file-opening (file, current), errors)
+
+pub RootRead is Union
+  NoRootRead
+  ReadingRootFile : ((Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), IndexLoad)
+
+read-granted-file is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), file : ComponentFile),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> RootRead
+  file-mount? (owner, current)
+    false then NoRootRead
+    true then ReadingRootFile (owner, component-file-load (file, request))
+
+pub root-file-read is fn (
+  (file : RootFile, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  request : Optional (Int, (Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+) -> RootRead
+  file
+    NoRootFile then NoRootRead
+    GrantedRootFile fields then read-granted-file (fields, (current, request))
+
+bound-read is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad),
+  current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> IndexLoad
+  file-mount? (owner, current)
+    false then EndIndex NoFileLoad
+    true then load
+
+current-read is fn (
+  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> IndexLoad
+  read
+    NoRootRead then EndIndex NoFileLoad
+    ReadingRootFile fields then bound-read (fields, current)
+
+pub root-read-request is fn (
+  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  load is current-read (read, current)
+  load
+    PendingIndex fields then index-load-request load
+    otherwise file-load-request (index-load-file load)
+
+pub root-read-phase is fn (
+  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> FileLoadPhase
+  load is current-read (read, current)
+  load
+    PendingIndex fields then FileLoadWaiting
+    otherwise file-load-phase (index-load-file load)
+
+pub root-read-piece is fn (
+  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+  file-load-piece (index-load-file (current-read (read, current)))
+
+cancel-root-load is fn (load : IndexLoad) -> IndexLoad
+  load
+    EndIndex file then EndIndex (cancel-file-load file)
+    otherwise cancel-index-load load
+
+cancel-bound-read is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad)
+) -> RootRead
+  ReadingRootFile (owner, cancel-root-load load)
+
+pub cancel-root-read is fn (read : RootRead) -> RootRead
+  read
+    NoRootRead then read
+    ReadingRootFile fields then cancel-bound-read fields
+
+advance-root-load is fn (
+  load : IndexLoad,
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> IndexLoad
+  load
+    EndIndex file then EndIndex (file-load-return (file, report))
+    otherwise index-load-return (load, report)
+
+bound-read-report is fn (
+  (owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), load : IndexLoad),
+  (current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)))
+) -> RootRead
+  file-mount? (owner, current)
+    false then cancel-bound-read (owner, load)
+    true then ReadingRootFile (owner, advance-root-load (load, report))
+
+pub root-read-return is fn (
+  (read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootRead
+  read
+    NoRootRead then read
+    ReadingRootFile fields then bound-read-report (fields, (current, report))
+
 next-component-load is fn (
   next : RootWalk, (inode : Inode, facts : (Int, Int, Int, Int, Int, Int), remaining : (Int, Int, Int))
 ) -> ComponentLoad

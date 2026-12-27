@@ -258,6 +258,42 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping the file on the issuing mount
+
+TK-DEC-823 carries the [mount assignment](design/root-block.md#tk-ext4-root-session-001)
+from a completed lookup into the first [ext4 read](kernel/filesystems/ext4.t).
+The file retains the mount number and original volume selection.
+It receives only the unused part of the issued lookup. The owner
+keeps the session's remaining tickets separately. The file exposes
+the VFS backing and open outcome only on its own assignment.
+
+The [synthetic cases](tools/device-tree/test_ext4_mounted_read.py)
+select inode 141 on mount 7. Four lookup reports consume tickets
+17 through 20. The file requests the allocation bitmap at 44032
+with ticket 21 and data at 153600 with ticket 22. For a five-byte
+file containing `mount`, offset 2 and length 3 select `unt`.
+When the lookup ends at 22, the bitmap consumes the final ticket.
+The loader cannot borrow ticket 22 from the mount.
+
+An interval starting at 12 instead of 11 covers both file requests
+but fails the assignment check. Losing the assignment on a wait,
+data report or byte offer cancels the read. A later matching
+report cannot revive it. The comparison also separates an explicit
+storage failure from cancellation.
+
+Topal lint and the assignment case passed. Both interpreter modes
+and hosted x86-64 at `-O0` and `-O2` agreed on that case. The
+withdrawal case passed both interpreter modes before the bounded
+runner reported `direct child terminated by signal 15`. Neither
+build was confirmed. The transient scope was no longer loaded.
+The cause and compiled results are unknown. Leave
+`Ext4MountedRead.test_withdrawal` paused.
+
+Ticket exhaustion ran separately. Both interpreters and hosted
+`-O0` agreed. The `-O2` build exceeded 60 seconds with the original
+fixture and again with shared padding. The fixture keeps its original
+form. The optimized result and live device behavior remain unverified.
+
 ## Opening or inspecting the renewed root
 
 TK-DEC-822 gives [open and stat](kernel/filesystems/ext4.t) a

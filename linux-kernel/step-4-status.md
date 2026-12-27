@@ -314,6 +314,13 @@ withholds both while preserving the driver's updated supply.
 The [confirmed prefix](step-4-root-block.md#opening-or-inspecting-the-renewed-root)
 feeds open or stat directly. A permission refusal preserves the
 new interval. A failed renewal cannot spend the old tail.
+The [mounted file reader](step-4-root-block.md#keeping-the-file-on-the-issuing-mount)
+checks the assignment through the first byte offer. A changed
+assignment on a storage report cancels active work.
+Leave `Ext4MountedRead.test_withdrawal` paused. Both interpreters
+agreed before signal 15. The cause and compiled answers are unknown.
+Ticket exhaustion passed both interpreters and hosted `-O0`. The
+`-O2` compiler exceeded the 60-second limit.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

@@ -1782,6 +1782,27 @@ use and carry any further windows through the existing collection
 protocol. Replay prevention and ownership of the description remain
 with the serialized caller.
 
+TK-DEC-823 keeps the first file window on its issuing mount.
+Take the terminal result directly from the issued lookup. Bind
+the granted file to the mount, partition, original assignment
+bounds and byte capacity. Keep only the lookup's unused tickets
+for storage. The mount's remaining grant stays separate.
+
+Check this binding before releasing the backing or open result,
+starting the provider window, selecting a block, accepting a
+storage report or offering bytes. An overlapping assignment on
+the same partition is insufficient. A mismatched observation
+reveals nothing. A report against a missing or changed assignment
+cancels active work, including a wait or an outstanding offer.
+Keep terminal states stable and discard late replies. Cancellation
+does not replace draining outstanding storage operations.
+
+Use the [member loader](#tk-ext4-open-load-001) for both an inode
+leaf and an external extent tree. While an index request is pending
+only the index consumes the report. Advance to allocation and data
+using that loader's remaining tickets. Do not retry a failed index
+as a leaf or treat a failed read as a hole.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and
