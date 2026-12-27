@@ -859,8 +859,8 @@ the extent tree dependency. Selecting it explicitly also checks
 that a one-byte index cannot request a block.
 
 The [two-piece exchange](tools/device-tree/test_mounted_delivery.py)
-uses a synthetic provider in place of ext4. Its four public
-declarations match the production interface. It returns the VFS
+uses a synthetic provider in place of ext4. The four declarations
+used by this exchange match the production interface. It returns the VFS
 report only on acceptance. The first confirmation includes offset
 1 and one byte remaining. The second keeps the original two-byte
 request, confirms `b` and ends the window. Only then can `ab` go
@@ -1032,6 +1032,42 @@ Lint and the schedule, binding and exchange cases passed under
 512 MiB. Each passed both interpreters and hosted x86-64 builds,
 artifact checks and results at `-O0` and `-O2`. These checks leave
 the actual ext4 continuation and device I/O unverified.
+
+## Completing a scheduled read on the current volume
+
+The [x86-64 adapter](kernel/arch/x86_64/startup/volume-read.t)
+implements [TK-DEC-858](design/root-block.md#tk-x64-q35-root-001).
+It takes the [scheduler result](#scheduling-a-pending-read-and-its-storage-request-together)
+and current board observation. It derives the installation and
+request together. Recheck a pending transport reader against that
+pair, retaining its original admission for withdrawal. At completion
+release the handoff only against a fresh pair. Give the scheduler
+only the matching terminal report. Return its successor with the
+consumed handoff so the owner can account for the port.
+
+The [hosted comparison](tools/device-tree/test_volume_delivery.py)
+uses the [block policy](kernel/drivers/block-read.t) and
+[virtio reader](kernel/transport/virtio-block.t) with a fixed board
+and filesystem double. The first byte is immediately available.
+The second requires ticket 7 at relative offset 2048. On a partition
+starting at 1048576, the block selection covers 512 bytes at 1050624.
+
+The waiting reader keeps its request and releases no port. A missing
+volume retires the delivery. Only the original admission can cancel
+the transport reader. On a separate branch, an explicit cancellation
+returns a terminal handoff. The wrong mount cannot take its port.
+The matching mount gets a refused delivery and a draining port.
+Presenting the consumed handoff again releases nothing.
+
+The adapter and scheduler passed lint. The handoff case passed
+both interpreters, hosted x86-64 compilation, artifact checks and
+execution at `-O0` and `-O2` under 512 MiB.
+The three scheduler comparisons passed the same checks again
+with the shared 512-byte block geometry.
+
+There are no device events, queue submissions, guest copies or
+mounts in this comparison. Actual Q35 admission, successful data
+handoff through the adapter and physical cleanup remain open.
 
 ## Reading a regular root member through a descriptor
 

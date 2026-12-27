@@ -131,13 +131,21 @@ settle-delivery is fn (
     true then retained
     false then collect-delivery (retained, observed)
 
+# TK-DEC-858. With no matching transport reply, recheck ownership
+# without consuming an ext4 offer or reporting a storage failure.
+pub recheck-delivery is fn (
+  (source : DeliverySource, delivery : (Delivery : Type), collection : (Collection : Type)),
+  observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> (DeliverySource, Delivery, Collection)
+  current is current-source? ((source, delivery), observed)
+  settle-delivery ((source, delivery, collection), (observed, current))
+
 pub return-delivery is fn (
   (source : DeliverySource, delivery : (Delivery : Type), collection : (Collection : Type)),
   (observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
     report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)))
 ) -> (DeliverySource, Delivery, Collection)
   retained is (source, delivery, collection)
-  current is current-source? ((source, delivery), observed)
   delivery-request (retained, observed)
-    None then settle-delivery (retained, (observed, current))
+    None then recheck-delivery (retained, observed)
     Some pending then drive-delivery ((source, delivery, filesystems ext4 root-collection-return ((collection, observed), report)), observed)

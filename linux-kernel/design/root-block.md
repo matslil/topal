@@ -1293,6 +1293,21 @@ has disappeared, cancel the pending read or offer even when
 there is no matching reply. Keep the outstanding reader for
 cleanup and never release an unrelated port.
 
+TK-DEC-858 applies this handoff to a [scheduled delivery](#tk-ext4-root-session-001).
+Take the volume and storage observation together. Check the original
+mount, assignment and VFS window before requesting access. Use that
+same board observation for admission, and retain the admitted pair
+with the transport reader. On a later observation derive access again
+from the retained delivery. Only the original pair may withdraw it.
+
+At completion rederive access before releasing the held handoff.
+Submit a matching terminal report once to the delivery scheduler.
+Return the updated delivery alongside the consumed handoff, including
+the port on a terminal error. A withheld handoff cannot supply a
+report or a port. Recheck the assignment in that case without
+collecting a piece, submitting a wait or issuing another request.
+The owner keeps the transport reader until it accounts for the port.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

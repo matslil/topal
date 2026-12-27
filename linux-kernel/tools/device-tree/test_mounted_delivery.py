@@ -51,7 +51,7 @@ selected? is fn (
 ) -> Boolean
   source
     None then false
-    Some selection then (mount = 3) and (selection = ((7, 3, 1048576, 2097152, 0, 0), 1, 8, 4096))
+    Some selection then (mount = 3) and (selection = ((7, 3, 1048576, 2097152, 512, 512), 1, 8, 4096))
 
 pub root-collection-reply is fn (
   collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
@@ -118,13 +118,13 @@ pub root-collection-request is fn (
   absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
   pending (active (Cursor collection, current))
     None then absent
-    Some window then Some ((7, 3, 1048576, 2097152, 0, 0), (7, 2048, 1, 1))
+    Some window then Some ((7, 3, 1048576, 2097152, 512, 512), (7, 2048, 1, 1))
 
 answer-byte is fn (
   (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, count : Int),
   (region : (Int, Int, Int, Int, Int, Int), ticket : Int, at : Int, size : Int, data : List Int)
 ) -> RootCollection
-  matches is (region = (7, 3, 1048576, 2097152, 0, 0)) and ((ticket, at, size) = (7, 2048, 1))
+  matches is (region = (7, 3, 1048576, 2097152, 512, 512)) and ((ticket, at, size) = (7, 2048, 1))
   expected : List Int is Entry (98, Empty)
   matches and (((offset = 1) and (count = 1)) and (data = expected))
     false then Silent
@@ -166,7 +166,7 @@ pub root-collection-return is fn (
 CALLER = OPENED + START + """
 mounted-offer is startup mounted-read offer
 mounted-finish is startup mounted-read finish
-region is (7, 3, 1048576, 2097152, 0, 0)
+region is (7, 3, 1048576, 2097152, 512, 512)
 selection-now is Some (region, 1, 8, 4096)
 no-volume : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 mount is (3, selection-now)
@@ -205,23 +205,33 @@ success is mounted-finish (checked, delivery)
 """
 
 
+def checked_double(test, module, text, names):
+    """Compare public declarations as text and stage only the double."""
+    def declaration(contents, name):
+        start = contents.index(f"pub {name} is fn (")
+        return contents[start:contents.index("\n", contents.index(") ->", start))].split()
+
+    original = module.read_text(encoding="utf-8")
+    for name in names:
+        test.assertEqual(declaration(text, name), declaration(original, name))
+    source = test.work / "double" / module.parent.name / module.name
+    source.parent.mkdir(parents=True)
+    source.write_text(text, encoding="utf-8")
+    return source
+
+
+def provider_double(test):
+    return checked_double(test, BRIDGE.with_name("ext4.t"), REPLIES, (
+        "root-collection-reply", "root-collection-read", "root-read-piece",
+        "root-read-collect", "root-collection-request", "root-collection-return",
+    ))
+
+
 class MountedDelivery(PublishedComparison):
     show_stages = True
 
     def compare_delivery(self, setup, cases):
-        # Compare declarations as text before staging only the test double.
-        def declaration(text, name):
-            start = text.index(f"pub {name} is fn (")
-            return text[start:text.index("\n", text.index(") ->", start))].split()
-
-        ext4 = BRIDGE.with_name("ext4.t").read_text(encoding="utf-8")
-        for name in ("root-collection-reply", "root-collection-read", "root-read-piece",
-                     "root-read-collect", "root-collection-request", "root-collection-return"):
-            self.assertEqual(declaration(REPLIES, name), declaration(ext4, name))
-        source = self.work / "double/filesystems/ext4.t"
-        source.parent.mkdir(parents=True)
-        source.write_text(REPLIES, encoding="utf-8")
-        modules = [source, BRIDGE, MOUNTED, *MODULES, BINDING]
+        modules = [provider_double(self), BRIDGE, MOUNTED, *MODULES, BINDING]
         calls, expected = zip(*cases, strict=True)
         body = CALLER + setup + "\n(\n  " + ",\n  ".join(calls) + "\n)\n"
         self.compare_text(body, LIBRARIES, modules, "(" + ", ".join(expected) + ")",
@@ -256,7 +266,7 @@ class MountedDelivery(PublishedComparison):
         ])
 
     def test_schedule(self):
-        request = display(Some(((7, 3, 1048576, 2097152, 0, 0), (7, 2048, 1, 1))))
+        request = display(Some(((7, 3, 1048576, 2097152, 512, 512), (7, 2048, 1, 1))))
         self.compare_delivery("""
 inspect-request is filesystems ext4-vfs delivery-request
 drive is filesystems ext4-vfs drive-delivery

@@ -250,6 +250,11 @@ The [delivery scheduler](step-4-source-descriptors.md#scheduling-a-pending-read-
 now keeps the VFS invocation with the collection while waiting for
 storage. Three hosted comparisons passed with a synthetic provider.
 The two-piece case returns 2 and the alias sees offset 2.
+The [x86-64 volume adapter](step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
+connects that scheduler to the virtio reader. A matching cancellation
+returns a draining port without a file result. The comparison uses
+fixed board and file observations. Live Q35 admission and return
+of actual device bytes remain open.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

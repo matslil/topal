@@ -4168,6 +4168,23 @@ Leave `PositionalDelivery.test_clipped` paused. The extended
 comparison passed both interpreters before the wrapper reported
 signal 15. Neither compiled result is confirmed for that version.
 
+## Check one scheduled volume handoff
+
+The [handoff comparison](test_volume_delivery.py) uses the same
+file double with 512-byte blocks. It also checks two public
+[board declarations](../../kernel/arch/x86_64/board/q35-storage.t)
+as text and stages a fixed board double. The
+[x86-64 adapter](../../kernel/arch/x86_64/startup/volume-read.t),
+[block selection](../../kernel/drivers/block-read.t) and
+[transport reader](../../kernel/transport/virtio-block.t) use
+ordinary Topal values. No device, guest or image is involved.
+Check the [retained request and port](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
+when the assignment disappears and when the reader is cancelled.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_volume_delivery.py -f -v VolumeDelivery.test_handoff
+```
+
 ## Check a root member through a descriptor
 
 Follow [the descriptor comparison](test_range_descriptor.py) from a
