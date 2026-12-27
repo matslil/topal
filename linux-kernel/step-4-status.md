@@ -330,14 +330,13 @@ signal 15 in each run. The causes and compiled answers are unknown.
 The [next mounted window](step-4-root-block.md#checking-the-whole-mounted-read-before-spending-a-ticket)
 now needs enough file tickets for the entire range before it can
 offer a leading hole or request a bitmap.
-Both boundary comparisons passed the interpreters and hosted
-`-O0`. Both `-O2` builds exceeded the deadline.
-The [nested field change](step-4-root-block.md#copying-nested-fields-in-the-mounted-reader)
-reduced the short grant's LLVM text by 9.4%. Its two interpreter
-checks and hosted `-O0` passed again. The `-O2` build still timed out.
-The [single pending block plan](step-4-root-block.md#sharing-the-pending-block-plan)
-passed the indexed delivery and free-node comparisons through
-`-O2`. The short grant still lacks an optimized result.
+Both boundary comparisons now pass the two interpreters and hosted
+`-O0` and `-O2`. Their earlier optimized builds timed out. The
+[nested field change](step-4-root-block.md#copying-nested-fields-in-the-mounted-reader),
+[single pending block plan](step-4-root-block.md#sharing-the-pending-block-plan)
+and [shared file geometry](step-4-root-block.md#keeping-one-file-geometry-across-allocation-groups)
+reduced the short grant's LLVM text from 19,547,735 to 16,191,210
+bytes. The tests retain the original callers and deadlines.
 The [file reservation](step-4-root-block.md#reserving-tickets-for-a-mounted-file)
 excludes all tickets assigned to the original mount. Leave
 `Ext4MountedWindow.test_fresh_volume` paused. Both interpreters

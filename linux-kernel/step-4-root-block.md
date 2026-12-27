@@ -258,6 +258,56 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping one file geometry across allocation groups
+
+TK-DEC-830 gives a retained [file map](kernel/filesystems/ext4.t)
+one partition, four original tickets, block geometry, inode checksum
+seed, length and flags. The [local reader](design/root-block.md#tk-ext4-indexed-file-001)
+adds its bitmap and inode table locations and checksum fields.
+The [grouped reader](design/root-block.md#tk-ext4-groups-001) adds
+its grant, reserved ranges, descriptor rows and filesystem seed.
+Only the selected layout can supply a block. The index and data
+readers use the same geometry. Each initialized block still needs
+a fresh allocation check in its own group.
+
+The [nested index case](tools/device-tree/test_ext4_groups.py)
+reads block 151 in group 2 and block 127 in group 1 before
+returning to group 2 for data at block 150. It must refuse all
+four consumed tickets and require bitmap 43 on ticket 25.
+Returning the valid group 1 bitmap at the expected group 2
+address withheld the data request. The correct bitmap allowed
+ticket 26 to fetch the block containing `bcde`. The separate
+crossing case read `XYZ` and `abc` on opposite sides of the
+boundary between blocks 128 and 129. The two interpreters and
+hosted builds at `-O0` and `-O2` agreed.
+
+The [local delivery and origin cases](tools/device-tree/test_ext4_indexed_file.py)
+also passed in all four modes. The local index still rejected
+the descriptor area, both bitmaps, the inode table, directory
+data and the first block beyond the group. Each case kept a
+valid target observation and issued no request for that child.
+
+With the same compiler, [short grant caller](tools/device-tree/README.md#measure-the-mounted-read-llvm-text)
+and four other modules, the combined input SHA-256 was
+`fce8893565aa55d42d0794907a4a43864ef8b3b7d5953628913196a288d3688a`.
+The 23,512-byte caller had SHA-256
+`87f76d9820aef8a1271b122dbb822d01a1cd4977c72c22c34552e5596da98964`.
+Using this caller with the modules at `cbe34ef36c4f`, `edefad1d159f`
+and this revision reproduced all three input digests. Only
+`filesystems.ext4` differed among the five modules.
+
+The verified hosted `-O0` LLVM text fell from 16,494,205 to
+16,191,210 bytes. Topal lint passed. Both original [mounted reads](tools/device-tree/test_ext4_mounted_read.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`,
+including manifests and results. The one-ticket case withheld the
+crossing read. With two tickets the crossing read entered
+`FileLoadOffering` and the stored window requested the bitmap.
+The [first read with an exhausted grant](#keeping-the-file-on-the-issuing-mount)
+still passed both interpreters and hosted `-O0` only. Its `-O2`
+build timed out. Each comparison kept 512 MiB without swap
+and 60 seconds per invocation. These runs do not establish the
+cause of the earlier timeouts.
+
 ## Sharing the pending block plan
 
 TK-DEC-829 keeps one mapping in each pending [ext4 read](kernel/filesystems/ext4.t).
@@ -293,7 +343,8 @@ Changing only the ext4 module changed the input SHA-256 to
 The verified hosted `-O0` LLVM text fell from 17,700,532 to
 16,494,205 bytes. Topal lint and three measurement checks passed.
 The one-ticket read passed both interpreters and hosted `-O0`.
-The `-O2` build still exceeded the 60-second deadline under 512 MiB.
+The `-O2` build still exceeded the 60-second deadline under 512 MiB
+at this stage. Both grants later passed with the [shared file geometry](#keeping-one-file-geometry-across-allocation-groups).
 
 ## Copying nested fields in the mounted reader
 
@@ -334,7 +385,8 @@ The compiler sent 1,847,203 fewer bytes to LLVM.
 These counts cannot establish a change in executable size or speed.
 The one-ticket read passed both interpreters and the hosted `-O0`
 build, manifest and result checks under 512 MiB. The `-O2` build
-still exceeded 60 seconds. Its result remains unverified.
+still exceeded 60 seconds at this stage. The [later comparison](#keeping-one-file-geometry-across-allocation-groups)
+completed under the same limit.
 The separate `Ext4MountedRead.test_assignment` comparison passed
 both interpreter modes, both hosted builds, manifests and results
 under the same limits. That case checks the file grant and first
@@ -416,8 +468,9 @@ offer the leading zero. The mount still owns 23 and 24.
 Topal lint passed. Both cases agreed in the two interpreter modes
 and hosted x86-64 at `-O0`, including the artifact checks. Both
 `-O2` builds exceeded 60 seconds under 512 MiB. The first timeout
-stopped the batch. The exact grant ran separately. The optimized
-results and live storage remain unverified.
+stopped the batch. The exact grant ran separately. Both optimized
+results later passed with the [shared file geometry](#keeping-one-file-geometry-across-allocation-groups).
+Live storage remains unverified.
 
 ## Confirming mounted bytes with the VFS
 

@@ -3790,15 +3790,20 @@ file-source is fn (target : MemberTarget) -> FileSource
     VerifiedTarget fields then file-origin fields
     otherwise NoFileSource
 
-# Each piece retains the original target, all consumed tickets, the
-# absolute position and the remaining request including this piece.
+# TK-DEC-830. Keep one volume, ticket history and inode geometry
+# for every extent. Only the source of block allocation varies.
+FilePlacement is Union
+  LocalFileBlocks : ((Int, Int, Int, Int), (Int, Int, Int))
+  ScannedFileBlocks : ((Int, Int, Int), List (Int, Int), List (Int, List Int), Int)
+
 FileBlocks is Union
-  LocalFileBlocks : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Int, Int)
-  ScannedFileBlocks : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int), List (Int, Int), List (Int, List Int), Int, Int, Int, Int)
+  StoredFileBlocks : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, FilePlacement)
 
 FileMap is Union
   RetainedMap : (FileBlocks, (Int, Int, Int, Int), List (Int, Int, Int))
 
+# Each piece retains the original target, all consumed tickets, the
+# absolute position and the remaining request including this piece.
 FileCursor is Union
   ReadingMember : (MemberTarget, List Int, Int, Int, FileMap)
 
@@ -3882,9 +3887,10 @@ file-plan is fn (
   (region : (Int, Int, Int, Int, Int, Int), history : (Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), residues : (Int, Int, Int)),
   (blocks : Int, containing : (List Int, List (Int, Int)), tickets : List Int, length : Int, flags : Int, ticket : Int, initial : Int, bytes : List Int)
 ) -> FileWindow
-  origin is (region, four (history, ticket), layout, metadata, four (residues, initial), length, flags)
+  placement is LocalFileBlocks (metadata, residues)
+  storage is StoredFileBlocks (region, four (history, ticket), layout, initial, length, flags, placement)
   bounds is (block-size-of layout, 8, length, flags)
-  PreparedWindow (LocalFileBlocks origin, (file-floor layout, blocks), bounds, bytes select-index (40 .. 100), containing, tickets)
+  PreparedWindow (storage, (file-floor layout, blocks), bounds, bytes select-index (40 .. 100), containing, tickets)
 
 file-address is fn (
   (context : ((Int, Int, Int, Int, Int, Int), (Int, Int, Int), (Int, Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int), Int), record : (Int, Int, Int, Int, Int, List Int)),
@@ -3934,7 +3940,8 @@ volume-window is fn (
   (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, blocks : Int, directory : (Int, Int, Int, List Int)),
   (initial : Int, history : List Int, length : Int, flags : Int, bytes : List Int)
 ) -> FileWindow
-  storage is ScannedFileBlocks (region, tickets, volume, grant, ranges, rows, seed, initial, length, flags)
+  placement is ScannedFileBlocks (grant, ranges, rows, seed)
+  storage is StoredFileBlocks (region, tickets, volume, initial, length, flags, placement)
   bounds is (block-size-of volume, 8, length, flags)
   limits is (file-floor volume, blocks)
   containing is (directory-extents directory, ranges)
@@ -3964,21 +3971,29 @@ first-piece is fn (leaf : FileLeaf, (target : MemberTarget, position : Int, coun
     VerifiedLeaf fields then start-piece (fields, (target, position, count))
 
 local-file-run is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
-  (logical : Int, physical : Int, start : Int, stop : Int)
+  (metadata : (Int, Int, Int, Int), residues : (Int, Int, Int)),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), initial : Int, length : Int, flags : Int, logical : Int, run : (Int, Int, Int))
 ) -> BlockPlan
-  local-run ((region, tickets, layout, metadata, checks, length, flags, logical), (physical, start, stop))
+  local-run ((region, tickets, layout, metadata, four (residues, initial), length, flags, logical), run)
 
 grouped-file-run is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int),
+  (grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int),
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), initial : Int, length : Int, flags : Int, logical : Int, run : (Int, Int, Int))
+) -> BlockPlan
+  group-run ((region, tickets, volume, grant, ranges, rows, seed, initial, length, flags, logical), run)
+
+stored-file-run is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), initial : Int, length : Int, flags : Int, placement : FilePlacement),
   (logical : Int, physical : Int, start : Int, stop : Int)
 ) -> BlockPlan
-  group-run ((region, tickets, volume, grant, ranges, rows, seed, initial, length, flags, logical), (physical, start, stop))
+  request is (region, tickets, layout, initial, length, flags, logical, (physical, start, stop))
+  placement
+    LocalFileBlocks fields then local-file-run (fields, request)
+    ScannedFileBlocks fields then grouped-file-run (fields, request)
 
 file-block is fn (storage : FileBlocks, extent : (Int, Int, Int, Int)) -> BlockPlan
   storage
-    LocalFileBlocks fields then local-file-run (fields, extent)
-    ScannedFileBlocks fields then grouped-file-run (fields, extent)
+    StoredFileBlocks fields then stored-file-run (fields, extent)
 
 read-window is fn (
   (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int)),
@@ -4081,24 +4096,24 @@ index-metadata is fn (
 
 # A local layout reserves its two bitmaps and table here. The
 # scanned directory already includes every group's reservations.
-local-index-bounds is fn (
-  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int),
+local-index-ranges is fn (
+  (metadata : (Int, Int, Int, Int), residues : (Int, Int, Int)),
   ranges : List (Int, Int)
-) -> ((Int, Int, Int, Int), List (Int, Int))
-  geometry is (file-floor layout, group-limit layout, block-size-of layout, inode-initial checks)
-  (geometry, index-metadata (metadata, ranges))
+) -> List (Int, Int)
+  index-metadata (metadata, ranges)
 
-volume-index-bounds is fn (
-  (region : (Int, Int, Int, Int, Int, Int), early : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), reserved : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int),
+stored-index-bounds is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), initial : Int, length : Int, flags : Int, placement : FilePlacement),
   ranges : List (Int, Int)
 ) -> ((Int, Int, Int, Int), List (Int, Int))
-  geometry is (file-floor volume, group-limit volume, block-size-of volume, initial)
-  (geometry, ranges)
+  geometry is (file-floor layout, group-limit layout, block-size-of layout, initial)
+  placement
+    LocalFileBlocks fields then (geometry, local-index-ranges (fields, ranges))
+    ScannedFileBlocks fields then (geometry, ranges)
 
 index-bounds is fn (storage : FileBlocks, ranges : List (Int, Int)) -> ((Int, Int, Int, Int), List (Int, Int))
   storage
-    LocalFileBlocks fields then local-index-bounds (fields, ranges)
-    ScannedFileBlocks fields then volume-index-bounds (fields, ranges)
+    StoredFileBlocks fields then stored-index-bounds (fields, ranges)
 
 start-index is fn (
   (source : IndexedSource, tickets : List Int, bytes : List Int),
@@ -7866,13 +7881,8 @@ map-demand is fn (retained : FileMap, window : FileDemand) -> Optional Int
 
 # TK-DEC-736. A later descriptor read keeps the complete map but
 # must check allocation again for every initialized block.
-local-file-region is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), metadata : (Int, Int, Int, Int), checks : (Int, Int, Int, Int), length : Int, flags : Int)
-) -> (Int, Int, Int, Int, Int, Int)
-  region
-
-scanned-file-region is fn (
-  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), volume : (Int, Int, Int, Int, Int, Int, Int), grant : (Int, Int, Int), ranges : List (Int, Int), rows : List (Int, List Int), seed : Int, initial : Int, length : Int, flags : Int)
+stored-file-region is fn (
+  (region : (Int, Int, Int, Int, Int, Int), tickets : (Int, Int, Int, Int), layout : (Int, Int, Int, Int, Int, Int, Int), initial : Int, length : Int, flags : Int, placement : FilePlacement)
 ) -> (Int, Int, Int, Int, Int, Int)
   region
 
@@ -7880,8 +7890,7 @@ storage-region is fn (
   (storage : FileBlocks, bounds : (Int, Int, Int, Int), runs : List (Int, Int, Int))
 ) -> (Int, Int, Int, Int, Int, Int)
   storage
-    LocalFileBlocks fields then local-file-region fields
-    ScannedFileBlocks fields then scanned-file-region fields
+    StoredFileBlocks fields then stored-file-region fields
 
 map-region is fn (retained : FileMap) -> (Int, Int, Int, Int, Int, Int)
   retained

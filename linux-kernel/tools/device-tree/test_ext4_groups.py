@@ -1211,6 +1211,8 @@ longer is advance-node (advance-node (more, mask), node)
     def test_index_nested(self):
         # The second child is in another group. Require a new bitmap
         # on the return to group 2 even though ticket 21 saw that map.
+        # TK-DEC-830. The two groups share the file's geometry, but
+        # the previous group's valid bitmap cannot authorize this data.
         self.member_loader([
             ("unavailable? reading", "true"),
             ("ask-node (opened, (20, 1024))", "None"),
@@ -1219,9 +1221,13 @@ longer is advance-node (advance-node (more, mask), node)
             ("ask-node (next-node, (23, 1024))", plan(23, 25)),
             ("unavailable? (finish-file next-node)", "true"),
             ("ask-node (child, (24, 1024))", plan(24, 127)),
+            ("request (cursor, (21, 1024))", "None"),
             ("request (cursor, (22, 1024))", "None"),
+            ("request (cursor, (23, 1024))", "None"),
             ("request (cursor, (24, 1024))", "None"),
             ("request (cursor, (25, 1024))", plan(25, 43)),
+            ("unavailable? wrong-bitmap", "true"),
+            ("request (wrong-bitmap, (26, 1024))", "None"),
             ("request (allocated, (26, 1024))", plan(26, 150)),
             ("result received", display(Some((1, b"bcde")))),
         ], self.index_block("branch", [(0, 127)], depth=1)
@@ -1237,6 +1243,7 @@ next-node is give ((parent, 22, 1024), Some (facts, 22, 154624, 1024, branch))
 child is give ((next-node, 23, 1024), Some (facts, 23, 25600, 1024, bitmap))
 finished is give ((child, 24, 1024), Some (facts, 24, 130048, 1024, tip))
 cursor is finish-file finished
+wrong-bitmap is reply ((cursor, 25, 1024), Some (facts, 25, 44032, 1024, bitmap))
 allocated is reply ((cursor, 25, 1024), Some (facts, 25, 44032, 1024, last-bitmap))
 received is reply ((allocated, 26, 1024), Some (facts, 26, 153600, 1024, payload))
 """, mapping=index((0, 151), depth=2), sectors=6, blocks=(150, 151), middle=(127,))

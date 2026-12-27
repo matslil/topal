@@ -1743,7 +1743,10 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 Follow two levels, cross replies and check conflicts in the
-unrequested tail against the whole scan.
+unrequested tail against the whole scan. When returning to group 2,
+check that the [retained file geometry](../../step-4-root-block.md#keeping-one-file-geometry-across-allocation-groups)
+still requires the group 2 bitmap and excludes both earlier pairs
+of tickets.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_groups.py -f -v Ext4Groups.test_index_nested Ext4Groups.test_index_replies Ext4Groups.test_index_exclusions
@@ -3446,8 +3449,10 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
 ```
 
 After these checks pass, use the [hosted tools](#build-the-tools-for-paired-ext4-reads)
-to measure verified `-O0` LLVM text. Compare [sizes and instruction counts](../../step-4-root-block.md#copying-nested-fields-in-the-mounted-reader)
-only for matching input digests. This command never executes the caller.
+to measure verified `-O0` LLVM text. For [compiler changes](../../step-4-root-block.md#copying-nested-fields-in-the-mounted-reader)
+require matching input digests. For changes to the reader, keep the
+compiler and caller fixed, identify the changed modules and report
+both input digests. This command never executes the caller.
 The ordinary test checks behavior separately.
 
 ```sh
