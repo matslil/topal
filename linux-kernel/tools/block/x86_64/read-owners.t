@@ -3,7 +3,7 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at abcc2d493a59. Only compare names and Git identities as text.
+# at 5ef72ca09093. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
@@ -14,13 +14,13 @@ reviewed is fn () -> List (String, String)
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
   p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
-  p9 is p8 append ("100644 23359f723bc109a775d068d01c1d4e516860d591", "linux-kernel/tools/block/x86_64/q35-file.t")
+  p9 is p8 append ("100644 250d8a82f159f44f699d3bfe202799073bcfd8ca", "linux-kernel/tools/block/x86_64/q35-file.t")
   p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
   p11 is p10 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
   p12 is p11 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
-  p13 is p12 append ("100644 ffb7c6a2a29ea66d8b49cd7f1576372232334517", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
+  p13 is p12 append ("100644 ce4a5028f204e0fdfe7baeaab2a99a436bb82183", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
   p14 is p13 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
-  p14 append ("040000 da4a412db042762d7562b2cd15fc8c36fabbbff3", "src")
+  p14 append ("040000 bee7dfb7d361cd4d6a4dff7ee3d51b5dbe76edb3", "src")
 
 # These categories describe the read path under review. No category
 # grants authority or reports a live operation.
@@ -111,13 +111,13 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "filesystem", "filesystems/ext4.t", "root-file-read, root-retain-read, root-read-collect, root-collection-reply",
     "Mount-bound file load and matching piece receipt", Synthetic,
     "q35-file.t retains a pending bitmap request and checks the file extent and bytes",
-    "Confirm the same read on the ordered queue and actual root disk"
+    "Confirm the same ordered read on the actual root disk"
   )
   through-schedule is through-filesystem append (
     "schedule", "filesystems/ext4-vfs.t", "drive-delivery, delivery-request, return-delivery",
     "Issuing mount and original file window", Synthetic,
-    "q35-file.t schedules the allocation bitmap and data block with tickets 13 and 14",
-    "Account for the queue owner across every sector and cancellation"
+    "q35-file.t issues tickets 13 and 14 across two ordered sectors each",
+    "Account for control of the physical queue on completion and cancellation"
   )
   through-range is through-schedule append (
     "range", "drivers/block-read.t", "selected-read, block-request, block-complete",
@@ -128,7 +128,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-access is through-range append (
     "access", "arch/x86_64/startup/volume-read.t", "access, recheck",
     "Scheduled request, installed grant and current volume", Synthetic,
-    "q35-file.t checks board access for both ext4 requests in the interpreter",
+    "q35-file.t rechecks the board on each poll and receipt for the two file requests",
     "Preserve the live grant through both sectors of each request"
   )
   through-sector is through-access append (
@@ -140,7 +140,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-queue is through-sector append (
     "queue", "transport/virtio-block.t", "read-session, session-poll, session-return",
     "Original admission, owned buffer labels and current operation", Synthetic,
-    "ReadSession.test_reply",
+    "q35-file.t drives four sectors with token ordinals 1 through 4",
     "Physical DMA ownership, ordering, notification and completion"
   )
   through-interrupt is through-queue append (
@@ -152,13 +152,13 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-handoff is through-interrupt append (
     "handoff", "transport/virtio-block.t", "session-handoff, installed-release, handoff-consumed",
     "Original range, access grant and completion state", Synthetic,
-    "q35-delivery.t on withheld, cancelled and consumed handoffs",
+    "q35-file.t checks two consumed handoffs and uses the returned bitmap port for data",
     "Account for the returned port exactly once even on withdrawal"
   )
   through-receipt is through-handoff append (
     "receipt", "arch/x86_64/startup/volume-read.t", "accept, complete",
     "Pending delivery, installed grant and one terminal handoff", Synthetic,
-    "q35-delivery.t with the production board and one file double",
+    "q35-file.t joins production ext4 and the board with synthetic receipts",
     "One actual port successor for each accepted or rejected receipt"
   )
   through-recheck is through-receipt append (
@@ -188,19 +188,19 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-withdraw is through-publish append (
     "withdraw", "arch/x86_64/startup/volume-read.t", "accept, complete",
     "Current mount, pending file and admitted reader", Synthetic,
-    "q35-delivery.t loses the volume before the final receipt",
+    "q35-file.t loses the volume before each second sector and q35-delivery.t before a final receipt",
     "Retire the file request while preserving the original transport obligation"
   )
   through-cancel is through-withdraw append (
     "cancel", "transport/virtio-block.t", "reader-cancel, session-handoff, port-drain",
     "Original token and pending key retained by the transport owner", Synthetic,
-    "ReadSession.test_owner and q35-delivery.t",
+    "q35-file.t checks the retained drain keys on sectors 2055 and 2101",
     "Keep the draining port unavailable until physical cleanup"
   )
   through-retire is through-cancel append (
     "retire", "transport/virtio-block.t", "port-retire, port-cleanup, port-reset, port-cleaned",
     "Exclusive port owner and bounded reset allowance", SourceReview,
-    "The ordered cancellation comparison ends at Draining",
+    "q35-file.t retains token 2 or 4 in Draining after the volume disappears",
     "Confirm reset, release DMA resources and reject late observations"
   )
   through-host is through-retire append (

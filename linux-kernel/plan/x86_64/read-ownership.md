@@ -30,10 +30,13 @@ Two comparisons cover different parts of that route.
 
 * In the [file program](../../tools/block/x86_64/q35-file.t), follow
   `mount`, `filesystem`, `schedule` and `access`. The production
-  provider requests the bitmap and block 26. The [expected output](../../tools/tests/x86_64/volume/q35-file.expected.txt)
-  also checks withdrawal, offset sharing and the two releases.
-  The [interpreter results](../../step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
-  use synthetic sector replies. The compiled answers are unknown.
+  provider requests the bitmap and block 26. Follow `queue`,
+  `handoff` and `receipt` through both sectors of each request.
+  At `withdraw` and `cancel`, the [expected output](../../tools/tests/x86_64/volume/q35-file.expected.txt)
+  identifies the retained drain key. It also checks offset sharing
+  and both closes. The [interpreter results](../../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
+  use synthetic queue receipts after eight fixed metadata replies.
+  The compiled answers and physical cleanup remain unverified.
 * In the [queue program](../../tools/block/x86_64/q35-delivery.t),
   follow `grant`, `queue`, `handoff` and `receipt`. The production
   board [refuses the earlier request capacity](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume).
@@ -80,7 +83,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the fifteen file or tree identities from
-`abcc2d493a59`, including their modes. Order is immaterial.
+`5ef72ca09093`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
@@ -105,10 +108,10 @@ retain a different revision for the refusal case.
 
 The [positive case](../../tools/tests/x86_64/read-owners/selected.t)
 checks the exact cancellation row. The [earlier revision](../../tools/tests/x86_64/read-owners/changed.t)
-uses the `97a7ddcddcdb` listing. It must report changes to the kernel
-and test trees and the absence of both applications, the file
-fixture and the expected file result. These fixtures test the query logic. Use the
-fresh listing above to check a candidate revision.
+uses the `97a7ddcddcdb` listing. It must report changes to the kernel,
+test and toolchain trees and the absence of both applications, the
+file fixture and the expected file result. These fixtures test the
+query logic. Use the fresh listing above to check a candidate revision.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/x86_64/read-owners/selected.t &&
