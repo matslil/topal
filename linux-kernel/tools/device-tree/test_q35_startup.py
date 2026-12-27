@@ -223,14 +223,14 @@ root{i} is accept-root (root{i-1}, note response{i})
         # Change the generation without changing the saved inode checksum.
         corrupt = bytearray(records[-1][-1])
         corrupt[256 + 100] ^= 1
-        setup += self.bind("damaged", bytes(corrupt)) + f"""
+        setup += self.bind("damaged", bytes(corrupt)) + """
 bad-copy is step-read (before8, installation, damaged append 0)
 bad-pair is take-read (bad-copy, access (active-volume, request8))
 bad-root is accept-root (root7, note bad-pair)
 lost is (volume, result-of step17)
 stale-pair is take-read (done8, access (lost, request8))
 session is retain ((root8, current-volume active-volume), 7)
-owner-view is (7, Some {VOLUME})
+owner-view is (7, current-volume active-volume)
 """
         root = (*VOLUME[:4], 2, GENERATION, 1024, 0o755, 2)
         cases.extend([

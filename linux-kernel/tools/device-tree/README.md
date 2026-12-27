@@ -202,15 +202,22 @@ The [session cases](test_ext4_root_session.py) reuse the
 supplies invented metadata, permissions and queue outcomes.
 Check the cursor after both refusal and admission against the
 [session sequence](../../step-4-root-block.md#reusing-the-prepared-root-for-separate-opens).
+For [assignment changes](../../step-4-root-block.md#checking-the-assignment-on-a-retained-mount),
+keep the partition and requested prefix fixed. Check that either
+changed bound, different capacity or missing selection withholds
+the budget and both reads without consuming a ticket.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
-  Ext4RootSession.test_pin Ext4RootSession.test_refusals Ext4RootSession.test_bounds Ext4RootSession.test_reuse
+  Ext4RootSession.test_assignment Ext4RootSession.test_pin Ext4RootSession.test_refusals \
+  Ext4RootSession.test_bounds Ext4RootSession.test_reuse
 ```
 
 The [renewal comparison](../../step-4-root-block.md#renewing-the-root-ticket-range)
 also selects the [ticket driver](../../kernel/drivers/block-tickets.t).
 Check both the driver's successor and the new range on the mount.
+Confirm that the previous assignment and the full driver supply
+both fail to identify the renewed mount.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_ext4_root_session.py -f -v \
@@ -715,8 +722,9 @@ For [root preparation](../../step-4-root-block.md#from-ordered-startup-to-the-ex
 review the [synthetic ext4 inputs](test_ext4_root_prepare.py) as
 data. Check tickets 59 through 62 and submissions five through
 eight. The superblock spans two sectors and the inode occupies
-the upper half of the final sector. Both interpreters passed,
-then the runner reported signal 15 before confirming a build.
+the upper half of the final sector. Before the budget query took
+the full selection, both interpreters passed and the runner then
+reported signal 15 before confirming a build.
 Leave `Q35Startup.test_root_session` paused. The following
 selection covers only the partition boundary.
 

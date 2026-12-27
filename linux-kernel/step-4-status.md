@@ -287,6 +287,10 @@ reached inode 2 and retained eleven tickets in both interpreters.
 The runner reported signal 15 before a confirmed hosted build.
 Leave `Q35Startup.test_root_session` paused. The cause and both
 compiled results remain unknown.
+The [retained mount](step-4-root-block.md#checking-the-assignment-on-a-retained-mount)
+now checks the whole assignment for budget queries, opens, stat
+requests and renewal. The interrupted startup results above predate
+this interface change.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

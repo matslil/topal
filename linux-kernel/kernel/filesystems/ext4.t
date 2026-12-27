@@ -5200,60 +5200,80 @@ pub selected-root-open is fn (
   selected is selected-root-groups (state, selection)
   start-prepared (state, grouped-root-open (selected, (request, permission)))
 
-# TK-DEC-728. Retire the preparation once. The serialized owner
-# keeps the successor and each reader keeps only its own prefix.
+# TK-DEC-728/816. Keep the assigned start separate from the cursor.
+# Readers consume prefixes without changing the board selection.
 pub RootSession is Union
   NoRootSession
-  RetainedRoot : (Int, (Int, Int, Int, Int, Int, Int), GroupScan, (Int, Int, Int))
+  RetainedRoot : (Int, (Int, Int, Int, Int, Int, Int), GroupScan, (Int, Int, Int, Int))
+
+session-interval is fn (
+  (region : (Int, Int, Int, Int, Int, Int), start : Int, stop : Int, space : Int),
+  (next : Int, end : Int, capacity : Int)
+) -> (Int, Int, Int, Int)
+  (start, next, stop, space)
 
 retain-directory is fn (
-  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)), mount : Int
+  (region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (mount : Int, selected : ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> RootSession
-  RetainedRoot (mount, region, scan, grant)
+  checked is completed-groups (selected-groups ((region, scan, grant), selected))
+  (mount > 0) and (has-directory? checked)
+    false then NoRootSession
+    true then RetainedRoot (mount, region, scan, session-interval (selected, grant))
 
 pub root-session is fn (
   (state : RootPreparation, selected : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), mount : Int
 ) -> RootSession
-  valid is (mount > 0) and (has-directory? (selected-root-groups (state, selected)))
-  valid
-    false then NoRootSession
-    true then retain-prepared (state, mount)
+  selected
+    None then NoRootSession
+    Some fields then retain-prepared (state, (mount, fields))
 
 has-directory? is fn (scan : GroupScan) -> Boolean
   grouped-root-view scan
     None then false
     Some view then true
 
-retain-prepared is fn (state : RootPreparation, mount : Int) -> RootSession
+retain-prepared is fn (
+  state : RootPreparation, owner : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> RootSession
   state
-    PreparedDirectory data then retain-directory (data, mount)
+    PreparedDirectory data then retain-directory (data, owner)
     otherwise NoRootSession
 
+session-selection is fn (
+  region : (Int, Int, Int, Int, Int, Int), (start : Int, next : Int, stop : Int, space : Int)
+) -> ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+  (region, start, stop, space)
+
 session-at is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
-  (owner : Int, source : (Int, Int, Int, Int, Int, Int))
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int)),
+  (owner : Int, source : ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> RootSession
-  (mount = owner) and (region = source)
+  expected is session-selection (region, grant)
+  (mount = owner) and (expected = source)
     false then NoRootSession
     true then RetainedRoot (mount, region, scan, grant)
 
-check-session is fn (state : RootSession, current : (Int, (Int, Int, Int, Int, Int, Int))) -> RootSession
+check-session is fn (state : RootSession, current : (Int, ((Int, Int, Int, Int, Int, Int), Int, Int, Int))) -> RootSession
   state
     NoRootSession then NoRootSession
     RetainedRoot data then session-at (data, current)
 
-live-session is fn (state : RootSession, (mount : Int, source : Optional (Int, Int, Int, Int, Int, Int))) -> RootSession
+live-session is fn (state : RootSession, (mount : Int, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))) -> RootSession
   source
     None then NoRootSession
-    Some region then check-session (state, (mount, region))
+    Some selected then check-session (state, (mount, selected))
+
+session-tail is fn ((start : Int, next : Int, stop : Int, space : Int)) -> (Int, Int, Int)
+  (next, stop, space)
 
 session-grant is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int))
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int))
 ) -> Optional (Int, Int, Int)
-  Some grant
+  Some (session-tail grant)
 
 pub root-session-grant is fn (
-  state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))
+  state : RootSession, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
 ) -> Optional (Int, Int, Int)
   absent : Optional (Int, Int, Int) is None
   live-session (state, current)
@@ -5266,12 +5286,12 @@ pub RootIssue is Union
 
 issue-prefix is fn (
   (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, walk : RootWalk, first : Int, end : Int),
-  (next : Int, stop : Int, space : Int)
+  (start : Int, next : Int, stop : Int, space : Int)
 ) -> RootIssue
-  state is RetainedRoot (mount, region, scan, (next, stop, space))
+  state is RetainedRoot (mount, region, scan, (start, next, stop, space))
   (first = next) and ((first < end) and (end <= stop))
     false then RefusedRootIssue state
-    true then confirm-issue ((state, RetainedRoot (mount, region, scan, (end, stop, space))), component-load (walk, (first, end, space)))
+    true then confirm-issue ((state, RetainedRoot (mount, region, scan, (start, end, stop, space))), component-load (walk, (first, end, space)))
 
 confirm-issue is fn ((state : RootSession, successor : RootSession), load : ComponentLoad) -> RootIssue
   component-request load
@@ -5279,7 +5299,7 @@ confirm-issue is fn ((state : RootSession, successor : RootSession), load : Comp
     Some request then IssuedRootRead (successor, load)
 
 session-open is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int)),
   (first : Int, end : Int, request : (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
    permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootIssue
@@ -5287,7 +5307,7 @@ session-open is fn (
   issue-prefix ((mount, region, scan, walk, first, end), grant)
 
 open-on-mount is fn (
-  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int,
+  (state : RootSession, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), first : Int, end : Int,
    permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
   (mount : Int, path : Optional List Int, proposal : Int, write : Boolean, directory : Boolean, follow : Boolean, links : Int)
 ) -> RootIssue
@@ -5297,7 +5317,7 @@ open-on-mount is fn (
     RetainedRoot data then session-open (data, (first, end, request, permission))
 
 pub root-session-open is fn (
-  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int),
+  (state : RootSession, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), first : Int, end : Int),
   (request : Optional (Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int),
    permission : Optional ((Int, Optional List Int, Int, Boolean, Boolean, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootIssue
@@ -5341,13 +5361,13 @@ session-shortfall is fn (
     true then session-proposal (region, (first, end, stop))
 
 replacement-prefix is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int)),
   (first : Int, stop : Int, count : Int)
 ) -> Optional (Int, Int, Int, Int, Int)
-  session-shortfall (grant, (region, first, stop, count))
+  session-shortfall (session-tail grant, (region, first, stop, count))
 
 pub root-session-reservation is fn (
-  (state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))), proposal : (Int, Int, Int)
+  (state : RootSession, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))), proposal : (Int, Int, Int)
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   live-session (state, current)
@@ -5355,12 +5375,12 @@ pub root-session-reservation is fn (
     RetainedRoot data then replacement-prefix (data, proposal)
 
 replacement-grant is fn (
-  (next : Int, previous : Int, space : Int), (device : Int, generation : Int, first : Int, end : Int, stop : Int)
-) -> (Int, Int, Int)
-  (first, end, space)
+  (start : Int, next : Int, previous : Int, space : Int), (device : Int, generation : Int, first : Int, end : Int, stop : Int)
+) -> (Int, Int, Int, Int)
+  (first, first, end, space)
 
 renew-session is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int)),
   (proposal : (Int, Int, Int), receipt : (Int, Int, Int, Int, Int))
 ) -> RootSession
   data is (mount, region, scan, grant)
@@ -5369,7 +5389,7 @@ renew-session is fn (
     Some expected then confirm-session (data, (expected, receipt))
 
 confirm-session is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int)),
   (expected : (Int, Int, Int, Int, Int), receipt : (Int, Int, Int, Int, Int))
 ) -> RootSession
   expected = receipt
@@ -5377,7 +5397,7 @@ confirm-session is fn (
     true then RetainedRoot (mount, region, scan, replacement-grant (grant, receipt))
 
 renew-current is fn (
-  (state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))),
+  (state : RootSession, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
   (proposal : (Int, Int, Int), receipt : (Int, Int, Int, Int, Int))
 ) -> RootSession
   live-session (state, current)
@@ -5385,7 +5405,7 @@ renew-current is fn (
     RetainedRoot data then renew-session (data, (proposal, receipt))
 
 pub root-session-renew is fn (
-  (state : RootSession, current : (Int, Optional (Int, Int, Int, Int, Int, Int))),
+  (state : RootSession, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
   (proposal : (Int, Int, Int), receipt : Optional (Int, Int, Int, Int, Int))
 ) -> RootSession
   receipt
@@ -6588,7 +6608,7 @@ pub grouped-root-stat is fn (
 # TK-DEC-730. A metadata search consumes its own prefix of the
 # same mount supply. It carries no descriptor proposal.
 session-stat is fn (
-  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int)),
+  (mount : Int, region : (Int, Int, Int, Int, Int, Int), scan : GroupScan, grant : (Int, Int, Int, Int)),
   (first : Int, end : Int, request : (Int, List Int, Boolean, Int),
    permission : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootIssue
@@ -6596,7 +6616,7 @@ session-stat is fn (
   issue-prefix ((mount, region, scan, walk, first, end), grant)
 
 stat-on-mount is fn (
-  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int,
+  (state : RootSession, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), first : Int, end : Int,
    permission : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int))),
   (mount : Int, path : List Int, follow : Boolean, links : Int)
 ) -> RootIssue
@@ -6605,7 +6625,7 @@ stat-on-mount is fn (
     RetainedRoot data then session-stat (data, (first, end, (mount, path, follow, links), permission))
 
 pub root-session-stat is fn (
-  (state : RootSession, source : Optional (Int, Int, Int, Int, Int, Int), first : Int, end : Int),
+  (state : RootSession, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int), first : Int, end : Int),
   (request : Optional (Int, List Int, Boolean, Int),
    permission : Optional ((Int, List Int, Boolean, Int), (Int, Int, Int, Int, Int, Int, Int, Int, Int)))
 ) -> RootIssue

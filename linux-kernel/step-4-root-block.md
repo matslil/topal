@@ -258,6 +258,34 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Checking the assignment on a retained mount
+
+TK-DEC-816 changes the [ext4 session](kernel/filesystems/ext4.t)
+to require the [whole selection](design/root-block.md#tk-ext4-root-session-001)
+after preparation. The [three-group fixture](tools/device-tree/test_ext4_root_session.py)
+starts at ticket 11. Six metadata reads leave the cursor at 17.
+Changing only the start to 12, the end to 26 or the allowance to
+2048 still covers the requested interval `[17, 21)`. Each change
+withholds the budget, open and stat read. The original owner can
+still issue ticket 17 for the allocation bitmap at byte 25600.
+
+After that prefix the session retains `[21, 25)`. Presenting the
+cursor as the original start fails both reservation and confirmation.
+The [driver](kernel/drivers/block-tickets.t) can reserve `[29, 34)`
+from a later supply ending at 40. Only the reserved interval can
+identify the renewed mount. The cursor advances independently again.
+
+High-risk self-review followed the preparation checks, all five
+session operations, prefix consumption and both renewal boundaries.
+The first hosted build rejected an inline function call in the
+equality test. Naming the expected selection separately resolved
+the overload. Topal lint and 13 selected cases passed under 512 MiB
+in both interpreter modes and on hosted x86-64 at `-O0` and `-O2`.
+The [startup fixture](tools/device-tree/test_q35_startup.py) now
+passes the board selection to the budget query. The earlier startup
+results below predate that change. The interrupted combined startup,
+stat followed by open and second slot read remain paused.
+
 ## From ordered startup to the ext4 root
 
 TK-DEC-815 extends the [ordered startup comparison](tools/device-tree/test_q35_startup.py)

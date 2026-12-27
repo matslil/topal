@@ -1631,6 +1631,21 @@ board selection and a complete directory view. Keep the verified group
 scan, partition and exact remaining interval with its byte capacity.
 No directory permission carries over from one request to another.
 
+TK-DEC-816 keeps the start of the assigned interval separate from
+the next unused ticket. For a retained mount, supply the current
+selection from the [board](#tk-x64-q35-root-001) on every budget
+query, open, stat, reservation proposal and confirmation. Compare the
+partition, original start, exclusive end and capacity as well as the
+mount. Overlapping ranges on the same partition can represent different
+assignments. A missing or changed selection withholds the budget, read
+or proposal and leaves the session unchanged.
+
+Issuing a prefix advances only the cursor. A confirmed renewal replaces
+both bounds with those of the reserved interval and sets the cursor
+to its first ticket. The driver's remaining supply has its own end.
+The owner must present the new assignment on subsequent calls and
+still check the transport installation at submission and handoff.
+
 For each [delegated open](#tk-ext4-open-001), compare the current
 partition including generation, alignment and transfer limit. Match
 the request's mount to the retained identity. Require the exact
