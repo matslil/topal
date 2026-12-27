@@ -810,6 +810,10 @@ supply is unchanged on refusal.
 For the [paired report](../../step-4-root-block.md#confirming-both-volumes-on-the-same-queue),
 compare a queue swap before and after the reservation. Both must
 withhold the two selections. Only the latter consumes four tickets.
+For [competing orders](../../step-4-root-block.md#checking-competing-reservations-at-submission)
+check the cursor returned to the later reader after refusal.
+Compare two disjoint volumes on the same queue and try each
+request with both selections.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_q35_storage_scan.py -f -v \
@@ -817,7 +821,8 @@ rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/
   Q35StorageScan.test_notification Q35StorageScan.test_assignment Q35StorageScan.test_limit \
   Q35StorageScan.test_device_limits Q35StorageScan.test_partition \
   Q35StorageScan.test_volume Q35StorageScan.test_volume_requests \
-  Q35StorageScan.test_renewal_report Q35StorageScan.test_volume_renewal Q35StorageScan.test_volume_renewal_refusals
+  Q35StorageScan.test_competing_orders Q35StorageScan.test_renewal_report \
+  Q35StorageScan.test_volume_renewal Q35StorageScan.test_volume_renewal_refusals
 ```
 
 The [mount renewal comparison](test_q35_mount_renewal.py) starts

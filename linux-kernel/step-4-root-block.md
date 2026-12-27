@@ -258,6 +258,36 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Checking competing reservations at submission
+
+TK-DEC-827 gives the [Q35 board](kernel/arch/x86_64/board/q35-storage.t)
+the [current supply](design/root-block.md#tk-x64-q35-root-001)
+separately from the filesystem's planned order. If another reader
+has taken tickets, the old order cannot spend them again or
+restore the old supply.
+
+The [queue comparison](tools/device-tree/test_q35_storage_scan.py)
+starts both readers at ticket 82. The file receives 82 and 83.
+The delayed mount order receives no volume. Its refusal preserves
+84 as the next ticket. A fresh request takes 84 through 87.
+The file and mount then see the same installation. Neither can
+submit a request on the other's interval. Changing just the saved
+device, generation, cursor or limit also prevents the reservation.
+
+The [ext4 comparison](tools/device-tree/test_q35_mount_renewal.py)
+uses an order from the mounted root. A second consumer moves
+the cursor from 65 to 67 before submission. The old order cannot
+start a lookup. Without that competing allocation the mount can
+still request sectors 6150 and 6151 with ticket 65.
+
+The first lookup fixture reused a name from the PCI setup.
+Giving the delayed reply its own name resolved the diagnostic.
+Topal lint, the competing orders, both board renewal regressions
+and the ext4 lookup passed. Both interpreters and hosted x86-64
+at `-O0` and `-O2` agreed under 512 MiB. The comparison stops
+at a synthetic frame. It cannot establish serialization in a
+running kernel or detect an owner presenting two old values.
+
 ## Reserving tickets for a mounted file
 
 TK-DEC-826 uses the [mounted file plan](design/root-block.md#tk-ext4-file-renew-001)

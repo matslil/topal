@@ -1138,6 +1138,22 @@ report both selections. Otherwise withhold both. Report the driver's
 remaining supply and receipt in either case. A rejected reservation
 has neither selection nor a receipt and keeps the original supply.
 
+TK-DEC-827 checks the driver's current supply again at submission
+of a retained [mount](#tk-ext4-root-session-001) or
+[file](#tk-ext4-file-renew-001) reservation. The supply in the
+order records what the filesystem observed while planning. A
+different reader can take a prefix before the order reaches the
+board. Compare the device, generation, next ticket and limit with
+the current supply held by the serialized owner.
+
+On disagreement return that current supply unchanged and issue
+no receipt or volume. Even a proposal that fits the current supply
+cannot repair a crossed order. On agreement apply the ordinary
+volume and driver checks. The owner must use the successor for
+the next submission, including a request from a different reader.
+This comparison cannot detect replay of both the order and an old
+copy of the driver's state.
+
 TK-DEC-768 carries [split ring fields](#tk-virtio-port-001)
 through the Q35 inquiry, table and root metadata reads. Bind the
 identity result to its own submission before using the returned

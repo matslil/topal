@@ -336,6 +336,9 @@ The [file reservation](step-4-root-block.md#reserving-tickets-for-a-mounted-file
 excludes all tickets assigned to the original mount. Leave
 `Ext4MountedWindow.test_fresh_volume` paused. Both interpreters
 agreed before signal 15. The cause and compiled answers are unknown.
+The [board submission check](step-4-root-block.md#checking-competing-reservations-at-submission)
+compares a planned order with the current device supply. A delayed
+order cannot restore a cursor already advanced by another reader.
 The [board startup](step-4-root-block.md#starting-the-q35-storage-session)
 now derives a session and budget together from the PCI function,
 configuration and publication records.

@@ -334,6 +334,57 @@ rest is extend (renewed, (renewal remaining, Some (7, 3, 86, 90, 90)))
 final is report-of rest
 """)
 
+    def test_competing_orders(self):
+        # TK-DEC-827. Both consumers planned at 82. The mounted file
+        # spends two tickets first. The mount must plan again at 84.
+        installed = Some((SESSION, BUDGET, (9, 31, 32, 33)))
+        first = Some((VOLUME, (82, 44032, 1024, 1024)))
+        second = Some((VOLUME, (84, 25600, 1024, 1024)))
+        current = (7, 3, 84, 90)
+        cases = [
+            ("file-result receipt", Some((7, 3, 82, 84, 90))),
+            ("file-result remaining", current),
+            ("late receipt", None),
+            ("late remaining", current),
+            ("volume-of (replacement outdated, storage)", None),
+            ("replanned receipt", Some((7, 3, 84, 88, 90))),
+            ("replanned remaining", (7, 3, 88, 90)),
+            ("lost receipt", None),
+            ("lost remaining", current),
+            ("access (file-volume, file-read)", (installed, first)),
+            ("access (file-volume, root-read)", (None, None)),
+            ("access (root-volume, file-read)", (None, None)),
+            ("access (root-volume, root-read)", (installed, second)),
+        ]
+        setup = self.records() + SELECTED + REPLACED + f"""
+submit is board q35-storage reserve-planned-volume
+report-of is board q35-storage volume-reservation
+replacement is board q35-storage reserved-volume
+initial-supply is (volume, storage, next remaining)
+file-order is (next remaining, Some (7, 3, 82, 84, 90))
+root-order is (next remaining, Some (7, 3, 82, 86, 90))
+file-allocation is submit (initial-supply, file-order)
+file-result is report-of file-allocation
+latest is (volume, storage, file-result remaining)
+outdated is submit (latest, root-order)
+late is report-of outdated
+revised is Some (7, 3, 84, 88, 90)
+revised-order is (late remaining, revised)
+root-allocation is submit (latest, revised-order)
+replanned is report-of root-allocation
+lost is report-of (submit ((volume, swapped, late remaining), revised-order))
+file-volume is (replacement file-allocation, storage)
+root-volume is (replacement root-allocation, storage)
+file-read is {display(first)}
+root-read is {display(second)}
+"""
+        # Here the proposal itself is current. Changing only its captured
+        # supply must also prevent the reservation.
+        for i, stale in enumerate(((8, 3, 84, 90), (7, 4, 84, 90), (7, 3, 82, 90), (7, 3, 84, 91))):
+            setup += f"crossed{i} is report-of (submit (latest, ({display(stale)}, revised)))\n"
+            cases.extend([(f"crossed{i} receipt", None), (f"crossed{i} remaining", current)])
+        self.compare_scan(cases, setup)
+
     def test_renewal_report(self):
         original = Some((VOLUME, 59, 74, 1024))
         successor = Some((VOLUME, 82, 86, 1024))

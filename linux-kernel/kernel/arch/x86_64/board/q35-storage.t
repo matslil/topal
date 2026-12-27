@@ -1106,6 +1106,16 @@ pub reserve-volume is fn (
     None then NoRenewal supply
     Some request then reserve-selected ((volume, storage, supply), request)
 
+# TK-DEC-827. An order captures a planning observation. Only the
+# current serialized supply can authorize a split or survive refusal.
+pub reserve-planned-volume is fn (
+  (volume : StorageVolume, storage : RootStorage, supply : (Int, Int, Int, Int)),
+  (observed : (Int, Int, Int, Int), proposal : Optional (Int, Int, Int, Int, Int))
+) -> VolumeReservation
+  supply = observed
+    false then NoRenewal supply
+    true then reserve-volume ((volume, storage), (supply, proposal))
+
 within-grant? is fn (
   (first : Int, stop : Int, space : Int), (ticket : Int, offset : Int, count : Int, capacity : Int)
 ) -> Boolean

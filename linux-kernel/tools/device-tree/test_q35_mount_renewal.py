@@ -131,13 +131,16 @@ fresh is transport virtio-block open-installed-port (installation, (0, 0))
         setup = self.prepared() + f"""
 renewal is filesystems ext4 root-renewal ((session, (7, selected), 4), other remaining)
 order is filesystems ext4 root-renewal-request renewal
-reserve-more is board q35-storage reserve-volume
-reservation is reserve-more (previous, order)
-refusal is reserve-more ((volume, swapped), order)
+reserve-more is board q35-storage reserve-planned-volume
+reservation is reserve-more ((volume, storage, other remaining), order)
+refusal is reserve-more ((volume, swapped, other remaining), order)
+competing is drivers block-tickets reserve-on-device (other remaining, Some (7, 3, 65, 67, 90))
+delayed is reserve-more ((volume, storage, competing remaining), order)
 confirm is board q35-storage volume-renewal-report
 allocation is confirm (reservation, storage)
 unavailable is confirm (reservation, swapped)
 unused is confirm (refusal, storage)
+delayed-reply is confirm (delayed, storage)
 finish is filesystems ext4 root-renewal-session
 renewed is finish ((renewal, 7), allocation)
 withdrawn is finish ((renewal, 7), unavailable)
@@ -150,6 +153,7 @@ authorization is (Some intent, Some (intent, {ROOT}))
 issue is filesystems ext4 root-renewal-open
 issued is issue ((renewal, 7, allocation), authorization)
 lost is issue ((renewal, 7, unavailable), authorization)
+outdated is issue ((renewal, 7, delayed-reply), authorization)
 query is filesystems ext4 root-issue-request
 request is query (issued, (7, replacement))
 access is board q35-storage volume-access (active-volume, request)
@@ -160,6 +164,10 @@ reader is transport virtio-block installed-reader (fresh, access)
         self.compare_mount(setup, [
             ("order", "((7, 3, 65, 90), Some (7, 3, 65, 69, 90))"),
             ("unused remaining", "(7, 3, 65, 90)"),
+            ("delayed-reply remaining", "(7, 3, 67, 90)"),
+            ("delayed-reply receipt", "None"),
+            ("query (outdated, (7, replacement))", "None"),
+            ("budget (filesystems ext4 root-issue-session outdated, (7, selected))", "Some (63, 63, 1024)"),
             ("unavailable remaining", "(7, 3, 69, 90)"),
             ("allocation remaining", "(7, 3, 69, 90)"),
             ("budget (declined, (7, selected))", "Some (63, 63, 1024)"),
