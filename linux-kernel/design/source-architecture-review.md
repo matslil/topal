@@ -101,10 +101,11 @@ uses production ext4 with the same board owner. A pending read
 must retain the cursor, even when it has no piece to offer yet.
 The filesystem determines the next request. The descriptor owner
 publishes the shared offset and reports the last reference. Both
-interpreter modes matched 149 observations covering
+interpreter modes matched 205 observations covering
 [identification and GPT](../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page),
-[preparation and lookup](../step-4-source-descriptors.md#from-root-preparation-through-lookup)
-and [file delivery](../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port).
+[preparation and lookup](../step-4-source-descriptors.md#from-root-preparation-through-lookup),
+[file delivery](../step-4-source-descriptors.md#passing-both-blocks-through-one-ordered-port)
+and [cancellation](../step-4-source-descriptors.md#who-retires-a-cancelled-read).
 One Topal queue driver uses a pair of functions for each client.
 The [startup adapter](../kernel/arch/x86_64/startup/root.t) checks
 the original grant before accepting a handoff. A shorter grant
@@ -118,9 +119,15 @@ and withholds the copy.
 The same port starts with the identity command. The board keeps
 the discovery grant with the installation. The GPT cursor selects
 each read. Startup rechecks both owners at handoff. Replacing only
-the last GPT page must withhold the root partition. This still
-uses supplied controller observations and invented sectors.
-Compiled results and live operation remain open.
+the last GPT page must withhold the root partition.
+
+Five clients can lose the installation on either side of buffer
+acceptance. Keep that distinction inside the transport. Each client
+can abandon its result without knowing the PCI status field or ring
+release order. The board projects the reset field from the retained
+layout. Losing the gateway leaves that work pending. This division
+avoids a second shutdown protocol in each caller. Actual provider
+ownership, compiled results and live operation remain open.
 
 These are semantic comparisons with synthetic observations. They
 cannot establish live DMA, user-memory transfer, boot, throughput or

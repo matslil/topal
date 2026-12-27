@@ -1302,6 +1302,53 @@ port keeps token 48 with sector 2055 or token 50 with sector 2101.
 The read cannot restart. Actual reset and release of the physical
 resources remain open.
 
+### Who retires a cancelled read?
+
+The [file application](tools/block/x86_64/q35-file.t) starts with
+23 invented PCI configuration words for function `0000:00:03.0`.
+Walk the linked capabilities and bind BAR 4 with length 16384.
+Queue zero's notification index 1023 and multiplier 4 select
+displacement 4092 within the region at 12288. The controller and
+queue supplied to the board come from that layout. Features, queue
+geometry, buffer labels and activation reports remain supplied data.
+
+For each row, lose the installation during supply in one outcome
+and on the first publication receipt in another. Each starts from
+the same pending sector in a separate run of the transition.
+
+| Client | Token | Ticket | Sector | Header and reply |
+| --- | ---: | ---: | ---: | --- |
+| Last GPT page | 35 | 35 | 33 | 102, 103 |
+| Primary | 37 | 36 | 2051 | 106, 107 |
+| Directory | 44 | 41 | 2099 | 120, 121 |
+| Bitmap for file | 48 | 44 | 2055 | 128, 129 |
+| File data | 50 | 45 | 2101 | 132, 133 |
+
+* Before acceptance the proposed pair stays with the supplier.
+  Expect no ordered cleanup. The matching token and confirmations
+  of handling, quiescence and reclamation together close the port.
+  Withhold reclamation or substitute an earlier token and it stays busy.
+* After acceptance the [port](kernel/transport/virtio-block.t)
+  retains the pair and controls `(9, 31, 32, 33)`. For every row
+  check the exact first cleanup action and the final stopped port.
+  A blanket confirmation cannot discharge a tracked submission.
+* For token 50 also compare every intermediate action. Mask signals.
+  The [board](kernel/arch/x86_64/board/q35-storage.t) selects the
+  common status byte at offset 20 through gateway 132. Acknowledge a
+  zero write, then report 1 and 0 on distinct reads. Drain access,
+  settle the request and retire used ring, available ring, table,
+  reply and header in that order. The stopped port has no drain key.
+* Only the retained installation and its original layout are
+  available for reset. Withhold either and the write stays pending.
+  Replaying the mask confirmation has the same effect. Two busy
+  reads exhaust the allowance. Even a new retirement request and
+  aggregate confirmation leave the failed second read and key intact.
+
+These are [protocol checks](design/root-block.md#tk-virtio-port-001)
+with invented receipts. Keeping exclusive access after loss of
+ordinary admission, reclaiming rejected supplies and releasing every
+allocation exactly once still require provider evidence.
+
 ### Reproduce the file comparison
 
 Review the 22 production modules below. Build the release interpreter
@@ -1341,19 +1388,24 @@ rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/top
 rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
 ```
 
-Topal lint passed. Both interpreter modes matched 149 observations.
+Topal lint passed. Both interpreter modes matched 205 observations.
 The first 72 cover structure, owner transitions, both file requests
 and withdrawals. The next 54 check 11 metadata buffer requests,
 eight triples of reply, port and consumption, and 19 refusal or
-cancellation observations. The last 23 cover identification, all
+cancellation observations. Another 23 cover identification, all
 34 table reads and the separate damaged and cancelled outcomes.
+The last 56 check 16 aggregate outcomes, nine client observations,
+five pairs of cleanup action and final phase, 11 ordered observations
+and ten checks on selection, withdrawal and failed work.
 The [release interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
-took 48.06 seconds with directory input and 48.72 seconds with
+took 52.63 seconds with directory input and 52.55 seconds with
 file input on this host. These timings describe synthetic inputs.
 
 The interpreter rejected a function returning `List QueueObservation`.
 Keep the event list local to `transfer-events` and fold the receipt
 function over it. Only the updated owner crosses that boundary.
+The interpreter also rejected a record result with generic port
+fields. The cleanup comparison returns a tuple of port states.
 
 The earlier hosted build rejected an optional payload containing an
 inferred length. The expected records declare their lengths explicitly.

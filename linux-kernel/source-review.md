@@ -206,7 +206,10 @@ The [file application](tools/block/x86_64/q35-file.t) uses the
 production provider. Its Topal code builds synthetic sectors and
 carries one port across 50 submissions covering identification,
 GPT discovery, ext4 preparation, lookup and file delivery. It
-checks losses during all five stages.
+checks losses during all five stages. The [cleanup comparison](step-4-source-descriptors.md#who-retires-a-cancelled-read)
+uses the same synthetic PCI layout to select the queue and reset
+field. It checks which owner retains the buffers, when a port can
+stop and what remains pending after reset failure.
 Compare its output with the [independent text result](tools/tests/x86_64/volume/q35-file.expected.txt)
 using the [isolated module list](step-4-source-descriptors.md#reproduce-the-file-comparison).
 Keep the earlier file fixture outside this library root.

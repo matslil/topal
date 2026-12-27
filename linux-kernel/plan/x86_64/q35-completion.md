@@ -74,9 +74,12 @@ architectures remain design inputs.
    joins disk identification, 34 GPT reads and 15 ext4 sector
    transfers on one port. It checks the final GPT page, returned
    port, three file bytes, release sequence and loss of the
-   volume between sectors. The controller and sectors remain
-   synthetic. Verify how the installation is obtained, which
-   provider owns each request and how that owner retires it.
+   volume between sectors. The [cancellation comparison](../../step-4-source-descriptors.md#who-retires-a-cancelled-read)
+   follows five clients across buffer acceptance through ordered
+   release. It derives the controller and reset field from one
+   invented PCI layout. Connect feature negotiation, the queue
+   survey and activation to the same installation. Verify who holds
+   the actual buffers and exclusive reset authority after withdrawal.
    The [independent queue comparison](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
    keeps its file double. Hosted compilation of the file case
    and physical cleanup are still unverified.

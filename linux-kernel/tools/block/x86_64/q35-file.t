@@ -244,13 +244,27 @@ gpt-header is place (place (bounds, (88, word 2838839569)), (16, word 556258383)
 first-page is fields (blank, empty append (0, 1) append (16, 21) append (32, 2048) append (40, 6143))
 last-page is fields (blank, empty append (384, 1) append (400, 22) append (416, 8192) append (424, 9215))
 
-controller is (7, 3, 0, 0, 3, 0, 4096)
-queue is Some (controller, ((1, 0, 256, 0), (132, 4, 12288, 4096, 4092, 2)))
+# TK-DEC-739/740. Feed one function's configuration words in walk order.
+# Gateway, notification, block, interrupt and common regions share BAR 4.
+pci-owner is (7, 3, 0, 0, 3, 0)
+config-head is empty append (0, 272767732) append (4, 1048576) append (12, 8388608) append (52, 152)
+gateway is config-head append (152, 99345) append (132, 85225481)
+notification is gateway append (112, 34889737) append (116, 4) append (120, 12288) append (124, 4096) append (128, 4)
+block-region is notification append (96, 68177929) append (100, 4) append (104, 8192) append (108, 4096)
+interrupt is block-region append (80, 51396617) append (84, 4) append (88, 4096) append (92, 4096)
+regions is interrupt append (64, 17825801) append (68, 4) append (72, 0) append (76, 4096)
+walk is transport virtio-pci block-start pci-owner
+walked is regions fold walk { state, (at, value) } transport virtio-pci pci-receive (state, (pci-owner, at, value))
+pci-layout is transport virtio-pci block-layout (walked, (pci-owner, empty append (4, 16384)))
+controller is transport virtio-pci block-controller (pci-layout, pci-owner)
+queue is transport virtio-pci block-queue-source (pci-layout, (pci-owner, 1, 0, 1023, 256, 0))
+site is transport virtio-pci running-site (pci-layout, pci-owner)
+stale-site is transport virtio-pci running-site (pci-layout, (7, 4, 0, 0, 3, 0))
 features is (7, 3, 3, 4164, 5, false)
 acceptance is (7, 3, 68, 1, 11)
 words is empty append (0, 25165824) append (4, 0) append (12, 254) append (20, 512)
 sample is (7, 3, 11, 42, 42, words)
-inputs is (Some controller, queue, features, acceptance, sample, (4096, 513, 9))
+inputs is (controller, queue, features, acceptance, sample, (4096, 513, 9))
 domain is (7, 3, 42, 0, 256, 9)
 table is ((domain, 1, 4096, 16), 31)
 available is ((domain, 2, 518, 2), 32)
@@ -536,7 +550,7 @@ metadata is (
   filesystems ext4-directory inspect ((1024, 66, 524288, 1248994160), directory),
   filesystems ext4-extents initialized ((3, 58, 0), leaf),
   filesystems ext4-tree tree-request tree,
-  board q35-root root-controller (Some controller),
+  board q35-root root-controller controller,
   transport virtio-config transfer-limit (512, 4096, 254, 513),
   transport virtio-pci interrupt-bits (none append 0),
   drivers gpt discovery-tickets (512, 128), overlap receipt, remaining, assignment
@@ -662,4 +676,113 @@ discovered is (
   phase (port (owner-of cancelled)), phase (port last-stop), drain (port last-stop),
   need (poll (owner-of last-lost, last-access))
 )
-(metadata, opening-steps, delivery, lifetime, ordered, withdrawal, transfers, slices, refusals, discovered)
+
+# TK-DEC-789. If supply was refused, the provider still owns its
+# proposed pair. The queue has only the original command to account for.
+retire is transport virtio-block port-retire
+stop is transport virtio-block port-stopped
+cleanup is transport virtio-block port-cleanup
+failure is transport virtio-block port-cleanup-failure
+cleaned is transport virtio-block port-cleaned
+whole : Function is { held, token } (
+  cleanup (retire (port held, 2)),
+  phase (stop (port held, (token, true, true, false))),
+  phase (stop (port held, (token, true, true, true)))
+)
+directory-lost is advance-queue (directory-ready, (search, now, lost, Supply 120))
+directory-stop is hold (owner-of directory-lost)
+whole-returns is (
+  whole (last-stop, (7, 3, 42, 35)), whole (stopped, (7, 3, 42, 37)),
+  whole (directory-stop, (7, 3, 42, 44)), whole (map-stop, (7, 3, 42, 48)),
+  whole (data-stop, (7, 3, 42, 50)),
+  phase (stop (port data-stop, ((7, 3, 42, 49), true, true, true)))
+)
+
+# Separate outcomes at the same five boundaries. Accept the pair,
+# then lose admission on the first publication receipt.
+withdraw is fn (
+  ready : (Pair : Type),
+  (client : Record (check : Function, commit : Function), current : (Board : Type), missing : Board, label : Int)
+) -> Pair
+  tracked is advance-queue (ready, (client, current, current, Supply label))
+  advance-queue (tracked, (client, current, missing, Publish))
+
+page-loss is withdraw (last-ready, (discovery, scan-board, (scan, gone), 102))
+root-loss is withdraw (primary-ready, (preparation, base, (volume, gone), 106))
+directory-loss is withdraw (directory-ready, (search, now, lost, 120))
+map-loss is withdraw (map-ready, (delivery-client, now, lost, 128))
+data-loss is withdraw (data-ready, (delivery-client, now, lost, 132))
+page-end is finish-table (hold (owner-of page-loss), (scan, gone, call-of page-loss))
+root-end is finish-root (hold (owner-of root-loss), (volume, gone, call-of root-loss))
+directory-end is finish-lookup (hold (owner-of directory-loss), (volume, gone, call-of directory-loss, 3))
+clients is (
+  table-phase (call-of page-end), phase (port (owner-of page-end)),
+  filesystems ext4 root-preparation-phase (call-of root-end), phase (port (owner-of root-end)),
+  drain (port directory-stop), request (call-of directory-end, mount), phase (port (owner-of directory-end)),
+  offer ((share-table, share-files, call-of map-loss), now),
+  offer ((share-table, share-files, call-of data-loss), now)
+)
+
+# TK-DEC-790/791. A separate owner retains the original installation
+# and gateway solely for cleanup. Without a selected field, do nothing.
+select-reset is board q35-storage storage-reset
+record-reset is board q35-storage storage-reset-result
+reset-key is transport virtio-block reset-request
+reset is transport virtio-block port-reset
+authority is (reservation, present)
+status is fn (source : (Port : Type), (owner : (Owner : Type), location : (Site : Type), value : Int)) -> Port
+  action is cleanup source
+  requested is reset-key action
+  selection is select-reset (owner, (requested, location))
+  byte : List Int is Entry (value, Empty)
+  selection
+    None then source
+    Some observed then reset (source, (action, record-reset (owner, (requested, location, observed, byte))))
+
+confirm : Function is { source } cleaned (source, (cleanup source, true))
+mask : Function is { pair } retire (port (hold (owner-of pair)), 2)
+sequence is fn (start : (Port : Type), (owner : (Owner : Type), location : (Site : Type))) -> (Port, Port, Port, Port, Port, Port, Port, Port, Port, Port, Port)
+  write is confirm start
+  first is status (write, (owner, location, 0))
+  second is status (first, (owner, location, 1))
+  quiesce is status (second, (owner, location, 0))
+  settle is confirm quiesce
+  used is confirm settle
+  available is confirm used
+  table is confirm available
+  reply is confirm table
+  header is confirm reply
+  (write, first, second, quiesce, settle, used, available, table, reply, header, confirm header)
+
+outcome : Function is { (write, first, second, quiesce, settle, used, available, table, reply, header, end) } phase end
+account : Function is { start } (cleanup start, outcome (sequence (start, (authority, site))))
+data-mask is mask data-loss
+retired is sequence (data-mask, (authority, site))
+tracked-returns is (
+  account (mask page-loss), account (mask root-loss), account (mask directory-loss),
+  account (mask map-loss),
+  (cleanup data-mask, outcome retired)
+)
+order-of : Function is { (write, first, second, quiesce, settle, used, available, table, reply, header, end) } (
+  select-reset (authority, (reset-key (cleanup write), site)),
+  cleanup first, cleanup second, cleanup quiesce, cleanup settle, cleanup used,
+  cleanup available, cleanup table, cleanup reply, cleanup header, drain end
+)
+
+# A stale receipt cannot replace a current action. Exhausting both
+# status reads must preserve the failed operation and the original key.
+write-reset is confirm data-mask
+read-reset is status (write-reset, (authority, site, 0))
+last-reset is status (read-reset, (authority, site, 1))
+exhausted is status (last-reset, (authority, site, 1))
+token is (7, 3, 42, 50)
+forced : Function is { source } stop (source, (token, true, true, true))
+guards is (
+  controller, queue, stale-site, phase (forced data-mask),
+  cleanup (status (write-reset, ((reservation, gone), site, 0))) = (cleanup write-reset),
+  cleanup (status (write-reset, (authority, stale-site, 0))) = (cleanup write-reset),
+  cleanup (cleaned (write-reset, (cleanup data-mask, true))) = (cleanup write-reset),
+  cleanup exhausted, failure (retire (forced exhausted, 2)), drain exhausted
+)
+(metadata, opening-steps, delivery, lifetime, ordered, withdrawal, transfers, slices, refusals, discovered,
+  whole-returns, clients, tracked-returns, order-of retired, guards)
