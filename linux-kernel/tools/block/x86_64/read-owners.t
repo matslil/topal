@@ -3,7 +3,7 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 86ec0837a990. Only compare names and Git identities as text.
+# at 3d891ed7173c. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
@@ -13,10 +13,12 @@ reviewed is fn () -> List (String, String)
   p5 is p4 append ("100644 2a45896a0b3c5820755b01e9ecf76e04d7eb13d0", "linux-kernel/labs/qemu/x86_64/manifest.json")
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
-  p8 is p7 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
-  p9 is p8 append ("040000 91024ececfc0899bda44521d966e7b0c6f49ad5c", "linux-kernel/tools/device-tree")
-  p10 is p9 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
-  p10 append ("040000 da4a412db042762d7562b2cd15fc8c36fabbbff3", "src")
+  p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
+  p9 is p8 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
+  p10 is p9 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
+  p11 is p10 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
+  p12 is p11 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
+  p12 append ("040000 da4a412db042762d7562b2cd15fc8c36fabbbff3", "src")
 
 # These categories describe the read path under review. No category
 # grants authority or reports a live operation.
@@ -51,8 +53,8 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   )
   through-identity is through-install append (
     "identity", "arch/x86_64/board/q35-root.t", "root-disk, root-binding, root-plan",
-    "Serial and capacity from a current identification request", SourceReview,
-    "The scripted root check supplies the serial",
+    "Serial and capacity from a current identification request", Synthetic,
+    "q35-delivery.t checks the serial and refuses a different identity ticket",
     "Confirm the actual disk before accepting a table"
   )
   through-partition is through-identity append (
@@ -68,16 +70,16 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "On-device identity and real partition bounds"
   )
   through-assign is through-disk append (
-    "assign", "arch/x86_64/board/q35-storage.t", "begin-scan, scan-partition, scan-volume",
-    "Bound disk session, returned extent and reserved interval", SourceReview,
-    "The board double constructs the assignment",
-    "Prove the returned extent is from this disk and ticket supply"
+    "assign", "arch/x86_64/board/q35-storage.t", "reserve-startup, begin-scan, scan-volume",
+    "Bound disk session, returned extent and reserved interval", Synthetic,
+    "q35-delivery.t reserves tickets and supplies an invented partition handoff",
+    "Prove the extent and spending against actual GPT reads"
   )
   through-grant is through-assign append (
     "grant", "arch/x86_64/board/q35-storage.t", "current-volume, volume-access",
-    "Installed queue, assigned volume and current ticket interval", Substitute,
-    "VolumeDelivery uses a board double",
-    "Use the live grant and preserve its installation across every receipt"
+    "Installed queue, assigned volume and current ticket interval", Synthetic,
+    "q35-delivery.t checks bounds, capacity and a replaced queue with the same layout",
+    "Check the live installation across every hardware receipt"
   )
   through-mount is through-grant append (
     "mount", "filesystems/ext4.t", "root-session, root-issue-file",
@@ -124,8 +126,8 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-access is through-range append (
     "access", "arch/x86_64/startup/volume-read.t", "access, recheck",
     "Scheduled request, installed grant and current volume", Synthetic,
-    "VolumeDelivery.test_handoff",
-    "Admit the request through the real board module"
+    "q35-delivery.t uses the production board with a file fixture",
+    "Supply a request from the mounted ext4 provider"
   )
   through-sector is through-access append (
     "sector", "transport/virtio-block.t", "virtio-partition, virtio-read, virtio-return",
@@ -142,19 +144,19 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-interrupt is through-queue append (
     "interrupt", "transport/virtio-pci.t", "block-interrupt, interrupt-bits",
     "Assigned interrupt owner and current status observation", SourceReview,
-    "ReadSession supplies synthetic signal indications",
+    "q35-delivery.t decodes supplied status bits without an interrupt owner",
     "Correlate the actual queue signal and configuration change"
   )
   through-handoff is through-interrupt append (
     "handoff", "transport/virtio-block.t", "session-handoff, installed-release, handoff-consumed",
     "Original range, access grant and completion state", Synthetic,
-    "VolumeDelivery.test_handoff",
+    "q35-delivery.t on withheld, cancelled and consumed handoffs",
     "Account for the returned port exactly once even on withdrawal"
   )
   through-receipt is through-handoff append (
     "receipt", "arch/x86_64/startup/volume-read.t", "accept, complete",
     "Pending delivery, installed grant and one terminal handoff", Synthetic,
-    "VolumeDelivery.test_delivery with board and file doubles",
+    "q35-delivery.t with the production board and one file double",
     "One actual port successor for each accepted or rejected receipt"
   )
   through-recheck is through-receipt append (
@@ -166,7 +168,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-copy is through-recheck append (
     "copy", "arch/x86_64/startup/mounted-read.t", "offer, finish",
     "Current descriptor owners and matching destination receipt", Synthetic,
-    "VolumeDelivery.test_delivery simulates the copy",
+    "q35-delivery.t checks the selected bytes and simulates the copy",
     "Fault-contained user transfer and exact copied prefix"
   )
   through-destination is through-copy append (
@@ -178,19 +180,19 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-publish is through-destination append (
     "publish", "vfs/immutable-file.t", "ranges-recheck, range-confirm, ranges-publish-read",
     "Current proposal, copy evidence and permitted position update", Synthetic,
-    "RangeRead.test_provider_delivery",
+    "RangeRead.test_provider_delivery and q35-delivery.t compare alias positions",
     "Observe process result and alias position after a real copy"
   )
   through-withdraw is through-publish append (
     "withdraw", "arch/x86_64/startup/volume-read.t", "accept, complete",
     "Current mount, pending file and admitted reader", Synthetic,
-    "VolumeDelivery.test_delivery loses the volume before the final receipt",
+    "q35-delivery.t loses the volume before the final receipt",
     "Retire the file request while preserving the original transport obligation"
   )
   through-cancel is through-withdraw append (
     "cancel", "transport/virtio-block.t", "reader-cancel, session-handoff, port-drain",
     "Original token and pending key retained by the transport owner", Synthetic,
-    "ReadSession.test_owner and VolumeDelivery.test_handoff",
+    "ReadSession.test_owner and q35-delivery.t",
     "Keep the draining port unavailable until physical cleanup"
   )
   through-retire is through-cancel append (
@@ -203,7 +205,7 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
     "host", "linux-kernel/tools/device-tree/published_directory.py", "compare_text, compare_profiles",
     "Reviewed input modules and isolated hosted output", HostProcess,
     "Hosted interpreter and compiler comparisons",
-    "Replace host-generated callers while keeping independent expectations"
+    "Move remaining generated callers into Topal and preserve independent expectations"
   )
   through-compiler is through-host append (
     "compiler", "src/topal-compiler/src/systems_frame_target.rs", "memory_dispatch",

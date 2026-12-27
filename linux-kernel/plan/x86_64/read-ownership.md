@@ -26,6 +26,15 @@ back through `handoff` and `receipt`. Check `recheck` at both `copy`
 and `publish`. The [design review](../../design/source-architecture-review.md)
 explains why the first observation expires before publication.
 
+For the [Q35 delivery program](../../tools/block/x86_64/q35-delivery.t),
+compare `assign`, `grant` and `filesystem`. The first two use the
+production board with synthetic observations. The third uses the
+[file fixture](../../tools/tests/x86_64/volume/filesystems/ext4.t).
+The board now [refuses the earlier request capacity](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume).
+Only the fixture supplies the initial file piece and the request
+for the second. Its match to the public ext4 declarations cannot
+establish that ext4 would produce that request.
+
 ## Query a committed revision
 
 From the repository root, use a reviewed Topal interpreter and a fresh
@@ -38,7 +47,9 @@ sample=$(rtk proxy mktemp linux-kernel/.cache/read-owners-XXXXXXXX) &&
 rtk proxy printf '%s\n' cancel > "$sample" &&
 rtk proxy git ls-tree --format='%(objectmode) %(objectname) %(path)' HEAD -- \
   linux-kernel/kernel linux-kernel/tools/block/x86_64/q35-read.t \
-  linux-kernel/tools/device-tree linux-kernel/labs/qemu/x86_64/manifest.json \
+  linux-kernel/tools/block/x86_64/q35-delivery.t linux-kernel/tools/device-tree \
+  linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t \
+  linux-kernel/labs/qemu/x86_64/manifest.json \
   linux-kernel/labs/qemu/x86_64/results/verification.json src library/std \
   Cargo.lock Cargo.toml linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json \
   scripts/run_bounded.py >> "$sample" &&
@@ -59,8 +70,8 @@ evidence category, basis and outstanding work. Resolve paths under
 | `HostProcess` | Host software supplies this part of the test. |
 | `Historical` | The saved result applies to earlier source. |
 
-The report expects the eleven file or tree identities from
-`86ec0837a990`, including their modes. Order is immaterial.
+The report expects the thirteen file or tree identities from
+`3d891ed7173c`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
@@ -85,8 +96,9 @@ retain a different revision for the refusal case.
 
 The [positive case](../../tools/tests/x86_64/read-owners/selected.t)
 checks the exact cancellation row. The [earlier revision](../../tools/tests/x86_64/read-owners/changed.t)
-uses the `97a7ddcddcdb` listing and must report both the kernel and
-test trees as changed. These fixtures test the query logic. Use the
+uses the `97a7ddcddcdb` listing. It must report changes to the kernel
+and test trees and the absence of the delivery application and file
+fixture. These fixtures test the query logic. Use the
 fresh listing above to check a candidate revision.
 
 ```sh

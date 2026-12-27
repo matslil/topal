@@ -94,7 +94,8 @@ be cleared by this check.
 The selection includes the [read report](plan/x86_64/read-ownership.md),
 its two tests, the [delivery program](tools/block/x86_64/q35-delivery.t),
 its file fixture and the source checker test. Only input and expected
-output text files are omitted from those test directories.
+output text files are omitted from those test directories. This
+selection returned `Checked 102`.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -137,6 +138,13 @@ independent inventory. Review other tool suffixes separately. The test
 places one split after a newline and one inside an assembly name.
 It also checks a single backslash, which is literal in
 [Topal strings](../docs/syntax.md#string-literals).
+
+With the delivery application and its file fixture, the wider check
+covered 1,010 paths. It counted 104 Topal paths, no assembly candidates
+and the same 906 unresolved paths in order. The new comparison removed
+the board double and the Python construction of its caller. The host
+comparison still selects inputs and checks the results, so its path
+remains in the inventory.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t
