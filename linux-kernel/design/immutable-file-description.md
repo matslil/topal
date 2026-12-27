@@ -671,6 +671,20 @@ check supplements the live descriptor, description and copy receipt
 checks. The serialized owner supplies each fresh observation, keeps
 the delivery with its provider and retires both on failure.
 
+TK-DEC-851 carries the same invocation from the first provider
+request through any number of confirmed pieces to the held delivery.
+Admit only an initial nonempty request. A pending delivery accepts
+the next piece for this call and exposes the ordinary report. On a
+matching partial confirmation keep the updated call pending for
+the existing loader. On a matching final confirmation retain the
+proposal for the checks above. Distinguish both states from refusal
+without exposing bytes or a second provider request.
+
+Neither a pending nor a refused delivery can authorize copying or
+return. Refuse an extra piece after completion and all subsequent
+pieces after failure. The separate operation that requires a final
+piece still refuses partial confirmations.
+
 ## TK-X64-RANGE-READ-001
 
 TK-DEC-490 uses the [ordinary read adapter](#tk-x64-descriptor-read-001)

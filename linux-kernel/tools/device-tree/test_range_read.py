@@ -1,4 +1,4 @@
-"""TK-DEC-847 through TK-DEC-849. Synthetic slots, range calls and copy receipts."""
+"""Synthetic slots, range calls, provider confirmations and copy receipts."""
 
 import unittest
 
@@ -193,6 +193,56 @@ success is finish-held (copied, held)
             ("read-value success", "Some 2"),
             ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
             ("copy-offer ((share-table, after-read success, last-report), held)", "None"),
+        ])
+
+    def test_delivery_progress(self):
+        # TK-DEC-851. Only a matching prefix may reach the final piece.
+        self.compare_read("""
+wait-for-piece is vfs immutable-file ranges-await
+submit-piece is vfs immutable-file ranges-submit
+continue-read is vfs immutable-file ranges-continue
+progress is vfs immutable-file ranges-progress
+copy-offer is vfs range-read provider-offer
+finish-held is vfs range-read provider-finish
+prefix is Some (view, 0, head select-index (0 .. 1))
+suffix is Some (view, 1, head select-index (1 .. 2))
+initial-report is (Some (5, 0, 2), prefix, Some (view, 1, 1))
+last-report is (Some (5, 0, 2), suffix, complete)
+starting is wait-for-piece first
+one is submit-piece (starting, prefix)
+partial is continue-read (one, initial-report)
+two is submit-piece (partial, suffix)
+held is continue-read (two, last-report)
+wrong is continue-read (one, (Some (5, 0, 2), prefix, complete))
+resumed is continue-read (submit-piece (wrong, suffix), last-report)
+extra is continue-read (submit-piece (held, suffix), last-report)
+restart is wait-for-piece (advance (one, initial-report))
+check-start is progress starting
+check-part is progress partial
+check-end is progress held
+check-wrong is progress wrong
+check-extra is progress extra
+check-resumed is progress resumed
+check-restart is progress restart
+confirmed-owner is (share-table, share-files, last-report)
+copied is (share-table, share-files, Some (4096, head), last-report)
+success is finish-held (copied, held)
+""", [
+            ("(check-start waiting, check-start ready)", "(true, false)"),
+            ("(check-part waiting, check-part ready)", "(true, false)"),
+            ("copy-offer ((share-table, share-files, initial-report), partial)", "None"),
+            ("read-value (finish-held (copied, partial))", "None"),
+            ("piece-report two", display((Some((5, 0, 2)), Some((VIEW, 1, b"b")), None))),
+            ("(check-end waiting, check-end ready)", "(false, true)"),
+            ("copy-offer (confirmed-owner, held)", display(Some((4096, b"ab")))),
+            ("read-value success", "Some 2"),
+            ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
+            ("(check-wrong waiting, check-wrong ready)", "(false, false)"),
+            ("(check-resumed waiting, check-resumed ready)", "(false, false)"),
+            ("(check-extra waiting, check-extra ready)", "(false, false)"),
+            ("(check-restart waiting, check-restart ready)", "(false, false)"),
+            ("read-value (finish-held (copied, extra))", "None"),
+            ("copy-offer (confirmed-owner, resumed)", "None"),
         ])
 
     def test_receipts(self):

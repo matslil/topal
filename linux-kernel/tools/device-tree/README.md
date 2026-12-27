@@ -4105,11 +4105,14 @@ vary the final reply independently of the copy receipt. Compare the
 last piece with a reply for the whole transfer, then withdraw the
 reply after the offer and check the position through the alias.
 These cases supply synthetic observations without a mounted volume.
+For [delivery progress](../../step-4-source-descriptors.md#carrying-a-delivery-across-confirmed-pieces)
+compare the waiting and ready flags after each piece. Check a false
+end at the prefix, an attempted restart and an extra piece.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_range_read.py -f -v \
   RangeRead.test_request RangeRead.test_positions RangeRead.test_retained_destination RangeRead.test_receipts \
-  RangeRead.test_slot RangeRead.test_without_copy RangeRead.test_provider_delivery
+  RangeRead.test_slot RangeRead.test_without_copy RangeRead.test_provider_delivery RangeRead.test_delivery_progress
 ```
 
 ## Check how the startup binding obtains the final reply

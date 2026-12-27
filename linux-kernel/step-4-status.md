@@ -216,6 +216,9 @@ The [startup binding](step-4-source-descriptors.md#taking-each-reply-from-the-mo
 now requests each reply from the retained collection. A test double
 with the same public function declaration passed both interpreters
 and both hosted profiles. The actual ext4 path remains unverified.
+The [delivery state](step-4-source-descriptors.md#carrying-a-delivery-across-confirmed-pieces)
+keeps partial data private and distinguishes waiting for a piece
+from completion and refusal. Four hosted read comparisons passed.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

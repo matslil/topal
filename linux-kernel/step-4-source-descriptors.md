@@ -806,6 +806,36 @@ passed under 512 MiB. This checks how the adapter uses the public
 interface. Actual ext4 collection, live assignment observations,
 memory copies and guest execution remain unverified here.
 
+## Carrying a delivery across confirmed pieces
+
+[TK-DEC-851](design/immutable-file-description.md#tk-vfs-range-advance-001)
+lets the [file owner](kernel/vfs/immutable-file.t) keep the target
+invocation through an unknown number of pieces. Start with
+`ranges-await` only when there is an initial provider request.
+`ranges-submit` proposes a piece. Give the report to the same loader
+and apply its confirmation with `ranges-continue`. Check
+`ranges-progress` before choosing the next action.
+
+| Waiting | Ready | Action |
+| --- | --- | --- |
+| Yes | No | Keep the call private and continue with its loader. |
+| No | Yes | Retain the delivery for checked copy and publication. |
+| No | No | Retire the operation without publishing a result. |
+
+The [two-piece case](tools/device-tree/test_range_read.py) checks
+that a confirmed prefix remains private. Confirming the suffix
+offers both bytes at the original destination and a matching copy
+advances the alias to 2. A false claim of completion on the prefix
+refuses the read. Supplying the right suffix afterwards cannot
+recover it. Restarting at the prefix and appending another piece
+after completion also fail.
+
+Topal lint passed. Delivery progress, final confirmation, retained
+destination and reads without a copy passed both interpreters
+and hosted x86-64 builds, artifact checks and results at `-O0`
+and `-O2` under 512 MiB. These four comparisons supply synthetic
+provider inputs.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

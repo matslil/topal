@@ -3246,23 +3246,70 @@ pub ranges-advance is fn (
 # TK-DEC-849. Keep the final piece as well as the assembled bytes.
 # Only a completed, confirmed read may be checked again for delivery.
 pub RangeDelivery is Union
+  AwaitingPiece : RangeCall
   RefusedDelivery : RangeCall
   FinalDelivery : RangeProposal
+
+final-delivery is fn (call : RangeCall, proposal : RangeProposal) -> RangeDelivery
+  range-call-transfer call
+    None then RefusedDelivery (reject-call call)
+    Some bytes then FinalDelivery proposal
 
 pub ranges-hold is fn (
   (invocation : (Context : Type), proposal : RangeProposal),
   confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> (Context, RangeDelivery)
   call is range-provider-advance (proposal, confirmed)
-  range-call-transfer call
+  (invocation, final-delivery (call, proposal))
+
+# TK-DEC-851. Only a fresh nonempty request starts the provider.
+# Keep partial calls private until their existing loader finishes.
+pub ranges-await is fn (
+  (invocation : (Context : Type), call : RangeCall)
+) -> (Context, RangeDelivery)
+  range-provider-request call
     None then (invocation, RefusedDelivery (reject-call call))
-    Some bytes then (invocation, FinalDelivery proposal)
+    Some request then (invocation, AwaitingPiece call)
+
+pub ranges-progress is fn (
+  (invocation : (Context : Type), delivery : RangeDelivery)
+) -> Record (waiting : Boolean, ready : Boolean)
+  delivery
+    AwaitingPiece call then (waiting is true, ready is false)
+    RefusedDelivery failed then (waiting is false, ready is false)
+    FinalDelivery proposal then (waiting is false, ready is true)
+
+reject-extra is fn (proposal : RangeProposal) -> RangeCall
+  proposal
+    AwaitingProvider collection then reject-call (range-collected-call collection)
+
+receiving-call is fn (delivery : RangeDelivery) -> RangeCall
+  delivery
+    AwaitingPiece call then call
+    RefusedDelivery failed then failed
+    FinalDelivery proposal then reject-extra proposal
+
+pub ranges-submit is fn (
+  (invocation : (Context : Type), delivery : RangeDelivery),
+  incoming : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
+) -> (Context, RangeProposal)
+  ranges-propose ((invocation, receiving-call delivery), incoming)
+
+pub ranges-continue is fn (
+  (invocation : (Context : Type), proposal : RangeProposal),
+  confirmed : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> (Context, RangeDelivery)
+  call is range-provider-advance (proposal, confirmed)
+  range-call-request call
+    Some window then (invocation, AwaitingPiece call)
+    None then (invocation, final-delivery (call, proposal))
 
 pub ranges-recheck is fn (
   (invocation : (Context : Type), delivery : RangeDelivery),
   current : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
 ) -> (Context, RangeCall)
   delivery
+    AwaitingPiece call then (invocation, reject-call call)
     RefusedDelivery failed then (invocation, failed)
     FinalDelivery proposal then (invocation, range-provider-advance (proposal, current))
 
