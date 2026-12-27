@@ -743,8 +743,16 @@ impl Session {
         let mut invocation = Box::new(self.clone());
         invocation.root_namespace = Some(self.effective_root_namespace());
         invocation.bindings.remove(alias);
-        Rc::make_mut(&mut invocation.functions)
-            .insert(alias.to_owned(), function.candidates.clone());
+        // A lexical name often already denotes exactly this overload set.
+        // A different capture, even one with the same signature, must shadow it.
+        if !invocation
+            .functions
+            .get(alias)
+            .is_some_and(|visible| Rc::ptr_eq(visible, &function.candidates))
+        {
+            Rc::make_mut(&mut invocation.functions)
+                .insert(alias.to_owned(), Rc::clone(&function.candidates));
+        }
         trace.record(TraceEvent {
             event: "function.value.called",
             rule: "TOPAL-FUNCTION-VALUE-001",

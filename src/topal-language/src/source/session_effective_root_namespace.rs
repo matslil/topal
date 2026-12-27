@@ -1407,7 +1407,8 @@ impl Session {
             .collect::<BTreeMap<_, _>>();
         for value in bindings.values_mut() {
             if let Value::NamedFunction(alias) = value {
-                for function in &mut Rc::make_mut(alias).candidates {
+                let alias = Rc::make_mut(alias);
+                for function in Rc::make_mut(&mut alias.candidates) {
                     function
                         .metadata
                         .module
@@ -1420,8 +1421,8 @@ impl Session {
             .iter()
             .filter(|(member, _)| self.published_names.contains(*member))
             .map(|(member, overloads)| {
-                let mut exported = overloads.clone();
-                for function in &mut exported {
+                let mut exported = Rc::clone(overloads);
+                for function in Rc::make_mut(&mut exported) {
                     function.metadata.module = Some(Rc::clone(&module));
                 }
                 (member.clone(), exported)
