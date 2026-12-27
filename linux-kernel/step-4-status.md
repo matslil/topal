@@ -194,6 +194,10 @@ acquisition and all releases. Replacing a slot can retire one
 description while adding an alias to another.
 Sequential reads advance all aliases together. Positional reads and
 rejected receipts leave the shared position unchanged.
+The [copy offer](step-4-source-descriptors.md#checking-the-issuing-description-before-a-copy)
+now checks the current request and live description before releasing
+the assembled bytes. The four hosted read cases passed in both
+interpreters and at `-O0` and `-O2`.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.

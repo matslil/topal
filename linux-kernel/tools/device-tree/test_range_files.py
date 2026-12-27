@@ -240,6 +240,38 @@ withheld is finish ((two-table, close-plan, owners-report final-report), codes)
 kept is updated (publish (partial, drop-receipt))
 """)
 
+    def test_before_copy(self):
+        # TK-DEC-846. Both opens see the same version. Both aliases
+        # see the same position. Neither can stand in for the caller.
+        unshare = edit("undo", "share-table", "share-files", "release (share-table, 6)")
+        close_other = edit("other", "share-table", "share-files", "release (share-table, 5)")
+        head = display(Some(b"ab"))
+        self.compare_files([
+            ("offer ((share-files, ready), command read)", head),
+            ("offer ((other-files, ready), command read)", head),
+            ("offer ((share-files, ready), command shared)", "None"),
+            ("offer ((share-files, ready), command separate)", "None"),
+            ("offer ((share-files, ready), command fixed)", "None"),
+            ("offer ((share-files, ready), command longer)", "None"),
+            ("offer ((share-files, partial), command read)", "None"),
+            ("offer ((moved, ready), command read)", "None"),
+            ("offer ((drop-files, ready), command read)", "None"),
+            ("offer ((undo-files, ready), command read)", "None"),
+            ("offer ((two-files, earlier), command read)", head),
+            ("offer ((undo-files, earlier), command read)", "None"),
+            ("offer ((share-files, at-zero), command fixed)", head),
+            ("offer ((share-files, at-zero), command read)", "None"),
+        ], READ + DROP + unshare + close_other + """
+offer is vfs immutable-file ranges-transfer
+fixed is route (words (4, 0, 2, Some 0), (initial-owners, first))
+longer is route (words (4, 0, 3, nothing), (initial-owners, first))
+partial is accept (initial, Some (view, 0, head-bytes select-index (0 .. 1)))
+before is begin (two-files, (command read, Some 2))
+earlier is accept (before, Some (view, 0, head-bytes))
+positioned is begin (share-files, (command fixed, Some 2))
+at-zero is accept (positioned, Some (view, 0, head-bytes))
+""")
+
     def test_read_alias(self):
         self.compare_files([
             ("window initial", provider(5, 0)),

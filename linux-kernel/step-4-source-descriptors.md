@@ -632,6 +632,31 @@ four earlier request, no-data, incomplete and provider identity
 cases passed both interpreters and hosted x86-64 at `-O0` and `-O2`
 under 512 MiB. Provider bytes and copy receipts are synthetic.
 
+## Checking the issuing description before a copy
+
+[TK-DEC-846](design/immutable-file-description.md#tk-vfs-range-files-001)
+adds a check between private assembly and the first offer to the
+copy owner. The [range collection](kernel/vfs/immutable-file.t)
+looks up the original reference in the current collection and
+compares the whole saved description. It also checks the reference,
+offset choice and requested count from the current descriptor plan.
+Publication still performs its own checks after the copy.
+
+In the [comparison](tools/device-tree/test_range_files.py) slot 4
+can offer `ab`. Closing the separate open in slot 5 preserves that
+offer. Using the plan for slot 5 or the alias in slot 6 fails.
+A positional read at zero and a sequential read starting at zero
+cannot exchange plans. Neither a changed count nor an incomplete
+assembly supplies bytes. Advancing the shared offset, closing the
+issuer or closing the alias suppresses the old offer. Adding then
+dropping an alias also invalidates a call from before the duplicate,
+even though only the next serial changed.
+
+Topal lint passed. The new comparison and three existing read cases
+passed both interpreters, hosted x86-64 builds, artifact checks and
+results at `-O0` and `-O2` under 512 MiB. The data and copy receipts
+are synthetic. User memory access and live serialization remain open.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

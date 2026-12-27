@@ -429,6 +429,22 @@ read leaves it alone. Neither can change a separate open of the
 same inode. Keep calls serialized through publication. Comparing
 the retained fields cannot distinguish identical states.
 
+TK-DEC-846 checks the [current request](#tk-vfs-range-descriptor-001)
+before offering assembled bytes to the copy owner. Compare its
+reference including the serial, offset choice and full count with
+the saved call. Select the live description again and require the
+same fields as at publication. In particular, closing an alias can
+change the owner even when the issuing slot still exists. Changes to
+another description need not suppress this offer.
+
+Return only a complete nonempty transfer. Missing data, errors and
+zero-length successes still go through their ordinary result checks.
+Do not treat absence of an offer as a successful zero-byte read.
+Keep the call private and the table serialized through the copy,
+receipt check and publication. Recheck the description at publication
+even after a successful offer. The copy owner remains responsible
+for validating the destination and reporting what it actually copied.
+
 ## TK-VFS-RANGE-SEEK-001
 
 TK-DEC-551 applies the [three arithmetic origins](#tk-vfs-immutable-seek-001)

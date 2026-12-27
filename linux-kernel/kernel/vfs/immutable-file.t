@@ -3232,6 +3232,27 @@ same-description? is fn (original : RangeDescription, current : RangeDescription
     NoRangeFile then false
     LiveRange saved then matches-open? (saved, current)
 
+# TK-DEC-846. Recheck the issuing description before a copy as well
+# as at publication. An alias can have the same position and bytes.
+current-transfer is fn (
+  (files : RangeFiles, request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int)),
+  (original : RangeDescription, stage : RangeStage, reference : Optional (Int, Int), supplied : Optional Int, count : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  selected is same-read-reference? (reference, request reference)
+  interval is (supplied = (request offset)) and (count = (request count))
+  live is same-description? (original, ranges-file (files, reference))
+  selected and (interval and live)
+    false then absent
+    true then range-transfer stage
+
+pub ranges-transfer is fn (
+  (files : RangeFiles, call : RangeCall),
+  request : Record (reference : Optional (Int, Int), offset : Optional Int, count : Int)
+) -> Optional List Int
+  call
+    PendingRange fields then current-transfer ((files, request), fields)
+
 pub RangeReadResult is Union
   ReadRanges : (RangeFiles, Optional Int)
 
