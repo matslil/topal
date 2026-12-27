@@ -4125,7 +4125,7 @@ The [binding test](test_mounted_delivery.py) checks the
 with a test double that answers only for one assignment. Compare
 the [offer and alias position](../../step-4-source-descriptors.md#taking-each-reply-from-the-mounted-collection)
 when the mount changes or the volume disappears. The test compares
-four ext4 declarations as text. Both cases stage the double,
+six ext4 declarations as text. All three cases stage the double,
 startup adapter, [collector](../../kernel/filesystems/ext4-vfs.t)
 and four VFS modules above. Compare the two
 reports and withhold the last confirmation independently of its bytes.
@@ -4134,10 +4134,14 @@ Keep the collection and current observation fixed when varying the
 Check [reader startup](../../step-4-source-descriptors.md#starting-a-reader-on-the-saved-window)
 with a second open of the same view and a positional request
 one byte later. Neither can use the original delivery source.
+In the [scheduler case](../../step-4-source-descriptors.md#scheduling-a-pending-read-and-its-storage-request-together)
+the first byte schedules ticket 7. An early report leaves the
+offer alone. A wait retains the request. Check the alias position
+after a successful two-byte copy and the refusal on a stale ticket.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_mounted_delivery.py -f -v \
-  MountedDelivery.test_binding MountedDelivery.test_exchange
+  MountedDelivery.test_schedule MountedDelivery.test_binding MountedDelivery.test_exchange
 ```
 
 The separate [missing-root check](test_root_delivery.py) selects

@@ -1003,6 +1003,36 @@ paused. The earlier compiled comparison predates these changes.
 This case uses a leaf extent. Retaining a pending external index
 and resuming after a partial confirmation still need direct coverage.
 
+## Scheduling a pending read and its storage request together
+
+[TK-DEC-857](design/root-block.md#tk-ext4-root-session-001) joins
+the [collector](kernel/filesystems/ext4-vfs.t) to the retained
+storage state. Keep the whole result of each turn. The caller
+supplies the current observation on each operation.
+
+| Operation | Result |
+| --- | --- |
+| `delivery-request` | Select the outstanding request only for a pending delivery on its original assignment and file window. |
+| `drive-delivery` | Wait for that request or collect one available piece. Preserve a final delivery on the current assignment. |
+| `return-delivery` | Apply a storage report to the retained collection only when it has a request. Then drive the successor once. |
+
+The [scheduler comparison](tools/device-tree/test_mounted_delivery.py)
+uses a synthetic provider. An early report cannot consume the first
+offer. Collecting `a` schedules ticket 7. A wait keeps that request
+private to the operation. Neither a different open nor a missing
+mount can select it. Restoring the mount after a refused turn cannot
+release a copy. Ticket 6 cannot answer ticket 7.
+
+The matching reply completes `ab`. A later stale report preserves
+that answer. The x86-64 adapter returns 2 and the alias sees offset 2.
+The test compares six provider declarations as text and stages only
+the double alongside the real VFS, collector and target adapter.
+
+Lint and the schedule, binding and exchange cases passed under
+512 MiB. Each passed both interpreters and hosted x86-64 builds,
+artifact checks and results at `-O0` and `-O2`. These checks leave
+the actual ext4 continuation and device I/O unverified.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)

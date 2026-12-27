@@ -1,4 +1,4 @@
-"""TK-DEC-850 and TK-DEC-852. Test the target binding with a synthetic provider."""
+"""TK-DEC-850/852/857. Test the delivery controller with a synthetic provider."""
 
 import unittest
 
@@ -22,6 +22,7 @@ LIBRARIES = ("use library filesystems (version is v0.1)\n"
 REPLIES = PREAMBLE + """
 pub RootCollection is Union
   Silent
+  Fetching : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
   Offered : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
   Withheld : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
   Answer : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
@@ -97,6 +98,69 @@ pub root-read-collect is fn (
   active (read, current)
     Offered piece then Answer report
     otherwise Silent
+
+# After a confirmed prefix this double needs one more byte, at ticket 7.
+remainder is fn (
+  (key : Optional (Int, Int, Int), confirmed : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  remaining
+
+pending is fn (collection : RootCollection) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
+  missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+  collection
+    Answer fields then remainder fields
+    Fetching fields then Some fields
+    otherwise missing
+
+pub root-collection-request is fn (
+  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  pending (active (Cursor collection, current))
+    None then absent
+    Some window then Some ((7, 3, 1048576, 2097152, 0, 0), (7, 2048, 1, 1))
+
+answer-byte is fn (
+  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, count : Int),
+  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, at : Int, size : Int, data : List Int)
+) -> RootCollection
+  matches is (region = (7, 3, 1048576, 2097152, 0, 0)) and ((ticket, at, size) = (7, 2048, 1))
+  expected : List Int is Entry (98, Empty)
+  matches and (((offset = 1) and (count = 1)) and (data = expected))
+    false then Silent
+    true then Offered (view, offset, data)
+
+apply-report is fn (
+  window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootCollection
+  report waiting
+    true then wait-for-byte (window, report delivered)
+    false then finish-byte (window, report delivered)
+
+wait-for-byte is fn (
+  window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+  supplied : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootCollection
+  supplied
+    None then Fetching window
+    Some fields then Silent
+
+finish-byte is fn (
+  window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
+  supplied : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
+) -> RootCollection
+  supplied
+    None then Silent
+    Some fields then answer-byte (window, fields)
+
+pub root-collection-return is fn (
+  (collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
+  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
+) -> RootCollection
+  pending (active (Cursor collection, current))
+    None then Silent
+    Some window then apply-report (window, report)
 """
 
 CALLER = OPENED + START + """
@@ -151,7 +215,8 @@ class MountedDelivery(PublishedComparison):
             return text[start:text.index("\n", text.index(") ->", start))].split()
 
         ext4 = BRIDGE.with_name("ext4.t").read_text(encoding="utf-8")
-        for name in ("root-collection-reply", "root-collection-read", "root-read-piece", "root-read-collect"):
+        for name in ("root-collection-reply", "root-collection-read", "root-read-piece",
+                     "root-read-collect", "root-collection-request", "root-collection-return"):
             self.assertEqual(declaration(REPLIES, name), declaration(ext4, name))
         source = self.work / "double/filesystems/ext4.t"
         source.parent.mkdir(parents=True)
@@ -186,6 +251,51 @@ class MountedDelivery(PublishedComparison):
             ("read-value (mounted-finish (checked, cross-offset))", "None"),
             ("read-value lost", "None"),
             ("window (begin (after-read lost, (alias-command, Some 2)))", provider(5, 0)),
+            ("read-value success", "Some 2"),
+            ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
+        ])
+
+    def test_schedule(self):
+        request = display(Some(((7, 3, 1048576, 2097152, 0, 0), (7, 2048, 1, 1))))
+        self.compare_delivery("""
+inspect-request is filesystems ext4-vfs delivery-request
+drive is filesystems ext4-vfs drive-delivery
+respond is filesystems ext4-vfs return-delivery
+state-of : Function is { (issuer, held, collection) } held
+collection-of : Function is { (issuer, held, collection) } collection
+prefix is filesystems ext4 stage ((view, 0, head select-index (0 .. 1)), true)
+untouched is (issuing, pending-read, prefix)
+no-data : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int) is None
+later is (waiting is true, delivered is no-data)
+suffix is head select-index (1 .. 2)
+answer-byte is (waiting is false, delivered is Some (region, 7, 2048, 1, suffix))
+stale-byte is (waiting is false, delivered is Some (region, 6, 2048, 1, suffix))
+early is respond (untouched, (mount, answer-byte))
+partial is drive (early, mount)
+pending is drive (partial, mount)
+delayed is respond (pending, (mount, later))
+wrong-read is (other-file, state-of delayed, collection-of delayed)
+lost is respond (delayed, (withdrawn, later))
+restored is respond (lost, (mount, answer-byte))
+stale is respond (delayed, (mount, stale-byte))
+refused is vfs immutable-file ranges-progress (state-of stale)
+received-byte is respond (delayed, (mount, answer-byte))
+late is drive (respond (received-byte, (mount, stale-byte)), mount)
+success is mounted-finish (checked, late)
+""", [
+            ("inspect-request (early, mount)", "None"),
+            ("inspect-request (partial, mount)", request),
+            ("inspect-request (pending, mount)", request),
+            ("inspect-request (delayed, mount)", request),
+            ("inspect-request (delayed, withdrawn)", "None"),
+            ("inspect-request (wrong-read, mount)", "None"),
+            ("inspect-request (restored, mount)", "None"),
+            ("mounted-offer ((share-table, share-files, mount), delayed)", "None"),
+            ("read-value (mounted-finish (checked, restored))", "None"),
+            ("(refused waiting, refused ready)", "(false, false)"),
+            ("read-value (mounted-finish (checked, stale))", "None"),
+            ("inspect-request (received-byte, mount)", "None"),
+            ("mounted-offer ((share-table, share-files, mount), late)", display(Some((4096, b"ab")))),
             ("read-value success", "Some 2"),
             ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
         ])

@@ -95,3 +95,49 @@ pub collect-delivery is fn (
   reply is filesystems ext4 root-collection-reply (result, current)
   successor is vfs immutable-file ranges-continue (proposal, reply)
   (source, successor, result)
+
+# TK-DEC-857. The serialized caller keeps the whole triple, including
+# the collection returned by a partial confirmation.
+pub delivery-request is fn (
+  (source : DeliverySource, delivery : (Delivery : Type), collection : (Collection : Type)),
+  observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
+  progress is vfs immutable-file ranges-progress delivery
+  (progress waiting) and (current-source? ((source, delivery), observed))
+    false then absent
+    true then filesystems ext4 root-collection-request (collection, observed)
+
+# With no request, submit one piece or let the absent piece refuse
+# the delivery. Never submit the next piece in the same turn.
+pub drive-delivery is fn (
+  (source : DeliverySource, delivery : (Delivery : Type), collection : (Collection : Type)),
+  observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
+) -> (DeliverySource, Delivery, Collection)
+  retained is (source, delivery, collection)
+  progress is vfs immutable-file ranges-progress delivery
+  current is current-source? ((source, delivery), observed)
+  request is delivery-request (retained, observed)
+  request
+    Some pending then retained
+    None then settle-delivery (retained, (observed, current and (progress ready)))
+
+settle-delivery is fn (
+  (source : DeliverySource, delivery : (Delivery : Type), collection : (Collection : Type)),
+  (observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)), keep : Boolean)
+) -> (DeliverySource, Delivery, Collection)
+  retained is (source, delivery, collection)
+  keep
+    true then retained
+    false then collect-delivery (retained, observed)
+
+pub return-delivery is fn (
+  (source : DeliverySource, delivery : (Delivery : Type), collection : (Collection : Type)),
+  (observed : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)),
+    report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)))
+) -> (DeliverySource, Delivery, Collection)
+  retained is (source, delivery, collection)
+  current is current-source? ((source, delivery), observed)
+  delivery-request (retained, observed)
+    None then settle-delivery (retained, (observed, current))
+    Some pending then drive-delivery ((source, delivery, filesystems ext4 root-collection-return ((collection, observed), report)), observed)

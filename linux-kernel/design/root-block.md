@@ -2062,6 +2062,22 @@ any previous confirmation. Restoring the original selection cannot
 revive the returned state. The serialized owner still drains any
 outstanding transport operations.
 
+TK-DEC-857 schedules a [pending delivery](immutable-file-description.md#tk-vfs-range-advance-001)
+and its reader together. Keep the saved source, VFS delivery and
+collection together across storage reports. Expose a storage request
+only while that delivery is waiting and its original selection is
+current. An outstanding request takes precedence over collection.
+
+In one turn either wait for storage or collect at most one piece.
+When a report answers an outstanding request, apply it to the same
+collection and make that decision again on its successor. A report
+without an outstanding request cannot consume the next offer. A
+partial confirmation keeps its returned collection, even when the
+next piece needs no storage. A failed reader with neither a request
+nor a piece refuses the delivery. Keep a completed result unchanged
+on the current assignment. Loss of the saved selection retires the
+operation even during a wait. Retire the old state on every turn.
+
 TK-DEC-735 connects this first window to the
 [process file collection](immutable-file-description.md#tk-vfs-range-files-001).
 Use the same slot proposal for delegation, the granted member and

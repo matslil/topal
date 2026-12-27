@@ -246,6 +246,10 @@ the original assignment.
 Leave the extended `PositionalDelivery.test_clipped` paused. Both
 interpreters passed. The wrapper reported signal 15 before a confirmed
 `-O0` build. The cause and compiled results are unknown.
+The [delivery scheduler](step-4-source-descriptors.md#scheduling-a-pending-read-and-its-storage-request-together)
+now keeps the VFS invocation with the collection while waiting for
+storage. Three hosted comparisons passed with a synthetic provider.
+The two-piece case returns 2 and the alias sees offset 2.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.
