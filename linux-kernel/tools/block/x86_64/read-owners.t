@@ -3,7 +3,7 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 8990c4d85e15. Only compare names and Git identities as text.
+# at 6417848566ea. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
@@ -14,11 +14,11 @@ reviewed is fn () -> List (String, String)
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
   p8 is p7 append ("100644 cb632cbd144eed863a39849396f09da67278d82f", "linux-kernel/tools/block/x86_64/q35-delivery.t")
-  p9 is p8 append ("100644 a25c0eac5c140a816df826d3db2c8672dc1c7bee", "linux-kernel/tools/block/x86_64/q35-file.t")
+  p9 is p8 append ("100644 e871ef35775b4b01d8fd8279ae0600d17e097e4a", "linux-kernel/tools/block/x86_64/q35-file.t")
   p10 is p9 append ("100644 500dbec3ad9782268ab4cea362cbeb6a034f90c6", "linux-kernel/tools/block/x86_64/q35-read.t")
   p11 is p10 append ("040000 395457face48e7456b4e4fd4dd628910b40968d2", "linux-kernel/tools/device-tree")
   p12 is p11 append ("100644 4313eae690a0bfd9dfeecbdbb630736fbfcef2e6", "linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t")
-  p13 is p12 append ("100644 b0531d0dee31dfb8cfdbd7c3e04e661a438b2212", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
+  p13 is p12 append ("100644 56fc001ee15cfe1033b4deefd160e4866e3c89ce", "linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt")
   p14 is p13 append ("100755 ea7807cde67ff5bcefd0375565c98633ad1d7b20", "scripts/run_bounded.py")
   p14 append ("040000 bee7dfb7d361cd4d6a4dff7ee3d51b5dbe76edb3", "src")
 
@@ -30,9 +30,9 @@ Evidence is Enum (SourceReview, Synthetic, Substitute, HostProcess, Historical)
 operations is fn () -> List (String, String, String, String, Evidence, String, String)
   empty : List (String, String, String, String, Evidence, String, String) is Empty
   through-pci is empty append (
-    "pci", "transport/virtio-pci.t", "block-start, pci-receive, block-layout, block-controller",
-    "PCI configuration grant and bounded register regions", SourceReview,
-    "q35-read.t starts with a supplied controller tuple",
+    "pci", "transport/virtio-pci.t", "block-start, pci-receive, block-layout, block-controller, block-queue-source, running-site",
+    "PCI configuration grant and bounded register regions", Synthetic,
+    "q35-file.t derives the controller, queue and reset site from one invented capability list",
     "Validate discovery and region ownership on Q35"
   )
   through-board is through-pci append (
@@ -206,20 +206,26 @@ operations is fn () -> List (String, String, String, String, Evidence, String, S
   through-withdraw is through-publish append (
     "withdraw", "arch/x86_64/startup/volume-read.t", "accept, complete",
     "Current mount, pending file and admitted reader", Synthetic,
-    "q35-file.t loses the volume before each second sector and q35-delivery.t before a final receipt",
+    "q35-file.t withdraws on supply and publication while q35-delivery.t withdraws before a final receipt",
     "Retire the file request while preserving the original transport obligation"
   )
   through-cancel is through-withdraw append (
     "cancel", "transport/virtio-block.t", "reader-cancel, session-handoff, port-drain",
     "Original token and pending key retained by the transport owner", Synthetic,
-    "q35-file.t checks drain keys at sectors 33, 2051, 2055 and 2101",
+    "q35-file.t checks drain keys at sectors 33, 2051, 2099, 2055 and 2101",
     "Keep the draining port unavailable until physical cleanup"
   )
-  through-retire is through-cancel append (
-    "retire", "transport/virtio-block.t", "port-retire, port-cleanup, port-reset, port-cleaned",
-    "Exclusive port owner and bounded reset allowance", SourceReview,
-    "q35-file.t retains token 35, 37, 48 or 50 in Draining after withdrawal",
-    "Confirm reset, release DMA resources and reject late observations"
+  through-reset is through-cancel append (
+    "reset", "arch/x86_64/board/q35-storage.t", "storage-reset, storage-reset-result",
+    "Original installation, exclusive gateway and indexed reset request", Synthetic,
+    "q35-file.t checks the status byte, a missing installation and a stale layout",
+    "Verify continued exclusive access and actual device status after admission closes"
+  )
+  through-retire is through-reset append (
+    "retire", "transport/virtio-block.t", "port-stopped, port-retire, port-cleanup, port-reset, port-cleaned, port-cleanup-failure",
+    "Exclusive port owner and bounded reset allowance", Synthetic,
+    "q35-file.t distinguishes aggregate and tracked return at five boundaries and retains the failed reset",
+    "Prove rejected supply recovery, reset and physical reclamation under exclusive ownership"
   )
   through-host is through-retire append (
     "host", "linux-kernel/tools/device-tree/published_directory.py", "compare_text, compare_profiles",

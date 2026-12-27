@@ -2,7 +2,7 @@
 
 Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
 find the owner of a decision, the authority it needs and the evidence
-still missing. It covers 35 operations from board discovery to release,
+still missing. It covers 36 operations from board discovery to release,
 including the host, compiler and boot dependencies. This is the first
 review in the [completion plan](q35-completion.md#start-with-these-three-changes).
 The live disk read remains open.
@@ -15,10 +15,14 @@ The live disk read remains open.
    pending key. The [session test](../../tools/device-tree/test_read_session.py)
    and [volume comparison](../../tools/device-tree/test_volume_delivery.py)
    use synthetic observations. Reaching `Draining` leaves the port busy.
-3. Look up `retire`. The exclusive port owner must confirm reset
-   and release the DMA resources before reuse. This part of the path
-   has source review only. A refusal at the descriptor does not
-   establish physical cleanup.
+3. Look up `retire`. The [five cancellation cases](../../step-4-source-descriptors.md#who-retires-a-cancelled-read)
+   show how buffer acceptance changes the owner's obligations. Once
+   the port tracks the buffers, only ordered cleanup can close it.
+4. Follow `reset` back to `pci`. The board selects one status byte
+   under the original installation. An absent gateway leaves work
+   pending. Two busy reads in this comparison leave a failed action.
+   The release order is checked with synthetic receipts. Confirm
+   exclusive authority, quiescence and physical release separately.
 
 For a successful read, follow `descriptor`, `capture`, `window`,
 `filesystem` and `schedule`. Follow the request down to `queue` and
@@ -28,7 +32,9 @@ explains why the first observation expires before publication.
 
 Two comparisons cover different parts of that route.
 
-* In the [file program](../../tools/block/x86_64/q35-file.t), follow
+* In the [file program](../../tools/block/x86_64/q35-file.t), start at
+  `pci` for the controller and queue. Check the supplied observations
+  at `negotiate` and `install` before relying on this result. Follow
   `inquiry`, `identity`, `partition` and `discovery` from the first
   queue token to the [last GPT page](../../step-4-source-descriptors.md#from-disk-identification-through-the-last-gpt-page).
   Check `assign`, `grant`, `metadata` and `mount` through the
@@ -87,7 +93,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the fifteen file or tree identities from
-`8990c4d85e15`, including their modes. Order is immaterial.
+`6417848566ea`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
