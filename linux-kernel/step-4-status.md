@@ -319,8 +319,10 @@ checks the assignment through the first byte offer. A changed
 assignment on a storage report cancels active work.
 Leave `Ext4MountedRead.test_withdrawal` paused. Both interpreters
 agreed before signal 15. The cause and compiled answers are unknown.
-Ticket exhaustion passed both interpreters and hosted `-O0`. The
-`-O2` compiler exceeded the 60-second limit.
+The [ticket exhaustion case](step-4-root-block.md#keeping-the-path-and-request-with-the-selected-inode)
+now passes both interpreters and hosted `-O0` and `-O2` under the
+original limits. The bitmap consumed the last file ticket. The
+mount kept its entire remaining interval.
 The [mounted collection](step-4-root-block.md#confirming-mounted-bytes-with-the-vfs)
 checks the assignment again when returning the VFS confirmation.
 Leave `Ext4MountedCollection.test_receipt` and
@@ -333,9 +335,10 @@ offer a leading hole or request a bitmap.
 Both boundary comparisons now pass the two interpreters and hosted
 `-O0` and `-O2`. Their earlier optimized builds timed out. The
 [nested field change](step-4-root-block.md#copying-nested-fields-in-the-mounted-reader),
-[single pending block plan](step-4-root-block.md#sharing-the-pending-block-plan)
-and [shared file geometry](step-4-root-block.md#keeping-one-file-geometry-across-allocation-groups)
-reduced the short grant's LLVM text from 19,547,735 to 16,191,210
+[single pending block plan](step-4-root-block.md#sharing-the-pending-block-plan),
+[shared file geometry](step-4-root-block.md#keeping-one-file-geometry-across-allocation-groups)
+and [selected inode layout](step-4-root-block.md#keeping-the-path-and-request-with-the-selected-inode)
+reduced the short grant's LLVM text from 19,547,735 to 15,726,355
 bytes. The tests retain the original callers and deadlines.
 The [file reservation](step-4-root-block.md#reserving-tickets-for-a-mounted-file)
 excludes all tickets assigned to the original mount. Leave

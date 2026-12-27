@@ -867,16 +867,19 @@ pub GroupScan is Union
 # TK-DEC-693, TK-DEC-703. The saved path holds metadata reservations
 # and all ancestor ranges. Only the current directory and query
 # change when a checked child inherits this complete scan.
+GroupContext is Union
+  SavedContext : (Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), (Int, Int, Int), List (Int, List Int))
+
 WalkGroups is Union
-  SavedRows : (Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), (Int, Int, Int), (Int, Int, List Int, List (Int, Int), List Int), List (Int, List Int), WalkQuery)
+  SavedRows : (GroupContext, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
 
 save-rows is fn (
   (primary : Primary, tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int)), query : WalkQuery
 ) -> WalkGroups
   absent : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)) is None
   primary
-    ChecksummedGeometry info then SavedRows (Some (info, tickets, directory), grant, path, rows, query)
-    otherwise SavedRows (absent, grant, path, rows, query)
+    ChecksummedGeometry info then SavedRows (SavedContext (Some (info, tickets, directory), grant, rows), path, query)
+    otherwise SavedRows (SavedContext (absent, grant, rows), path, query)
 
 restore-rows is fn (
   (info : (((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), tickets : (Int, Int, Int, Int), directory : (Int, Int, Int, List Int)),
@@ -884,12 +887,19 @@ restore-rows is fn (
 ) -> GroupScan
   GroupRows (ChecksummedGeometry info, tickets, directory, grant, ranges, rows)
 
-stored-rows is fn (
-  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int), query : WalkQuery)
+context-scan is fn (
+  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), rows : List (Int, List Int)),
+  ranges : List (Int, Int)
 ) -> GroupScan
   snapshot
     None then InvalidGroups
-    Some fields then restore-rows (fields, (grant, ancestor-ranges path, rows))
+    Some fields then restore-rows (fields, (grant, ranges, rows))
+
+stored-rows is fn (
+  (context : GroupContext, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
+) -> GroupScan
+  context
+    SavedContext fields then context-scan (fields, ancestor-ranges path)
 
 walk-scan is fn (saved : WalkGroups) -> GroupScan
   saved
@@ -898,7 +908,7 @@ walk-scan is fn (saved : WalkGroups) -> GroupScan
 # TK-DEC-698. A directory and its later inode selection share
 # one request, including the original spelling and access flags.
 stored-query is fn (
-  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int), query : WalkQuery)
+  (context : GroupContext, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> WalkQuery
   query
 
@@ -907,7 +917,7 @@ group-query is fn (saved : WalkGroups) -> WalkQuery
     SavedRows fields then stored-query fields
 
 stored-group-path is fn (
-  (snapshot : Optional ((((Int, Int, Int, Int, Int, Int), Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int, Int, (Int, Int, Int, Int, Int, Int)), (Int, Int, Int, Int), (Int, Int, Int, List Int)), grant : (Int, Int, Int), path : (Int, Int, List Int, List (Int, Int), List Int), rows : List (Int, List Int), query : WalkQuery)
+  (context : GroupContext, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery)
 ) -> (Int, Int, List Int, List (Int, Int), List Int)
   path
 
@@ -3328,36 +3338,44 @@ pub inode-link is fn (inode : Inode) -> Optional List Int
 
 # TK-DEC-697. A checked target retains one allocation and the
 # origin that selected it. A pending lookup cannot describe a file.
+# TK-DEC-831. Both origins use the same path and query fields.
 MemberSite is Union
-  LocalSite : (Root, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery)
-  GroupedSite : WalkGroups
+  LocalSite : Root
+  GroupedSite : GroupContext
 
 MemberRecord is Union
-  ChosenMember : (MemberSite, WalkMap, List Int, List Int, Int, Int)
+  ChosenMember : (MemberSite, (Int, Int, List Int, List (Int, Int), List Int), WalkQuery, WalkMap, List Int, List Int, Int, Int)
 
 pub MemberTarget is Union
   UnavailableTarget
   VerifiedTarget : (MemberRecord, Inode, (Int, Int, Int, Int, Int, Int))
 
 save-site is fn (
-  (site : MemberSite, observation : WalkMap),
+  (site : MemberSite, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery, observation : WalkMap),
   (tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> MemberTarget
   observation
     NoWalkMap then UnavailableTarget
-    SavedBitmap fields then VerifiedTarget (ChosenMember (site, observation, tickets, name, number, hint), inode, facts)
+    SavedBitmap fields then VerifiedTarget (ChosenMember (site, path, query, observation, tickets, name, number, hint), inode, facts)
 
 local-site is fn (
   (observation : WalkMap, directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery),
   (tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> MemberTarget
-  save-site ((LocalSite (directory, path, query), observation), (tickets, name, number, hint, inode, facts))
+  save-site ((LocalSite directory, path, query, observation), (tickets, name, number, hint, inode, facts))
+
+grouped-site is fn (
+  (context : GroupContext, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery),
+  (observation : WalkMap, tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
+) -> MemberTarget
+  save-site ((GroupedSite context, path, query, observation), (tickets, name, number, hint, inode, facts))
 
 group-site is fn (
   (scan : WalkGroups, observation : WalkMap),
   (tickets : List Int, name : List Int, number : Int, hint : Int, inode : Inode, facts : (Int, Int, Int, Int, Int, Int))
 ) -> MemberTarget
-  save-site ((GroupedSite scan, observation), (tickets, name, number, hint, inode, facts))
+  scan
+    SavedRows fields then grouped-site (fields, (observation, tickets, name, number, hint, inode, facts))
 
 selected-site is fn (
   (entry : WalkEntry, tickets : List Int, name : List Int, number : Int, hint : Int),
@@ -3382,20 +3400,18 @@ summarized-target is fn (
     None then UnavailableTarget
     Some facts then selected-site ((entry, tickets, name, number, hint), (inode, facts))
 
-local-entry is fn (
-  (directory : Root, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery), observation : WalkMap
+site-entry is fn (
+  (site : MemberSite, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery, observation : WalkMap)
 ) -> WalkEntry
-  DirectoryAt (observation, directory, path, query)
-
-site-entry is fn (site : MemberSite, observation : WalkMap) -> WalkEntry
   site
-    LocalSite fields then local-entry (fields, observation)
-    GroupedSite scan then GroupedMember (scan, observation)
+    LocalSite directory then DirectoryAt (observation, directory, path, query)
+    GroupedSite context then GroupedMember (SavedRows (context, path, query), observation)
 
 selected-record is fn (
-  (site : MemberSite, observation : WalkMap, tickets : List Int, name : List Int, number : Int, hint : Int)
+  (site : MemberSite, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery, observation : WalkMap,
+   tickets : List Int, name : List Int, number : Int, hint : Int)
 ) -> RootLookup
-  SelectedMember (site-entry (site, observation), tickets, name, number, hint)
+  SelectedMember (site-entry (site, path, query, observation), tickets, name, number, hint)
 
 stored-lookup is fn (record : MemberRecord) -> RootLookup
   record
@@ -7251,7 +7267,8 @@ stat-directory-facts? is fn ((record : MemberRecord, inode : Inode, facts : (Int
     ChosenMember fields then stat-directory-profile? (facts, member-format fields)
 
 member-format is fn (
-  (site : MemberSite, observation : WalkMap, tickets : List Int, name : List Int, number : Int, hint : Int)
+  (site : MemberSite, path : (Int, Int, List Int, List (Int, Int), List Int), query : WalkQuery, observation : WalkMap,
+   tickets : List Int, name : List Int, number : Int, hint : Int)
 ) -> Optional (Int, Int, Int)
   walk-format (walk-map observation)
 

@@ -2186,6 +2186,16 @@ origin retains the directory, path and query. The grouped origin
 retains the complete group scan. Keep the verified inode and
 summary with this selection.
 
+TK-DEC-831 stores the [path](#tk-ext4-path-001) and query once
+per selected member. Keep the current and parent inode numbers,
+visited inodes, reserved ranges and relative prefix together.
+Preserve the query kind, original spelling and access flags even
+when the path joins components with a single slash. For a local
+selection retain the directory. For a grouped selection retain
+the checked geometry, directory, tickets, grant and descriptor
+rows. Restore the scan with the ranges from that same path.
+An absent geometry still gives an invalid scan.
+
 A miss, pending bitmap, unallocated target or grouped directory
 without its member observation cannot supply the selection.
 Consumers requiring a lookup recover only the selected case, with

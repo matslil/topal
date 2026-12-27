@@ -90,7 +90,10 @@ answer is inspect-stat ((complete, Some q), (Some file-id, true))
 """)
 
     def test_open(self):
+        # TK-DEC-831. The component path advances while the request
+        # keeps its exact spelling and flags at both selections.
         self.delegated(OPEN_ROUTE, [
+            ("path (target folder)", display(Some(b"bin"))),
             ("request folder", display(Some(OPEN))),
             ("query child", plan(21, 43)),
             ("request allocated", "None"),
@@ -99,11 +102,13 @@ answer is inspect-stat ((complete, Some q), (Some file-id, true))
             ("path (target complete)", display(Some(b"bin/sh"))),
             ("backing picked", display(Some((1, FILE, FILE)))),
             ("backing (opening (complete, Some (altered, file-id)))", "None"),
+            ("backing (opening (complete, Some (changed, file-id)))", "None"),
             ("backing (opening (complete, Some (q, folder-id)))", "None"),
             ("ask-data (read-file ((picked, call), (24, 27, 1024)))", "None"),
             ("ask-data (read-file ((picked, call), (25, 27, 1024)))", plan(25, 43)),
         ], """
 picked is opening (complete, Some (q, file-id))
+changed is (7, Some suffix, 1, false, false, false, 3)
 read-file is filesystems ext4 open-file-load
 ask-data is filesystems ext4 file-load-request
 call is Some (1, file-id, 0, 5)

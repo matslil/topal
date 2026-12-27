@@ -258,6 +258,46 @@ isolated transfer calculations also passed their LLVM and allocation
 checks with the complete configuration source under 1455 MiB. The
 survey itself has only hosted evidence from synthetic inputs.
 
+## Keeping the path and request with the selected inode
+
+TK-DEC-831 gives the [selected inode](design/root-block.md#tk-ext4-lookup-001)
+one path and one query. The [reader](kernel/filesystems/ext4.t)
+reconstructs the directory from that pair and the local root or
+group scan. Previously the local and grouped alternatives each
+reserved space for both fields. The inode bitmap, target facts
+and ticket history still belong to the same selection. A grouped
+directory without a checked member bitmap cannot produce a target.
+
+The [local descent](tools/device-tree/test_ext4_path.py) found
+`bin` and refused to reuse ticket 17. In the [grouped open and
+stat cases](tools/device-tree/test_ext4_group_path.py), the query
+kept `bin//sh` while the selected path advanced from `bin` to
+`bin/sh`. A grant for that normalized spelling, the directory
+inode or a different access flag could not release the file.
+The first available file ticket was 25. The [reservation case](tools/device-tree/test_ext4_group_child.py)
+accepted a file on block 151. A second extent overlapping the
+root at block 100, the parent at 150 or the inode table at 45
+prevented a read even from the first extent. All four cases
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`.
+
+The original [exhaustion case](tools/device-tree/test_ext4_mounted_read.py)
+passed both interpreters and hosted x86-64 at `-O0` and `-O2`,
+including manifests and results. The file spent ticket 21 on the
+bitmap and reached `FileLoadUnavailable` without a data request
+or byte offer. The mount kept tickets 22 through 24. This closes
+the earlier optimized comparison under the original 512 MiB limit
+without swap and 60 seconds per invocation. It does not explain
+the earlier timeouts or establish behavior on a live mount.
+
+Topal lint and three measurement checks passed. For the separate
+[short window](tools/device-tree/README.md#measure-the-mounted-read-llvm-text)
+the verified hosted `-O0` LLVM text fell from 16,191,210 bytes at
+`12d91be44e4c` to 15,726,355 bytes. The combined input SHA-256 was
+`01b7e8657c78288e18590e4ef988259e1c5059fb156b825dbb0702c33db86a00`.
+The same 23,512-byte caller digest reproduced both input digests.
+Only `filesystems.ext4` changed among the five modules. This
+measures compiler output before optimization.
+
 ## Keeping one file geometry across allocation groups
 
 TK-DEC-830 gives a retained [file map](kernel/filesystems/ext4.t)
@@ -302,8 +342,8 @@ passed both interpreters and hosted x86-64 at `-O0` and `-O2`,
 including manifests and results. The one-ticket case withheld the
 crossing read. With two tickets the crossing read entered
 `FileLoadOffering` and the stored window requested the bitmap.
-The [first read with an exhausted grant](#keeping-the-file-on-the-issuing-mount)
-still passed both interpreters and hosted `-O0` only. Its `-O2`
+At this stage the [first read with an exhausted grant](#keeping-the-file-on-the-issuing-mount)
+passed both interpreters and hosted `-O0` only. Its `-O2`
 build timed out. Each comparison kept 512 MiB without swap
 and 60 seconds per invocation. These runs do not establish the
 cause of the earlier timeouts.
@@ -540,7 +580,8 @@ The cause and compiled results are unknown. Leave
 Ticket exhaustion ran separately. Both interpreters and hosted
 `-O0` agreed. The `-O2` build exceeded 60 seconds with the original
 fixture and again with shared padding. The fixture keeps its original
-form. The optimized result and live device behavior remain unverified.
+form. The [later comparison](#keeping-the-path-and-request-with-the-selected-inode)
+passed at both optimization levels. Live device behavior remains unverified.
 
 ## Opening or inspecting the renewed root
 
