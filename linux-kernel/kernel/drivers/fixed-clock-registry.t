@@ -38,9 +38,12 @@ pub Reply is Union
 pub Transition is Union
   ResultState : (Registry, Reply)
 
-no-slots : List (Int, Int, Int, Int, Optional Int, Boolean) is Empty
-no-holders : List (Int, Int, Int, Int) is Empty
-pub initial : Registry is State (no-slots, no-holders, 1)
+pub new-registry is fn () -> Registry
+  slots : List (Int, Int, Int, Int, Optional Int, Boolean) is Empty
+  holders : List (Int, Int, Int, Int) is Empty
+  State (slots, holders, 1)
+
+pub initial : Registry is new-registry ()
 
 # Include closed slots in both lookups. Replacing a drained service
 # preserves its number but must advance the generation.
@@ -160,7 +163,8 @@ lookup is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders
 # TK-DRIVER-CLOCK-SHUTDOWN-001. Close all origins in one transition.
 # Keep each holding until the registry accepts its exact release.
 shutdown is fn ((slots : List (Int, Int, Int, Int, Optional Int, Boolean), holders : List (Int, Int, Int, Int), next : Int)) -> Transition
-  closed is slots fold (@ no-slots) { rows, (origin, service, generation, hz, accuracy, open) } rows append (origin, service, generation, hz, accuracy, false)
+  empty : List (Int, Int, Int, Int, Optional Int, Boolean) is Empty
+  closed is slots fold empty { rows, (origin, service, generation, hz, accuracy, open) } rows append (origin, service, generation, hz, accuracy, false)
   empty? holders
     true then ResultState (Detached, Drained)
     false then ResultState (Quiescing (closed, holders, next), Draining (entry-count holders))
@@ -213,13 +217,38 @@ pub apply is fn (registry : Registry, request : Request) -> Transition
     Quiescing data then drain (data, request)
     Detached then finished request
 
+# TK-DEC-868. The service owner constructs the requests. Both typed
+# callers and the text adapter use the same transitions.
+pub publish-clock is fn (registry : Registry, description : (Int, Int, Optional Int)) -> Transition
+  apply (registry, Publish description)
+
+pub observe-clock is fn (registry : Registry, origin : Int) -> Transition
+  apply (registry, Observe origin)
+
+pub acquire-clock is fn (registry : Registry, order : (Int, Int, Int)) -> Transition
+  apply (registry, Acquire order)
+
+pub clock-rate is fn (registry : Registry, holding : (Int, Int, Int, Int)) -> Transition
+  apply (registry, ReadRate holding)
+
+pub release-clock is fn (registry : Registry, holding : (Int, Int, Int, Int)) -> Transition
+  apply (registry, Release holding)
+
+pub retire-clock is fn (registry : Registry, identity : (Int, Int)) -> Transition
+  apply (registry, Retire identity)
+
+pub stop-board is fn (registry : Registry) -> Transition
+  apply (registry, Shutdown)
+
+next-registry is fn ((registry : Registry, reply : Reply)) -> Registry
+  registry
+
+pub successor is fn (step : Transition) -> Registry
+  step
+    ResultState state then next-registry state
+
 # Hosted replay. Keep a separate reply for every nonblank record. Bad
 # records change no state and cannot silently turn into valid requests.
-lines is std text lines
-words is std text words
-parse-int is std parse int
-empty-ids : List Int is Empty
-
 number is fn (values : List Int, parsed : Optional Int) -> List Int
   parsed
     None then values
@@ -228,25 +257,25 @@ number is fn (values : List Int, parsed : Optional Int) -> List Int
 pair-input is fn ((registry : Registry, action : String, a : Int, b : Int)) -> Transition
   absent : Optional Int is None
   action
-    = "publish" then apply (registry, Publish (a, b, absent))
-    = "retire" then apply (registry, Retire (a, b))
+    = "publish" then publish-clock (registry, (a, b, absent))
+    = "retire" then retire-clock (registry, (a, b))
     otherwise ResultState (registry, InvalidInput)
 
 triple-input is fn ((registry : Registry, action : String, a : Int, b : Int, c : Int)) -> Transition
   action
-    = "publish" then apply (registry, Publish (a, b, Some c))
-    = "acquire" then apply (registry, Acquire (a, b, c))
+    = "publish" then publish-clock (registry, (a, b, Some c))
+    = "acquire" then acquire-clock (registry, (a, b, c))
     otherwise ResultState (registry, InvalidInput)
 
 holding-input is fn ((registry : Registry, action : String, holding : (Int, Int, Int, Int))) -> Transition
   action
-    = "rate" then apply (registry, ReadRate holding)
-    = "release" then apply (registry, Release holding)
+    = "rate" then clock-rate (registry, holding)
+    = "release" then release-clock (registry, holding)
     otherwise ResultState (registry, InvalidInput)
 
 observe-input is fn ((registry : Registry, action : String, origin : Int)) -> Transition
   action = "observe"
-    true then apply (registry, Observe origin)
+    true then observe-clock (registry, origin)
     false then ResultState (registry, InvalidInput)
 
 # Read at most four numeric arguments. The caller verifies the exact
@@ -268,7 +297,7 @@ read-second is fn ((registry : Registry, action : String, a : Int, rest : List I
 
 without-arguments is fn (registry : Registry, action : String) -> Transition
   action = "shutdown"
-    true then apply (registry, Shutdown)
+    true then stop-board registry
     false then ResultState (registry, InvalidInput)
 
 from-values is fn ((registry : Registry, action : String, values : List Int)) -> Transition
@@ -277,25 +306,25 @@ from-values is fn ((registry : Registry, action : String, values : List Int)) ->
     Entry (a, rest) then read-second (registry, action, a, rest)
 
 from-record is fn ((registry : Registry, action : String, arguments : List String)) -> Transition
-  values is arguments fold (@ empty-ids) { ids, word } number (ids, parse-int word)
+  values is arguments fold (Empty Int) { ids, word } number (ids, std parse int word)
   count is entry-count arguments
   (count <= 4) and ((entry-count values) = count)
     true then from-values (registry, action, values)
     false then ResultState (registry, InvalidInput)
 
 pair is fn ((a : Int, b : Int)) -> List Int
-  ((@ empty-ids) append a) append b
+  (Empty Int) append a append b
 
 receipt is fn ((service : Int, generation : Int, ticket : Int)) -> List Int
   (pair (service, generation)) append ticket
 
 rate-fields is fn ((frequency : Int, accuracy : Optional Int)) -> List Int
   accuracy
-    None then (@ empty-ids) append frequency
+    None then (Empty Int) append frequency
     Some ppb then pair (frequency, ppb)
 
 report is fn (reply : Reply) -> (String, List Int)
-  no-fields is (@ empty-ids)
+  no-fields : List Int is Empty
   reply
     Ready identity then ("ready", pair identity)
     Waiting then ("waiting", no-fields)
@@ -331,13 +360,13 @@ read-fields is fn ((registry : Registry, rows : List (String, List Int)), fields
 
 read-line is fn (history : History, line : String) -> History
   history
-    Replay state then read-fields (state, words line)
+    Replay state then read-fields (state, std text words line)
 
 output is fn ((registry : Registry, rows : List (String, List Int))) -> List (String, List Int)
   rows
 
-solve is fn (input : String) -> List (String, List Int)
+pub solve is fn (input : String) -> List (String, List Int)
   empty : List (String, List Int) is Empty
-  history is (lines input) fold (Replay ((@ initial), empty)) { previous, line } read-line (previous, line)
+  history is (std text lines input) fold (Replay (new-registry (), empty)) { previous, line } read-line (previous, line)
   history
     Replay state then output state

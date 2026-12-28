@@ -1350,8 +1350,8 @@ verifies acknowledgments during rollback.
 | Retire before request 2 | `ProviderRetiring`, then `RolledBack` | The first ticket keeps the supplier draining. The registry acknowledges release of ticket 1. |
 | Retire before request 1 | `Defer`, then `RolledBack` | No tickets are held. The provider has already drained. |
 
-The original [registry cases](tools/drivers/test_fixed_clock_registry.py) passed
-under interpretation and in [hosted x86-64 programs](tools/drivers/test_compiled_clock_registry.py)
+The original [registry cases](tools/drivers/clocks/) passed
+under interpretation and in [hosted x86-64 programs](tools/drivers/README.md#compare-fixed-clock-implementations)
 at `-O0` and `-O2`. Each execution matched 390 expected replies across
 29 histories, covering all 13 reply kinds. All 24 serialized orderings
 of three releases and one retirement preserved the correct provider
@@ -1433,16 +1433,31 @@ interpreter groups passed in 166 seconds. All eleven compiled groups,
 including the two typed checks, passed in 1,255 seconds. Both runs
 used the 512 MiB command limit with swap disabled.
 
-Two [fixture checks](tools/drivers/README.md#compare-fixed-clock-implementations)
-tested input preparation with a mock. Two histories produced separate
+Two fixture checks in the former Python harness tested input
+preparation with a mock. Two histories produced separate
 calls. Each of six unsupported characters in the last record stopped
 the entire batch before comparison. These checks ran no Topal tool.
 
-The [typed comparison](tools/drivers/test_compiled_clock_registry.py)
+The [typed comparison](tools/drivers/clock-state.t)
 checks more than the reply. At both optimization levels, shutdown preserved
 the rate, explicit zero accuracy, generation, ticket 7 and next ticket 8.
 Admission was closed. A different consumer could not release the holding.
 The matching release returned `Detached` and `Released (1, 2, 7)` together.
+
+[TK-DEC-868](design/source-architecture-review.md#tk-dec-868--exercise-fixed-clocks-through-the-registry-owner)
+replaced both Python suites with [standalone Topal programs](tools/drivers/README.md#compare-fixed-clock-implementations).
+All 56 input histories matched the earlier records byte for byte.
+The 31 replay programs matched the 708 expected replies and the typed
+program matched all four expected transitions under interpretation and
+hosted x86-64 execution at `-O0` and `-O2`. The source, dependencies
+and executable matched the manifest for each of the 64 builds. Both
+direct file tests passed. These checks cover sequential registry behavior.
+
+An earlier experiment combined eight histories in one application.
+Interpretation matched. The bounded `-O0` execution returned status
+247 without a result. The cause is unknown. That application was left
+idle and its `-O2` build was skipped. The published cases use at most
+two histories per application with the same 512 MiB command limit.
 
 The [board session](tools/drivers/README.md#exercise-a-compiled-board)
 checks the outstanding count against the acquisition ledger after setup
@@ -1481,7 +1496,6 @@ rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_inspect_dtb.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_provider_graph.py -v
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
 ```
 
 The Python harness invokes `dtc` on the checked-in source and supplies

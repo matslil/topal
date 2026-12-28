@@ -80,7 +80,8 @@ review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
 rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source \
   linux-kernel/tools/tests/x86_64/read-owners/selected.t linux-kernel/tools/tests/x86_64/read-owners/changed.t \
   linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t linux-kernel/tools/tests/source/paths.t \
-  linux-kernel/tools/drivers/ledger-cases.t 'linux-kernel/tools/tests/drivers/*.t' > "$review/paths.txt" &&
+  linux-kernel/tools/drivers/ledger-cases.t 'linux-kernel/tools/tests/drivers/*.t' \
+  linux-kernel/tools/drivers/clock-state.t linux-kernel/tools/drivers/clocks linux-kernel/tools/drivers/fixtures > "$review/paths.txt" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
 ```
 
@@ -98,7 +99,9 @@ its file fixture, the [file program](tools/block/x86_64/q35-file.t),
 the [running queue program](tools/block/x86_64/q35-running.t),
 the [storage comparison](tools/block/x86_64/q35-backing.t), the
 source checker test and the [driver ledger comparison](tools/drivers/README.md#check-the-acquisition-ledger)
-with three application tests. This selection returned `Checked 111`.
+with three application tests. It also covers the [fixed clocks](tools/drivers/README.md#compare-fixed-clock-implementations),
+including the typed program, replay applications, shared fixture and
+two file tests. This selection returned `Checked 146`.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -185,10 +188,18 @@ Only the compiler test binds the result to private object symbols.
 The [driver ledger comparison](tools/drivers/ledger-cases.t) replaces
 one Python test runner. The [migration](design/source-architecture-review.md#tk-dec-867--keep-the-driver-replay-in-topal)
 keeps all 75 histories and their independent expected results. The
-wider check now covers 1,018 paths. The 113 Topal paths, zero assembly
+wider check then covered 1,018 paths. The 113 Topal paths, zero assembly
 candidates and 905 unresolved names matched the independent inventory.
 The unresolved list lost only the retired runner. It still includes
 386 historical records under `results/`.
+
+The [fixed clock migration](design/source-architecture-review.md#tk-dec-868--exercise-fixed-clocks-through-the-registry-owner)
+retired two Python suites. Of 1,051 paths, the checker now reports
+148 Topal paths, zero assembly candidates and 903 unresolved names.
+The entire ordered result matches the independent inventory. The
+unresolved paths include 386 historical records, 301 other files with
+names beginning with `test_` and 216 other paths. The [clock checks](step-4-device-tree.md#shutting-down-the-clock-registry)
+do not cover the separate board session or firmware tooling.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t

@@ -108,49 +108,91 @@ Supply only synthetic records or selected data from an authorized fixture.
 
 ## Compare fixed clock implementations
 
-To check input preparation alone, review the [fixture checks](test_compiled_clock_registry.py)
-and select them directly. They substitute a mock for the comparison,
-so no Topal program runs.
+The [Topal programs](clocks/) cover 56 independent histories with 708
+replies. Each application replays at most two histories. Keep the
+[expected text](../tests/drivers/clock/) separate. No input file is
+turned into source. To try other data use the [single registry](#query-a-fixed-clock)
+directly.
+
+| Application | What it checks |
+| --- | --- |
+| [clock-state](clock-state.t) | Typed publication and shutdown. Acquire and release six times before replacing the service. Ticket 7 survives shutdown and refusal for the wrong consumer. Its matching release detaches the board. |
+| [widths](clocks/widths.t), [invalid](clocks/invalid.t), [malformed](clocks/malformed.t) | Zero and maximum rates, absent and explicit accuracy, incorrect fields, missing slots and invalid identities. |
+| [services](clocks/services.t), [replacement](clocks/replacement.t) | Independent providers, generation changes, retained rates and exact holder checks. |
+| [empty](clocks/empty.t), [outstanding](clocks/outstanding.t) | Separate initial states and shutdown with zero or two holders. |
+| [retire-01](clocks/retire-01.t) through [retire-32](clocks/retire-32.t) | Observe the provider after each event and try replacement. |
+| [stop-01](clocks/stop-01.t) through [stop-32](clocks/stop-32.t) | Count outstanding tickets after shutting down a board with two services. |
+
+For the last two rows the [fixture](fixtures/clock-orders.t) maps event
+0 to retirement or shutdown and events 1 through 3 to individual
+releases. The digits identify the first two events. Each pair tests
+both orders of the other two. Use `01 02 03 10 12 13 20 21 23 30 31 32`
+for each family. That covers all 24 permutations twice, once per family.
+
+Build the [host tools](../device-tree/README.md#check-one-scheduled-volume-handoff)
+from this checkout. Only the build command there is needed. From the
+repository root select the four library files and the test namespace
+below in a fresh directory. Check all source files first. Stop at any
+failure or unexpected diagnostic. The [release](../tests/drivers/clock/drain.t)
+and [board](../tests/drivers/clock/stopped.t) application tests verify
+the actual file interface. Expect two passes.
 
 ```sh
-rtk proxy python3 -B linux-kernel/tools/drivers/test_compiled_clock_registry.py -v ClockFixtureChecks.test_separate_histories ClockFixtureChecks.test_invalid_last_record_stops_batch
+rtk proxy mkdir -p linux-kernel/.cache &&
+clocks=$(rtk proxy mktemp -d linux-kernel/.cache/clocks-XXXXXXXX) &&
+root="$clocks/library" &&
+rtk proxy mkdir -p "$root/drivers" "$root/fixtures" "$root/std" &&
+rtk proxy cp linux-kernel/kernel/drivers/fixed-clock-registry.t "$root/drivers/" &&
+rtk proxy cp linux-kernel/tools/drivers/fixtures/clock-orders.t "$root/fixtures/" &&
+rtk proxy cp library/std/text.t library/std/parse.t library/std/test.t "$root/std/" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 30s target/debug/topal test --library-root "$root" --jobs 1 \
+  linux-kernel/tools/tests/drivers/clock/drain.t linux-kernel/tools/tests/drivers/clock/stopped.t
 ```
 
-Look for two independent calls to `solve` in the formatted expression.
-The first input ends with a stopped board. The second starts empty.
-An unsupported character in the second history must prevent comparison
-of the entire batch. The formatter inserts the newline between records.
-
-Build the [hosted tools](../device-tree/README.md#compare-the-hosted-compiler-and-interpreter)
-from the same revision. Run both suites from the repository root.
+Choose one of the programs above. For the typed case use
+`linux-kernel/tools/drivers/clock-state.t`. The interpreter must
+produce exactly the expected output. Expect a silent `cmp`.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_compiled_clock_registry.py -v
+source=linux-kernel/tools/drivers/clocks/stop-01.t &&
+case_name=$(rtk proxy basename "$source" .t) &&
+expected="linux-kernel/tools/tests/drivers/clock/$case_name.expected.txt" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 30s target/debug/topal --library-root "$root" "$source" > "$clocks/observed" &&
+rtk proxy cmp "$expected" "$clocks/observed"
 ```
 
-The [shared cases](test_fixed_clock_registry.py) specify each record and
-the expected reply. The interpreter reads the records from a data file.
-The [compiled suite](test_compiled_clock_registry.py) builds ordinary
-x86-64 Linux applications at `-O0` and `-O2`. Only fixed records from
-the suite enter the temporary source. Use the data file interface above
-for any other input. Each `solve` starts with an empty registry.
+Build one profile at a time. Inspect the new manifest before launching
+anything. The explicit text and number aliases in each replay program
+select the modules used by the registry under
+[the compiler selection rule](../../../spec/compiler.md#topal-compiler-library-module-selection-001--selective-source-graph).
 
-To isolate publication, append `CompiledClockRegistry.test_typed_publication`
-to the compiled command. Check for service 1, generation 1, no holders,
-next ticket 1 and accuracy `Some 0`. Then use
-`CompiledClockRegistry.test_draining_and_replacement` for text replay.
-If the results differ, compare the earliest incorrect reply with its
-request and the previous confirmed state. Check the service, generation,
-ticket and consumer separately. A failed build, timeout or interrupted
-command leaves the affected histories unverified.
+```sh
+level=0 &&
+output="$clocks/$case_name-O$level" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/debug/topalc "-O$level" \
+  --target x86_64-unknown-linux-gnu --library-root "$root" -o "$output" "$source" &&
+rtk proxy jq '{schema,target_triple,optimization,source_sha256,dependencies,native_slices}' "$output.topal.json" &&
+rtk proxy sha256sum "$source" "$root/drivers/fixed-clock-registry.t" "$root/fixtures/clock-orders.t" \
+  "$root/std/parse.t" "$root/std/text.t" "$output"
+```
 
-Use `CompiledClockRegistry.test_typed_shutdown` to inspect the returned
-state with a single outstanding ticket. Compare the closed admission flag,
-preserved rate, accuracy and next ticket, followed by the refusal for the
-wrong consumer and the final release. The shared
-`test_shutdown_at_every_release_position` covers three tickets on two
-services. Both checks use fixed inputs.
+Require `topal.native-artifact/1`, target `x86_64-unknown-linux-gnu`,
+the selected numeric optimization level and the matching source digest.
+Compare dependency identities and digests in order. All cases use
+`drivers.fixed-clock-registry`. Only the two permutation families use
+`fixtures.clock-orders`. Every text replay also uses `std.parse` and
+`std.text`. Require exactly one native slice of kind `executable`
+with the matching output digest. Stop if anything differs.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s "$output" > "$clocks/result" &&
+rtk proxy cmp "$expected" "$clocks/result"
+```
+
+After a match repeat the build, manifest check and comparison with
+`level=2`. Start with a new directory for the next application.
+The checks cover the hosted registry. They cannot establish live
+board ownership or concurrent shutdown.
 
 ## Exercise a compiled board
 
@@ -256,7 +298,6 @@ in `DTC` if needed.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 linux-kernel/kernel/firmware linux-kernel/kernel/drivers
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 ```
 

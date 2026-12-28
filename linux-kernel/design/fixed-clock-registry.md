@@ -59,9 +59,15 @@ Consequently a read through a retained ticket returns the same description
 across retirement. A released ticket cannot subsequently identify a new
 holding. The [hosted checks](../tools/drivers/README.md#compare-fixed-clock-implementations)
 exercise those properties with the same records and expected replies
-under interpretation and compiled execution. The [typed checks](../tools/drivers/test_compiled_clock_registry.py)
+under interpretation and compiled execution. The [typed checks](../tools/drivers/clock-state.t)
 also expose the complete state on publication, shutdown, a refused release
 and final detachment.
+
+Under [TK-DEC-868](source-architecture-review.md#tk-dec-868--exercise-fixed-clocks-through-the-registry-owner)
+callers start with `new-registry ()`. The typed operations, including
+`publish-clock`, `acquire-clock` and `stop-board`, all use `apply`.
+Inspect the reply and carry `successor` into the next call even on a
+refusal. The file adapter uses the same operations.
 
 The [registry](../kernel/drivers/fixed-clock-registry.t) implements sequential
 bookkeeping and rate queries. Numeric identities are local records, not

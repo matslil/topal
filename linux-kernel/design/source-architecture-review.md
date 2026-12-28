@@ -337,3 +337,30 @@ Check [file input](../tools/drivers/README.md#check-the-acquisition-ledger)
 separately so successful calls within a module cannot hide a broken
 application entry. The ledger describes obligations. A live provider
 must still confirm each acquisition and release.
+
+## TK-DEC-868 — Exercise fixed clocks through the registry owner
+
+Make the [registry](../kernel/drivers/fixed-clock-registry.t) the sole
+owner of a clock's slot, generation and outstanding tickets. Give
+ordinary Topal callers typed requests and the successor of a transition.
+Use that successor even after a refusal. A client can request publication,
+retirement and shutdown without copying the representation of a slot or
+constructing a registry snapshot. The serialized owner still has to
+prevent reuse of an old state.
+
+Keep the [typed checks](../tools/drivers/clock-state.t) independent
+of the text adapter. Reach the second generation and seventh ticket
+through real transitions. Verify the entire result of publication,
+shutdown with a holder, a refused release and the final handoff.
+The [fixed records](../tools/drivers/clocks/) and [release
+orders](../tools/drivers/fixtures/clock-orders.t) use the ordinary replay entry.
+Every history starts fresh. No tool turns input records into source
+code. Keep expected replies outside the programs and compare the
+interpreter and both hosted profiles against them.
+
+The current compiler needs the replay callers to select `std.text`
+and `std.parse` explicitly. The registry uses qualified calls to
+these modules. Constructing the initial state locally also avoids a
+reference to a defining module's value from a compiled caller.
+These are implementation constraints on the [examples](../tools/drivers/README.md#compare-fixed-clock-implementations).
+They add no core language rule.
