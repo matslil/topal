@@ -2,7 +2,7 @@
 
 Use the [Topal report](../../tools/block/x86_64/read-owners.t) to
 find the owner of a decision, the authority it needs and the evidence
-still missing. It covers 49 operations from board discovery to release,
+still missing. It covers 50 operations from board discovery to release,
 including the host, compiler and boot dependencies. This is the first
 review in the [completion plan](q35-completion.md#start-with-these-three-changes).
 The live disk read remains open.
@@ -149,8 +149,9 @@ comparison nor a zero status byte grants a DMA capability.
 
 [TK-DEC-865](../../design/source-architecture-review.md#tk-dec-865--keep-private-backing-separate-from-transport-policy)
 separates placement of static data in the [compiler](../../../src/topal-compiler/src/systems_dma_storage.rs)
-from the grant for a live allocation. Query `backing` for placement
-and `dma` for the current native path. The object writer accepts a
+from the grant for a live allocation. Query `declaration` for role and
+direction checks, `backing` for placement and `dma` for the current
+native path. The object writer accepts a
 private capacity for each symbol and a separate usable length. The
 [Topal reservation](../../step-4-source-descriptors.md#reserving-the-five-buffers)
 uses a 4096-byte slot for a 513-byte reply.
@@ -244,7 +245,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the eighteen file or tree identities from
-`043d17641aac`, including their modes. Order is immaterial.
+`642250a76649`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
