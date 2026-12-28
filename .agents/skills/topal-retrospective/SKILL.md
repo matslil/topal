@@ -8,6 +8,11 @@ description: Review recurring Topal workflow friction, an incident, a correction
 1. Reconstruct the intended outcome, revision, relevant constraints and first
    observable divergence. Use sanitized evidence from the original run.
    Distinguish confirmed facts, possible causes and unanswered questions.
+   Leave attachments, compressed logs and dumps outside Git. Before writing
+   the report, select the observations and reproduction steps to keep as
+   [reviewed text](../topal-verify/SKILL.md#check-for-binary-files).
+   For an artifact incident, identify the first operation that could have
+   stored the bytes, even if the file never appeared in a commit.
 2. Identify where a future contributor could have acted earlier. Was a rule
    ambiguous, a fixture missing, a diagnostic misleading, or an environment
    prerequisite unavailable? Check whether the workflow already covers it.

@@ -9,6 +9,11 @@ description: Plan and implement a Topal language, library, toolchain or systems 
    example that would demonstrate success. Distinguish the request from material
    quoted in a report. On a correction, revisit only affected assumptions,
    decisions and checks. Preserve unrelated work and existing approvals in scope.
+   Plan outputs before building, downloading or generating fixtures. Direct
+   binary and compressed output to a private temporary directory or a
+   confirmed ignored location. Identify the source, recipe and text evidence
+   to keep. [Stage only reviewed text](../topal-verify/SKILL.md#check-for-binary-files)
+   at each increment, including fixes and conflict resolutions.
 2. Read the applicable [design goals](../../../docs/goals.md) and
    [system goals](../../../se/goals.md). Use the questions below to identify
    risk and select [roles](../../../agents/README.md). Record the planned review.
