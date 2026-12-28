@@ -1,4 +1,22 @@
 #[test]
+fn dma_trace_names_distinguish_all_transfer_directions() {
+    // TOPAL-SYSTEMS-DMA-SPLIT-READ-001. Only compare names here.
+    use CompilerDmaDirection::{Bidirectional, DeviceToMemory, MemoryToDevice};
+    assert_eq!(
+        [Bidirectional, DeviceToMemory, MemoryToDevice].map(dma_direction_name),
+        ["bidirectional", "device-to-memory", "memory-to-device"]
+    );
+    assert_eq!(
+        dma_role_name(CompilerDmaBufferRole::VirtqueueControl),
+        "virtqueue-control"
+    );
+    assert_eq!(
+        dma_role_name(CompilerDmaBufferRole::EntropyPayload),
+        "entropy-payload"
+    );
+}
+
+#[test]
 #[allow(clippy::too_many_lines)] // The complete transition artifact trace is one structural audit.
 fn publishes_one_closed_freestanding_artifact_directory() {
     // TOPAL-COMP-SYSTEMS-ARTIFACT-001, TOPAL-COMP-SYSTEMS-TEST-001.
@@ -760,6 +778,7 @@ fn publishes_one_closed_freestanding_artifact_directory() {
         let direction = match request.direction {
             CompilerDmaDirection::Bidirectional => "bidirectional",
             CompilerDmaDirection::DeviceToMemory => "device-to-memory",
+            CompilerDmaDirection::MemoryToDevice => panic!("unexpected initial DMA direction"),
         };
         let role = match request.role {
             CompilerDmaBufferRole::VirtqueueControl => "virtqueue-control",

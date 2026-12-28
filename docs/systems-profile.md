@@ -1725,6 +1725,22 @@ later explicit ownership transitions. Providers may use coherent identity
 translation, noncoherent cache maintenance, IOMMU mappings, or bounce storage
 while preserving the same source-visible lifetime and direction contract.
 
+The systems profile can also check a split queue's storage needs before
+allocation. For one block read the device reads the descriptor table,
+available ring and command header. It writes the used ring and reply.
+Keep those five roles separate and request only the required direction.
+For example, a device that reads a command header needs memory-to-device
+access. Granting it bidirectional access would let it modify the header.
+
+The transport selects the requests. The provider checks them against the
+current device lifetime, translation domain, reservations and inventory.
+It may give a slot stronger alignment or a larger private capacity.
+Neither changes the requested byte interval. An accepted plan describes
+storage only. A reservation label cannot stand in for an opaque buffer
+identity. The same plan can precede coherent or noncoherent allocation.
+Each target still has to qualify actual mapping, visibility and cleanup.
+The initial two-buffer entropy profile remains separate.
+
 While a DMA buffer is exclusively CPU-owned, checked integer stores may update
 bounded naturally aligned fields. A checked DMA-reference binding stores a
 provider-selected device-visible address derived from another compatible DMA

@@ -79,6 +79,30 @@ fn dma_layout_alone_cannot_admit_another_allocation_to_the_initial_profile() {
 }
 
 #[test]
+fn split_read_direction_is_not_an_initial_entropy_request() {
+    // TOPAL-SYSTEMS-DMA-SPLIT-READ-001, TOPAL-SYSTEMS-DMA-BUFFER-001.
+    for index in 0..2 {
+        let mut candidate = program(SystemsDisposition::Resume);
+        let request = candidate
+            .bootstrap
+            .handler
+            .operations
+            .iter_mut()
+            .filter_map(|operation| match operation {
+                SystemsOperation::CreateDmaBuffer { request } => Some(request),
+                _ => None,
+            })
+            .nth(index)
+            .unwrap();
+        request.direction = DmaDirection::MemoryToDevice;
+        assert_eq!(
+            validate_systems_program(&candidate).unwrap_err().code,
+            "E-SYSTEMS-DMA-BUFFER"
+        );
+    }
+}
+
+#[test]
 fn dma_integer_fields_check_both_ends_alignment_and_value_without_wrap() {
     let mut buffer = DmaBufferRequest {
         byte_count: 8192,

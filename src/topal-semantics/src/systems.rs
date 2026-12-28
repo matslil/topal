@@ -324,6 +324,7 @@ impl PciConfigurationWordUpdateRequest {
 pub enum DmaDirection {
     Bidirectional,
     DeviceToMemory,
+    MemoryToDevice,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

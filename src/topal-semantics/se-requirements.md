@@ -50,6 +50,12 @@ operation. It shall reject forgery, wrong context, escaped affine resources,
 invalid state transitions, insufficient ordering, plain/atomic conflicts, and
 unsupported providers deterministically.
 
+For `TOPAL-SYSTEMS-DMA-SPLIT-READ-001` the model shall check the complete
+ordered set of role, direction and reservation pairs against the current
+owner and storage inventory. Require exact usable extents and sufficient
+private capacity and alignment. The result shall preserve inventory order
+without constructing a DMA capability or changing the initial profile.
+
 The cooperative context model shall retain two disjoint stack and context
 identities, distinguish the first suspended handoff from terminal retirement,
 enforce source-selected cooperative/terminal/cooperative FIFO order, and
