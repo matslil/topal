@@ -212,8 +212,9 @@ text input. Replace `cancel` with `index` for the keys, `all` for every
 row or another key for a single operation. Stop if a command fails.
 
 ```sh
-rtk proxy mkdir -p linux-kernel/.cache &&
-sample=$(rtk proxy mktemp linux-kernel/.cache/read-owners-XXXXXXXX) &&
+rtk proxy mkdir -p linux-kernel/.cache/read-owners &&
+work=$(rtk scripts/run_bounded.py --reserve-dir linux-kernel/.cache/read-owners) &&
+sample="$work/query.txt" &&
 rtk proxy printf '%s\n' cancel > "$sample" &&
 rtk proxy git ls-tree --format='%(objectmode) %(objectname) %(path)' HEAD -- \
   linux-kernel/kernel linux-kernel/tools/block/x86_64/q35-read.t \
@@ -226,7 +227,9 @@ rtk proxy git ls-tree --format='%(objectmode) %(objectname) %(path)' HEAD -- \
   linux-kernel/labs/qemu/x86_64/results/verification.json src library/std \
   Cargo.lock Cargo.toml linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json \
   scripts/run_bounded.py >> "$sample" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/block/x86_64/read-owners.t "$sample"
+rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/block/x86_64/read-owners.t "$sample" &&
+rtk proxy unlink "$sample" &&
+rtk proxy rmdir "$work"
 ```
 
 Only `Operations` or `ReadPath` returns the requested information.
@@ -245,7 +248,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the eighteen file or tree identities from
-`642250a76649`, including their modes. Order is immaterial.
+`b14968e64577`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
@@ -270,8 +273,8 @@ retain a different revision for the refusal case.
 
 The [positive case](../../tools/tests/x86_64/read-owners/selected.t)
 checks the exact cancellation row. The [earlier revision](../../tools/tests/x86_64/read-owners/changed.t)
-uses the `97a7ddcddcdb` listing. It must report changes to the kernel,
-test and toolchain trees and the absence of the four applications,
+uses the `97a7ddcddcdb` listing. It must report changes to the bounded
+runner, kernel, test and toolchain trees and the absence of the four applications,
 the file fixture and both text expectations. These fixtures test the
 query logic. Use the fresh listing above to check a candidate revision.
 
