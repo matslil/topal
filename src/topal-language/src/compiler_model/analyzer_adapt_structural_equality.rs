@@ -888,7 +888,9 @@ impl Analyzer {
                 prefix: Box::new(declaration.prefix),
                 characters,
                 locals,
-                close_handler,
+                // Finish binding generator-local calls before sharing the
+                // handler with the close of this instance.
+                close_handler: close_handler.map(std::sync::Arc::new),
                 result: Box::new(result),
             },
             value_type,

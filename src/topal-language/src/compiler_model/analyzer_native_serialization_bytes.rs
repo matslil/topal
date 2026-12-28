@@ -533,7 +533,7 @@ impl Analyzer {
                     offset,
                 };
                 Ok(Some(CompilerExpression {
-                    kind: CompilerExpressionKind::ExternalLocationConstruct(location),
+                    kind: CompilerExpressionKind::ExternalLocationConstruct(location.into()),
                     value_type: CompilerType::ExternalLocation(Box::new(location_type)),
                     int_range: None,
                     rational_value: None,

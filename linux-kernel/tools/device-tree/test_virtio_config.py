@@ -31,6 +31,18 @@ sample is (7, 3, 11, 0, 0, words)
 limits is inspect (range, sample)
 """
 BOUND = Some(((7, 3, 102, 1), 0, (25165824, 512, 4096, 254)))
+RUNNING = LIMITS + """
+bind is transport virtio-config running-check
+reads is transport virtio-config running-reads
+notice is transport virtio-config running-index
+current is bind ((7, 3, 102, 1, 24, 255, 256), words)
+plain is bind ((7, 3, 0, 3, 8, 255, 256), capacity)
+start : List (Int, Int, Int, Int) is Empty
+"""
+COMMON = [(1, 20, 1, 15), (1, 21, 1, 255), (1, 18, 2, 1), (1, 22, 2, 0),
+          (1, 24, 2, 256), (1, 28, 2, 1), (1, 30, 2, 1023)]
+DEVICE = [(4, 0, 4, 25165824), (4, 4, 4, 0), (4, 8, 4, 4096), (4, 12, 4, 254), (4, 20, 4, 512)]
+OBSERVED = COMMON + DEVICE + COMMON[1::-1]
 PLAN = LIMITS + """
 plan is transport virtio-config plan-queue
 budget is transport virtio-config queue-budget
@@ -142,6 +154,43 @@ zero is capacity append (12, 0)
             cases.extend([(f"stable ({call})", None), (f"changed? ({call})", changed)])
         self.compare_config(cases, LIMITS)
 
+    def test_running_plan(self):
+        cases = [
+            ("reads current", [row[:3] for row in OBSERVED]),
+            ("reads plain", [row[:3] for row in COMMON + DEVICE[:2] + COMMON[1::-1]]),
+            ("reads (bind ((7, 3, 102, 1, 24, 255, 256), base))", []),
+            ("reads (bind ((7, 3, 0, 3, 24, 255, 256), words))", []),
+        ]
+        for i, value in [(0, 0), (1, 0), (2, 103), (3, 5), (4, 23), (5, 256), (6, 255)]:
+            profile = [7, 3, 102, 1, 24, 255, 256]
+            profile[i] = value
+            cases.append((f"reads (bind ({tuple(profile)}, words))", []))
+        self.compare_config(cases, RUNNING)
+
+    def test_running(self):
+        cases = []
+
+        def check(rows, expected=None, plan="current"):
+            sample = "start" + "".join(f" append {row}" for row in rows)
+            cases.append((f"notice ({plan}, {sample})", expected))
+
+        check(OBSERVED, Some(1023))
+        check(COMMON + DEVICE[:2] + COMMON[1::-1], Some(1023), "plain")
+        check(OBSERVED, plan="plain")
+        check(OBSERVED, plan="bind ((7, 3, 102, 1, 23, 255, 256), words)")
+        check(OBSERVED[:-1])
+        check(OBSERVED + [OBSERVED[-1]])
+        check(OBSERVED[:7] + OBSERVED[8:10] + OBSERVED[7:8] + OBSERVED[10:])
+        for index, value in enumerate([11, 0, 2, 1, 128, 0, 65536, 0, 1, 2048, 255, 1024, 0, 79]):
+            rows = OBSERVED.copy()
+            rows[index] = (*rows[index][:3], value)
+            check(rows)
+        for row, expected in [((1, 30, 2, 0), Some(0)), ((1, 30, 2, 65535), Some(65535)),
+                              ((1, 30, 2, -1), None),
+                              ((4, 30, 2, 0), None), ((1, 30, 4, 0), None), ((1, 24, 2, 0), None)]:
+            check(OBSERVED[:6] + [row] + OBSERVED[7:], expected)
+        self.compare_config(cases, RUNNING)
+
     def test_transfer(self):
         chain = 2**32
         wide = 2**64 - 1
@@ -156,6 +205,29 @@ zero is capacity append (12, 0)
             fits = (min(parts) > 0 and length <= segment * slots and
                     length + 17 <= chain and length < space)
             cases.append((f"transport virtio-config transfer-fits? {display(parts)}", fits))
+        self.compare_config(cases)
+
+    def test_transfer_limit(self):
+        # TK-DEC-793. Check maximality against both byte budgets and the
+        # full segment product. The device's geometry is checked separately.
+        chain = 2**32
+        wide = 2**64 - 1
+        cases = []
+        for parts in [
+                (512, 512, 1, 513), (512, 512, 1, 512), (512, 512, 1, 0),
+                (512, 256, 2, 513), (512, 255, 2, 513), (512, 300, 6, 1024),
+                (512, 300, 6, 1025), (512, 300, 6, 2049), (4096, 2048, 2, 4097),
+                (0, 512, 1, 513), (-1, 512, 1, 513), (512, -512, -1, 513),
+                (512, 512, 0, 513), (1, 1, 1, 2), (1, wide, wide, wide),
+                (chain - 17, wide, 1, chain), (chain - 16, wide, 1, chain),
+                (512, wide, wide, wide), (wide, wide, wide, wide)]:
+            unit, segment, slots, space = parts
+            limit = 0
+            if min(parts) > 0:
+                blocks = min((chain - 17) // unit, (space - 1) // unit,
+                             segment * slots // unit)
+                limit = blocks * unit
+            cases.append((f"transport virtio-config transfer-limit {display(parts)}", limit))
         self.compare_config(cases)
 
     def test_queue(self):
@@ -173,6 +245,24 @@ observation is (7, 3, 0, 256, 0, 4096, 65537)
 changed is inspect (range, (7, 3, 11, 0, 1, words))
 invalid is inspect (range, (7, 3, 11, 0, 0, base))
 """)
+
+    def test_storage(self):
+        cases = []
+        for depth, sizes in [(4, (64, 14, 38)), (256, (4096, 518, 2054)),
+                             (32768, (524288, 65542, 262150))]:
+            key = (7, 3, 0, 0, depth, 9)
+            for room in (513, 65537):
+                decision = f"plan (limits, (7, 3, 0, {depth}, 0, 4096, {room}))"
+                for role, size, alignment in zip((1, 2, 3), sizes, (16, 2, 4), strict=True):
+                    cases.append((f"storage ({decision}, (9, {role}))", Some((key, role, size, alignment))))
+        self.compare_config(cases + [
+            ("storage (queue, (0, 1))", None),
+            ("storage (queue, (-1, 1))", None),
+            ("storage (queue, (9, 0))", None),
+            ("storage (queue, (9, 4))", None),
+            ("storage (plan (limits, (7, 4, 0, 256, 0, 4096, 513)), (9, 1))", None),
+            ("storage (plan (limits, (7, 3, 0, 65536, 0, 4096, 513)), (9, 1))", None),
+        ], PLAN + "storage is transport virtio-config queue-storage\n")
 
     def test_budget(self):
         cases = []

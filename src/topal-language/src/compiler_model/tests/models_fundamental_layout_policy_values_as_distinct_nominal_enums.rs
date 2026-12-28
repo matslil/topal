@@ -187,6 +187,109 @@ fn models_nominal_union_and_variant_payload_decisions() {
 }
 
 #[test]
+fn generic_call_preserves_collection_prefixed_nominal_types() {
+    // TOPAL-TYPE-UNION-001, TOPAL-FUNCTION-CAPABILITY-GENERIC-001,
+    // TOPAL-COMPILER-LIBRARY-GENERIC-001. A constructor and a type
+    // variable are separate tokens even when their spelling joins
+    // to the name of a visible union.
+    let source = r#"use language (version is v0.1)
+RangeCall is Union
+  Request : Int
+
+forward is fn (item : RangeCall) -> RangeCall
+  item
+
+pass is fn (item : (Call : Type)) -> Call
+  forward item
+
+pass (Request 42)
+"#;
+    for prefix in ["Range", "List", "Optional", "Set", "Bag"] {
+        let name = format!("{prefix}Call");
+        let input = source.replace("RangeCall", &name);
+        let program = analyze_for_compiler(&input).unwrap();
+        assert_eq!(program.main.result.value_type.name(), name);
+        let wrong = input.replace("pass (Request 42)", "pass 42");
+        assert_eq!(
+            analyze_for_compiler(&wrong).unwrap_err().code,
+            "E-NO-APPLICABLE-OVERLOAD"
+        );
+    }
+}
+
+#[test]
+fn generic_call_shadows_caller_classifier_across_packaged_operands() {
+    // TOPAL-FUNCTION-CAPABILITY-GENERIC-001, TOPAL-FUNCTION-PACKAGED-OPERAND-001,
+    // TOPAL-COMPILER-LIBRARY-GENERIC-001. Value is local to each header.
+    for (parameters, arguments) in [
+        ("item : (Value : Type), same : Value", "(1, 2)"),
+        ("(item : (Value : Type), same : Value)", "(1, 2)"),
+        (
+            "(item : (Value : Type), same : Value), extra : Int",
+            "((1, 2), 3)",
+        ),
+        (
+            "item : (Value : Type), (same : Value, extra : Int)",
+            "(1, (2, 3))",
+        ),
+    ] {
+        let source = format!(
+            r#"use language (version is v0.1)
+choose is fn ({parameters}) -> Value
+  item
+
+wrap is fn (original : (Value : Type)) -> (Int, Value)
+  (choose {arguments}, original)
+
+wrap true
+"#
+        );
+        let program = analyze_for_compiler(&source).unwrap_or_else(|error| {
+            panic!("failed to specialize {parameters}: {error:?}");
+        });
+        assert_eq!(program.main.result.value_type.name(), "(Int, Boolean)");
+        let wrong = source.replace('2', "false");
+        assert_eq!(
+            analyze_for_compiler(&wrong).unwrap_err().code,
+            "E-NO-APPLICABLE-OVERLOAD",
+            "{parameters}"
+        );
+    }
+}
+
+#[test]
+fn generic_collection_application_keeps_its_element_type() {
+    // TOPAL-FUNCTION-GENERIC-HEADER-001, TOPAL-COMPILER-LIBRARY-GENERIC-001
+    let source = r#"use language (version is v0.1)
+RangeCall is Union
+  Request : Int
+
+keep is fn (item : (Call : Type), values : Range Call) -> Range Call
+  values
+
+keep (4, (1 .. 5))
+"#;
+    let program = analyze_for_compiler(source).unwrap();
+    assert_eq!(
+        program.main.result.value_type,
+        CompilerType::Range(Box::new(CompilerType::Int))
+    );
+    let wrong = source.replace("(1 .. 5)", "Request 1");
+    assert_eq!(
+        analyze_for_compiler(&wrong).unwrap_err().code,
+        "E-NO-APPLICABLE-OVERLOAD"
+    );
+    let pairs = source
+        .replace("Range Call", "(RangeCall, Range   Call)")
+        .replace("(1 .. 5)", "(Request 1, (1 .. 5))");
+    let program = analyze_for_compiler(&pairs).unwrap();
+    assert_eq!(
+        program.main.result.value_type.name(),
+        "(RangeCall, Range Int)"
+    );
+}
+
+#[test]
 fn sum_payload_products_resolve_only_visible_nominal_types() {
     // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-UNION-001, TOPAL-COMPILER-SUM-001
     let source = r#"use language (version is v0.1)
@@ -389,6 +492,45 @@ fn models_nominal_modular_construction_reduction_and_arithmetic() {
 }
 
 #[test]
+fn shares_modular_metadata_only_within_one_declaration() {
+    // TOPAL-COMPILER-MODULAR-001. Equal bounds do not confer type identity.
+    let declarations =
+        "use language (version is v0.1)\nDigit is ModNat (0 ..= 9)\nCount is ModNat (0 ..= 9)\n";
+    let program = analyze_for_compiler(&format!(
+        "{declarations}(Digit 1, 13 modulo Digit, Count 1)\n"
+    ))
+    .unwrap();
+    let CompilerExpressionKind::Tuple(values) = &program.main.result.kind else {
+        panic!("expected three modular values")
+    };
+    let CompilerType::Modular(digit) = &values[0].value_type else {
+        panic!("expected a Digit")
+    };
+    for value in &values[..2] {
+        let CompilerType::Modular(ty) = &value.value_type else {
+            panic!("expected a modular result")
+        };
+        let (CompilerExpressionKind::IntToModular { modular, .. }
+        | CompilerExpressionKind::ModularReduce { modular, .. }) = &value.kind
+        else {
+            panic!("expected construction or reduction")
+        };
+        assert!(std::sync::Arc::ptr_eq(digit, ty));
+        assert!(std::sync::Arc::ptr_eq(digit, modular));
+    }
+    let CompilerType::Modular(count) = &values[2].value_type else {
+        panic!("expected a Count")
+    };
+    assert!(!std::sync::Arc::ptr_eq(digit, count));
+    assert_ne!(digit, count);
+    let mixed = format!("{declarations}(Digit 1) + (Count 1)\n");
+    assert_eq!(
+        analyze_for_compiler(&mixed).unwrap_err().code,
+        "E-TYPE-MISMATCH"
+    );
+}
+
+#[test]
 fn models_named_ranges_and_dynamic_checked_modular_construction() {
     // TOPAL-NUM-MODULAR-TYPE-001, TOPAL-NUM-MODULAR-CONSTRUCT-001
     let source = include_str!("../../../../../examples/language/modular-checked-construction.t");
@@ -405,11 +547,15 @@ fn models_named_ranges_and_dynamic_checked_modular_construction() {
             )
     }));
     assert!(program.functions.iter().any(|function| {
+        let CompilerExpressionKind::ModularValidate { modular, .. } = &function.body.result.kind
+        else {
+            return false;
+        };
+        let CompilerType::Result(success) = &function.body.result.value_type else {
+            return false;
+        };
         function.source_name == "construct"
-            && matches!(
-                function.body.result.kind,
-                CompilerExpressionKind::ModularValidate { .. }
-            )
+            && matches!(success.as_ref(), CompilerType::Modular(ty) if std::sync::Arc::ptr_eq(ty, modular))
     }));
 }
 
@@ -1716,17 +1862,19 @@ fn models_closed_external_layout_location_access() {
         location.offset.offset_type.range.lower,
         BigInt::from(0x4000_0000_u64)
     );
-    assert!(matches!(
-        program.main.statements.last(),
-        Some(CompilerStatement::Discard(CompilerExpression {
-            kind: CompilerExpressionKind::ExternalLocationWrite { .. },
-            ..
-        }))
-    ));
-    assert!(matches!(
-        program.main.result.kind,
-        CompilerExpressionKind::ExternalLocationRead { .. }
-    ));
+    let Some(CompilerStatement::Discard(CompilerExpression {
+        kind: CompilerExpressionKind::ExternalLocationWrite { metadata, .. },
+        ..
+    })) = program.main.statements.last()
+    else {
+        panic!("the checked write must precede the read");
+    };
+    assert!(std::sync::Arc::ptr_eq(location, metadata));
+    let CompilerExpressionKind::ExternalLocationRead { metadata, .. } = &program.main.result.kind
+    else {
+        panic!("the result must read the checked location");
+    };
+    assert!(std::sync::Arc::ptr_eq(location, metadata));
     assert_eq!(program.main.result.value_type.name(), "UInt32LE");
 }
 

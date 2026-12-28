@@ -46,8 +46,7 @@ receipt is (selection is selection good, running is original, successor is Some 
 matched is bind (placed, receipt)
 """
 PROPOSAL = Some((SOURCE, *TARGET, (31, 8, *START)))
-PROGRAM = POSITION + f"""
-stage is startup exec plan-entry
+PROGRAM_INPUT = f"""
 path : List Int is {display(FILENAME)}
 random : List Int is {display(RANDOM)}
 variable : List Int is {display(b'K=A')}
@@ -55,9 +54,14 @@ octets is (empty append 255) append 128
 argv is Some ((rows append blank) append (octets, end), end)
 envp is Some ((rows append (variable, end)) append blank, end)
 program is submit (accepted with (filename is path), (argv, envp))
-proposal is bind (placed, receipt with (selection is selection program))
+"""
+TARGET_FACTS = """
 cpu is Some (2147483649, 2, 4096, Some 32768, true)
 ids is Some (101, 102, 103, 104, true, true, Some 0)
+"""
+PROGRAM = POSITION + PROGRAM_INPUT + TARGET_FACTS + """
+stage is startup exec plan-entry
+proposal is bind (placed, receipt with (selection is selection program))
 observed is (owner is (31, 8), low is 61440, high is 65536, adjustment is 0, machine is cpu, task is ids, entropy is random)
 ready is stage ((program, proposal), observed)
 """

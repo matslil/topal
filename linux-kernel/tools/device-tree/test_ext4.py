@@ -6,6 +6,7 @@ from published_directory import PublishedComparison
 from test_block_read import (
     BLOCK, BOARD, DRIVERS, KERNEL, PROFILE, Q35, START, TRANSPORT, VIRTIO, request,
 )
+from test_block_tickets import TICKETS
 from test_crc32c import CHECKSUMS, CRC
 from test_device_tree import display
 
@@ -70,7 +71,7 @@ def header_bytes(changes):
     # Fixed offsets from the storage layout, independent of the decoder.
     values = bytearray(1024)
     for offset, value in (FIELDS | changes).items():
-        size = {56: 2, 88: 2, 206: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
+        size = {56: 2, 58: 2, 88: 2, 206: 2, 254: 2, 373: 1, 1019: 1}.get(offset, 4)
         values[offset:offset + size] = value.to_bytes(size, "little")
     return bytes(values)
 
@@ -89,7 +90,8 @@ class HeaderComparison(PublishedComparison):
         position = 0
         spans = [(0, 120), (206, 208), (254, 256), (336, 340), (373, 374),
                  (624, 628), (1019, 1024)]
-        for start, stop in ((224, 228), (576, 584), (620, 624), (640, 644)):
+        for start, stop in ((208, 224), (224, 228), (228, 236),
+                            (576, 584), (620, 624), (640, 644)):
             if any(values[start:stop]):
                 spans.append((start, stop))
         for start, stop in sorted(spans):
@@ -101,7 +103,7 @@ class HeaderComparison(PublishedComparison):
         bindings.append(f"{name} is " + " concat ".join(parts))
         return "\n".join(bindings) + "\n"
 
-    def compare_headers(self, cases, setup="", *, fields=None, board=False):
+    def compare_headers(self, cases, setup="", *, fields=None, board=False, tickets=False):
         source = HEADER + (ROOT if board else DATA)
         for label, changes in (fields or {"header": {}}).items():
             source += self.header(label, changes)
@@ -117,6 +119,10 @@ class HeaderComparison(PublishedComparison):
         if board:
             libraries = PROFILE + CHECKSUMS + DRIVERS + FILESYSTEMS + TRANSPORT
             modules = [BOARD, CRC, BLOCK, EXT4, DIRECTORY, EXTENTS, VIRTIO]
+        if tickets:
+            if not board:
+                libraries = CHECKSUMS + DRIVERS + FILESYSTEMS
+            modules.insert(modules.index(EXT4), TICKETS)
         self.compare_text(body, libraries, modules, "(" + ", ".join(expected) + ")",
                           check_file=True)
 
@@ -208,10 +214,14 @@ done is finish (window, reply)
         region = (7, 3, 1048576, blocks * 4096, 512, 512)
         self.compare_headers([
             ("decode (current, Some (facts, 11, 1024, 1024, header))", BAD),
+            # Only byte 339 differs from the ordinary 512-block volume.
+            # Dropping the last byte of the geometry would admit it.
+            ("decode (current, Some (facts, 11, 1024, 1024, upper))", BAD),
             ("decode ((Some huge, 11), Some (huge, 11, 1024, 1024, header))",
              geometry(region, blocks=blocks, groups=131073, span=32768)),
         ], f"huge is {display(region)}\n", fields={
             "header": {0: 8388672, 32: 32768, 36: 32768, 336: 1},
+            "upper": {336: 0x01000000},
         })
 
     def test_geometry(self):

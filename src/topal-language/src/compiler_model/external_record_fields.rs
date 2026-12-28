@@ -1335,7 +1335,17 @@ fn decision_binding_environment(
     origin: usize,
 ) -> BTreeMap<String, BindingFacts> {
     let mut branch = environment.clone();
-    branch.insert(
+    insert_runtime_binding(&mut branch, name, value_type, origin);
+    branch
+}
+
+fn insert_runtime_binding(
+    environment: &mut BTreeMap<String, BindingFacts>,
+    name: &str,
+    value_type: CompilerType,
+    origin: usize,
+) {
+    environment.insert(
         name.to_owned(),
         BindingFacts {
             storage_name: name.to_owned(),
@@ -1364,7 +1374,6 @@ fn decision_binding_environment(
             static_capability: None,
         },
     );
-    branch
 }
 
 fn arithmetic_error_code(namespace: &str, vocabulary: &str, code: &str) -> Option<u32> {

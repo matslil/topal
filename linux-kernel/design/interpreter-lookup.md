@@ -45,6 +45,65 @@ must pin the tree, link entries, credentials and policy decisions for
 the entire walk. Link creation, separate link metadata, changing
 mounts and live revalidation are outside this immutable view.
 
+## TK-VFS-FILE-SEARCH-001
+
+TK-DEC-568 retains the [local search](#tk-vfs-local-search-001) when
+a mounted filesystem must resolve the next component. Use the same
+operation for an [ordinary program](exec-input.md#tk-x64-exec-lookup-001)
+or its [interpreter](#tk-x64-elf-search-001). Keep the original pair
+of identities, submitted spelling, initial budget and frozen search
+view. A pending delegation carries the mount, exact remaining path,
+final following enabled and the remaining budget. The owner pins
+one caller and serializes replies throughout the operation.
+
+Use the [metadata walk](root-block.md#tk-ext4-stat-path-001) to
+identify a member without allocating a descriptor. The directory
+owner must supply a fresh traversal decision for each step. For
+a [link reply](root-block.md#tk-ext4-stat-restart-001), check the
+exact delegation, positive remaining budget, replacement bytes and
+untouched suffix. Spend one expansion. A relative replacement keeps
+the mount and already includes the checked parent prefix. An absolute
+replacement starts another permission-checked search at the process
+root in the original view. Local and mounted links share the limit.
+Keep the submitted spelling even when every component changes.
+
+Only a completed search with the same original identities, spelling
+and starting budget can supply a selection or an error. Missing
+decisions, stale replies and unresolved delegations give neither.
+Retain the [ordinary search errors and permission checks](../knowledge/x86_64/abi-and-entry.md#lk-x64-elf-002--opening-the-selected-interpreter).
+Neither searching nor seeing metadata admits execution or supplies
+file contents. An immutable view cannot establish live credentials,
+writer exclusion or a mount's execution policy.
+
+## TK-VFS-SEARCH-FAILURE-001
+
+TK-DEC-603 completes a [delegated program search](#tk-vfs-file-search-001)
+when the filesystem establishes a pathname error. Issue the original
+identities and spelling, initial link allowance and current delegation
+together. The delegation contains the mount, unmodified suffix, final
+follow choice and remaining allowance. A link can change the delegation
+without changing the original request.
+
+Accept exactly one of three observations for that entire pending request.
+
+| Filesystem observation | Namespace outcome |
+| --- | --- |
+| A checked directory search found no matching component | Name absent |
+| A verified regular file has a remaining separator | Directory required |
+| A checked link requires following with no allowance left | Too many links |
+
+A zero allowance still permits an ordinary search. Require the link
+observation as well as a remaining allowance of zero for the last
+outcome. Do not spend a link or begin another search on failure.
+Missing, contradictory, stale, unexpected or late replies supply no
+decision. A terminal result has no further delegation.
+
+Preserve the frozen view and original request for the final identity
+check. Only the ABI owner supplies error numbers. No failure supplies
+a selected file, permission request or private reference. The live
+owner must keep traversal decisions and media stable, serialize the
+lookup and retire old replies before reusing an identical request.
+
 ## TK-X64-ELF-SEARCH-001
 
 TK-DEC-406 binds this search to the [ELF file version and spelling](elf-interpreter.md#tk-x64-elf-window-001).
@@ -68,8 +127,10 @@ this operation changes the executable name in the auxiliary vector.
 
 The [ABI adapter](../kernel/arch/x86_64/linux/elf64-programs.t)
 supplies the spelling, budget and error numbers in `interpreter-search`.
-Pass this request unchanged to [`namespace-search-report`](../kernel/vfs/namespace.t).
-Keep the original program step for `interpreter-resolve`. The empty
+For a local path, pass this request unchanged to [`namespace-search-report`](../kernel/vfs/namespace.t).
+For a [mounted path](#tk-vfs-file-search-001), pass its origin and budget
+to `namespace-begin-search`, then use the original request with
+`namespace-end-search`. Keep the original program step for `interpreter-resolve`. The empty
 name case translates ordinary absence only when this walk returned
 that answer. A missing view still leaves the result unknown.
 

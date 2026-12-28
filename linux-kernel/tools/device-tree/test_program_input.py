@@ -178,6 +178,66 @@ unknown is submit (admission with (source is not-ready), minimal)
             ("decide (seen, (Some (5, 41, piece), Some 0, hooks))", "UnknownMainFormat"),
         ], READ, source=START + SEARCH + QUERIES, modules=READ_MODULES)
 
+    def test_mounted_prefix(self):
+        # TK-DEC-572. The original alias survives input copying. Only the
+        # post-copy approval for this live private file can issue a ticket.
+        from test_program_mount import MOUNTED, SUBMITTED
+        from test_range_main import BACKING as VIEW, OPEN, PRIVATE
+
+        payload = b"abcde"
+        request = (CALLER, (101, 41, 5), bytes(1), b"", SUBMITTED + bytes(1))
+        self.show_stages = True
+        self.compare_input([
+            ("owned", OPEN),
+            ("copied", "CopiedRequest " + display(request)),
+            ("error", failed(-14)),
+            ("issue (file-for after-error)", "None"),
+            ("rejection", "InspectionError " + display((CALLER, -13))),
+            ("ask blocked-read", "None"),
+            ("ask stale-read", "None"),
+            ("issued", display(Some((6, 101, 41, 0, 256)))),
+            ("ask reading", display(Some((41, VIEW, 0, 5)))),
+            ("before bytes", "None"),
+            ("observed", display(Some((101, 41, payload)))),
+            ("review (observe (file-for rejection, (front, absent)))", "None"),
+            ("decide (prefix-result, (observed, Some 0, hooks))", "DeclinedMainFormat"),
+            ("decide (prefix-result, (observed, Some (-13), hooks))", "MainFormatFailure -13"),
+            ("decide (prefix-result, (Some (101, 41, ld), Some 0, hooks))", "UnknownMainFormat"),
+            ("drop complete", "RangeMainReleased"),
+        ], f"""
+permit is startup exec request-inspect
+file-for is startup exec inspection-file
+inspect-owner is (checked is approved, status is Some 0)
+error is submit (admission, (faulty, no-vector))
+after-error is permit ((error, bound), inspect-owner)
+rejection is permit ((copied, bound), inspect-owner with (status is Some (-13)))
+released is still-current (opening, (identity closed, caller))
+stale is permit ((copied, released), inspect-owner)
+allowed-read is file-for (permit ((copied, bound), inspect-owner))
+select-name is policy elf-interpreter select-interpreter
+issue is linux elf64-programs program-prefix-for
+observe is linux elf64-programs program-observe-for
+review is linux elf64-programs program-prefix-check
+decide is linux elf64-programs program-format
+window is vfs immutable-file range-main-window
+ask is vfs immutable-file range-main-request
+answer-window is vfs immutable-file range-main-answer
+advance is vfs immutable-file range-main-advance
+blocked-read is window (main, (256, issue (file-for rejection)))
+stale-read is window (main, (256, issue (file-for stale)))
+issued is issue allowed-read
+reading is window (main, (256, issued))
+before is answer-window reading
+content : List Int is {display(payload)}
+piece is Some (backing, 0, content)
+done : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
+complete is advance ((reading, piece), (Some (41, 0, 5), piece, done))
+front is answer-window complete
+prefix-result is observe (allowed-read, (front, absent))
+observed is review prefix-result
+hooks is Some (101, 41, 1)
+""", source=MOUNTED, modules=READ_MODULES, backing="approved is selection opening\n" + PRIVATE)
+
     def test_attempt(self):
         # A previous approval cannot substitute for a fresh process limit
         # decision, including when a later argument slot is unreadable.

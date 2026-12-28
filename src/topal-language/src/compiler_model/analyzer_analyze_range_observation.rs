@@ -326,7 +326,9 @@ impl Analyzer {
                 declarations,
                 captures,
             } => {
-                let mut call_environment = environment.clone();
+                // Only retained context members need an overlay. Lexical
+                // captures travel separately to the resolved call.
+                let mut call_environment = Cow::Borrowed(environment);
                 let mut lexical_captures = Vec::new();
                 let mut carries_environment = false;
                 for capture in captures {
@@ -354,7 +356,7 @@ impl Analyzer {
                                     "named Function environment outside its retained lifetime",
                                 )
                             })?;
-                        call_environment.insert(capture.parameter_name, facts);
+                        call_environment.to_mut().insert(capture.parameter_name, facts);
                     } else {
                         lexical_captures.push(capture);
                     }

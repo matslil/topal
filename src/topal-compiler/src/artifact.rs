@@ -65,6 +65,36 @@ pub struct NativeArtifactMetadata {
     pub native_slices: Vec<NativeSlice>,
 }
 
+/// TOPAL-COMPILER-ARTIFACT-001. Only these source facts are needed
+/// after lowering and checking the selected foreign symbols.
+pub(crate) struct ArtifactSource {
+    language_revision: String,
+    source_sha256: String,
+    dependencies: Vec<DigestEntry>,
+}
+
+impl ArtifactSource {
+    pub(crate) fn new(program: &CompilerProgram, foreign_dependencies: &[DigestEntry]) -> Self {
+        let source_sha256 =
+            sha256(&program.source.as_str().as_bytes()[..program.primary_source_end]);
+        let mut dependencies = program
+            .dependencies
+            .iter()
+            .map(|dependency| DigestEntry {
+                identity: dependency.identity.clone(),
+                sha256: sha256(dependency.source_text.as_bytes()),
+            })
+            .collect::<Vec<_>>();
+        dependencies.extend_from_slice(foreign_dependencies);
+        dependencies.sort_by(|left, right| left.identity.cmp(&right.identity));
+        Self {
+            language_revision: program.language_version.to_string(),
+            source_sha256,
+            dependencies,
+        }
+    }
+}
+
 impl NativeArtifactMetadata {
     #[must_use]
     #[allow(clippy::too_many_arguments)] // Artifact identity keeps every independently hashed input explicit.
@@ -78,22 +108,35 @@ impl NativeArtifactMetadata {
         llvm_version: &str,
         plan: &OptimizationPlan,
     ) -> Self {
-        let source_sha256 =
-            sha256(&program.source.as_str().as_bytes()[..program.primary_source_end]);
-        let mut dependencies = program
-            .dependencies
-            .iter()
-            .map(|dependency| DigestEntry {
-                identity: dependency.identity.clone(),
-                sha256: sha256(dependency.source_text.as_bytes()),
-            })
-            .collect::<Vec<_>>();
-        dependencies.extend_from_slice(foreign_dependencies);
-        dependencies.sort_by(|left, right| left.identity.cmp(&right.identity));
+        Self::from_source(
+            ArtifactSource::new(program, foreign_dependencies),
+            additional_platform_requirements,
+            source_name,
+            output_kind,
+            output,
+            llvm_version,
+            plan,
+        )
+    }
+
+    pub(crate) fn from_source(
+        source: ArtifactSource,
+        additional_platform_requirements: &[String],
+        source_name: &str,
+        output_kind: &str,
+        output: &[u8],
+        llvm_version: &str,
+        plan: &OptimizationPlan,
+    ) -> Self {
+        let ArtifactSource {
+            language_revision,
+            source_sha256,
+            dependencies,
+        } = source;
         let interface_sha256 = sha256(b"topal.native-artifact/1:empty-interface");
         let mut build_inputs = vec![
             "topal.native-build/1".to_owned(),
-            program.language_version.to_string(),
+            language_revision.clone(),
             source_name.to_owned(),
             source_sha256.clone(),
             TARGET_TRIPLE.to_owned(),
@@ -136,7 +179,7 @@ impl NativeArtifactMetadata {
         provenance.sort();
         Self {
             schema: NATIVE_ARTIFACT_SCHEMA.into(),
-            language_revision: program.language_version.to_string(),
+            language_revision,
             geir_revision: LEGACY_ARTIFACT_REVISION,
             manifest_revision: 1,
             native_abi: NATIVE_ABI.into(),
@@ -429,6 +472,53 @@ mod tests {
             &crate::OptimizationRequest::default(),
         )
         .unwrap()
+    }
+
+    #[test]
+    fn source_identity_survives_release_of_checked_bodies() {
+        // TOPAL-COMPILER-ARTIFACT-001, TOPAL-COMPILER-LIBRARY-SOURCE-001
+        use topal_language::compiler::{CompilerSourceModule, analyze_for_compiler_with_modules};
+
+        let source = "use language (version is v0.1)\nuse library sample (version is v0.1)\nsample helpers flip true\n";
+        let helper = "use language (version is v0.1)\npub flip is fn (value : Boolean) -> Boolean\n  not value\n";
+        let module = CompilerSourceModule {
+            identity: vec!["sample".into(), "helpers".into()],
+            source_name: "sample/helpers.t".into(),
+            source: helper.into(),
+        };
+        let program = analyze_for_compiler_with_modules(source, &[module]).unwrap();
+        let foreign = DigestEntry {
+            identity: "c-abi.example.header".into(),
+            sha256: sha256(b"example"),
+        };
+        let inputs = ArtifactSource::new(&program, std::slice::from_ref(&foreign));
+        let expected = NativeArtifactMetadata::for_program(
+            &program,
+            std::slice::from_ref(&foreign),
+            &[],
+            "app.t",
+            "llvm-ir",
+            b"ir",
+            "22.1.6-test",
+            &plan(),
+        );
+        drop(program);
+        let actual = NativeArtifactMetadata::from_source(
+            inputs,
+            &[],
+            "app.t",
+            "llvm-ir",
+            b"ir",
+            "22.1.6-test",
+            &plan(),
+        );
+        assert_eq!(actual.encode().unwrap(), expected.encode().unwrap());
+        assert_eq!(actual.source_sha256, sha256(source.as_bytes()));
+        assert_eq!(actual.dependencies.len(), 2);
+        assert_eq!(actual.dependencies[0], foreign);
+        assert_eq!(actual.dependencies[1].identity, "sample.helpers");
+        assert_eq!(actual.dependencies[1].sha256, sha256(helper.as_bytes()));
+        assert!(actual.validate_slice("llvm-ir", b"ir").is_ok());
     }
 
     #[test]

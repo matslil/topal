@@ -148,6 +148,28 @@ description can model progress, but cannot supply records for this path.
    fresh identity or authority. Dropping a value establishes no physical
    erasure.
 
+## TK-VFS-DIRECTORY-STAT-001
+
+TK-DEC-562 observes an [open directory](root-block.md#tk-ext4-listing-stat-001)
+without moving its shared position. The descriptor table, directory
+owner and current access decision must refer to the same operation.
+
+1. Select the live reference for the requested slot. Use the complete
+   [measured listing](#tk-vfs-directory-listing-001) to confirm the
+   current description, serial and ordered rows. Reject width-only,
+   missing and stale references, including another live alias when
+   the serial differs from the one selected.
+2. Require the retained description and every row from the filesystem
+   reply to match the checked directory. Use the [mount rules](immutable-file-description.md#tk-vfs-root-stat-001)
+   for that directory's own view, visible device, ownership and mode.
+   The listing and its length cannot supply the inode's byte size,
+   link count or allocation.
+3. Keep the table, mount, directory and metadata stable until the
+   [stat transfer](boot-stat.md#tk-x64-stat-delivery-001) completes.
+   Leave descriptor flags and the next directory cookie unchanged.
+   A contradiction supplies no fields. Only the table can establish
+   a missing descriptor.
+
 ## TK-X64-DIRECTORY-IO-001
 
 TK-DEC-364 distinguishes [byte reads and directory iteration](../knowledge/x86_64/abi-and-entry.md#lk-x64-directory-io-001--byte-reads-and-directory-iteration).

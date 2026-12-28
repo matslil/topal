@@ -137,6 +137,7 @@ pending is start (entry, (Some q, grant))
     def test_descend(self):
         self.child([
             ("slot (result complete, (17, 256))", request(11, 17)),
+            ("filesystems ext4 target-path folder", display(Some(b"bin"))),
             ("ask (next, (17, 1024))", "None"),
             ("found? (result answered)", "Some true"),
             ("slot (result answered, (20, 256))", request(13, 20)),

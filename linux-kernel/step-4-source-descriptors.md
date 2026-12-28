@@ -582,6 +582,528 @@ leave live permission checks, actual copying, concurrent access,
 partial transfers, terminal erasure and a fresh kernel boot open.
 No guest was built or run for these checks.
 
+## Keeping several range descriptions
+
+[TK-DEC-732](design/immutable-file-description.md#tk-vfs-range-files-001)
+keeps live regular file owners together. The
+[comparison](tools/device-tree/test_range_files.py) starts from
+four inherited slots. Opening inode 13 twice gives slot 4 reference
+`(5, 1)` and slot 5 reference `(6, 1)`. The same five bytes,
+mode and link count are visible through both. The
+[collection](kernel/vfs/immutable-file.t) finds each description
+from the [table's reference](kernel/vfs/descriptors.t). Neither
+reference identifies the other open.
+
+A missing backing, changed slot flag, mismatched first reference,
+alias serial, repeated identity or older installation leaves the
+collection unchanged. Both cases passed both interpreters and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB after renaming a test
+binding shared with the seek fixture. These checks use synthetic
+tables and file views. A serialized process owner must still keep
+the table, descriptions and backing storage together.
+
+[TK-DEC-733](design/immutable-file-description.md#tk-vfs-range-files-001)
+duplicates slot 4 into 6 and closes the original and the alias in
+turn. Replacing slot 5 twice first removes description 6 and then
+replaces one alias of description 5 with another. The next open
+uses description 7. A wrong source, stale serial, changed flag,
+wrong finality, incomplete release or crossed confirmation cannot
+publish the proposed edit.
+
+The interpreter needed a destructured pair. The hosted compiler
+needed a report with an explicit validity field and named intermediate
+results. With those changes all five collection cases and the four
+earlier installation, slot and reuse comparisons passed both
+interpreters and hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+Mixed providers and process teardown remain separate obligations.
+
+[TK-DEC-734](design/immutable-file-description.md#tk-vfs-range-files-001)
+reads `ab` on slot 4. Slot 6 now asks for offset 2 while slot 5
+still asks for offset 0. A positional read of `de` on slot 6
+preserves both positions. Repeating the original sequential result,
+closing the issuing slot or adding and dropping an alias invalidates
+the saved description. The last case changes only the next serial.
+
+The [read cases](tools/device-tree/test_range_files.py) also cover a
+wrong copy receipt, a decision for a different description or serial,
+an unavailable destination and an absent slot. The interpreter needed
+separate functions for nested selections. The three new cases and
+four earlier request, no-data, incomplete and provider identity
+cases passed both interpreters and hosted x86-64 at `-O0` and `-O2`
+under 512 MiB. Provider bytes and copy receipts are synthetic.
+
+## Checking the issuing description before a copy
+
+[TK-DEC-846](design/immutable-file-description.md#tk-vfs-range-files-001)
+adds a check between private assembly and the first offer to the
+copy owner. The [range collection](kernel/vfs/immutable-file.t)
+looks up the original reference in the current collection and
+compares the whole saved description. It also checks the reference,
+offset choice and requested count from the current descriptor plan.
+Publication still performs its own checks after the copy.
+
+In the [comparison](tools/device-tree/test_range_files.py) slot 4
+can offer `ab`. Closing the separate open in slot 5 preserves that
+offer. Using the plan for slot 5 or the alias in slot 6 fails.
+A positional read at zero and a sequential read starting at zero
+cannot exchange plans. Neither a changed count nor an incomplete
+assembly supplies bytes. Advancing the shared offset, closing the
+issuer or closing the alias suppresses the old offer. Adding then
+dropping an alias also invalidates a call from before the duplicate,
+even though only the next serial changed.
+
+Topal lint passed. The new comparison and three existing read cases
+passed both interpreters, hosted x86-64 builds, artifact checks and
+results at `-O0` and `-O2` under 512 MiB. The data and copy receipts
+are synthetic. User memory access and live serialization remain open.
+
+## Returning a range read through the x86-64 adapter
+
+[TK-DEC-847](design/immutable-file-description.md#tk-x64-range-read-001)
+puts selection, copy offer and publication in the
+[x86-64 range binding](kernel/arch/x86_64/vfs/range-read.t).
+The serialized caller keeps the original descriptor, destination,
+count and offset words together. At each step the binding uses the
+[argument decoder](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+and [slot table](kernel/vfs/descriptors.t) to confirm the current
+file reference. Only selected range descriptions enter this path.
+The portable file request never contains the destination.
+
+The [comparisons](tools/device-tree/test_range_read.py) use a
+five-byte file opened twice. A sequential read on slot 4 offers
+`ab` at 4096. After receipt, its alias in slot 6 sees offset 2.
+A positional read of `de` at file offset 3 uses destination 8192
+and leaves that shared offset at 2. Slot 5 stays at offset 0.
+Changing only the destination or bytes on the receipt withholds
+the result. So does changing the slot or current owner. Repeating
+a sequential receipt cannot advance the position again. Closing
+the original slot leaves the alias live.
+
+EOF and a zero count need no copy and return zero. Capacity for
+only one of two bytes gives `-14` without requesting data. An
+unsolicited receipt at EOF suppresses the result, including one
+for a different destination. The words are fixed numerical inputs.
+No live mapping, actual user copy, erasure or guest execution is
+verified here.
+
+The selection check also confirms that descriptor word 4294967300
+selects slot 4. A stream, missing slot, absent file owner or negative
+positional offset yields no range request. Topal lint passed. All five
+[comparisons](tools/device-tree/README.md#check-the-x86-64-range-read-binding)
+passed both interpreter modes and the hosted x86-64 builds, artifact
+checks and results at `-O0` and `-O2` under 512 MiB.
+
+## Checking nominal fields in a read result
+
+Returning a generic caller value together with the VFS union
+`RangeCall` exposed `E-UNSUPPORTED-RESULT-CLASSIFIER` in the
+[interpreter](../src/topal-language/src/source/execution.rs).
+The declaration check recognized a union at the outermost level
+but lost the visible declarations inside positional products.
+The [value check](../src/topal-language/src/source/supported_generator_value_classifier.rs)
+also needed to compare the actual declaration at each nested field.
+
+The [regressions](../src/topal-language/src/source/tests/evaluate.rs)
+use a small independent union in a nested tuple. They cover a
+generic result, a concrete argument, an unknown classifier, wrong
+field types and two declarations with identical names and payloads.
+Both regressions failed before the change. All 243 selected source
+tests passed after it. This implements the existing
+[recursive product and sum requirement](../src/topal-interpreter/se-requirements.md#topal-intp-subset-190--recursive-products-and-general-sums).
+
+The next result paired a union with a record. The interpreter treated
+the first field's colon as a [generic constraint](../spec/functions.md#topal-function-capability-generic-001--capability-constrained-type-variables)
+on the entire pair. A separate regression reproduced the failure with
+a generic value and a two-field record. Restricting the constraint
+check to a single outer binding kept the real generic parameter and
+restored the record checks. All 244 selected source tests then passed.
+
+## Keeping the original destination through storage
+
+[TK-DEC-848](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the [x86-64 arguments](kernel/arch/x86_64/vfs/range-read.t)
+with one [private call](kernel/vfs/immutable-file.t). Previously
+the caller supplied the words again at offer and return. A different
+valid destination left the portable request unchanged. The binding
+now captures the words and inherited descriptions once. The VFS
+carries that value unchanged through proposal and confirmation.
+Copy and return accept the retained pair and current owners.
+
+The [two-piece case](tools/device-tree/test_range_read.py) compares
+independent reads from the same initial state. Both request two
+bytes from description 5 at offset zero. Storage sees the same
+request and reports for both destinations. Confirming `a` leaves
+one byte at offset 1 and offers no copy. Confirming `b` against
+the original request offers `ab` at 4096 or 8192 according to the
+invocation. A receipt for the other destination leaves offset zero
+unchanged. Confirming only the suffix as a new request gives no
+transfer or result.
+
+Topal lint passed. All six [adapter cases](tools/device-tree/test_range_read.py)
+and nine [file collection cases](tools/device-tree/test_range_files.py)
+passed both interpreters and hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2` under 512 MiB. The caller must still
+serialize each operation and preserve the returned pair. The checks
+do not establish live storage, user copy or erasure.
+
+## Checking the final provider reply before copy and return
+
+[TK-DEC-849](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the original invocation and the final provider proposal
+together. Use [`ranges-hold`](kernel/vfs/immutable-file.t) for a
+completed delivery. A partial confirmation belongs to the existing
+loader. Passing it to this operation discards the assembly instead.
+Both [target operations](kernel/arch/x86_64/vfs/range-read.t) check
+the current provider reply before the usual slot and file checks.
+
+The [synthetic comparison](tools/device-tree/test_range_read.py)
+assembles `ab` from two pieces. Only the receipt for `b` at offset 1
+with the original two-byte request can confirm the last step. A
+receipt for `ab` at zero, a new owner, a different byte or a further
+window blocks the copy. Restoring a missing reply cannot repair a
+refused delivery. Withdrawal after the offer withholds the result
+even given an exact copy receipt. The alias still reads at zero.
+With a current reply at both checks and a matching copy at 4096,
+the caller receives 2 and the alias starts at 2.
+
+Topal lint and all seven binding comparisons passed under 512 MiB.
+Both interpreters agreed with the expected values. Hosted x86-64
+builds, artifact checks and results passed at `-O0` and `-O2`.
+The interpreter rejected an earlier optional tuple result containing
+a generic context and a named call. The delivery keeps the existing
+failed call on refusal, so both branches return the ordinary pair.
+
+The [mounted owner](design/root-block.md#tk-ext4-root-session-001)
+must obtain each reply from the same collection on the current
+assignment. The comparison supplies replies directly. It cannot
+establish that a caller obtained a fresh observation, performed a
+copy or retired the delivery once.
+
+## Taking each reply from the mounted collection
+
+[TK-DEC-850](design/root-block.md#tk-ext4-root-session-001) connects
+the [startup binding](kernel/arch/x86_64/startup/mounted-read.t)
+to the [file owner](kernel/filesystems/ext4.t). Pair the held
+delivery with the collection that confirmed it. Both `offer` and
+`finish` take a mount number and current volume selection. Each
+obtains its own reply from that collection before calling the
+[target adapter](kernel/arch/x86_64/vfs/range-read.t).
+
+The [binding test](tools/device-tree/test_mounted_delivery.py)
+compares the public declaration of `root-collection-reply` with
+the declaration in a small test double. Only the double goes into
+the test library. It has its own opaque collection and answers for
+one fixed assignment. An unchanged assignment offers `ab` at 4096
+and a matching receipt advances the alias to offset 2. A new mount,
+a changed assignment or a missing volume withholds the offer.
+Losing the volume at return leaves the alias at zero. A different
+description in the collection reply blocks both operations even
+on the right assignment.
+
+Topal lint passed for the binding. Both interpreters and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+passed under 512 MiB. This checks how the adapter uses the public
+interface. Actual ext4 collection, live assignment observations,
+memory copies and guest execution remain unverified here.
+
+## Carrying a delivery across confirmed pieces
+
+[TK-DEC-851](design/immutable-file-description.md#tk-vfs-range-advance-001)
+lets the [file owner](kernel/vfs/immutable-file.t) keep the target
+invocation through an unknown number of pieces. Start with
+`ranges-await` only when there is an initial provider request.
+`ranges-submit` proposes a piece. Give the report to the same loader
+and apply its confirmation with `ranges-continue`. Check
+`ranges-progress` before choosing the next action.
+
+| Waiting | Ready | Action |
+| --- | --- | --- |
+| Yes | No | Keep the call private and continue with its loader. |
+| No | Yes | Retain the delivery for checked copy and publication. |
+| No | No | Retire the operation without publishing a result. |
+
+The [two-piece case](tools/device-tree/test_range_read.py) checks
+that a confirmed prefix remains private. Confirming the suffix
+offers both bytes at the original destination and a matching copy
+advances the alias to 2. A false claim of completion on the prefix
+refuses the read. Supplying the right suffix afterwards cannot
+recover it. Restarting at the prefix and appending another piece
+after completion also fail.
+
+Topal lint passed. Delivery progress, final confirmation, retained
+destination and reads without a copy passed both interpreters
+and hosted x86-64 builds, artifact checks and results at `-O0`
+and `-O2` under 512 MiB. These four comparisons supply synthetic
+provider inputs.
+
+## Collecting a mounted delivery with its caller
+
+[TK-DEC-852](design/root-block.md#tk-ext4-root-session-001) keeps
+the [VFS delivery](#carrying-a-delivery-across-confirmed-pieces)
+and [root collection](kernel/filesystems/ext4.t) together. The
+[collector](kernel/filesystems/ext4-vfs.t) takes a staged offer and
+one current assignment. It derives the piece, proposes the report
+and checks the reply internally. The returned values can pass directly
+to the [startup binding](kernel/arch/x86_64/startup/mounted-read.t)
+when the delivery is ready. A pending delivery still needs the
+loader from the returned collection.
+
+The [missing-root case](tools/device-tree/test_root_delivery.py)
+uses the real ext4 module with no selected volume, path or grant.
+The independent descriptor requests two bytes. There is no block
+request and the collection returns three absent fields. The
+delivery is neither waiting nor ready. It offers no copy and even
+a matching destination and byte list give no signed result. The
+alias still starts at zero. The first compiler comparison lacked
+the extent tree dependency. Selecting it explicitly also checks
+that a one-byte index cannot request a block.
+
+The [two-piece exchange](tools/device-tree/test_mounted_delivery.py)
+uses a synthetic provider in place of ext4. The four declarations
+used by this exchange match the production interface. It returns the VFS
+report only on acceptance. The first confirmation includes offset
+1 and one byte remaining. The second keeps the original two-byte
+request, confirms `b` and ends the window. Only then can `ab` go
+to destination 4096. Missing assignment or refused confirmation on
+the second piece prevents publication.
+
+Topal lint passed for the collector. The missing-root case and
+both comparisons with the test double passed both interpreters
+and hosted x86-64 builds, artifact checks and results at `-O0`
+and `-O2` under 512 MiB. Successful delivery from an actual mounted
+file, device operation and user memory copy remain open.
+
+## Keeping a delivery on its issuing assignment
+
+[TK-DEC-853](design/root-block.md#tk-ext4-root-session-001) addresses
+a case that comparing the provider replies alone cannot detect.
+A different mounted collection could confirm the same description,
+view, interval and bytes. Capture the original assignment with
+[`delivery-source`](kernel/filesystems/ext4-vfs.t) at the first
+request. Give `collect-delivery` the saved source, pending delivery
+and staged offer. For another piece keep the returned source and
+delivery. For [copy and return](kernel/arch/x86_64/startup/mounted-read.t)
+pass the complete result along with a fresh observation each time.
+
+The [synthetic provider](tools/device-tree/test_mounted_delivery.py)
+would confirm the current collection. Keeping it fixed while
+changing the issuing mount, assigned interval or capacity now
+withholds the copy offer. A missing original selection cannot gain
+authority later. The second piece also fails when the original
+interval starts at ticket 2 and the current one starts at 1.
+The [absent root](tools/device-tree/test_root_delivery.py) has
+no original assignment or confirmation.
+
+Both edited Topal modules passed lint. The binding, exchange and
+missing-root comparisons passed both interpreters and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+under 512 MiB.
+
+The serialized owner must keep the original source with the call.
+These checks cannot establish whether the owner replaced the
+entire operation or supplied an outdated volume observation.
+
+## Checking the original provider window
+
+[TK-DEC-854](design/immutable-file-description.md#tk-vfs-range-advance-001)
+separates starting a cursor from checking its identity. The
+[file owner](kernel/vfs/immutable-file.t) supplies the initial
+request through `ranges-delivery-window`. After a confirmed prefix
+the provider can still compare its saved window with
+`ranges-for-window?`. It cannot obtain a second request.
+
+The [delivery comparison](tools/device-tree/test_range_read.py)
+keeps description 5 at offset zero for two bytes. After receiving
+`a`, the suffix alone fails the identity check. After `b`, changing
+only the description, generation, offset or length also fails.
+A refused delivery rejects even the original window. The compiler
+rejected direct equality on the optional tuple. The comparison now
+handles absence explicitly before comparing the two windows.
+
+Topal lint passed. All eight binding comparisons passed both
+interpreters and hosted x86-64 builds, artifact checks and results at
+`-O0` and `-O2` under 512 MiB. The provider inputs are synthetic.
+
+## Starting a reader on the saved window
+
+[TK-DEC-855](design/root-block.md#tk-ext4-root-session-001) binds
+the issuing assignment and the initial VFS request in one
+[`DeliverySource`](kernel/filesystems/ext4-vfs.t). Capture both
+with `delivery-source` before using `delivery-start`. Pass its
+result directly to [`root-file-read`](kernel/filesystems/ext4.t).
+The filesystem still checks the open description, observed and
+granted views and the interval against the file.
+
+The [provider comparisons](tools/device-tree/test_mounted_delivery.py)
+select two opens on one volume and a positional read one byte
+later on the first open. Crossing their sources with the original
+read blocks startup. After a prefix the original delivery cannot
+start again. An unrelated open cannot confirm the suffix, offer
+bytes or authorize return even on the current assignment.
+The [missing-root case](tools/device-tree/test_root_delivery.py)
+passes the checked start directly to the actual ext4 reader.
+
+Both changed modules passed lint. Both provider comparisons and
+the missing-root case passed the two interpreters and hosted
+x86-64 builds, artifact checks and results at `-O0` and `-O2`
+under 512 MiB. The successful provider is a test double here.
+
+## Clipping a mounted positional read at EOF
+
+The [positional comparison](tools/device-tree/test_root_positional.py)
+uses the [ext4 reader](kernel/filesystems/ext4.t),
+[file collector](kernel/filesystems/ext4-vfs.t), [VFS owner](kernel/vfs/immutable-file.t)
+and [x86-64 adapter](kernel/arch/x86_64/startup/mounted-read.t)
+together. The [prepared directory](tools/device-tree/test_ext4_root_prepare.py)
+contains a five-byte file named `hello`. The test constructs metadata
+and data as ordinary values. No storage device or guest is involved.
+
+The lookup consumes tickets 17 through 20. The table installs
+description 5 in slot 4 with serial 1. The caller requests eight
+bytes at offset 4 with room for one byte. The original provider
+window must select exactly that last byte. The file requests the
+allocation bitmap with ticket 21 and the data block with ticket 22.
+Ticket 23 stays with the mount.
+
+The block begins with `TopalTAIL`. Only `Topal` belongs to the file.
+The [checked delivery](#starting-a-reader-on-the-saved-window)
+offers `l` at 8192. The test passes that offer back as a successful
+copy receipt. The signed result must be 1. A subsequent sequential
+request must still select all five bytes from offset zero.
+This tests the positional contract without performing a user copy.
+
+At `a7cb4c45932a` the comparison passed in both interpreters and in hosted x86-64
+builds at `-O0` and `-O2` under a 512 MiB limit. Both compiled
+artifacts passed the source, dependency and executable digest checks.
+
+## Keeping the mounted reader across storage waits
+
+[TK-DEC-856](design/root-block.md#tk-ext4-root-session-001)
+adds an unconfirmed state to the [ext4 collection](kernel/filesystems/ext4.t).
+It holds a complete reader until the VFS confirms a piece. The
+reader can still be walking an index. Only the confirmed variant
+can supply a reply or authorize further work from a retained map.
+
+The [positional comparison](tools/device-tree/test_root_positional.py)
+now sends a wait before the bitmap arrives. Ticket 21 still selects
+the same 1024 bytes at 44032 and the collection has no reply.
+The bitmap selects ticket 22 at 153600. Repeating the data report
+before collection preserves the offer and supplies no confirmation.
+After collection, a duplicate keeps the final reply for description
+5, offset 4 and length 1. Submitting the duplicate on mount 8
+discards that reply even when queried again on mount 7.
+
+Topal lint passed. The first caller redeclared the shared wait
+record. After removing that duplicate the directory and file
+interpreters passed under 512 MiB. The bounded runner then reported
+signal 15 before a confirmed `-O0` build. Its cause and both
+compiled answers are unknown. Leave `PositionalDelivery.test_clipped`
+paused. The earlier compiled comparison predates these changes.
+
+This case uses a leaf extent. Retaining a pending external index
+and resuming after a partial confirmation still need direct coverage.
+
+## Scheduling a pending read and its storage request together
+
+[TK-DEC-857](design/root-block.md#tk-ext4-root-session-001) joins
+the [collector](kernel/filesystems/ext4-vfs.t) to the retained
+storage state. Keep the whole result of each turn. The caller
+supplies the current observation on each operation.
+
+| Operation | Result |
+| --- | --- |
+| `delivery-request` | Select the outstanding request only for a pending delivery on its original assignment and file window. |
+| `drive-delivery` | Wait for that request or collect one available piece. Preserve a final delivery on the current assignment. |
+| `return-delivery` | Apply a storage report to the retained collection only when it has a request. Then drive the successor once. |
+
+The [scheduler comparison](tools/device-tree/test_mounted_delivery.py)
+uses a synthetic provider. An early report cannot consume the first
+offer. Collecting `a` schedules ticket 7. A wait keeps that request
+private to the operation. Neither a different open nor a missing
+mount can select it. Restoring the mount after a refused turn cannot
+release a copy. Ticket 6 cannot answer ticket 7.
+
+The matching reply completes `ab`. A later stale report preserves
+that answer. The x86-64 adapter returns 2 and the alias sees offset 2.
+The test compares six provider declarations as text and stages only
+the double alongside the real VFS, collector and target adapter.
+
+Lint and the schedule, binding and exchange cases passed under
+512 MiB. Each passed both interpreters and hosted x86-64 builds,
+artifact checks and results at `-O0` and `-O2`. These checks leave
+the actual ext4 continuation and device I/O unverified.
+
+## Completing a scheduled read on the current volume
+
+The [x86-64 adapter](kernel/arch/x86_64/startup/volume-read.t)
+implements [TK-DEC-858](design/root-block.md#tk-x64-q35-root-001).
+It takes the [scheduler result](#scheduling-a-pending-read-and-its-storage-request-together)
+and current board observation. It derives the installation and
+request together. Recheck a pending transport reader against that
+pair, retaining its original admission for withdrawal. At completion
+release the handoff only against a fresh pair. Give the scheduler
+only the matching terminal report. Return its successor with the
+consumed handoff so the owner can account for the port.
+
+The [hosted comparison](tools/device-tree/test_volume_delivery.py)
+uses the [block policy](kernel/drivers/block-read.t) and
+[virtio reader](kernel/transport/virtio-block.t) with a fixed board
+and filesystem double. The first byte is immediately available.
+The second requires ticket 7 at relative offset 2048. On a partition
+starting at 1048576, the block selection covers 512 bytes at 1050624.
+
+The waiting reader keeps its request and releases no port. A missing
+volume retires the delivery. Only the original admission can cancel
+the transport reader. On a separate branch, an explicit cancellation
+returns a terminal handoff. The wrong mount cannot take its port.
+The matching mount gets a refused delivery and a draining port.
+Presenting the consumed handoff again releases nothing.
+
+The adapter and scheduler passed lint. The handoff case passed
+both interpreters, hosted x86-64 compilation, artifact checks and
+execution at `-O0` and `-O2` under 512 MiB.
+The three scheduler comparisons passed the same checks again
+with the shared 512-byte block geometry.
+
+There are no device events, queue submissions, guest copies or
+mounts in the cancellation comparison. The following comparison
+adds a successful handoff using synthetic observations.
+
+## Publishing a scheduled read through the volume adapter
+
+[TK-DEC-860](design/root-block.md#tk-x64-q35-root-001) connects
+the [ordered session](step-4-root-block.md#keeping-the-admission-with-the-ordered-reader)
+to the [x86-64 adapter](kernel/arch/x86_64/startup/volume-read.t).
+Pass the updated session and scheduler state together through
+`accept`. Keep both successors. Only `complete` may give the
+scheduler a matching terminal report. Take the current board
+observation again at `copy-offer` and `publish`.
+
+The [delivery comparison](tools/device-tree/test_volume_delivery.py)
+uses the same board and filesystem doubles as the cancellation
+case. The first file piece is `a`. The [ordered observations](tools/device-tree/test_read_session.py)
+reach the last copy with ticket 7. Losing the volume at this point
+retires the VFS request and keeps a draining transport port.
+On the current volume, the reader selects `b` from the 512-byte
+block. The scheduler completes `ab` and returns an idle port with
+no payload left to submit.
+
+The copy offer must be `ab` at 4096. A different mount or absent
+volume at offer withholds the bytes. A receipt at 4097 cannot
+publish a result. Loss after the offer also withholds the result,
+leaving the alias at offset zero. With the current volume, returning
+the offer as a simulated receipt gives 2 and the alias sees offset 2.
+
+The first hosted build exposed a [packaged call scope error](step-4-root-block.md#binding-a-type-name-in-a-packaged-call).
+After that correction, the unrolled comparison exceeded the 60-second
+compiler deadline at `-O0`. Folding the same nine collection reports
+in Topal kept the check within the original deadline. Both delivery
+and cancellation passed in the directory and file interpreters and
+on hosted x86-64 at `-O0` and `-O2`, including artifact checks. Both
+standalone session comparisons passed those checks as well.
+Real Q35 admission, ext4 integration, user memory and physical
+cleanup remain open.
+
 ## Reading a regular root member through a descriptor
 
 [TK-DEC-488](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
@@ -621,6 +1143,108 @@ the test and the assigned identity from the table. The first two bytes
 of a five-byte file gave `ab`, a result of 2 and the next
 request at offset 2.
 
+### Confirming a new file description
+
+[TK-DEC-547](design/source-boot-open.md#tk-vfs-open-install-001) ties a
+provisional file to a completed open. The [table owner](kernel/vfs/descriptors.t)
+returns the first live reference through `slots-open-reference` only
+when the descriptor and the full table agree with the proposal. The
+[file owner](kernel/vfs/immutable-file.t) uses `range-installed` to
+retain a candidate with that same acquisition. A failed open leaves
+no new file to read. The caller still owns the original table and
+files until it publishes both results together.
+
+The [hosted comparisons](tools/device-tree/test_range_descriptor.py)
+confirmed description 5, serial 1 in slot 4. Changing just the
+close-on-exec flag or description status preserved that pair but
+invalidated the confirmation. An error, a withheld return, a capacity
+check and a successful duplicate also gave no first reference.
+The installed owner accepted the original pair. It rejected a
+missing reference, a different description and the alias's serial.
+Duplicate and close continue to use their existing transitions.
+
+### Starting a read on the right open description
+
+[TK-DEC-545](design/immutable-file-description.md#tk-vfs-range-provider-001)
+adds `range-provider-request` to the [range owner](kernel/vfs/immutable-file.t).
+The owner checks the live reference while preparing a read. Only
+the initial nonempty window can select a provider. The description
+identity accompanies the view, offset and bounded length.
+
+The [slot reuse comparison](tools/device-tree/test_range_descriptor.py)
+opens the same five-byte file twice. The original slot and its alias
+share one description. Closing slot 4 leaves the alias usable. A new
+open reuses slot 4 with the same view and a different description.
+
+| Read | Reference | Provider | Offset | Length |
+| --- | --- | ---: | ---: | ---: |
+| Original slot 4 before close | (5, 1) | 5 | 0 | 5 |
+| Positional read through slot 5 after close | (5, 2) | 5 | 2 | 3 |
+| Reopened slot 4 | (6, 1) | 6 | 0 | 5 |
+
+Neither the closed reference nor the alias used on the new owner
+produced a provider request. After collecting `ab`, the next window
+still requested three bytes at offset 2. Only the original loader
+can continue. The provider start was absent for the partial, complete
+and failed assemblies, a short destination, zero count and EOF.
+The [two new cases](tools/device-tree/README.md#check-a-root-member-through-a-descriptor)
+and the collection control passed in directory and file interpreter
+modes and on hosted x86-64 at `-O0` and `-O2` under 512 MiB.
+
+### Confirming a piece for the storage provider
+
+[TK-DEC-543](design/immutable-file-description.md#tk-vfs-range-descriptor-001)
+lets the [file owner](kernel/vfs/immutable-file.t) report each accepted
+piece and its next request together. Both come from one call to
+`range-call-collect`. Keep the returned call for the next piece or
+copy decision. The [provider](step-4-root-block.md#scheduling-a-file-window)
+receives the report only.
+
+The [descriptor comparison](tools/device-tree/test_range_descriptor.py)
+accepts `ab` at zero and requests three bytes at offset 2. At this
+point there is no application transfer. Accepting `cde` reports that
+piece with no further request. The complete offer is `abcde`.
+Without a copy receipt the target still withholds the byte count.
+
+An absent piece, stale view, wrong offset, empty or overlong piece,
+non-byte value or extra delivery gives neither a storage receipt nor
+a subsequent request. Supplying the expected suffix after failure
+cannot revive the call. Both new comparisons and the earlier incomplete
+and publication controls passed the directory and file interpreters
+and hosted x86-64 at `-O0` and `-O2`.
+
+### Waiting for the storage provider
+
+[TK-DEC-548](design/immutable-file-description.md#tk-vfs-range-advance-001)
+keeps the result of `range-provider-collect` in a proposal. The
+[VFS](kernel/vfs/immutable-file.t) exposes three fields through
+`range-provider-report`. They describe the original window, the piece
+just accepted and any remaining window. Only `range-provider-advance`
+checks the reply and returns the next call for a provider read.
+
+The [comparisons](tools/device-tree/test_range_descriptor.py) ask for
+seven bytes from a five-byte file. After `ab` the original window
+remains (5, 0, 5) and the next request asks for three bytes at offset
+two. A separate positional read has the same final piece `cde` but
+starts at (5, 2, 3). Crossing the two replies withheld delivery,
+even with the exact five-byte copy receipt. The next sequential
+read still started at zero. Matching replies allowed all five bytes
+to be delivered and the following read returned zero.
+
+Changing the description, length, view, offset, bytes or continuation
+also withheld the offer. A failed prefix could not accept later input.
+These cases supply the provider's answer as data.
+
+The first caller reused an existing local name. After correcting that
+binding, both interpreters accepted the single optional report but
+the compiler rejected its classifier. Renaming a private helper
+did not resolve it. The [compiler's product rules](../src/topal-language/src/compiler_model/function_body_context_member_span.rs)
+exclude a plain nested three-integer tuple from this boxed layout.
+The three fields now travel together as separate optional values with
+explicit comparisons. The two new cases and three existing provider
+and collection controls passed both interpreter modes and hosted
+x86-64 at `-O0` and `-O2` under 512 MiB.
+
 ### Verification of descriptor reads from a root member
 
 The initial combined case confirmed both interpreter results and
@@ -649,6 +1273,177 @@ preservation of the shared position. The fixture represents credentials
 and storage stability by a supplied grant and fixed input. Actual
 permission checks, writable destinations, live copies, erasure and
 publication in a running kernel remain open.
+
+## Seeking in a file supplied on demand
+
+[TK-DEC-551](design/immutable-file-description.md#tk-vfs-range-seek-001)
+uses the size stored at open, even when the file has several links
+or no bytes have been fetched. The [range owner](kernel/vfs/immutable-file.t)
+checks the selected live reference and reuses the dense owner's
+arithmetic and result conversion. The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+handles the signed offset, selector and error numbers. The owner
+requires a separate [data map](#searching-for-data-and-holes) for
+an extent search.
+
+The [three comparisons](tools/device-tree/README.md#check-seeks-on-a-root-member)
+start with description 5 in slots 4 and 5. The file has five bytes.
+
+| Case | Expected observations |
+| --- | --- |
+| Aliases | Seek to two bytes before EOF through 5. Read and confirm `de` through 4. A relative move by −4 through 5 must now return 1. Cancel a read, seek to 2 through 4 and observe a three-byte window. |
+| Bounds | Set the maximum signed position. Moves by +1 and by the minimum signed offset fail and leave that position intact. Reading there returns `EINVAL`. Seeking two bytes beyond EOF returns 7. A read returns zero and a move by −7 reaches zero. |
+| Reference | Close slot 4 and set position 2 through 5. The old serial, a different description, conflicting origins and both extent choices supply no result. A bad selector returns `EINVAL`. The surviving alias still reports 2. |
+
+All three cases passed the directory and file interpreters and the
+hosted x86-64 builds, artifact checks and results at `-O0` and `-O2`.
+All six [existing seek cases](tools/device-tree/test_descriptor_seek.py)
+passed the directory interpreter and both compiler profiles. Both
+groups used the 512 MiB limit, no swap and 60 seconds per invocation.
+The inputs are numbers and byte lists. These comparisons assume a
+serialized owner. They establish no live syscall, storage access or
+atomic publication in a running kernel.
+
+## Searching for data and holes
+
+[TK-DEC-553](design/immutable-file-description.md#tk-vfs-range-extent-001)
+lets the [range owner](kernel/vfs/immutable-file.t) search the
+[logical intervals](step-4-root-block.md#deriving-logical-data-ranges)
+from one open file. It validates every interval while carrying one
+candidate position. The data candidate starts at EOF and can only
+decrease. The hole candidate starts at the supplied offset and
+advances through every interval covering it. The scan depends on the
+number of runs, even when a hole spans many blocks.
+
+The [descriptor cases](tools/device-tree/README.md#check-searches-for-data-and-holes)
+use the five-byte view with intervals [1, 2), [2, 3) and [4, 5).
+Slot 4 finds data at 1 from zero. Slot 5 searches from 1 and finds
+the first hole at 3. A read through 4 now asks for two bytes at 3.
+After cancellation the next data is at 4 and its following hole at 5.
+Both aliases see the final position.
+
+The [x86-64 adapter](kernel/arch/x86_64/vfs/descriptor-arguments.t)
+returns the checked report with its decision. There are three cases.
+
+| Reference | Position | Observation |
+| --- | --- | --- |
+| Absent | Absent | No answer from this owner |
+| Live | Absent | Confirmed miss, `ENXIO` and unchanged position |
+| Live | Present | Exact position to publish for this request |
+
+The VFS compares the returned pair, offset, selector, size, position
+and value before committing. A decision from another alias or start
+is rejected even if the resulting position would be the same. The
+adapter owns error numbers. The VFS requires a negative value on
+a miss. A bad map, a missing cache observation and a stale pair
+cannot establish a miss.
+
+Five sparse comparisons and three arithmetic controls passed both
+interpreter modes. Six dense and stream controls passed the directory
+interpreter. All fourteen passed hosted x86-64 builds, artifact checks
+and results at `-O0` and `-O2` under 512 MiB with no swap and a
+60-second limit per invocation. The comparisons use named fields.
+The first hosted compiler attempt rejected a nested optional result.
+A later one rejected an anonymous test function that captured the
+name of a field. Direct projections in the caller preserve the
+individual observations. No core language or compiler change was made.
+
+### File size boundaries for sparse seeks
+
+The [boundary callers](tools/device-tree/README.md#check-searches-for-data-and-holes)
+vary the size in the view supplied at open. An empty file has no
+searchable position, including zero. After a successful absolute move
+to 3, data and hole searches from zero must both return `ENXIO`.
+The shared position must remain 3.
+
+For the second file let `M = 2^63 − 1`. Its entire data map is
+[M − 4096, M). A search from zero must find M − 4096. Starting a
+data search inside the run at M − 13 must return that exact offset.
+Searching for a hole at M − 1 must install M. A subsequent data
+search from M must return `ENXIO` and preserve M. These are VFS
+limits. The comparison supplies no ext4 geometry and creates no
+file of this size.
+
+Both boundaries and the five preceding sparse cases passed in 40
+seconds. Each used the directory and file interpreters and hosted
+x86-64 at `-O0` and `-O2`, including both artifact checks. The 512 MiB
+limit and 60 seconds per invocation were unchanged.
+
+## Observing regular file attributes through an alias
+
+[TK-DEC-555](design/immutable-file-description.md#tk-vfs-range-stat-001)
+reuses the [same live reference check](kernel/vfs/immutable-file.t)
+for reads, the five local metadata fields and the full observation.
+In the [hosted cases](tools/device-tree/README.md#check-file-attributes-through-an-alias),
+slots 4 and 5 share description 5. Both report the same inode and
+three times after a seek to byte 3. A position query still gives 3.
+The storage owner is 7 and the encoded filesystem device is
+`0x12345678`. This nonempty file reports zero allocated sectors.
+
+Closing slot 4 disables its old serial while slot 5 still works.
+Final close withholds both. Even a matching pair of owner replies
+for an earlier generation or a separate description cannot describe
+this file. Missing replies, changed identity mappings and an invalid
+user also supply no record. These withheld results do not determine
+an application error.
+
+Three observation cases and two descriptor controls passed both
+interpreters, hosted x86-64 at `-O0` and `-O2` and the artifact checks
+under the 512 MiB wrapper. The first implementation compared two
+optional compound values. The interpreter accepted it and the
+compiler rejected it. Explicitly selecting the present pair and
+comparing identity and view separately works in both.
+
+## Checking a missing slot before stat delivery
+
+[TK-DEC-556](design/boot-stat.md#tk-x64-range-stat-001) sends the
+confirmed reference from the table to the file owner. Only a
+confirmed missing slot gives `EBADF`. The [dispatch case](tools/device-tree/README.md#check-stat-error-ordering)
+closes slot 4, then checks the following results with the same table.
+
+| Input | Result |
+| --- | --- |
+| Closed 4 with no owner and zero capacity | `EBADF` |
+| Closed 4 with a stale serial or a mismatched table limit | Withheld |
+| Register outside the model's unsigned domain | Withheld |
+| All register bits set and no capacity information | `EBADF` |
+| Live alias 5 with high register bits set and 143 writable bytes | `EFAULT`, no bytes |
+| Same alias with 144 writable bytes and matching receipt | Zero and the full record |
+
+Slot 5 retains its close-on-exec flag and status. The second case
+withholds nine incomplete or contradictory combinations, including
+an unrelated description, zero serial, oversized status and directory
+attributes on the regular route. It returns no record even when a
+short capacity could otherwise trigger an application error.
+
+Both cases, the three mounted delivery controls and the complete
+queue comparison passed the directory and file interpreters, hosted
+x86-64 at `-O0` and `-O2` and both artifact checks. The queue
+comparison took 86 seconds with the descriptor decision included.
+The wrapper retained its 512 MiB limit and each tool invocation had
+a 60-second timeout.
+
+## Observing a regular file with an empty name
+
+[TK-DEC-557](design/boot-stat.md#tk-x64-range-stat-at-001) keeps
+the number chosen by the namespace through the table check. In
+the [hosted comparison](tools/device-tree/README.md#check-empty-names-on-a-mounted-file)
+an empty name on slot 4 and a null name on its surviving alias 5
+both select the same 144 bytes with `AT_EMPTY_PATH`. High register
+bits and an extra unknown flag on the admitted null case do not
+change the result. Swapping the two table replies withholds both
+records, even though the underlying file is the same.
+
+A nonempty relative name on the regular slot gives `ENOTDIR`
+without a capacity check. A confirmed missing slot gives `EBADF`
+for either selection. A stale report and contradictory attributes
+on the relative branch yield no record. Absolute names, cwd,
+rejected flags, unreadable names and an empty name without permission
+request no regular slot. Their results stay with the namespace.
+
+The three new cases and two direct descriptor controls passed the
+directory and file interpreters, both hosted x86-64 builds, artifact
+checks and results. Three existing namespace controls passed their
+directory and hosted comparisons. All used the 512 MiB wrapper.
 
 ## Limits
 

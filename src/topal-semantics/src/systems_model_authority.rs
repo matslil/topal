@@ -1200,9 +1200,12 @@ impl BootstrapAuthorityState {
                 self.dma_buffers_created += 1;
             }
             SystemsOperation::BindDmaBufferReference { request } => {
+                let [control, payload] = DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG;
+                let length = DmaBufferIntegerStoreRequest::INITIAL_Q35_VIRTIO_RNG_SPLIT_RING[0];
                 if self.dma_buffers_created != DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG.len()
                     || self.dma_construction_operations != 0
                     || !request.is_well_formed()
+                    || !request.fits_distinct_buffers(&control, &payload, length.value)
                     || *request != DmaBufferReferenceRequest::INITIAL_Q35_VIRTIO_RNG_DESCRIPTOR
                 {
                     return Err(SystemsModelError::new(
@@ -1219,6 +1222,7 @@ impl BootstrapAuthorityState {
                 });
                 if self.dma_buffers_created != DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG.len()
                     || !request.is_well_formed()
+                    || !request.fits_buffer(&DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG[0])
                     || expected != Some(request)
                 {
                     return Err(SystemsModelError::new(
@@ -1278,6 +1282,7 @@ impl BootstrapAuthorityState {
                     .get(self.dma_used_ring_reads);
                 if !self.dma_control_completed
                     || !request.is_well_formed()
+                    || !request.fits_buffer(&DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG[0])
                     || expected != Some(request)
                 {
                     return Err(SystemsModelError::new(

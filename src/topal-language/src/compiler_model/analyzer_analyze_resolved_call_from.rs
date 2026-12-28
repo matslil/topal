@@ -82,13 +82,7 @@ impl Analyzer {
             }
             let mut adapted = Vec::with_capacity(candidate_arguments.len());
             let mut fact_dependent = false;
-            let mut classifier_substitutions = self.classifier_substitutions.clone();
-            classifier_substitutions.retain(|name, _| {
-                !declaration.parameters.iter().any(|parameter| {
-                    compact_classifier(self.source.slice(parameter.classifier))
-                        .contains(&format!("({name}:"))
-                })
-            });
+            let mut classifier_substitutions = self.call_classifier_substitutions(declaration);
             for (parameter_index, (parameter, argument)) in declaration
                 .parameters
                 .iter()
@@ -169,7 +163,7 @@ impl Analyzer {
             ));
         };
         for (parameter, argument) in declaration.parameters.iter().zip(&arguments) {
-            let classifier = compact_classifier(self.source.slice(parameter.classifier));
+            let classifier = specialization_classifier(self.source.slice(parameter.classifier));
             let Some((input_classifier, output_classifier)) =
                 split_compact_function_classifier(&classifier)
             else {
@@ -194,8 +188,10 @@ impl Analyzer {
                     static_context,
                     span: function_span,
                 } => {
-                    let mut callable_environment = environment.clone();
-                    callable_environment.extend(captures);
+                    let mut callable_environment = Cow::Borrowed(environment);
+                    if !captures.is_empty() {
+                        callable_environment.to_mut().extend(captures);
+                    }
                     let (_, analyzed) = self.analyze_collection_function(
                         &parameters,
                         &body,
@@ -213,8 +209,9 @@ impl Analyzer {
                             continue;
                         };
                         let mut nested_substitutions = classifier_substitutions.clone();
-                        let parameter_classifier =
-                            compact_classifier(self.source.slice(callable_parameter.classifier));
+                        let parameter_classifier = specialization_classifier(
+                            self.source.slice(callable_parameter.classifier),
+                        );
                         if !infer_classifier_substitutions(
                             &parameter_classifier,
                             &input_type,
@@ -224,7 +221,7 @@ impl Analyzer {
                             continue;
                         }
                         let result_classifier =
-                            compact_classifier(self.source.slice(callable.result));
+                            specialization_classifier(self.source.slice(callable.result));
                         if let Some(result) = parse_substituted_classifier(
                             &result_classifier,
                             &nested_substitutions,
@@ -532,7 +529,9 @@ impl Analyzer {
         }
         let previous_classifier_substitutions =
             std::mem::replace(&mut self.classifier_substitutions, classifier_substitutions);
-        let mut call_environment = environment.clone();
+        // Most calls have no private package fields. Read each initializer's
+        // facts from the caller even when another field has already been bound.
+        let mut call_environment = Cow::Borrowed(environment);
         for binding in &argument_bindings {
             if binding.value.value_type == CompilerType::Scope {
                 if self.in_function && matches!(binding.value.kind, CompilerExpressionKind::Root) {
@@ -551,7 +550,7 @@ impl Analyzer {
                             "opaque Scope packaged field",
                         )
                     })?;
-                call_environment.insert(
+                call_environment.to_mut().insert(
                     binding.storage_name.clone(),
                     BindingFacts {
                         storage_name: binding.storage_name.clone(),
@@ -592,7 +591,7 @@ impl Analyzer {
                     "Function aggregate packaged field without one exact callable identity per Function field",
                 ));
             }
-            call_environment.insert(
+            call_environment.to_mut().insert(
                 binding.storage_name.clone(),
                 BindingFacts {
                     storage_name: binding.storage_name.clone(),
@@ -714,6 +713,29 @@ impl Analyzer {
             };
         }
         Ok(call)
+    }
+
+    // A header shadows inherited bindings once, before matching its first
+    // argument. All fields and operands then share the same substitutions.
+    fn call_classifier_substitutions(
+        &self,
+        declaration: &FunctionSource,
+    ) -> BTreeMap<String, CompilerType> {
+        let mut substitutions = self.classifier_substitutions.clone();
+        substitutions.retain(|name, _| {
+            let binder = format!("({name}:");
+            !declaration.parameters.iter().any(|parameter| {
+                let fields = if parameter.fields.is_empty() {
+                    std::slice::from_ref(parameter)
+                } else {
+                    parameter.fields.as_slice()
+                };
+                fields.iter().any(|field| {
+                    compact_classifier(self.source.slice(field.classifier)).contains(&binder)
+                })
+            })
+        });
+        substitutions
     }
 
     #[allow(clippy::too_many_lines)] // Every admitted and deferred package shape is checked explicitly.
@@ -853,7 +875,9 @@ impl Analyzer {
                 let tuple = if matches!(argument.kind, CompilerExpressionKind::Local(_)) {
                     argument.clone()
                 } else {
-                    let facts = self.known_structural_value_facts(argument, environment).ok();
+                    let facts = self
+                        .known_structural_value_facts(argument, environment)
+                        .ok();
                     self.retain_packaged_product(argument, facts, &mut argument_bindings)
                 };
                 package
@@ -897,7 +921,7 @@ impl Analyzer {
         };
 
         let mut adapted = Vec::with_capacity(package.fields.len());
-        let mut classifier_substitutions = self.classifier_substitutions.clone();
+        let mut classifier_substitutions = self.call_classifier_substitutions(declaration);
         for field in &package.fields {
             if field.qualifier.is_some() || !field.fields.is_empty() {
                 return Err(unsupported(
@@ -1004,7 +1028,8 @@ impl Analyzer {
         );
         self.next_private_binding += 1;
         if let Some(facts) = facts {
-            self.private_binding_static_facts.insert(storage_name.clone(), facts);
+            self.private_binding_static_facts
+                .insert(storage_name.clone(), facts);
         }
         argument_bindings.push(CompilerArgumentBinding {
             storage_name: storage_name.clone(),
@@ -1164,7 +1189,9 @@ impl Analyzer {
                         argument.clone()
                     } else {
                         self.retain_packaged_product(
-                            argument, Some(facts.clone()), &mut argument_bindings,
+                            argument,
+                            Some(facts.clone()),
+                            &mut argument_bindings,
                         )
                     };
                     flattened.extend(
@@ -1207,7 +1234,7 @@ impl Analyzer {
 
         let mut normalized_parameters = Vec::with_capacity(flattened.len());
         let mut adapted = Vec::with_capacity(flattened.len());
-        let mut classifier_substitutions = self.classifier_substitutions.clone();
+        let mut classifier_substitutions = self.call_classifier_substitutions(declaration);
         for (mut parameter, supplied) in flattened {
             if parameter.qualifier.is_some() || !parameter.fields.is_empty() {
                 return Err(unsupported(
@@ -1280,6 +1307,9 @@ impl Analyzer {
         declaration: &FunctionSource,
         environment: &BTreeMap<String, BindingFacts>,
     ) -> Result<Vec<CompilerContextCapture>, Diagnostic> {
+        if !self.may_select_context {
+            return Ok(Vec::new());
+        }
         let mut context_captures = Vec::new();
         for (member_name, facts) in &self.root_bindings {
             let mut visiting = BTreeSet::new();

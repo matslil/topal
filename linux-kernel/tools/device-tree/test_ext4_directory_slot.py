@@ -1,8 +1,9 @@
-"""TK-DEC-510. Open and enumerate a directory from fixed Topal values."""
+"""TK-DEC-510, TK-DEC-563. Open, observe and enumerate fixed directory values."""
 
 import unittest
 
 from published_directory import VFS_LIBRARY
+from test_boot_stat import STAT
 from test_descriptor_arguments import ADAPTER
 from test_descriptors import TABLE
 from test_device_tree import Some, display
@@ -15,6 +16,8 @@ from test_ext4_inode import inode
 from test_ext4_lookup import MEMBERS, ONE, LookupComparison
 from test_ext4_open import MOUNT_PROPOSAL, MOUNT_REQUEST
 from test_ext4_path import CHILD_VIEW, ROOT_VIEW
+from test_immutable_file import FILE
+from test_mounted_stat import packed
 from test_namespace import TREE
 from test_open_flags import CLOEXEC, DIRECTORY, FLAGS, NOFOLLOW
 
@@ -56,11 +59,81 @@ reference is vfs descriptors slots-reference (table, 4)
 """
 
 
+def stat_source(view, cursor):
+    return f"""
+stat-cursor is {cursor}
+stat-observation is filesystems ext4 listing-stat (picked, true)
+stat-number is vfs descriptor-arguments decode-descriptor 4
+stat-slot is vfs descriptors slots-base-reference (table, stat-number)
+stat-live is vfs directory directory-io-reference (stat-cursor, stat-slot)
+stat-source is vfs descriptors slots-seek-source ((table, codes limit), (stat-number, stat-live))
+stat-rows is vfs directory directory-cwd-observation (stat-cursor, (stat-source reference, measured))
+confirm-stat is vfs directory directory-stat-observation
+stat-details is confirm-stat ((stat-source reference, stat-rows), stat-observation)
+stat-grant is Some (7, {display(view)}, 305419896, 0, 0)
+observe-stat is vfs immutable-file range-directory-stat
+stat-fields is observe-stat (stat-details, stat-grant)
+stage-stat is vfs stat boot-prepare-directory-stat
+finish-stat is vfs stat boot-finish-stat
+offer-stat is vfs stat boot-stat-transfer
+exact-stat is stage-stat ((stat-source, stat-fields), Some 144)
+accepted-stat is finish-stat (exact-stat, offer-stat exact-stat)
+no-stat-copy : Optional List Int is None
+lost-stat is finish-stat (exact-stat, no-stat-copy)
+short-stat is finish-stat (stage-stat ((stat-source, stat-fields), Some 143), no-stat-copy)
+stat-base is vfs open-flags boot-openat-base 4
+stat-options is vfs stat boot-linked-stat-at (stat-base, 4096)
+begin-stat is vfs namespace namespace-begin-linked-stat
+select-stat is vfs namespace namespace-linked-stat-selection
+empty-choice is select-stat (begin-stat ((home, Some zero, 4096), stat-options))
+empty-source is vfs descriptors slots-io-source ((table, codes limit), (empty-choice descriptor, stat-live))
+empty-details is confirm-stat ((empty-source reference, stat-rows), stat-observation)
+empty-fields is observe-stat (empty-details, stat-grant)
+stage-at is vfs stat boot-prepare-directory-stat-at
+empty-stat is stage-at ((empty-choice, empty-source), (empty-fields, Some 144))
+empty-result is finish-stat (empty-stat, offer-stat empty-stat)
+child-choice is select-stat (begin-stat ((home, Some (mount append 0), 4096), stat-options))
+other-options is vfs stat boot-linked-stat-at (vfs open-flags boot-openat-base 5, 4096)
+other-choice is select-stat (begin-stat ((home, Some zero, 4096), other-options))
+other-ref is vfs descriptors slots-base-reference (table, other-choice descriptor)
+other-source is vfs descriptors slots-io-source ((table, codes limit), (other-choice descriptor, other-ref))
+other-details is confirm-stat ((other-source reference, stat-rows), stat-observation)
+other-fields is observe-stat (other-details, stat-grant)
+missing-stat is finish-stat (stage-at ((other-choice, other-source), (other-fields, Some 0)), no-stat-copy)
+regular-stat is Some ((305419896, {view[4]}, 33261, 2, 0, 0, 1024, 1024, 2), (0, 0, 0, 0, 0, 0))
+"""
+
+
+def stat_checks(view):
+    fields = (0x12345678, view[4], 0o40755, 2, 0, 0, 1024, 1024, 2)
+    expected = display(Some(packed(fields, (0,) * 6)))
+    return [
+        ("stat-live", "Some (5, 1)"),
+        ("accepted-stat number", "Some 0"),
+        ("accepted-stat bytes", expected),
+        ("empty-result number", "Some 0"),
+        ("empty-result bytes", expected),
+        ("lost-stat number", "None"),
+        ("lost-stat bytes", "None"),
+        ("short-stat number", "Some -14"),
+        ("short-stat bytes", "None"),
+        ("other-choice descriptor", "Some 5"),
+        ("missing-stat number", "Some -9"),
+        ("missing-stat bytes", "None"),
+        ("child-choice descriptor", "Some 4"),
+        ("child-choice direct", "false"),
+        ("stage-at ((other-choice, empty-source), (empty-fields, Some 144))", "NoStatRecord"),
+        ("stage-at ((child-choice, empty-source), (empty-fields, Some 144))", "NoStatRecord"),
+        ("stage-stat ((stat-source, regular-stat), Some 0)", "NoStatRecord"),
+        ("vfs stat boot-prepare-range-stat ((stat-source, stat-fields), Some 0)", "NoStatRecord"),
+    ]
+
+
 class DirectorySlot(LookupComparison):
     show_stages = True
 
     def compare_text(self, body, libraries, modules, answer, *, check_file=False):
-        vfs = [ADAPTER, TABLE, CURSOR, ENCODER, TREE, FLAGS]
+        vfs = [ADAPTER, TABLE, CURSOR, ENCODER, FILE, TREE, FLAGS, STAT]
         super().compare_text(body, libraries + VFS_LIBRARY, [*modules, *vfs],
                              answer, check_file=check_file)
 
@@ -81,6 +154,7 @@ class DirectorySlot(LookupComparison):
             ("vfs descriptors slots-status (table, 4)", f"Some {32768 | DIRECTORY | NOFOLLOW}"),
             ("number refused", "None"),
             ("vfs descriptors slots-reference (unchanged, 4)", "None"),
+            *stat_checks(ROOT_VIEW),
         ], bits=MEMBERS, compatible=0x1C, extra=setup + f"""
 key : Optional List Int is None
 expected is (7, key, 5, false, true, false, 0)
@@ -89,7 +163,7 @@ reading is filesystems ext4 open-root-listing (entry, (delegated, Some (expected
 no-pair : Optional (Int, Int) is None
 refused is commit ((original, proposal, report no-pair), (choice, codes))
 unchanged is vfs descriptors slots-return-state refused
-""")
+""" + stat_source(ROOT_VIEW, "vfs directory directory-state opened"))
 
     def test_child(self):
         child = inode(CHILD, size=1024, sectors=2, mapping=leaf((0, 1, 27)))
@@ -103,6 +177,7 @@ unchanged is vfs descriptors slots-return-state refused
             ("reference", "Some (5, 1)"),
             ("payload", display(Some(first))),
             ("delivered", "Some 48"),
+            *stat_checks(CHILD_VIEW),
             ("remaining", display(Some(last))),
             ("returned (accepted, completed moved)", "Some 32"),
             ("page-bytes (offer at-end)", "None"),
@@ -141,6 +216,7 @@ receipt is page-delivery (head-page, payload)
 finished is advance (initial, (leading, amount receipt))
 delivered is returned (receipt, completed finished)
 next is state finished
+""" + stat_source(CHILD_VIEW, "next") + """
 tail is prepare (next, (request, 80))
 tail-page is (stage (next, tail), Some 48)
 remaining is page-bytes (offer tail-page)

@@ -57,6 +57,26 @@ class MemoryBudgetTests(unittest.TestCase):
             launch.assert_called_once()
             self.assertIn("scope=", log.getvalue())
             self.assertNotIn("fixture", log.getvalue())
+            self.assertNotIn("direct child", log.getvalue())
+
+    def test_child_result_survives_exit_status_conversion(self) -> None:
+        # These two values have the same low byte. Simulate both without
+        # starting or signalling any process. A successful child stays quiet.
+        for result, expected in [
+            (-15, "bounded validation: direct child terminated by signal 15"),
+            (241, "bounded validation: direct child exited with status 241"),
+            (0, None),
+        ]:
+            with (
+                self.subTest(result=result),
+                self.simulated_run(4 * RUN_BOUNDED.GIB) as (launch, log),
+            ):
+                launch.return_value.returncode = result
+                self.assertEqual(RUN_BOUNDED.main(), result)
+                launch.assert_called_once()
+                lines = [line for line in log.getvalue().splitlines() if "direct child" in line]
+                self.assertEqual(lines, [] if expected is None else [expected])
+                self.assertNotIn("fixture", log.getvalue())
 
     def test_budget_message_identifies_only_the_selected_scope(self) -> None:
         with self.simulated_run(4 * RUN_BOUNDED.GIB) as (launch, log):

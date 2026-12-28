@@ -90,6 +90,88 @@ peer-rows is peer-input (ready, current)
 
 
 class ElfLoads(LoadComparison):
+    def test_backing(self):
+        # TK-X64-ELF-BACKED-INPUTS-001. The caller has two current
+        # readers. Every provider defect must suppress both inputs.
+        versions = display([(8, 41, 179), (5, 42, 120)])
+        self.compare_files(self.two_files() + """
+backed is linux elf64-programs program-backed-inputs
+task is (31, 7, 42, 42, 5, 2024544)
+accepted is Some (task, empty append 97, 8, 179, 365, 41)
+active is (main is accepted, retained is current)
+changed is active with (retained is Some (8, 41, empty append 97, 5, 120, 365, 42))
+no-files : List (Int, Int, Int) is Empty
+single is no-files append (8, 41, 179)
+confirmed is single append (5, 42, 120)
+available is backed (ready, (accepted, active, confirmed))
+missing is backed (ready, (accepted, active, no-files))
+partial is backed (ready, (accepted, active, single))
+reordered is backed (ready, (accepted, active, single prepend (5, 42, 120)))
+short is backed (ready, (accepted, active, single append (5, 42, 119)))
+stale is backed (ready, (accepted, changed, confirmed))
+(
+  available order, available versions, available main, available interpreter,
+  missing order, missing versions, missing main, missing interpreter,
+  partial order, partial versions, partial main, partial interpreter,
+  reordered order, reordered versions, reordered main, reordered interpreter,
+  short order, short versions, short main, short interpreter,
+  stale order, stale versions, stale main, stale interpreter
+)
+""", [
+            display([(8, 41), (5, 42)]), versions,
+            display(Some((8, 41, 179, 3, 0, 64, 2, [(1, 4, 0, 0, 179, 300, 4096)]))),
+            display(Some((5, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)]))),
+            *(["Empty", "Empty", "None", "None"] * 5),
+        ], paired=True)
+
+    def test_direct_reader(self):
+        data = header() + row(0, 0, 0)
+        versions = display([(8, 41, 120)])
+        self.compare_files(self.opened(data) + DIRECT + """
+inputs is linux elf64-programs program-reader-inputs
+versions is linux elf64-programs program-reader-versions
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+missing : Optional ((Int, Int, Int, Int, Int, Int), List Int, Int, Int, Int, Int) is None
+task is (31, 7, 42, 42, 5, 2024544)
+name is empty append 97
+accepted is Some (task, name, 8, 120, 365, 41)
+active is (main is accepted, retained is no-peer)
+unexpected is active with (retained is Some (8, 41, name, 5, 120, 365, 42))
+changed is active with (main is Some (task, name, 8, 120, 493, 41))
+foreign is Some (task, name, 9, 120, 365, 41)
+available is inputs (ready, (accepted, active))
+invalid is inputs (ready, (accepted, changed))
+(
+  available versions, versions (ready, (accepted, active)),
+  versions (ready, (accepted, unexpected)), versions (ready, (accepted, changed)),
+  versions (ready, (foreign, active with (main is foreign))),
+  versions (ready, (missing, active)), versions (ready, (accepted, active with (main is missing))),
+  invalid order, invalid main, invalid interpreter, invalid versions
+)
+""", [versions, versions, *(["Empty"] * 6), "None", "None", "Empty"])
+
+    def test_paired_readers(self):
+        versions = display([(8, 41, 179), (5, 42, 120)])
+        self.compare_files(self.two_files() + """
+inputs is linux elf64-programs program-reader-inputs
+versions is linux elf64-programs program-reader-versions
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+task is (31, 7, 42, 42, 5, 2024544)
+accepted is Some (task, empty append 97, 8, 179, 365, 41)
+active is (main is accepted, retained is current)
+changed is active with (retained is Some (8, 41, empty append 97, 5, 120, 365, 42))
+foreign is Some (task, empty append 97, 8, 179, 365, 43)
+available is inputs (ready, (accepted, active))
+invalid is inputs (ready, (accepted, changed))
+(
+  available versions, versions (ready, (accepted, active)),
+  versions (ready, (accepted, active with (retained is no-peer))),
+  versions (ready, (accepted, changed)),
+  versions (ready, (foreign, active with (main is foreign))),
+  invalid order, invalid main, invalid interpreter, invalid versions
+)
+""", [versions, versions, *(["Empty"] * 4), "None", "None", "Empty"], paired=True)
+
     def compare_rows(self, cases, *, summary=False):
         # Only the fixed numeric records defined below are input literals.
         source, calls, expected = [INTERVALS], [], []
@@ -154,6 +236,45 @@ stale is Some (8, 41, empty, 5, 120, 365, 42)
 """, [display(Some((8, 41, 179, 3, 0, 64, 2, [(1, 4, 0, 0, 179, 300, 4096)]))),
              display(Some((5, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)]))),
              "None", "None", "None", "RetentionReleased"], paired=True)
+
+    def test_direct_set(self):
+        # A table without a load row still supplies a complete input.
+        data = header() + row(0, 0, 0)
+        self.compare_files(self.opened(data) + DIRECT + """
+inputs is linux elf64-programs program-load-inputs
+no-peer : Optional (Int, Int, List Int, Int, Int, Int, Int) is None
+another is Some (8, 41, empty, 5, 120, 365, 42)
+direct-set is inputs (ready, (owner, no-peer))
+extra is inputs (ready, (owner, another))
+short is inputs (ready, (Some (8, 41, 119), no-peer))
+(
+  direct-set order, direct-set main, direct-set interpreter, direct-set versions,
+  extra order, extra main, extra interpreter, extra versions, short versions
+)
+""", [display([(8, 41)]), display(Some((8, 41, 120, 2, 0, 64, 1, []))), "None",
+             display([(8, 41, 120)]), "Empty", "None", "None", "Empty", "Empty"])
+
+    def test_paired_set(self):
+        self.compare_files(self.two_files() + """
+inputs is linux elf64-programs program-load-inputs
+both is inputs (ready, (owner, current))
+closed is state (drop (live, ref))
+lost-main is inputs (ready, (measure (closed, ref), current))
+lost-peer is inputs (ready, (owner, held-key (release held)))
+stale is Some (8, 41, empty, 5, 120, 365, 42)
+changed is inputs (ready, (owner, stale))
+wrong is inputs (ready, (Some (8, 42, 179), current))
+(
+  both order, both main, both interpreter, both versions,
+  lost-main order, lost-main main, lost-main interpreter, lost-main versions,
+  lost-peer order, lost-peer main, lost-peer interpreter, lost-peer versions,
+  changed versions, wrong versions
+)
+""", [display([(8, 41), (5, 42)]),
+             display(Some((8, 41, 179, 3, 0, 64, 2, [(1, 4, 0, 0, 179, 300, 4096)]))),
+             display(Some((5, 42, 120, 3, 0, 64, 1, [(0, 4, 0, 8192, 120, 120, 4096)]))),
+             display([(8, 41, 179), (5, 42, 120)]),
+             *(["Empty", "None", "None", "Empty"] * 2), "Empty", "Empty"], paired=True)
 
     def test_bounds(self):
         full = (8, 41, 2**64 - 1, 3, 4097, 64, 5)

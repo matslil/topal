@@ -221,6 +221,67 @@ pub descriptor-seek-result is fn (plan : DescriptorSeek, result : Record (positi
     SeekError error then early-seek-result (error, result)
     SeekOwner request then owner-seek-result (request, result)
 
+# TK-X64-RANGE-EXTENT-001. A hole can begin at the requested byte.
+# The next data can be later. Keep the dense owner's checks separate.
+extent-found is fn (
+  (inside : Boolean, offset : Int, hole : Boolean, size : Int), position : Int
+) -> Optional Int
+  absent : Optional Int is None
+  end is (position < size) or (hole and (position = size))
+  inside and ((position >= offset) and end)
+    true then Some position
+    false then absent
+
+extent-miss is fn (inside : Boolean, hole : Boolean) -> Optional Int
+  absent : Optional Int is None
+  inside and hole
+    true then absent
+    false then seek-errno true
+
+extent-result is fn (
+  (offset : Int, hole : Boolean, size : Int), position : Optional Int
+) -> Optional Int
+  inside is (offset >= 0) and (offset < size)
+  position
+    None then extent-miss (inside, hole)
+    Some value then extent-found ((inside, offset, hole, size), value)
+
+match-extent is fn (
+  (expected : (Int, Int), start : Int, mode : Int),
+  (reference : (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> Optional Int
+  absent : Optional Int is None
+  source is (reference = expected) and (offset = start)
+  choice is ((mode = 3) and (not hole)) or ((mode = 4) and hole)
+  fits is (size >= 0) and (size <= 9223372036854775807)
+  (source and choice) and fits
+    true then extent-result ((offset, hole, size), position)
+    false then absent
+
+admit-extent is fn (
+  plan : DescriptorSeek, result : ((Int, Int), Int, Boolean, Int, Optional Int)
+) -> Optional Int
+  absent : Optional Int is None
+  plan
+    SeekOwner request then match-extent (request, result)
+    otherwise absent
+
+extent-value is fn (
+  plan : DescriptorSeek,
+  result : Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> Optional Int
+  absent : Optional Int is None
+  result reference
+    None then absent
+    Some pair then admit-extent (plan, (pair, result offset, result hole, result size, result position))
+
+pub descriptor-extent-return is fn (
+  plan : DescriptorSeek,
+  result : Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int)
+) -> Record (reference : Optional (Int, Int), offset : Int, hole : Boolean, size : Int, position : Optional Int, value : Optional Int)
+  value is extent-value (plan, result)
+  (reference is result reference, offset is result offset, hole is result hole, size is result size, position is result position, value is value)
+
 # TK-X64-DESCRIPTOR-READ-001. A negative signed pread64 offset
 # terminates admission before exposing a slot number to the caller.
 pub ReadArguments is Union

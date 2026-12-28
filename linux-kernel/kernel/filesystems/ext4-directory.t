@@ -9,15 +9,18 @@ valid-size? is fn (size : Int) -> Boolean
   sizes is collect (1024 iterate ({ n } n * 2) take-while ({ n } n <= 65536))
   sizes fold false { found, n } found or (n = size)
 
-plain? is fn (features : Int, flags : Int) -> Boolean
+typed-entries? is fn (features : Int) -> Boolean
   typed is (features % 4) >= 2
   extra is (features % 8192) >= 4096
+  typed and (not extra)
+
+plain? is fn (features : Int, flags : Int) -> Boolean
   encrypted is (flags % 4096) >= 2048
   indexed is (flags % 8192) >= 4096
   inline is (flags % 536870912) >= 268435456
   folded is (flags % 2147483648) >= 1073741824
   simple is not ((encrypted or indexed) or (inline or folded))
-  (typed and (not extra)) and simple
+  (typed-entries? features) and simple
 
 # A single plain block may still be read in hash order.
 pub linear? is fn (
@@ -57,11 +60,16 @@ check-tail is fn ((seed : Int, end : Int, bytes : List Int), tail : List Int) ->
     false then RejectedLeaf InvalidTail
     true then measure ((seed, little (tail, 8, 4)), bytes select-index (0 .. end))
 
-check-format is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
+# Only data leaves use this tail. Both callers check the block
+# length and their own inode format before selecting this reader.
+leaf-tail is fn ((size : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   end is size - 12
+  check-tail ((seed, end, bytes), bytes select-index (end .. size))
+
+check-format is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   plain? (features, flags)
     false then RejectedLeaf UnsupportedDirectory
-    true then check-tail ((seed, end, bytes), bytes select-index (end .. size))
+    true then leaf-tail ((size, seed), bytes)
 
 checked-leaf is fn ((size : Int, features : Int, flags : Int, seed : Int), bytes : List Int) -> CheckedLeaf
   exact is (valid-size? size) and ((entry-count bytes) = size)
@@ -280,6 +288,178 @@ pub first-entries is fn (
     false then absent
     true then anchored (first-block (context, (inodes, bytes)), (2, 2))
 
+# TK-DEC-713. An index root has two dot records, an embedded
+# table and a separate checksum tail. It is never a plain leaf.
+index-anchor? is fn (
+  (bytes : List Int, number : Int, span : Int), (start : Int, width : Int)
+) -> Boolean
+  kind is little (bytes, start + 7, 1)
+  directory is (kind = 0) or (kind = 2)
+  identity is ((little (bytes, start, 4)) = number) and ((little (bytes, start + 4, 2)) = span)
+  name is ((little (bytes, start + 6, 1)) = width) and ((little (bytes, start + 8, 1)) = 46)
+  dots is (width = 1) or ((little (bytes, start + 9, 1)) = 46)
+  (identity and directory) and (name and dots)
+
+index-header? is fn (
+  (bytes : List Int, size : Int, inodes : Int, depth : Int), (current : Int, parent : Int)
+) -> Boolean
+  here is (current >= 2) and (current <= inodes)
+  above is (parent >= 2) and (parent <= inodes)
+  first is index-anchor? ((bytes, current, 12), (0, 1))
+  second is index-anchor? ((bytes, parent, size - 12), (12, 2))
+  reserved is ((little (bytes, 24, 4)) = 0) and ((little (bytes, size - 8, 4)) = 0)
+  format is ((little (bytes, 28, 1)) <= 2) and ((little (bytes, 29, 3)) = (8 + (depth * 256)))
+  ((here and above) and (first and second)) and (reserved and format)
+
+# TK-DEC-717. The first slot inherits its lower boundary.
+# Only odd continuation boundaries can be repeated.
+ordered-bound? is fn (prior : Int, bound : Int) -> Boolean
+  (bound > prior) or ((bound = prior) and ((bound % 2) = 1))
+
+fresh-child? is fn ((size : Int, length : Int), (block : Int, seen : List Int)) -> Boolean
+  fits is (block > 0) and ((block < 268435456) and ((block * size) < length))
+  fits and (not (seen contains-entry block))
+
+index-child is fn (
+  (prior : Int, seen : List Int, valid : Boolean), (bytes : List Int, offset : Int, extent : (Int, Int))
+) -> (Int, List Int, Boolean)
+  bound is little (bytes, offset, 4)
+  block is little (bytes, offset + 4, 4)
+  fresh is fresh-child? (extent, (block, seen))
+  (bound, seen append block, valid and ((ordered-bound? (prior, bound)) and fresh))
+
+index-result is fn ((prior : Int, seen : List Int, valid : Boolean), upper : Int) -> Optional List Int
+  absent : Optional List Int is None
+  valid and (ordered-bound? (prior, upper))
+    true then Some seen
+    false then absent
+
+index-children is fn (
+  (bytes : List Int, base : Int, end : Int, extent : (Int, Int)), (lower : Int, upper : Int, seen : List Int)
+) -> Optional List Int
+  first is little (bytes, base + 4, 4)
+  initial is (lower, seen append first, fresh-child? (extent, (first, seen)))
+  offsets is collect ((base + 8) iterate ({ p } p + 8) take-while ({ p } p < end))
+  index-result (offsets fold initial { state, p } index-child (state, (bytes, p, extent)), upper)
+
+index-checksum? is fn ((bytes : List Int, size : Int, seed : Int), end : Int) -> Boolean
+  prefix is bytes select-index (0 .. end)
+  none : List Int is Empty
+  word is none append 0 append 0 append 0 append 0
+  checksums crc32c crc32c (seed, prefix concat word concat word)
+    None then false
+    Some residue then residue = (little (bytes, size - 4, 4))
+
+index-table? is fn (
+  (size : Int, seed : Int, bytes : List Int), (base : Int, count : Int)
+) -> Boolean
+  limit is little (bytes, base, 2)
+  exact is ((limit * 8) + base + 8) = size
+  exact and ((count > 0) and (count <= limit))
+    false then false
+    true then index-checksum? ((bytes, size, seed), base + (8 * count))
+
+index-block? is fn (size : Int, bytes : List Int) -> Boolean
+  width is (valid-size? size) and ((entry-count bytes) = size)
+  octets is bytes fold true { ok, b } ok and ((b >= 0) and (b < 256))
+  width and octets
+
+whole-directory? is fn (size : Int, length : Int) -> Boolean
+  size = 0
+    true then false
+    false then (length >= (2 * size)) and ((length % size) = 0)
+
+index-root is fn (
+  (size : Int, length : Int, seed : Int, inodes : Int), (pair : (Int, Int), bytes : List Int, depth : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  addresses is (inodes >= 2) and (inodes < 4294967296)
+  (index-block? (size, bytes)) and (addresses and (whole-directory? (size, length)))
+    false then absent
+    true then root-table ((size, length, seed, bytes), (index-header? ((bytes, size, inodes, depth), pair), depth))
+
+# Each interior slot in the root accounts for one node plus
+# between one and (size - 16) / 8 leaves.
+root-coverage? is fn ((size : Int, length : Int), (depth : Int, count : Int)) -> Boolean
+  depth = 0
+    true then length = ((1 + count) * size)
+    false then (length >= ((1 + (2 * count)) * size)) and ((8 * (length - size)) <= (count * (size - 8) * size))
+
+root-table is fn (
+  (size : Int, length : Int, seed : Int, bytes : List Int), (header : Boolean, depth : Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  empty : List Int is Empty
+  count is little (bytes, 34, 2)
+  fits is root-coverage? ((size, length), (depth, count))
+  (header and fits) and (index-table? ((size, seed, bytes), (32, count)))
+    false then absent
+    true then index-children ((bytes, 32, 32 + (8 * count), (size, length)), (0, 4294967296, empty))
+
+pub direct-index? is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int)
+) -> Boolean
+  index-root (layout, (pair, bytes, 0))
+    None then false
+    Some blocks then true
+
+index-bound is fn ((bytes : List Int, end : Int), p : Int) -> Int
+  p = 32
+    true then 0
+    false then index-next ((bytes, end), p)
+
+index-next is fn ((bytes : List Int, end : Int), p : Int) -> Int
+  p = end
+    true then 4294967296
+    false then little (bytes, p, 4)
+
+index-range is fn ((bytes : List Int, end : Int), p : Int) -> (Int, Int, Int)
+  lower is index-bound ((bytes, end), p)
+  upper is index-next ((bytes, end), p + 8)
+  (little (bytes, p + 4, 4), lower, upper)
+
+pub indirect-root is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int)
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  index-root (layout, (pair, bytes, 1))
+    None then absent
+    Some blocks then root-ranges (bytes, blocks)
+
+root-ranges is fn (bytes : List Int, blocks : List Int) -> Optional List (Int, Int, Int)
+  empty : List (Int, Int, Int) is Empty
+  end is 32 + (8 * (entry-count blocks))
+  offsets is collect (32 iterate ({ p } p + 8) take-while ({ p } p < end))
+  ranges is offsets fold empty { rows, p } rows append (index-range ((bytes, end), p))
+  Some ranges
+
+interior-span is fn (size : Int) -> Int
+  size = 65536
+    true then 65535
+    false then size
+
+interior-table is fn (
+  (size : Int, length : Int, seed : Int, bytes : List Int), range : (Int, Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  span is interior-span size
+  header is ((little (bytes, 0, 4)) = 0) and ((little (bytes, 4, 4)) = span)
+  reserved is (little (bytes, size - 8, 4)) = 0
+  count is little (bytes, 10, 2)
+  (header and reserved) and (index-table? ((size, seed, bytes), (8, count)))
+    false then absent
+    true then index-children ((bytes, 8, 8 + (8 * count), (size, length)), range)
+
+# The walk selects the range from the verified root and threads
+# the complete reservation list through successive interior blocks.
+pub indirect-node is fn (
+  (size : Int, length : Int, seed : Int, bytes : List Int), range : (Int, Int, List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  (index-block? (size, bytes)) and (whole-directory? (size, length))
+    false then absent
+    true then interior-table ((size, length, seed, bytes), range)
+
 # TK-DEC-476. Keep active starts until the next live entry or EOF
 # supplies the continuation. Even an unused slot moves the position.
 start-slot is fn (
@@ -334,10 +514,72 @@ append-checked is fn (
   (context : (Int, Int, Int, Int), bytes : List Int),
   input : (Int, Int, List (Int, Int, Int, List Int))
 ) -> Optional List (Int, Int, Int, List Int)
+  append-body (checked-leaf (context, bytes), input)
+
+append-body is fn (
+  leaf : CheckedLeaf, input : (Int, Int, List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
   absent : Optional List (Int, Int, Int, List Int) is None
-  checked-leaf (context, bytes)
+  leaf
     RejectedLeaf reason then absent
     AcceptedLeaf body then add-body (input, body)
+
+# TK-DEC-714. Only the two anchor records survive the index
+# check. Their starts are private to the pending name search.
+pub index-starts is fn (
+  (current : Int, parent : Int), bytes : List Int
+) -> Optional List (Int, Int, Int, List Int)
+  empty : List Int is Empty
+  rows : List (Int, Int, Int, List Int) is Empty
+  dot is empty append 46
+  here is (current, 0, little (bytes, 7, 1), dot)
+  above is (parent, 12, little (bytes, 19, 1), dot append 46)
+  Some (rows append here append above)
+
+# TK-DEC-718. An empty set of interior ranges denotes a complete
+# direct root. A nonempty set fixes the role of each interior block.
+pub walk-index is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int, count : Int, features : Int)
+) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  ((typed-entries? features) and (count = 0)) and ((entry-count bytes) >= 32)
+    true then root-depth (layout, (pair, bytes))
+    false then absent
+
+root-depth is fn (
+  layout : (Int, Int, Int, Int), (pair : (Int, Int), bytes : List Int)
+) -> Optional List (Int, Int, Int)
+  (little (bytes, 30, 1)) = 1
+    true then indirect-root (layout, (pair, bytes))
+    false then direct-ranges (direct-index? (layout, (pair, bytes)))
+
+direct-ranges is fn (valid : Boolean) -> Optional List (Int, Int, Int)
+  absent : Optional List (Int, Int, Int) is None
+  empty : List (Int, Int, Int) is Empty
+  valid
+    true then Some empty
+    false then absent
+
+index-leaf is fn (
+  (size : Int, length : Int, seed : Int, inodes : Int),
+  (logical : Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int), bytes : List Int, features : Int)
+) -> Optional List (Int, Int, Int, List Int)
+  absent : Optional List (Int, Int, Int, List Int) is None
+  valid is (typed-entries? features) and ((valid-size? size) and ((entry-count bytes) = size))
+  inside is (logical > 0) and ((logical * size) < length)
+  (valid and inside) and (anchors? (prior, pair))
+    false then absent
+    true then append-body (leaf-tail ((size, seed), bytes), (logical * size, inodes, prior))
+
+# The owner consumes index roots and interior blocks separately.
+pub append-walk is fn (
+  (size : Int, features : Int, flags : Int, seed : Int),
+  (inodes : Int, logical : Int, length : Int, bytes : List Int, pair : (Int, Int), prior : List (Int, Int, Int, List Int))
+) -> Optional List (Int, Int, Int, List Int)
+  context is (size, features, flags, seed)
+  flags = 528384
+    false then append-directory ((context, inodes, logical, bytes), (pair, prior))
+    true then index-leaf ((size, length, seed, inodes), (logical, pair, prior, bytes, features))
 
 # The record scan has already restricted every active type to 0..7.
 linux-type is fn (kind : Int) -> Int
@@ -409,6 +651,29 @@ pub component is fn (
 pub searchable? is fn ((features : Int, flags : Int), name : List Int) -> Boolean
   words is ((features >= 0) and (features < 4294967296)) and ((flags >= 0) and (flags < 4294967296))
   words and ((plain? (features, flags)) and (ordinary-component? name))
+
+# TK-DEC-716. Metadata needs the checked inode and its volume
+# format. Search also bounds the supported tree depth below.
+pub indexed-directory? is fn (
+  (size : Int, compatible : Int, features : Int), (length : Int, flags : Int)
+) -> Boolean
+  words is ((compatible >= 0) and (compatible < 4294967296)) and ((features >= 0) and (features < 4294967296))
+  enabled is (compatible % 64) >= 32
+  format is words and (enabled and (typed-entries? features))
+  indexed is (format and (flags = 528384)) and (valid-size? size)
+  indexed and (whole-directory? (size, length))
+
+# Keep plain search and directory listing eligibility unchanged.
+# A full root has (size - 40) / 8 slots. Each can name one
+# interior block with (size - 16) / 8 leaves.
+pub search-format? is fn (
+  (size : Int, compatible : Int, features : Int), (length : Int, flags : Int, name : List Int)
+) -> Boolean
+  format is (size, compatible, features)
+  bounded is ((length - size) * 64) <= (size * (size - 40) * (size - 8))
+  flags = 528384
+    false then searchable? ((features, flags), name)
+    true then (indexed-directory? (format, (length, flags))) and (bounded and (ordinary-component? name))
 
 search-hint is fn ((found : Boolean, number : Int, hint : Int)) -> Optional (Boolean, Int, Int)
   absent : Optional (Boolean, Int, Int) is None
@@ -499,6 +764,34 @@ pub relative-name is fn (bytes : List Int) -> Optional List Int
   relative? bytes
     false then absent
     true then next-name bytes
+
+# TK-DEC-558. A metadata query has no proposed description or
+# access mode. Compare the original spelling before consuming a prefix.
+stat-suffix is fn (
+  (owner : Int, path : List Int, follow : Boolean, remaining : Int),
+  (expected : Int, suffix : List Int, choice : Boolean, budget : Int, selected : List Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  same is (owner = expected) and (path = suffix)
+  policy is (follow = choice) and (remaining = budget)
+  (same and policy) and ((owner > 0) and (remaining >= 0))
+    false then absent
+    true then after-path (path, selected)
+
+stat-prefix is fn (
+  (selected : List Int, request : (Int, List Int, Boolean, Int)),
+  (owner : Int, suffix : List Int, follow : Boolean, budget : Int)
+) -> Optional List Int
+  stat-suffix (request, (owner, suffix, follow, budget, selected))
+
+pub stat-tail is fn (
+  (selected : List Int, request : Optional (Int, List Int, Boolean, Int)),
+  expected : (Int, List Int, Boolean, Int)
+) -> Optional List Int
+  absent : Optional List Int is None
+  request
+    None then absent
+    Some fields then stat-prefix ((selected, fields), expected)
 
 same-suffix? is fn (expected : Optional List Int, path : List Int) -> Boolean
   expected

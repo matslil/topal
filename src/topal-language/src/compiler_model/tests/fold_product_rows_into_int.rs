@@ -35,6 +35,33 @@ rows fold -3 { total, (slot, owner, serial, flag) } total + slot
 }
 
 #[test]
+fn product_fold_shadows_caller_bindings_only_in_its_body() {
+    // TOPAL-COLLECTION-FOLD-001, TOPAL-TYPE-PRODUCT-001.
+    let source = "use language (version is v0.1)
+slot is true
+total is false
+empty : List (Int, Int) is Empty
+rows is empty append (3, 5)
+sum is rows fold -3 { total, (slot, cost) } total + slot + cost
+(sum, slot, total)
+";
+    let program = analyze_for_compiler(source).unwrap();
+    let CompilerExpressionKind::Tuple(fields) = &program.main.result.kind else {
+        panic!("expected the fold result and both outer bindings")
+    };
+    assert_eq!(
+        fields
+            .iter()
+            .map(|field| field.value_type.name())
+            .collect::<Vec<_>>(),
+        ["Int", "Boolean", "Boolean"]
+    );
+    let duplicate = source.replace("(slot, cost)", "(slot, total)");
+    let error = analyze_for_compiler(&duplicate).unwrap_err();
+    assert_eq!(error.code, "E-DUPLICATE-BINDING");
+}
+
+#[test]
 fn rows_and_boxed_reports_preserve_optional_integer_triples() {
     // TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
     // TOPAL-COMPILER-SUBSET-001

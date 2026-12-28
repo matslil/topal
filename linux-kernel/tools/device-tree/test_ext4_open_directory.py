@@ -8,7 +8,7 @@ from test_ext4_directory import DirectoryComparison
 from test_ext4_follow import PAIR, checked_page, page
 from test_ext4_iteration import plan
 from test_ext4_lookup import ONE
-from test_ext4_path import DirectoryPath
+from test_ext4_path import CHILD_VIEW, ROOT_VIEW, DirectoryPath
 
 
 IDENTITY = """
@@ -149,11 +149,19 @@ SELECT = """
 choose is filesystems ext4 listing-open
 listing is filesystems ext4 open-rows
 outcome is filesystems ext4 open-outcome
+stat is filesystems ext4 listing-stat
 """
+
+
+def directory_attributes(rows, view):
+    observed = ((7, view), (0, 0, 1024, 2), (0, 0, 0, 0, 0, 0))
+    return display(Some((9, rows, observed)))
 
 
 class DirectorySelection(DirectoryPath):
     def test_request(self):
+        rows = [(2, 12, 4, b"."), (2, 24, 4, b".."), (11, 36, 4, b"bin"),
+                (13, 52, 8, b"shell"), (13, 1024, 0, b"alt")]
         self.mounted([
             ("listing (choose (reading, (Some mount, Some 9)))", "None"),
             ("listing (choose (ready, (Some different, Some 9)))", "None"),
@@ -164,6 +172,10 @@ class DirectorySelection(DirectoryPath):
             ("response lookup-error", "None"),
             ("filesystems ext4 open-backing picked", "None"),
             ("filesystems ext4 open-redirect picked", "None"),
+            ("stat (picked, true)", directory_attributes(rows, ROOT_VIEW)),
+            ("stat (picked, false)", "None"),
+            ("stat (choose (reading, (Some mount, Some 9)), true)", "None"),
+            ("stat (choose (ready, (Some mount, Some 10)), true)", "None"),
         ], self.bind_block("first", ONE) + LIST + PAIR + SELECT
             + page("ready", "reading", 15, 25600, "first") + """
 no-id : Optional Int is None
@@ -180,6 +192,8 @@ response is outcome (picked, (-40, -20))
             ("listing (choose (ready, (Some mount, Some 9)))", "None"),
             ("failed? failed", "true"),
             ("listing rejected", "None"),
+            ("stat (rejected, true)", "None"),
+            ("stat (choose (ready, (Some mount, Some 9)), true)", "None"),
             ("response selected", "None"),
             ("response lookup-error", "None"),
         ], self.bind_block("first", ONE) + LIST + PAIR + SELECT + """
@@ -198,6 +212,9 @@ response is outcome (rejected, (-40, -20))
             ("listing (choose (ready, (Some alternate, Some 9)))", "None"),
             ("listing picked", display(Some(rows))),
             ("response selected", "Some 9"),
+            ("stat (picked, true)", directory_attributes(rows, CHILD_VIEW)),
+            ("stat (picked, false)", "None"),
+            ("stat (choose (ready, (Some alternate, Some 9)), true)", "None"),
         ], self.bind_block("second", directory()) + self.bind("short", b"bin/") + SELECT + """
 reading is filesystems ext4 open-child-listing (folder, (Some q, Some (q, version)))
 """ + page("ready", "reading", 18, 27648, "second") + """

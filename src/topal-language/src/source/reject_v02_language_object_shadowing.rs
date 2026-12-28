@@ -1071,7 +1071,7 @@ fn close_remaining_character_generators(
             let position = source.position(yield_span.start);
             let mut scope = session.clone();
             scope.bindings = *bindings;
-            *scope.functions = scope_state.functions;
+            scope.functions = scope_state.functions;
             scope.declared_names = scope_state.declared_names;
             scope.local_function_names = scope_state.local_function_names;
             scope.enum_types = scope_state.enum_types;

@@ -99,6 +99,19 @@ def main() -> int:
             ],
             check=False,
         )
+        # Preserve the distinction before a negative subprocess result
+        # becomes an ordinary exit status at the outer process boundary.
+        # This describes only our direct child, never the cause of failure.
+        if completed.returncode < 0:
+            print(
+                f"bounded validation: direct child terminated by signal {-completed.returncode}",
+                file=sys.stderr,
+            )
+        elif completed.returncode > 0:
+            print(
+                f"bounded validation: direct child exited with status {completed.returncode}",
+                file=sys.stderr,
+            )
         return completed.returncode
 
 

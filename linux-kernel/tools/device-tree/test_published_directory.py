@@ -86,6 +86,39 @@ class PublishedDirectory(PublishedComparison):
             run.assert_not_called()
             self.assertEqual(list(self.app.iterdir()), [extra])
 
+    def test_existing_caller_stops_before_staging(self):
+        directory = self.work / "caller"
+        directory.mkdir()
+        extra = directory / "sibling.t"
+        extra.write_text(PREAMBLE + "1\n", encoding="utf-8")
+        with patch.object(self, "stage_modules") as stage, patch.object(self, "output") as run:
+            with self.assertRaises(FileExistsError):
+                self.compare_text("42\n", "", [], "42", separate_libraries=True)
+            stage.assert_not_called()
+            run.assert_not_called()
+        self.assertEqual(list(directory.iterdir()), [extra])
+        self.assertFalse(any(self.app.iterdir()))
+
+    def test_separate_library_callers(self):
+        module = self.work / "vfs/sample.t"
+        module.parent.mkdir()
+        module.write_text(PREAMBLE + "pub answer is 42\n", encoding="utf-8")
+        body = "vfs sample answer\n"
+        directory = self.work / "caller"
+        script = self.work / "caller.t"
+        command = [TOPAL, "--library-root", self.app]
+        with patch.object(self, "output", side_effect=[b"42\n", b"41\n"]) as run:
+            with self.assertRaises(AssertionError):
+                self.compare_text(body, VFS_LIBRARY, [module], "42", check_file=True, separate_libraries=True)
+            self.assertEqual(run.call_args_list, [call([*command, directory]), call([*command, script])])
+        entry = directory / "application.t"
+        self.assertEqual(list(directory.iterdir()), [entry])
+        self.assertEqual(entry.read_text(encoding="utf-8"), PREAMBLE + VFS_LIBRARY + body)
+        self.assertEqual(entry.read_bytes(), script.read_bytes())
+        self.assertEqual((self.app / "vfs/sample.t").read_bytes(), module.read_bytes())
+        self.assertFalse((self.app / "application.t").exists())
+        self.assertFalse((self.work / "records.t").exists())
+
     def test_interpreter_disagreement_stops_comparison(self):
         # A combined check must never fall back to a compiler-only comparison.
         with patch.object(self, "output", return_value=b"41\n") as run:

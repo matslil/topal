@@ -752,7 +752,7 @@ impl Generator<'_> {
     fn emit_modular_reduce(
         &mut self,
         value: &str,
-        modular: &CompilerModularType,
+        modular: &std::sync::Arc<CompilerModularType>,
         body: &mut FunctionBody,
         span: Span,
     ) -> LlValue {

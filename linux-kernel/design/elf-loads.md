@@ -23,6 +23,59 @@ index, flags, file offset, virtual start, file size, memory size and
 alignment in order. Never use a physical address field. A complete
 table with no loads is distinct from an unavailable table.
 
+## TK-X64-ELF-LOAD-SET-001
+
+TK-DEC-576 supplies the [placement owner](elf-placement.md#tk-linux-elf-program-001)
+with one consistent observation of the [selected files](elf-files.md#tk-x64-elf-files-001).
+Derive file order from the accepted tables. Recheck the main file against
+the current opening and the original caller. For an interpreted program
+require the [full interpreter key](interpreter-file.md#tk-vfs-range-retained-001)
+again. A direct program must have no second reference.
+
+Collect the checked load inputs and derive each object, description
+and size from that same input in file order. Withhold the entire set
+when a reference or table is missing, unexpected or inconsistent.
+Never turn a failed pair into a single file. An observed table with
+no load rows still has an identity. The interval policy decides whether
+its rows suffice for placement.
+
+Pass the ordered versions to the [startup check](exec-input.md#tk-x64-exec-input-001)
+only while the files remain pinned. Use a fresh observation after any
+change. The owner must serialize reports and prevent identifier reuse.
+These records convey no permission to read storage or publish an image.
+
+TK-DEC-586 checks the [current private readers](interpreter-file.md#tk-vfs-program-ranges-001)
+at each segment request, reply and completion. Compare the complete
+main key with the [opening rechecked for this caller](exec-input.md#tk-x64-exec-open-001).
+Match the original table's object and description. For a pair compare
+the entire interpreter selection, including its spelling and mode,
+with the one in the accepted tables. Reject an unexpected second
+reference for a direct program.
+
+Return the ordered versions only on full agreement. This check can
+read the retained identities without decoding the program tables
+again. At admission also require the versions derived from the
+decoded rows to agree. The owner must use the same opening, tables
+and private state throughout. A changed caller or release withholds
+the complete version list, even between two pieces of the same file.
+
+## TK-X64-ELF-BACKED-INPUTS-001
+
+TK-DEC-613 admits the [complete load set](#tk-x64-elf-load-set-001)
+from a storage provider only when that provider confirms the same
+ordered versions. Obtain the reader keys and the provider observations
+after retiring the final metadata answer. Give the ordered reader
+versions to the provider. For ext4 use the [idle backing check](root-block.md#tk-ext4-program-versions-001)
+with the current [VFS views](interpreter-file.md#tk-vfs-program-views-001).
+
+Recheck the approval and both keys against the accepted tables and
+derive the versions from the decoded inputs. Require a nonempty
+provider result equal to those versions. Otherwise withhold the
+order, both inputs and every version. Neither a missing interpreter
+nor a changed backing permits a direct load. The reader need not know
+the storage format or block sizes. The owner must use fresh evidence
+throughout, including the later segment and publication checks.
+
 ## TK-LINUX-ELF-INTERVALS-001
 
 TK-DEC-418 applies the same arithmetic to both files. Use exact

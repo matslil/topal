@@ -5,6 +5,51 @@ fn evaluate(source: &str) -> Result<Value, Diagnostic> {
 }
 
 #[test]
+fn function_tables_detach_only_for_declarations_and_shadowing() {
+    // TOPAL-FUNCTION-OVERLOAD-001, TOPAL-FUNCTION-NESTED-001.
+    let mut trace = std::io::sink();
+    let mut original = Session::new();
+    original
+        .evaluate("pick is fn (n : Int) -> Int\n  n + 1\n", &mut trace)
+        .unwrap();
+    let root = original.effective_root_namespace();
+    let mut child = original.clone();
+    let result = child
+        .evaluate("saved is pick\nanswer is saved 41\nanswer", &mut trace)
+        .unwrap();
+    assert_eq!(result, Value::Int(BigInt::from(42)));
+    assert!(Rc::ptr_eq(&root.functions, &child.functions));
+    assert!(Rc::ptr_eq(&original.functions, &child.functions));
+
+    child
+        .evaluate("pick is fn (b : Boolean) -> Int\n  7\n", &mut trace)
+        .unwrap();
+    assert!(!Rc::ptr_eq(&original.functions, &child.functions));
+    assert_eq!(child.functions["pick"].len(), 2);
+    assert_eq!(root.functions["pick"].len(), 1);
+    assert_eq!(original.functions["pick"].len(), 1);
+    assert_eq!(
+        child
+            .evaluate("(pick true, saved 41)", &mut trace)
+            .unwrap()
+            .to_string(),
+        "(7, 42)"
+    );
+    assert_eq!(
+        original.evaluate("pick true", &mut trace).unwrap_err().code,
+        "E-FUNCTION-ARGUMENT-TYPE"
+    );
+
+    let mut scope = original.clone();
+    scope.declared_names.clear();
+    scope.local_function_names.clear();
+    scope.evaluate("pick is 9", &mut trace).unwrap();
+    assert!(!scope.functions.contains_key("pick"));
+    assert_eq!(original.evaluate("pick 41", &mut trace).unwrap(), result);
+    assert!(Rc::ptr_eq(&original.functions, &root.functions));
+}
+
+#[test]
 fn evaluates_qualified_static_introspection() {
     assert!(matches!(
         evaluate("lang context\n").unwrap(),
@@ -543,6 +588,90 @@ fn derives_equality_for_records_with_the_same_shape() {
         )
         .unwrap_err();
     assert_eq!(error.code, "E-NO-APPLICABLE-OVERLOAD");
+}
+
+#[test]
+fn generic_results_keep_declared_unions_inside_products() {
+    // TOPAL-INTP-SUBSET-190, TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-UNION-001.
+    let source = r#"use language (version is v0.1)
+Parcel is Union
+  Label : Int
+
+wrap is fn (item : (T : Type)) -> (T, (Parcel, Int))
+  (item, (Label 5, 6))
+
+wrap true
+"#;
+    assert_eq!(
+        evaluate(source).unwrap().to_string(),
+        "(true, (Label 5, 6))"
+    );
+    let unknown = source.replace("(Parcel, Int)", "(Unbound, Int)");
+    assert_eq!(
+        evaluate(&unknown).unwrap_err().code,
+        "E-UNSUPPORTED-RESULT-CLASSIFIER"
+    );
+    let wrong = source.replace("Label 5", "5");
+    assert_eq!(evaluate(&wrong).unwrap_err().code, "E-FUNCTION-RESULT-TYPE");
+    let typed = source.replace(
+        "wrap true",
+        "keep is fn (item : (Boolean, (Parcel, Int))) -> (Boolean, (Parcel, Int))\n  item\n\nkeep (wrap true)",
+    );
+    assert_eq!(
+        evaluate(&typed).unwrap().to_string(),
+        "(true, (Label 5, 6))"
+    );
+    let wrong = typed.replace("keep (wrap true)", "keep (true, (5, 6))");
+    assert_eq!(
+        evaluate(&wrong).unwrap_err().code,
+        "E-FUNCTION-ARGUMENT-TYPE"
+    );
+}
+
+#[test]
+fn nested_record_fields_do_not_declare_generic_parameters() {
+    // TOPAL-FUNCTION-CAPABILITY-GENERIC-001, TOPAL-TYPE-PRODUCT-001.
+    let source = r#"use language (version is v0.1)
+pair is fn (item : (T : Type)) -> (T, Record (count : Int, open : Boolean))
+  (item, (count is 2, open is true))
+
+pair 7
+"#;
+    assert_eq!(
+        evaluate(source).unwrap().to_string(),
+        "(7, (count is 2, open is true))"
+    );
+    let wrong = source.replace("count is 2", "count is false");
+    assert_eq!(evaluate(&wrong).unwrap_err().code, "E-FUNCTION-RESULT-TYPE");
+    assert_eq!(
+        generic_capability_classifier("(T : Type)"),
+        Some(("T", "Type"))
+    );
+    assert_eq!(
+        generic_capability_classifier("(Record (count : Int))"),
+        None
+    );
+    assert_eq!(generic_capability_classifier("(T : Type, Int)"), None);
+}
+
+#[test]
+fn tuple_fields_check_the_identity_of_each_declared_union() {
+    // Same name and payload in independently evaluated declarations.
+    let source =
+        "use language (version is v0.1)\nParcel is Union\n  Label : Int\n\n(true, (Label 5, 6))\n";
+    let mut session = Session::new();
+    let local = session.evaluate(source, &mut std::io::sink()).unwrap();
+    let other = evaluate(source).unwrap();
+    let matches = |value| {
+        matches_sum_declaration(
+            value,
+            "(Boolean, (Parcel, Int))",
+            &session.enum_types,
+            &session.union_types,
+        )
+    };
+    assert!(matches(&local));
+    assert!(!matches(&other));
 }
 
 #[test]

@@ -451,6 +451,23 @@ fn models_scope_parameters_as_specialized_private_environments() {
 }
 
 #[test]
+fn context_selection_tokens_cover_the_complete_source() {
+    // TOPAL-COMPILER-CONTEXT-CAPTURE-001, TOPAL-COMPILER-FUNCTION-ROOT-DATA-001.
+    let caller = "use language (version is v0.1)\n# @ marker\nroot-id is \"root @ answer\"\n";
+    let selected = |module: &str| {
+        let source = SourceText::new(&format!("{caller}{module}")).unwrap();
+        let lexed = lex(&source);
+        assert!(lexed.diagnostics.is_empty());
+        has_context_selection_tokens(&source, &lexed)
+    };
+    assert!(!selected(""));
+    assert!(!selected("pub read is fn (root-name : Int) -> Int\n  root-name\n"));
+    assert!(selected("pub read is fn () -> Int\n  @ answer\n"));
+    assert!(selected("pub read is fn () -> Int\n  root answer\n"));
+    assert!(selected("view is root\n"));
+}
+
+#[test]
 fn models_private_scalar_defining_context_capture() {
     // TOPAL-COMPILER-CONTEXT-CAPTURE-001, TOPAL-CONTEXT-SELECT-001
     let program = analyze_for_compiler(include_str!(

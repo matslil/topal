@@ -29,3 +29,18 @@ self-name : List Int is {display(b"self/auxv")}
 delegation is Some (7, Some self-name, 5, false, false, true, 40)
 selected is select-file (current-task, delegation)
 """
+
+
+# Preserve the four inherited descriptions across exec. The next open
+# must come from the same table used to commit the successful copy.
+INHERIT = """
+profile is vfs descriptor-arguments descriptor-inheritance ()
+slot-codes is vfs descriptor-arguments descriptor-results ()
+limit is slot-codes limit
+original is vfs descriptors slots-empty limit
+streams : List (Int, Int) is Empty
+receipts is vfs descriptor-arguments descriptor-inherited-owners (streams append (1, 1) append (2, 1) append (3, 1), Some (4, 1))
+inherited is vfs descriptors slots-handoff ((original, limit), (profile statuses, receipts))
+table is vfs descriptors slots-after-handoff inherited
+origins is vfs descriptors slots-inherited-descriptions (inherited, limit)
+"""

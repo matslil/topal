@@ -349,7 +349,7 @@ impl Execution {
                 let mut scope = session.clone();
                 scope.task_state = task_state.take();
                 scope.bindings = std::mem::take(bindings);
-                scope.functions = Box::new(std::mem::take(&mut scope_state.functions));
+                scope.functions = std::mem::take(&mut scope_state.functions);
                 scope.declared_names = std::mem::take(&mut scope_state.declared_names);
                 scope.local_function_names = std::mem::take(&mut scope_state.local_function_names);
                 scope.enum_types = std::mem::take(&mut scope_state.enum_types);
@@ -377,7 +377,7 @@ impl Execution {
                     trace,
                 )?;
                 **bindings = scope.bindings;
-                scope_state.functions = *scope.functions;
+                scope_state.functions = scope.functions;
                 scope_state.declared_names = scope.declared_names;
                 scope_state.local_function_names = scope.local_function_names;
                 scope_state.enum_types = scope.enum_types;
@@ -738,13 +738,10 @@ impl Execution {
                 );
             }
         }
-        if !supported_generic_classifier(
-            result_text,
-            &generic_names,
-            &session.enum_types,
-            &modular_names,
-        ) && !session.union_types.contains_key(result_text)
-        {
+        let supported = |classifier: &str| {
+            supported_function_classifier(classifier, &generic_names, &modular_names, session)
+        };
+        if !supported(result_text) {
             return Err(diagnostic(
                 &self.source,
                 "E-UNSUPPORTED-RESULT-CLASSIFIER",
@@ -764,15 +761,7 @@ impl Execution {
                         .iter()
                         .map(|field| {
                             let classifier = self.source.slice(field.classifier);
-                            if !supported_value_classifier(classifier, &session.enum_types)
-                                && !supported_generic_classifier(
-                                    classifier,
-                                    &generic_names,
-                                    &session.enum_types,
-                                    &modular_names,
-                                )
-                                && !session.union_types.contains_key(classifier)
-                            {
+                            if !supported(classifier) {
                                 return Err(diagnostic(
                                     &self.source,
                                     "E-UNSUPPORTED-PARAMETER-CLASSIFIER",
@@ -799,17 +788,7 @@ impl Execution {
                     return Ok((format!("$package{index}"), classifier));
                 }
                 let classifier = self.source.slice(parameter.classifier);
-                if !supported_value_classifier(classifier, &session.enum_types)
-                    && generic_capability_classifier(classifier).is_none()
-                    && !generic_names.contains(classifier)
-                    && !supported_generic_classifier(
-                        classifier,
-                        &generic_names,
-                        &session.enum_types,
-                        &modular_names,
-                    )
-                    && !session.union_types.contains_key(classifier)
-                {
+                if !supported(classifier) {
                     return Err(diagnostic(
                         &self.source,
                         "E-UNSUPPORTED-PARAMETER-CLASSIFIER",
@@ -927,12 +906,11 @@ impl Execution {
             termination_rule,
             recursion_target: recursion_target.clone(),
         };
+        let functions = Rc::make_mut(&mut session.functions);
         if session.local_function_names.contains(name_text) {
-            session.functions.get_mut(name_text).unwrap().push(function);
+            functions.get_mut(name_text).unwrap().push(function);
         } else {
-            session
-                .functions
-                .insert(name_text.to_owned(), vec![function]);
+            functions.insert(name_text.to_owned(), vec![function]);
         }
         session.bindings.remove(name_text);
         session.declared_names.insert(name_text.to_owned());
@@ -1830,7 +1808,9 @@ impl Execution {
             kind.name = Some(name_text.to_owned());
         }
         session.bindings.insert(name_text.to_owned(), evaluated);
-        session.functions.remove(name_text);
+        if session.functions.contains_key(name_text) {
+            Rc::make_mut(&mut session.functions).remove(name_text);
+        }
         session.declared_names.insert(name_text.to_owned());
         trace.record(TraceEvent {
             event: "binding.bind",

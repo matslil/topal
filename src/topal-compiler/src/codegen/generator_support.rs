@@ -1,7 +1,12 @@
 type ListEntryBindings = ((String, Span), (String, Span));
 
-pub fn emit_llvm(program: &CompilerProgram, source_name: &str) -> String {
-    Generator::new(program, source_name).emit()
+pub(crate) fn emit_owned_llvm(mut program: CompilerProgram, source_name: &str) -> String {
+    let aliases = release_shared_bodies(&mut program.functions);
+    Generator::new(&program, source_name).emit_with_aliases(
+        aliases
+            .iter()
+            .map(|(alias, first)| (alias.as_str(), first.as_str())),
+    )
 }
 
 fn program_uses_extended_debug(program: &CompilerProgram) -> bool {

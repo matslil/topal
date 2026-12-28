@@ -549,6 +549,44 @@ fn compact_classifier(classifier: &str) -> String {
         .collect()
 }
 
+// Generic matching must distinguish a nominal name such as RangeCall
+// from an application of Range to the bound variable Call. Keep the
+// separator before a bare argument, including in products and results.
+fn specialization_classifier(source: &str) -> String {
+    let mut result = String::with_capacity(source.len());
+    let mut constructor = false;
+    for token in source.split_whitespace() {
+        if constructor && !token.starts_with('(') {
+            result.push(' ');
+        }
+        result.push_str(token);
+        constructor = matches!(
+            token.rsplit(['(', ',', ':', '>']).next(),
+            Some("List" | "Optional" | "Range" | "Set" | "Bag")
+        );
+    }
+    result
+}
+
+fn collection_argument<'a>(classifier: &'a str, prefix: &str) -> Option<&'a str> {
+    let argument = classifier.strip_prefix(prefix)?;
+    argument
+        .strip_prefix(' ')
+        .or_else(|| argument.starts_with('(').then_some(argument))
+}
+
+// Keep declared names intact when falling back to the compact parser.
+fn specialization_leaf(
+    classifier: &str,
+    resolve_nominal: &impl Fn(&str) -> Option<CompilerType>,
+) -> Option<CompilerType> {
+    if classifier.contains(' ') {
+        return parse_compact_classifier_with(&compact_classifier(classifier), resolve_nominal);
+    }
+    resolve_nominal(classifier)
+        .or_else(|| parse_compact_classifier_with(classifier, resolve_nominal))
+}
+
 fn function_overload_identity(
     source: &SourceText,
     name: &str,
@@ -1065,7 +1103,7 @@ fn classifier_uses_substitution(
         return true;
     }
     for prefix in ["List", "Optional", "Range", "Set", "Bag"] {
-        if let Some(element) = classifier.strip_prefix(prefix) {
+        if let Some(element) = collection_argument(classifier, prefix) {
             return classifier_uses_substitution(element, substitutions);
         }
     }
@@ -1139,13 +1177,13 @@ fn infer_classifier_substitutions(
     {
         return infer_classifier_substitutions(field, actual, substitutions, resolve_nominal);
     }
-    if let Some(element) = classifier.strip_prefix("List") {
+    if let Some(element) = collection_argument(classifier, "List") {
         return matches!(actual, CompilerType::List(actual) if infer_classifier_substitutions(element, actual, substitutions, resolve_nominal));
     }
-    if let Some(payload) = classifier.strip_prefix("Optional") {
+    if let Some(payload) = collection_argument(classifier, "Optional") {
         return matches!(actual, CompilerType::Optional(actual) if infer_classifier_substitutions(payload, actual, substitutions, resolve_nominal));
     }
-    if let Some(element) = classifier.strip_prefix("Range") {
+    if let Some(element) = collection_argument(classifier, "Range") {
         return matches!(actual, CompilerType::Range(actual) if infer_classifier_substitutions(element, actual, substitutions, resolve_nominal));
     }
     if let Some(fields) = classifier
@@ -1162,7 +1200,7 @@ fn infer_classifier_substitutions(
                 infer_classifier_substitutions(pattern, actual, substitutions, resolve_nominal)
             });
     }
-    let expected = parse_compact_classifier_with(classifier, resolve_nominal);
+    let expected = specialization_leaf(classifier, resolve_nominal);
     if expected.is_none()
         && classifier
             .chars()
@@ -1204,12 +1242,12 @@ fn parse_substituted_classifier(
     {
         return parse_substituted_classifier(field, substitutions, resolve_nominal);
     }
-    if let Some(element) = classifier.strip_prefix("List") {
+    if let Some(element) = collection_argument(classifier, "List") {
         let element = parse_substituted_classifier(element, substitutions, resolve_nominal)?;
         return compiler_list_node_element_supported(&element)
             .then(|| CompilerType::List(Box::new(element)));
     }
-    if let Some(payload) = classifier.strip_prefix("Optional") {
+    if let Some(payload) = collection_argument(classifier, "Optional") {
         return Some(CompilerType::Optional(Box::new(
             parse_substituted_classifier(payload, substitutions, resolve_nominal)?,
         )));
@@ -1224,7 +1262,7 @@ fn parse_substituted_classifier(
         let codes = parse_substituted_classifier(codes, substitutions, resolve_nominal)?;
         return (codes == CompilerType::ErrorCode).then(|| CompilerType::Result(Box::new(success)));
     }
-    if let Some(element) = classifier.strip_prefix("Range") {
+    if let Some(element) = collection_argument(classifier, "Range") {
         return Some(CompilerType::Range(Box::new(parse_substituted_classifier(
             element,
             substitutions,
@@ -1244,7 +1282,7 @@ fn parse_substituted_classifier(
                 .collect::<Option<Vec<_>>>()?,
         ));
     }
-    parse_compact_classifier_with(classifier, resolve_nominal)
+    specialization_leaf(classifier, resolve_nominal)
 }
 
 #[allow(clippy::too_many_lines)] // Compact structural classifiers are parsed in one recursive grammar walk.

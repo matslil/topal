@@ -7,7 +7,7 @@ from test_device_tree import Some, display
 from test_namespace import TREE
 
 
-VIEW = f"""
+NAMESPACE = f"""
 empty : List Int is Empty
 disk : List Int is {display(b"disk")}
 usr : List Int is {display(b"usr")}
@@ -24,6 +24,8 @@ view is vfs namespace namespace-link-view (tree, Some (8, slash concat usr, jump
 home is vfs namespace cwd-root tree
 absent : Optional Int is None
 ignored is (descriptor is absent, object is absent)
+"""
+VIEW = NAMESPACE + """
 base is (current is true, descriptor is absent)
 request is vfs namespace namespace-linked-request
 begin is vfs namespace namespace-begin-linked

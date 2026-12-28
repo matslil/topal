@@ -337,7 +337,10 @@ pub enum CompilerType {
     ErrorCode,
     ErrorDomain,
     SourceLocation,
-    Modular(CompilerModularType),
+    /// Share the checked declaration with its operations. Keeping both
+    /// integer bounds inline would reserve their space in every field
+    /// of every tuple and record, including nonnumeric ones.
+    Modular(std::sync::Arc<CompilerModularType>),
     Enum(CompilerEnumType),
     Sum(CompilerSumType),
     Range(Box<Self>),
@@ -670,15 +673,17 @@ pub enum CompilerExpressionKind {
         layout: CompilerExternalLayout,
         value: Box<CompilerExpression>,
     },
-    ExternalLocationConstruct(CompilerLocation),
+    // The constructor and its ordered operations share the same validated
+    // location. Keep the range and layout out of unrelated expression nodes.
+    ExternalLocationConstruct(std::sync::Arc<CompilerLocation>),
     ExternalLocationWrite {
         location: Box<CompilerExpression>,
         value: Box<CompilerExpression>,
-        metadata: CompilerLocation,
+        metadata: std::sync::Arc<CompilerLocation>,
     },
     ExternalLocationRead {
         location: Box<CompilerExpression>,
-        metadata: CompilerLocation,
+        metadata: std::sync::Arc<CompilerLocation>,
     },
     KernelRegion {
         operation: CompilerKernelRegionOperation,
@@ -779,7 +784,8 @@ pub enum CompilerExpressionKind {
         prefix: Box<CompilerBlock>,
         characters: Vec<String>,
         locals: Vec<CompilerGeneratorLocal>,
-        close_handler: Option<CompilerGeneratorCloseHandler>,
+        // Construction and abandonment refer to one checked handler.
+        close_handler: Option<std::sync::Arc<CompilerGeneratorCloseHandler>>,
         result: Box<CompilerExpression>,
     },
     CustomValueGenerator {
@@ -803,14 +809,16 @@ pub enum CompilerExpressionKind {
     },
     CustomCharacterHandledClose {
         generator: Box<CompilerExpression>,
-        handler: CompilerGeneratorCloseHandler,
+        handler: std::sync::Arc<CompilerGeneratorCloseHandler>,
     },
+    // Keep the large checked parameter with its custom traversal, out
+    // of the inline storage shared by every expression (even literals).
     CustomCharacterForeach {
         source: Box<CompilerExpression>,
         declaration_span: Span,
         characters: Vec<String>,
         locals: Vec<CompilerGeneratorLocal>,
-        parameter: CompilerParameter,
+        parameter: Box<CompilerParameter>,
         body: Box<CompilerBlock>,
         result: Box<CompilerExpression>,
     },
@@ -824,22 +832,22 @@ pub enum CompilerExpressionKind {
         yields: Vec<CompilerGeneratorYield>,
         continuations: Vec<CompilerGeneratorContinuation>,
         explicit_return: Option<Span>,
-        parameter: CompilerParameter,
+        parameter: Box<CompilerParameter>,
         body: Box<CompilerBlock>,
         result: Box<CompilerExpression>,
     },
     ErrorCode(u32),
     IntToModular {
         value: Box<CompilerExpression>,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
     },
     ModularReduce {
         value: Box<CompilerExpression>,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
     },
     ModularValidate {
         value: Box<CompilerExpression>,
-        modular: CompilerModularType,
+        modular: std::sync::Arc<CompilerModularType>,
         error_span: Span,
     },
     Enum(u32),
@@ -1362,7 +1370,7 @@ type EnumTypes = BTreeMap<String, (CompilerEnumType, Span)>;
 type EnumAlternativeBindings = BTreeMap<String, (CompilerEnumType, u32, Span)>;
 type SumTypes = BTreeMap<String, (CompilerSumType, Span)>;
 type SumAlternativeBindings = BTreeMap<String, (CompilerSumType, u32, Span)>;
-type ModularTypes = BTreeMap<String, (CompilerModularType, Span)>;
+type ModularTypes = BTreeMap<String, (std::sync::Arc<CompilerModularType>, Span)>;
 type TaskTypes = BTreeMap<String, TaskTypeSource>;
 type TaskDefinitions = BTreeMap<String, TaskDefinitionSource>;
 type InterfaceTypes = BTreeMap<String, (CompilerInterface, Span)>;

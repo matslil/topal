@@ -120,7 +120,7 @@ impl Session {
     ) -> Result<Value, Diagnostic> {
         let mut session = Self {
             bindings: bindings.clone(),
-            functions: Box::new(BTreeMap::new()),
+            functions: FunctionTable::default(),
             generators: Box::new(BTreeMap::new()),
             root_namespace: None,
             defining_context: None,

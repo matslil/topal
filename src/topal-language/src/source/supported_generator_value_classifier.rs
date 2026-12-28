@@ -145,6 +145,15 @@ fn matches_sum_declaration(
     enums: &EnumTypes,
     unions: &UnionTypes,
 ) -> bool {
+    if let Value::Tuple(values) = value
+        && let Some(fields) = tuple_classifiers(classifier)
+    {
+        return values.len() == fields.len()
+            && values
+                .iter()
+                .zip(fields)
+                .all(|(value, field)| matches_sum_declaration(value, field, enums, unions));
+    }
     // Generic parameters have no local declaration to compare against.
     if let Value::Enum { declaration, .. } = value
         && let Some(expected) = enums.get(classifier)
@@ -201,10 +210,12 @@ fn user_function_accepts(function: &UserFunction, argument: &Value, caller: &Ses
 
 fn generic_capability_classifier(classifier: &str) -> Option<(&str, &str)> {
     let contents = classifier.trim().strip_prefix('(')?.strip_suffix(')')?;
-    let (name, capability) = contents.split_once(':')?;
-    let name = name.trim();
-    let capability = capability.trim();
-    (!name.is_empty() && !capability.is_empty()).then_some((name, capability))
+    // Only a single top-level binding introduces a capability.
+    // A nested Record field belongs to its own classifier.
+    if top_level_comma(contents).is_some() {
+        return None;
+    }
+    split_top_level_classifier_field(contents)
 }
 
 fn generic_parameter_accepts(
@@ -610,6 +621,28 @@ fn value_matches_substituted_classifier(
             });
     }
     value_has_classifier(value, classifier)
+}
+
+// TOPAL-INTP-SUBSET-190. A declared sum remains visible at any
+// depth of a positional product in a parameter or result.
+fn supported_function_classifier(
+    classifier: &str,
+    generic_names: &BTreeSet<String>,
+    modular_names: &BTreeSet<String>,
+    session: &Session,
+) -> bool {
+    if let Some(fields) = tuple_classifiers(classifier) {
+        return fields.into_iter().all(|field| {
+            supported_function_classifier(field, generic_names, modular_names, session)
+        });
+    }
+    session.union_types.contains_key(classifier)
+        || supported_generic_classifier(
+            classifier,
+            generic_names,
+            &session.enum_types,
+            modular_names,
+        )
 }
 
 fn supported_generic_classifier(

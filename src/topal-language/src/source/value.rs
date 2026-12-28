@@ -276,7 +276,7 @@ impl Value {
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 #[allow(clippy::box_collection)] // Keep recursive evaluator state below the tested stack-frame ceiling.
 pub struct GeneratorScopeState {
-    functions: BTreeMap<String, Vec<UserFunction>>,
+    functions: FunctionTable,
     declared_names: BTreeSet<String>,
     local_function_names: BTreeSet<String>,
     enum_types: EnumTypes,
@@ -308,7 +308,7 @@ pub struct NamedFunction {
 pub struct NamespaceValue {
     name: String,
     bindings: BTreeMap<String, Value>,
-    functions: BTreeMap<String, Vec<UserFunction>>,
+    functions: FunctionTable,
     generators: BTreeMap<String, Vec<UserGenerator>>,
 }
 
@@ -765,7 +765,7 @@ fn display_collection(
 #[allow(clippy::box_collection)] // Keep recursive evaluator state below the tested stack-frame ceiling.
 pub struct Session {
     bindings: BTreeMap<String, Value>,
-    functions: Box<BTreeMap<String, Vec<UserFunction>>>,
+    functions: FunctionTable,
     generators: Box<BTreeMap<String, Vec<UserGenerator>>>,
     root_namespace: Option<Rc<NamespaceValue>>,
     defining_context: Option<BTreeMap<String, Value>>,
@@ -824,11 +824,16 @@ struct UserFunctionMetadata {
     module: Option<Rc<ModuleDeclarations>>,
 }
 
+// TOPAL-FUNCTION-FORWARD-DECLARATION-001, TOPAL-FUNCTION-OVERLOAD-001.
+// A call, suspended generator or snapshot can share immutable declarations.
+// Writers detach the table before changing visibility or overload order.
+type FunctionTable = Rc<BTreeMap<String, Vec<UserFunction>>>;
+
 // Keep the declaration scope separate from the published namespace.
 // Ordinary values remain in the individual function's lexical captures.
 #[derive(Debug, Eq, PartialEq)]
 struct ModuleDeclarations {
-    functions: BTreeMap<String, Vec<UserFunction>>,
+    functions: FunctionTable,
     declared_libraries: BTreeSet<String>,
     enum_types: EnumTypes,
     union_types: UnionTypes,

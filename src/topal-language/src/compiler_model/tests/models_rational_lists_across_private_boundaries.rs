@@ -578,12 +578,12 @@ fn models_nominal_modular_lists_across_private_boundaries() {
         "../../../../../examples/language/list-modular-values.t"
     ))
     .unwrap();
-    let byte_counter = CompilerType::Modular(CompilerModularType {
+    let byte_counter = CompilerType::Modular(std::sync::Arc::new(CompilerModularType {
         name: "ByteCounter".into(),
         signed: false,
         lower: BigInt::from(0),
         upper: BigInt::from(255),
-    });
+    }));
     let list = CompilerType::List(Box::new(byte_counter.clone()));
     let head = program
         .functions
