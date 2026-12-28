@@ -24,6 +24,58 @@ image extends beyond the implementation tree.
   reference program is evidence for an interface. Never link it
   into the replacement kernel or count it as a kernel implementation.
 
+## Remaining tool sources
+
+At `91369f74762c` all 96 [kernel paths](kernel/) are Topal. The
+[checker](tools/source/check.t) found 52 more Topal paths in the tools,
+no assembly candidates and **517 unresolved source paths** outside
+`results/`. The ordered list matched a separate inventory of the Git
+index. That leaves 497 Python files, 13 Rust files, five C files and
+two headers. The [wider check](#reproduce-the-wider-check) also counts
+386 historical source paths, which explains its total of 903.
+
+| Tool area | Topal | Other sources | Of those, named `test_*` |
+| --- | ---: | ---: | ---: |
+| [Block](tools/block/), [drivers](tools/drivers/), [source](tools/source/) and [tests](tools/tests/) | 50 | 0 | 0 |
+| [Device Tree and hosted comparisons](tools/device-tree/) | 0 | 234 | 228 |
+| [User memory](tools/user-memory/) and [process memory](tools/process-memory/) | 0 | 255 | 70 |
+| [Image packaging and its tests](tools/toolchain-gate-builder/) | 2 | 16 | 0 |
+| [Inventory](tools/inventory_linux.py), [archive](tools/archive-publication/), [source audit](tools/systems-source-audit/) and [qualification](tools/rust-qualification/) | 0 | 12 | 3 |
+| **Total** | **52** | **517** | **301** |
+
+To repeat this check from the root, inspect the exclusions first.
+At this revision they cover 2,767 saved files, eight Markdown files,
+51 text input and answer files, a workflow example and a Cargo
+manifest. Review changes to those inputs separately. The command
+keeps unfamiliar suffixes visible in the rest of the tree. It passes
+only file names to Topal. Use the existing release interpreter.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
+rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools \
+  ':(exclude,glob)linux-kernel/tools/**/results/**' \
+  ':(exclude,glob)linux-kernel/tools/*/README.md' ':!linux-kernel/tools/user-memory/caller-routing.md' \
+  ':(exclude,glob)linux-kernel/tools/tests/**/*.input.txt' \
+  ':(exclude,glob)linux-kernel/tools/tests/**/*.expected.txt' \
+  ':!linux-kernel/tools/rust-qualification/workflow.yml.example' \
+  ':!linux-kernel/tools/toolchain-gate-builder/Cargo.toml' > "$review/paths.txt" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  linux-kernel/tools/source/check.t "$review/paths.txt" > "$review/result.txt"
+```
+
+For these 665 names expect `Unresolved` with 148 Topal files, an
+empty assembly list and the 517 paths above. Inspect the complete
+list in `result.txt`. A path leaving this list needs an explanation.
+Moving it to a record directory or generating the same code elsewhere
+cannot demonstrate a migration.
+
+The separate [lab](labs/qemu/x86_64/) has seven Topal files and 244
+other source paths outside results, including three LLVM IR files.
+Distinguish guest controls from kernel dependencies by checking the
+selected inputs for each artifact. Follow the [migration order](plan/x86_64/q35-completion.md#remove-language-dependencies)
+before treating a build as Topal-only.
+
 ## Inventory at the language review
 
 Counts are repository paths, including historical copies. To reproduce

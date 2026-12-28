@@ -113,6 +113,41 @@ architectures remain design inputs.
    on the reference profile. Stop expansion if the actual owner,
    cleanup, failure outcome or source identity cannot be demonstrated.
 
+## Remove language dependencies
+
+Use the [source inventory](../../source-review.md#remaining-tool-sources)
+at each step. Prioritize what runs in the image, then what produces
+it, then the host comparisons. Work on one path end to end.
+
+1. **Trace the linked inputs.** For the first disk read, follow
+   [each operation](read-ownership.md) to its entry point, including
+   generated helpers and runtime templates. Mark any policy in Rust,
+   C or handwritten LLVM IR as open. Start with the transitions
+   between reservation, creation, publication and release. A data
+   symbol proves placement only.
+2. **Move decisions to the owner.** Keep buffer roles, queue order,
+   failure handling and operation lifetimes in Topal. Use the systems
+   profile for machine operations. Verify the same behavior on a
+   different placement and a stale device lifetime. Check any
+   unavoidable assembly against the [architecture rules](../../source-review.md#what-belongs-where).
+3. **Separate packaging from selection.** The [image adapter](../../tools/toolchain-gate-builder/src/main.rs)
+   reads files and invokes the compiler. Keep binary handling in the
+   standard toolchain. Move selection and validation of kernel inputs
+   into Topal as the interfaces become available. Compare provenance,
+   rejection of incomplete inputs and failure without partial output.
+4. **Replace host comparisons by dependency.** Start with a caller
+   that no other test imports. Keep its independent answers and
+   failure cases. For the [volume handoff](../../source-review.md#check-delivery-on-a-q35-volume),
+   the Topal caller already exists. Replace the remaining host work
+   only when fixture signatures, selected modules, both interpreter
+   modes, both compiler profiles and deadlines are checked. Convert
+   shared helpers once all their callers have a replacement.
+5. **Account for the remainder.** Review memory tools, the lab,
+   inventory and publication separately. Leave paused work idle.
+   Keep independent Linux and application controls outside the image.
+   Repeat the path and linked-input checks. Account for every
+   remaining foreign dependency before claiming compliance.
+
 ## Keep the design small
 
 Apply these checks before accepting each increment.
