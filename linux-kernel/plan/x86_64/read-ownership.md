@@ -120,7 +120,27 @@ also expects that sequence. This matches the [initial profile](../../../spec/sys
 It supplies no block allocation, exclusive reset session or block
 release evidence. Preserve the existing entropy qualification.
 
-Next bind these five typed creation requests to a native provider.
+There is a second gap before instruction selection. The
+[systems types](../../../src/topal-semantics/src/systems.rs) and
+[request parser](../../../src/topal-language/src/systems_source_memory_devices.rs)
+support bidirectional and device-to-memory transfers. The table,
+available ring and header require memory-to-device access only.
+Bidirectional access would widen that contract. The two existing
+roles also cannot identify the five individual parts. The
+[initial compiler check](../../../src/topal-compiler/se-requirements.md#topal-comp-systems-check-001--complete-systems-semantic-checking)
+requires exactly the two entropy requests.
+
+Qualify a separate systems profile that preserves the
+[five roles and their directions](../../design/source-architecture-review.md#tk-dec-864--confirm-creation-before-using-the-reservation)
+without changing the original sequence. Keep transport decisions
+in Topal. The provider must bind the current device lifetime and
+domain, issue fresh opaque identities and retain the mapping from
+each identity to its reserved slot. A numeric slot or label alone
+cannot supply that authority. Test rejection of a substituted role,
+a wider direction, another device lifetime and a returned identity
+before enabling the profile.
+
+Then bind these five typed creation requests to a native provider.
 Verify transfer direction and role on each mapping. Check the same
 shortages with real storage and a distinct live identity for every
 success. Verify rollback of CPU-only storage before
@@ -222,7 +242,7 @@ evidence category, basis and outstanding work. Resolve paths under
 | `Historical` | The saved result applies to earlier source. |
 
 The report expects the eighteen file or tree identities from
-`0fdea7bfcaee`, including their modes. Order is immaterial.
+`043d17641aac`, including their modes. Order is immaterial.
 `ChangedSources` names missing or changed entries. Extra rows, including
 duplicates, yield `UnexpectedRows` when all required entries are present.
 `MissingQuery`, `UnknownOperation` and `InputTooLarge` also withhold
