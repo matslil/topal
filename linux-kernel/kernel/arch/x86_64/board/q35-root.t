@@ -3,6 +3,9 @@ use library transport (version is v0.1)
 
 # TK-X64-Q35-ROOT-001. Board facts identify a bound block session.
 # Only the partition owner knows its extent within the disk.
+root-profile is fn () -> Record (address : (Int, Int, Int), sectors : Int, partition : Int, queue : Int, queue-size : Int)
+  (address is (0, 3, 0), sectors is 25165824, partition is 1, queue is 0, queue-size is 256)
+
 root-serial is fn () -> List Int
   empty : List Int is Empty
   (unicode-scalar-characters "topal-root") fold empty { bytes, c } bytes append (unicode-scalar-value c)
@@ -12,10 +15,12 @@ matches-disk? is fn (
   (reported : Int, observed : Int)
 ) -> Boolean
   current is (device = reported) and (generation = observed)
-  current and (sectors = 25165824)
+  profile is root-profile ()
+  current and (sectors = (profile sectors))
 
 root-address? is fn ((bus : Int, slot : Int, function : Int)) -> Boolean
-  (bus = 0) and ((slot = 3) and (function = 0))
+  profile is root-profile ()
+  (bus, slot, function) = (profile address)
 
 # TK-DEC-741. Exclude the seed before feature selection. The serial
 # and capacity checks still apply to the resulting session.
@@ -47,7 +52,8 @@ current-root? is fn (
     Some fields then fields = selected
 
 manifest-queue? is fn ((facts : (Int, Int, Int, Int), field : (Int, Int, Int, Int, Int, Int))) -> Boolean
-  facts = (1, 0, 256, 0)
+  profile is root-profile ()
+  facts = (1, profile queue, profile queue-size, 0)
 
 check-root-queue is fn (
   (device : Int, generation : Int, length : Int),
@@ -55,9 +61,10 @@ check-root-queue is fn (
 ) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   current is current-root? (source, (device, generation, length))
+  profile is root-profile ()
   current and (manifest-queue? report)
     false then absent
-    true then Some (device, generation, 0, 256, 0)
+    true then Some (device, generation, profile queue, profile queue-size, 0)
 
 selected-queue is fn (
   selected : (Int, Int, Int),
@@ -89,7 +96,8 @@ pub root-partition is fn (
   (session : (Int, Int, Int, Int, Int), number : Int, location : (Int, Int, Int, Int))
 ) -> Optional (Int, Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int, Int) is None
-  (number = 1) and (root-device? (owner, session))
+  profile is root-profile ()
+  (number = (profile partition)) and (root-device? (owner, session))
     false then absent
     true then transport virtio-block virtio-partition (session, location)
 
