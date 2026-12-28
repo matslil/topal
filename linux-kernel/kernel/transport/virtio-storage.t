@@ -181,6 +181,26 @@ pub next-action is fn (pool : (Pool : Type), batch : Batch) -> (Action, Optional
     Creating state then create-offer (pool, state)
     otherwise offer (pool, pending batch)
 
+# TOPAL-SYSTEMS-DMA-SPLIT-READ-001. Preserve the actual access
+# selected by the transport. Never infer it again from the slot.
+pub Direction is Enum (MemoryToDevice, DeviceToMemory)
+
+describe is fn (
+  direction : Direction, (role : Role, owner : (Int, Int, Int), claim : (Int, Int, Int, Int))
+) -> Optional (Role, Direction, (Int, Int, Int), (Int, Int, Int, Int))
+  Some (role, direction, owner, claim)
+
+describe-part is fn (item : Part) -> Optional (Role, Direction, (Int, Int, Int), (Int, Int, Int, Int))
+  item
+    DeviceReads data then describe (MemoryToDevice, data)
+    DeviceWrites data then describe (DeviceToMemory, data)
+
+pub creation-request is fn (action : Action) -> Optional (Role, Direction, (Int, Int, Int), (Int, Int, Int, Int))
+  missing : Optional (Role, Direction, (Int, Int, Int), (Int, Int, Int, Int)) is None
+  action
+    Create item then describe-part item
+    otherwise missing
+
 failure is fn ((action : Action, plan : Plan, count : Int, cursor : Int)) -> Action
   action
 

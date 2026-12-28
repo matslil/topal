@@ -96,7 +96,10 @@ architectures remain design inputs.
    private capacity, alignment and placement. The [current reservation
    check](../../step-4-source-descriptors.md#checking-the-current-reservation)
    now ties each proposal and reply to the current pool and supplies
-   the five proposed extents to the object check. Next bind the typed
+   the five proposed extents to the object check. The [systems
+   plan](../../design/source-architecture-review.md#tk-dec-870--keep-split-read-directions-through-storage-planning)
+   checks all five roles and minimum directions against the claims
+   and inventory before emitting data. Next bind the typed
    actions to a native provider for the three queue parts
    and two request buffers. Check role, direction, disjoint backing and
    exact usable extent. Confirm rollback before publication and exclusive

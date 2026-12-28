@@ -1525,10 +1525,19 @@ These are synthetic observations. The [object comparison](plan/x86_64/read-owner
 checks the same request dimensions against the private data section.
 An actual provider must still control the storage and the current pool.
 
+### Which actions can declare storage?
+
+[TK-DEC-870](design/source-architecture-review.md#tk-dec-870--keep-split-read-directions-through-storage-planning)
+projects only a pending creation into a storage request. Check that
+an idle queue, cancellation of an unused table and release of a
+CPU-owned ring each yield `None`. The [sizing comparison](tools/block/x86_64/q35-backing.t)
+checks the five successful declarations and their directions separately.
+
 The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
-counts 318 observations. The first 76 include ten four-slot proposals.
+counts 321 observations. The first 76 include ten four-slot proposals.
 The next 55 cover release, 52 cover reservation, 94 cover creation
-and rollback and 41 cover the current reservation. Topal lint and both interpreter modes passed using eleven
+and rollback, 41 cover the current reservation and three exclude
+non-creation actions. Topal lint and both interpreter modes passed using eleven
 production modules. Use a fresh directory, a reviewed release
 interpreter and only these inputs.
 

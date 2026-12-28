@@ -120,25 +120,20 @@ also expects that sequence. This matches the [initial profile](../../../spec/sys
 It supplies no block allocation, exclusive reset session or block
 release evidence. Preserve the existing entropy qualification.
 
-There is a second gap before instruction selection. The
-[systems types](../../../src/topal-semantics/src/systems.rs) and
-[request parser](../../../src/topal-language/src/systems_source_memory_devices.rs)
-support bidirectional and device-to-memory transfers. The table,
-available ring and header require memory-to-device access only.
-Bidirectional access would widen that contract. The two existing
-roles also cannot identify the five individual parts. The
+[TK-DEC-870](../../design/source-architecture-review.md#tk-dec-870--keep-split-read-directions-through-storage-planning)
+adds a separate [planning profile](../../../spec/systems-profile.md#topal-systems-dma-split-read-001--storage-planning-for-one-split-queue-read).
+It preserves the five roles and adds memory-to-device access for
+the table, available ring and header. The [initial request parser](../../../src/topal-language/src/systems_source_memory_devices.rs)
+still admits only the original entropy operations. The
 [initial compiler check](../../../src/topal-compiler/se-requirements.md#topal-comp-systems-check-001--complete-systems-semantic-checking)
 requires exactly the two entropy requests.
 
-Qualify a separate systems profile that preserves the
-[five roles and their directions](../../design/source-architecture-review.md#tk-dec-864--confirm-creation-before-using-the-reservation)
-without changing the original sequence. Keep transport decisions
-in Topal. The provider must bind the current device lifetime and
+Keep transport decisions in Topal. The provider must bind the current device lifetime and
 domain, issue fresh opaque identities and retain the mapping from
 each identity to its reserved slot. A numeric slot or label alone
 cannot supply that authority. Test rejection of a substituted role,
 a wider direction, another device lifetime and a returned identity
-before enabling the profile.
+before enabling the runtime provider.
 
 Then bind these five typed creation requests to a native provider.
 Verify transfer direction and role on each mapping. Check the same
@@ -168,13 +163,17 @@ storage protocol. It takes each row from the corresponding pending
 action, using simulated CPU confirmations to reach the next action.
 The inventory for this case is in request order. All five rows must
 match the complete pool projection before the compiler sees them.
-The compiler test evaluates this program with the shared interpreter.
-It reads the typed plan directly, checks the five slot identities
-and compares the object with the independent table below. All offsets
+The [compiler test](../../../src/topal-compiler/src/systems_dma_storage_topal_tests.rs)
+evaluates this program with the shared interpreter. It checks the
+live claims and decodes each actual role and direction independently
+of the expected slot numbers. The [model](../../../src/topal-semantics/src/systems_dma_plan.rs)
+matches these with the current owner and inventory. The test compares
+the emitted object with the independent table below. All offsets
 are relative to one uninitialized data section with start alignment
 16. They never reach the kernel.
 
-Both file and directory inputs matched all six cases. The full pool
+Both file and directory inputs matched the six sizing cases and the
+additional group of five typed proposals. The full pool
 and the pool with reallocated controls yield the same inventory order.
 An empty pool, controls only, a message for a different domain and
 one returned slot each yield `None`. This comparison gives the reply
@@ -195,10 +194,13 @@ section needs 10784 bytes. Both cases must reject a budget one byte
 short without emitting partial storage. The tests also cover invalid
 shapes, collisions, overflow and an independent alignment limit.
 
-Six in-memory object tests passed. The two entropy slots matched
-the previous data-only object byte for byte. A seventh test checked
+Seven in-memory object tests passed. Moving the reply to the first
+slot moved its full private capacity with it. The table then began
+at byte 4096 and the header at 10768. The checked object contained
+five data symbols and no code or relocations. The two entropy slots
+matched the previous data-only object byte for byte. An earlier test checked
 the actual [provider section and symbols](../../../src/topal-compiler/src/systems_provider_object_tests.rs)
-with the existing retained test profile. The production emitter
+with the existing retained test profile. The initial boot emitter
 still selects only the two entropy buffers. The five-slot comparison
 does not change the selected image or qualify the live block path.
 

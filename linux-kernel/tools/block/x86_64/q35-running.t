@@ -582,4 +582,12 @@ checked-labels is (
   handoff (renewed, created-queue), handoff (after-table, created-pair),
   handoff (renewed, acquire (renewed, acquire (renewed, new-command)))
 )
-(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole, batches, shortages, invalid-pools, retired, denied, reused, creating, refusals, queue-failures, command-failures, incomplete, protect, placements, withheld, lost-backing, checked-labels)
+
+# TK-DEC-870. An idle batch, cancellation and CPU release can never
+# declare a fresh allocation, even when the slot is still held.
+intent is transport virtio-storage creation-request
+no-creation is (
+  intent (proposal created-queue), intent (proposal none-made),
+  intent (action-of (dispatch (without-used, batch-of unused-last)))
+)
+(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole, batches, shortages, invalid-pools, retired, denied, reused, creating, refusals, queue-failures, command-failures, incomplete, protect, placements, withheld, lost-backing, checked-labels, no-creation)

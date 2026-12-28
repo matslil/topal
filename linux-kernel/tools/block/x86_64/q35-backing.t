@@ -44,12 +44,17 @@ dispatch is transport virtio-storage next-action
 observe is transport virtio-storage observe
 proof is transport virtio-storage created (cpu is true, disjoint is true, cleared is true, managed is true, capacity is true, aligned is true)
 row : Function is { (action, backing) } backing
-advance : Function is { pool, batch } first-of (observe ((pool, batch), (dispatch (pool, batch), proof)))
+advance : Function is { pool, batch, offer } first-of (observe ((pool, batch), (offer, proof)))
 table is transport virtio-storage queue-batch (controls, assignment parts)
-available is advance (queue, table)
-used is advance (queue, available)
+for-table is dispatch (queue, table)
+available is advance (queue, table, for-table)
+for-available is dispatch (queue, available)
+used is advance (queue, available, for-available)
+for-used is dispatch (queue, used)
 header is transport virtio-storage command-batch (command, assignment pair)
-reply is advance (full, header)
+for-header is dispatch (full, header)
+reply is advance (full, header, for-header)
+for-reply is dispatch (full, reply)
 
 include is fn (rows : List (Int, Int, Int, Int), candidate : Optional (Int, Int, Int, Int)) -> List (Int, Int, Int, Int)
   candidate
@@ -57,11 +62,11 @@ include is fn (rows : List (Int, Int, Int, Int), candidate : Optional (Int, Int,
     Some extent then rows append extent
 
 none : List (Int, Int, Int, Int) is Empty
-first-row is include (none, row (dispatch (queue, table)))
-second-row is include (first-row, row (dispatch (queue, available)))
-third-row is include (second-row, row (dispatch (queue, used)))
-fourth-row is include (third-row, row (dispatch (full, header)))
-fifth-row is include (fourth-row, row (dispatch (full, reply)))
+first-row is include (none, row for-table)
+second-row is include (first-row, row for-available)
+third-row is include (second-row, row for-used)
+fourth-row is include (third-row, row for-header)
+fifth-row is include (fourth-row, row for-reply)
 
 # This inventory is in request order. Keep the independent full-pool
 # check so an omitted proposal cannot become a smaller object.
@@ -78,4 +83,10 @@ two is release (one, Some (owner, 32))
 three is release (two, Some (owner, 33))
 reused is first-of (reserve (three, controls))
 plan is drivers dma-pool backing-plan
-(checked (fifth-row, plan full), plan initial, plan queue, plan foreign, plan one, plan reused)
+
+# TK-DEC-870. Keep the owner's live claims and inventory independent
+# of the ordered transport requests. These are data, never addresses.
+declare : Function is { (action, backing) } (transport virtio-storage creation-request action, backing)
+requests is (declare for-table, declare for-available, declare for-used, declare for-header, declare for-reply)
+proposals is (owner, drivers dma-pool live-claims full, requests)
+(checked (fifth-row, plan full), plan initial, plan queue, plan foreign, plan one, plan reused, proposals)

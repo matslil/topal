@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 
 #[path = "systems_dma_storage.rs"]
 mod dma_storage;
+pub use dma_storage::emit_x86_64_split_read_storage;
 #[path = "systems_file_region.rs"]
 pub(crate) mod file_region;
 #[path = "systems_process_frame_memory.rs"]

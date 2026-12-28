@@ -73,6 +73,7 @@ pub fn emit_systems_tail_boundary_component() -> Result<Vec<u8>, CompileError> {
     systems_provider_object::tail_boundary::component_object()
 }
 mod systems_tail_plan;
+pub use systems_provider_object::emit_x86_64_split_read_storage;
 pub use systems_provider_object::file_region::SystemsFilePositionRegionBinding;
 pub use systems_provider_object::inode_region::{
     SystemsInodeNamespaceAdmission, SystemsInodeRegionBinding,

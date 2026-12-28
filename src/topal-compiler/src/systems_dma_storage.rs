@@ -4,8 +4,11 @@
 use std::collections::BTreeSet;
 
 use object::write::{Object, Symbol, SymbolSection};
-use object::{SectionKind, SymbolFlags, SymbolKind, SymbolScope};
+use object::{
+    Architecture, BinaryFormat, Endianness, SectionKind, SymbolFlags, SymbolKind, SymbolScope,
+};
 use topal_language::compiler::{CompilerDmaBufferRequest, CompilerDmaBufferRole};
+use topal_semantics::{SplitReadPlan, SplitReadRole};
 
 use super::{
     X86_SYSTEMS_DMA_ENTROPY_PAYLOAD_SYMBOL, X86_SYSTEMS_DMA_STORAGE_SECTION,
@@ -19,6 +22,45 @@ struct Slot {
     usable_bytes: u64,
     capacity_bytes: u64,
     alignment: u64,
+}
+
+fn split_slots(plan: &SplitReadPlan) -> [Slot; 5] {
+    plan.in_storage_order().map(|request| Slot {
+        name: match request.role {
+            SplitReadRole::DescriptorTable => "topal_x86_split_table",
+            SplitReadRole::AvailableRing => "topal_x86_split_available",
+            SplitReadRole::UsedRing => "topal_x86_split_used",
+            SplitReadRole::CommandHeader => "topal_x86_split_header",
+            SplitReadRole::CommandReply => "topal_x86_split_reply",
+        },
+        usable_bytes: request.claim.byte_count,
+        capacity_bytes: request.placement.capacity,
+        alignment: request.placement.alignment,
+    })
+}
+
+/// Emit only private, uninitialized ELF storage for a checked split read.
+/// TOPAL-SYSTEMS-DMA-SPLIT-READ-001. This does not select a boot profile,
+/// allocate a live buffer or publish a device reference.
+///
+/// # Errors
+/// Rejects layouts outside the provider's byte or alignment budget and
+/// reports any object construction failure.
+pub fn emit_x86_64_split_read_storage(
+    plan: &SplitReadPlan,
+    byte_budget: u64,
+    alignment_limit: u64,
+) -> Result<Vec<u8>, CompileError> {
+    let mut object = Object::new(BinaryFormat::Elf, Architecture::X86_64, Endianness::Little);
+    append_storage(
+        &mut object,
+        &split_slots(plan),
+        byte_budget,
+        alignment_limit,
+    )?;
+    object
+        .write()
+        .map_err(|error| CompileError::Tool(format!("cannot emit split read storage: {error}")))
 }
 
 pub(super) fn append_initial(object: &mut Object<'_>) -> Result<(), CompileError> {
@@ -104,9 +146,7 @@ fn append_storage(
 
 #[cfg(test)]
 mod tests {
-    use object::{
-        Architecture, BinaryFormat, Endianness, Object as _, ObjectSection as _, ObjectSymbol as _,
-    };
+    use object::{Object as _, ObjectSection as _, ObjectSymbol as _};
 
     use super::*;
 
@@ -153,119 +193,7 @@ mod tests {
         }
     }
 
-    // TK-DEC-866. Use the same typed transport and pool decisions as the
-    // Topal tools. The fixture has no access to the private symbol names.
-    fn topal_slots() -> [Slot; 5] {
-        use topal_language::{Session, Value, modules::resolve_source_file};
-
-        let input = include_str!("../../../linux-kernel/tools/block/x86_64/q35-backing.t");
-        let root =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../linux-kernel/kernel");
-        let mut trace = std::io::sink();
-        let source = resolve_source_file(input, Some(&root), &mut trace).unwrap();
-        let Value::Tuple(cases) = source.evaluate(&mut Session::new(), &mut trace).unwrap() else {
-            panic!("expected backing comparisons")
-        };
-        let [full, empty, partial, foreign, released, reused] = cases.as_slice() else {
-            panic!("expected six cases")
-        };
-        for missing in [empty, partial, foreign, released] {
-            assert!(matches!(missing, Value::Optional { payload: None, .. }));
-        }
-        assert_eq!(full, reused);
-        let Value::Optional {
-            payload: Some(plan),
-            ..
-        } = full
-        else {
-            panic!("expected a complete inventory")
-        };
-        let Value::List { entries, .. } = plan.as_ref() else {
-            panic!("expected ordered slots")
-        };
-        let names = [
-            (81, "table"),
-            (37, "available"),
-            (91, "used"),
-            (63, "header"),
-            (15, "reply"),
-        ];
-        assert_eq!(entries.len(), names.len());
-        std::array::from_fn(|i| {
-            let (expected, name) = names[i];
-            let Value::Tuple(fields) = &entries[i] else {
-                panic!("expected a slot")
-            };
-            let [
-                Value::Int(id),
-                Value::Int(length),
-                Value::Int(capacity),
-                Value::Int(alignment),
-            ] = fields.as_slice()
-            else {
-                panic!("expected slot identity, length, capacity and alignment")
-            };
-            assert_eq!(id, &expected.into());
-            Slot {
-                name,
-                usable_bytes: length.try_into().unwrap(),
-                capacity_bytes: capacity.try_into().unwrap(),
-                alignment: alignment.try_into().unwrap(),
-            }
-        })
-    }
-
-    #[test]
-    fn padding_counts_toward_budget_but_is_outside_the_symbols() {
-        let mut object = data_object();
-        let slots = topal_slots().map(|slot| Slot {
-            capacity_bytes: slot.usable_bytes,
-            ..slot
-        });
-        rejected(&slots, 7200);
-        append_storage(&mut object, &slots, 7201, 16).unwrap();
-        let bytes = object.write().unwrap();
-        let file = object::File::parse(bytes.as_slice()).unwrap();
-        let section = file.section_by_name(".bss.topal.dma").unwrap();
-        assert_eq!(section.kind(), SectionKind::UninitializedData);
-        assert!(section.file_range().is_none());
-        assert_eq!((section.size(), section.align()), (7201, 16));
-        for (name, offset, length) in [
-            ("table", 0, 4096),
-            ("available", 4096, 518),
-            ("used", 4616, 2054),
-            ("header", 6672, 16),
-            ("reply", 6688, 513),
-        ] {
-            let symbol = file.symbol_by_name(name).unwrap();
-            assert_eq!(symbol.kind(), SymbolKind::Data);
-            assert_eq!(symbol.section_index(), Some(section.index()));
-            assert_eq!((symbol.address(), symbol.size()), (offset, length));
-        }
-    }
-
-    #[test]
-    fn private_slot_tail_stays_outside_the_usable_symbol() {
-        let mut slots = topal_slots();
-        assert_eq!(
-            slots.map(|slot| slot.capacity_bytes),
-            [4096, 518, 2054, 16, 4096]
-        );
-        assert_eq!(slots.map(|slot| slot.alignment), [16, 2, 4, 8, 16]);
-        rejected(&slots, 10_783);
-        let mut object = data_object();
-        append_storage(&mut object, &slots, 10_784, 16).unwrap();
-        let bytes = object.write().unwrap();
-        let file = object::File::parse(bytes.as_slice()).unwrap();
-        assert_eq!(
-            file.section_by_name(".bss.topal.dma").unwrap().size(),
-            10_784
-        );
-        let reply = file.symbol_by_name("reply").unwrap();
-        assert_eq!((reply.address(), reply.size()), (6688, 513));
-        slots[4].capacity_bytes = 512;
-        rejected(&slots, 10_784);
-    }
+    include!("systems_dma_storage_topal_tests.rs");
 
     #[test]
     fn start_alignment_is_independent_of_the_size_budget() {

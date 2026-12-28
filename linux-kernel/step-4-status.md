@@ -36,11 +36,12 @@ The [Q35 file comparison](step-4-source-descriptors.md#reading-one-regular-file-
 matched 227 observations with both file and directory input using
 the production board, running configuration checks, revised transport
 and ext4 provider. The [single queue comparison](step-4-source-descriptors.md#checking-one-installed-queue)
-matched 318 observations in both interpreter modes, including
+matched 321 observations in both interpreter modes, including
 [55 release checks](step-4-source-descriptors.md#releasing-the-five-buffers),
 [52 reservation checks](step-4-source-descriptors.md#reserving-the-five-buffers),
 [94 creation and rollback checks](step-4-source-descriptors.md#creating-and-rolling-back-cpu-owned-buffers)
-and [41 checks against the current pool](step-4-source-descriptors.md#checking-the-current-reservation).
+[41 checks against the current pool](step-4-source-descriptors.md#checking-the-current-reservation)
+and [three declaration refusals](step-4-source-descriptors.md#which-actions-can-declare-storage).
 These use supplied observations. Actual allocation remains open.
 The separate 56-observation delivery comparison also passed both
 interpreter modes with this transport. Leave the separate

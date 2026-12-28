@@ -389,3 +389,35 @@ Matching these values cannot establish physical ownership, authorize
 an address or recover an allocation whose outcome is unknown. The
 same checks apply to coherent and noncoherent providers. Visibility
 and mapping operations stay with each machine implementation.
+
+## TK-DEC-870 — Keep split read directions through storage planning
+
+The [transport](../kernel/transport/virtio-storage.t) owns the role
+and transfer direction of each request. Export the two facts together.
+Only a creation action can supply a declaration. A cancellation or a
+CPU release can mention the same part without asking to allocate it.
+Keep the lifetime, label and slot attached, even for equal sizes.
+
+The [systems model](../../src/topal-semantics/src/systems_dma_plan.rs)
+checks those requests against a separate current owner, ordered live
+claims and inventory. The [planning rule](../../spec/systems-profile.md#topal-systems-dma-split-read-001--storage-planning-for-one-split-queue-read)
+accepts memory-to-device access for the table, available ring and
+command header. It requires device-to-memory access for the used ring
+and reply. Both substitutions and widening to bidirectional access
+fail. Inventory order can differ from transport order. Each slot
+retains its role through that permutation.
+
+The [x86-64 writer](../../src/topal-compiler/src/systems_dma_storage.rs)
+accepts a complete checked plan. It emits only uninitialized storage.
+The [Topal comparison](../tools/block/x86_64/q35-backing.t) supplies
+the role, direction and claim from each pending action. Only the
+[test adapter](../../src/topal-compiler/src/systems_dma_storage_topal_tests.rs)
+knows this example's output shape. The compiler library takes typed
+plans without depending on kernel module names, test labels or the
+displayed text. There is no new source syntax or implicit host service.
+
+Actual device allocation still requires a provider holding current
+authority. Preserve the initial entropy operations unchanged. In a
+separate block provider, recheck each reservation, bind a fresh opaque
+identity and retain it through confirmed return. A plan alone cannot
+establish that a device still exists or a label is still live.
