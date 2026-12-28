@@ -1,0 +1,7 @@
+request 2 3
+request 9 4
+begin
+acquired 2 3 6
+acquired 9 4 6
+failed
+released 2 3 6

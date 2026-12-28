@@ -5,6 +5,13 @@ and executed bounded static userspace under pinned x86-64 QEMU. The
 [saved evidence](#diagnostic-handoff) does not verify the current source.
 Distribution, Docker/Podman and VM-host qualification remain open.
 
+The [language review](source-review.md) identifies remaining compiler
+and tool dependencies. The [design review](design/source-architecture-review.md)
+follows one read through the current owners. The [Q35 completion plan](plan/x86_64/q35-completion.md)
+orders the remaining work and defines the evidence needed at each step.
+The [Topal read report](plan/x86_64/read-ownership.md) identifies
+the owners and gaps between a descriptor read and physical release.
+
 The approved implementation target remains x86-64. Other architectures inform
 systems abstractions; ARM64 implementation is outside the current focus.
 
@@ -24,6 +31,26 @@ changed at `b1a2273d0fa9` and again at `f67760072002` for the console device
 correction. The [direct digest comparison](labs/qemu/x86_64/debugging.md#compare-a-saved-boot-to-one-source-file)
 also found a mismatch without importing the runner. Preserve the record
 and the comparison. Booting this revision remains unverified.
+
+The [Q35 file comparison](step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
+matched 227 observations with both file and directory input using
+the production board, running configuration checks, revised transport
+and ext4 provider. The [single queue comparison](step-4-source-descriptors.md#checking-one-installed-queue)
+matched 321 observations in both interpreter modes, including
+[55 release checks](step-4-source-descriptors.md#releasing-the-five-buffers),
+[52 reservation checks](step-4-source-descriptors.md#reserving-the-five-buffers),
+[94 creation and rollback checks](step-4-source-descriptors.md#creating-and-rolling-back-cpu-owned-buffers)
+[41 checks against the current pool](step-4-source-descriptors.md#checking-the-current-reservation)
+and [three declaration refusals](step-4-source-descriptors.md#which-actions-can-declare-storage).
+These use supplied observations. Actual allocation remains open.
+The separate 56-observation delivery comparison also passed both
+interpreter modes with this transport. Leave the separate
+expanded file comparison paused after the wrapper reported signal 15
+for its direct child. Its cause and result are unknown.
+
+The earlier hosted build remains paused. The wrapper's
+direct child ended on signal 9 during the requested `-O0` check.
+The cause, build result and both compiled answers are unknown.
 
 The [open results](step-4-source-open.md#returning-an-open-result)
 now check copy, capacity, lookup and access failures against the
@@ -262,8 +289,10 @@ the reader before the next receipt can advance it.
 The [delivery comparison](step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
 follows a one-byte block selection through the second piece of a
 two-byte file read. The adapter checks the board observation at
-the final receipt, copy offer and publication. The board and file
-provider are doubles and the copy receipt is simulated.
+the final receipt, copy offer and publication. The
+[Topal comparison](tools/block/x86_64/q35-delivery.t) uses the
+production Q35 grant checks with invented device observations.
+The file provider remains a double and the copy receipt is simulated.
 The [first read through an installed slot](step-4-root-block.md#reading-through-the-installed-slot)
 now follows one synthetic ext4 lookup through the descriptor table,
 file collection, storage receipts and x86-64 result.
@@ -2548,7 +2577,9 @@ merely because a PR is open.
 [PR #1027](https://github.com/matslil/topal/pull/1027) merged the earlier
 Step 4 work and text-only artifact policy into `main` at `d474409854eb`.
 The [follow-up PR #1041](https://github.com/matslil/topal/pull/1041)
-now targets `main`. Check GitHub for the current base, head and
-review state before updating the PR. Keep each further
-stage in its own commit on the active follow-up. Earlier increment PRs
-retain their historical evidence. No automatic merge is authorized.
+ends at stage 464. The [language review](https://github.com/matslil/topal/pull/1043)
+builds on that work. The [design review](https://github.com/matslil/topal/pull/1044)
+builds on the language review and includes the plan in a separate
+commit. Verify the current bases and heads before further work.
+Earlier PRs retain their historical evidence. Each merge remains a
+human decision.

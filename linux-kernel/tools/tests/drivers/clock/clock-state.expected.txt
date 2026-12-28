@@ -1,0 +1,1 @@
+(ResultState (State (Entry ( (20, 1, 1, 1000, Some 0, true), Empty ), Empty, 1), Ready (1, 1)), (ResultState (Quiescing (Entry ( (20, 1, 2, 1000, Some 0, false), Empty ), Entry ( (1, 2, 7, 0), Empty ), 8), Draining 1), ResultState (Quiescing (Entry ( (20, 1, 2, 1000, Some 0, false), Empty ), Entry ( (1, 2, 7, 0), Empty ), 8), NotHeld), ResultState (Detached, Released (1, 2, 7))))

@@ -8310,6 +8310,42 @@ domain. Creation SHALL NOT prepare cache visibility, publish an address or
 descriptor, grant device ownership, enable a queue, set `DRIVER_OK`, notify a
 device, or report completion.
 
+### TOPAL-SYSTEMS-DMA-SPLIT-READ-001 — Storage planning for one split queue read
+
+Planning SHALL take a current owner (device, lifetime, translation
+domain), its five live claims in transport order, five slots in provider
+order and the proposed requests. Each request SHALL name the exact
+owner, role, direction, claim and backing slot. Visibility SHALL be
+provider-managed. The ordered role and direction pairs SHALL be
+
+| Role | Direction |
+| --- | --- |
+| Descriptor table | Memory to device |
+| Available ring | Memory to device |
+| Used ring | Device to memory |
+| Command header | Memory to device |
+| Command reply | Device to memory |
+
+Identifiers, labels, sizes and alignments SHALL be nonzero unsigned
+64-bit values. The owner SHALL supply distinct labels and distinct slot
+identities. A claim SHALL identify the label, slot, usable byte count
+and required start alignment. Each proposed claim SHALL match the
+corresponding live claim exactly. Its slot SHALL occur exactly once in
+the inventory and agree on identity, usable length, private capacity
+and guaranteed start alignment with the proposal. Capacity SHALL cover
+the usable length. Both alignments SHALL be powers of two and the
+guarantee SHALL be at least the required alignment. A partial set,
+inconsistency or broader direction SHALL reject the entire plan.
+
+The result SHALL preserve the role binding and provider order. No
+padding or private tail SHALL extend a usable interval. A plan SHALL
+NOT allocate a live buffer, expose an address, authorize an operation,
+advance ownership or replace the initial profile in
+`TOPAL-SYSTEMS-DMA-BUFFER-001`. Providers SHALL revalidate current
+ownership before actual allocation. Conformance SHALL check all
+directions, stale lifetimes, returned labels, order, mismatched slots,
+capacity and start alignment independently.
+
 ### TOPAL-SYSTEMS-DMA-CONSTRUCT-001 — CPU-owned DMA construction
 
 An integer store SHALL name one `CpuOwned` DMA-buffer identity, byte offset,

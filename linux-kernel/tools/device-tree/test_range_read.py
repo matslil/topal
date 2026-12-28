@@ -170,29 +170,29 @@ partial is hold (one, initial-report)
 denied is hold (two, withdrawn)
 crossed is hold (two, whole)
 held is hold (two, last-report)
-confirmed-owner is (share-table, share-files, last-report)
+confirmed-owner is (share-table, share-files)
 receipt is Some (4096, head)
-copied is (share-table, share-files, receipt, last-report)
-lost is finish-held ((share-table, share-files, receipt, withdrawn), held)
-success is finish-held (copied, held)
+copied is (share-table, share-files, receipt)
+lost is finish-held ((share-table, share-files, receipt), (held, withdrawn))
+success is finish-held (copied, (held, last-report))
 """, [
-            ("copy-offer ((share-table, share-files, initial-report), partial)", "None"),
-            ("copy-offer (confirmed-owner, denied)", "None"),
-            ("read-value (finish-held (copied, crossed))", "None"),
-            ("copy-offer ((share-table, share-files, withdrawn), held)", "None"),
-            ("copy-offer ((share-table, share-files, whole), held)", "None"),
-            ("copy-offer ((share-table, share-files, changed), held)", "None"),
-            ("copy-offer ((share-table, share-files, other), held)", "None"),
-            ("copy-offer ((share-table, share-files, extra), held)", "None"),
-            ("copy-offer (confirmed-owner, held)", display(Some((4096, b"ab")))),
+            ("copy-offer (confirmed-owner, (partial, initial-report))", "None"),
+            ("copy-offer (confirmed-owner, (denied, last-report))", "None"),
+            ("read-value (finish-held (copied, (crossed, last-report)))", "None"),
+            ("copy-offer (confirmed-owner, (held, withdrawn))", "None"),
+            ("copy-offer (confirmed-owner, (held, whole))", "None"),
+            ("copy-offer (confirmed-owner, (held, changed))", "None"),
+            ("copy-offer (confirmed-owner, (held, other))", "None"),
+            ("copy-offer (confirmed-owner, (held, extra))", "None"),
+            ("copy-offer (confirmed-owner, (held, last-report))", display(Some((4096, b"ab")))),
             ("read-value lost", "None"),
-            ("read-value (finish-held ((share-table, share-files, missing, withdrawn), held))", "None"),
+            ("read-value (finish-held ((share-table, share-files, missing), (held, withdrawn)))", "None"),
             ("window (begin (after-read lost, (alias-command, Some 2)))", provider(5, 0)),
-            ("read-value (finish-held ((share-table, share-files, receipt, whole), held))", "None"),
-            ("read-value (finish-held ((share-table, share-files, Some (8192, head), last-report), held))", "None"),
+            ("read-value (finish-held ((share-table, share-files, receipt), (held, whole)))", "None"),
+            ("read-value (finish-held ((share-table, share-files, Some (8192, head)), (held, last-report)))", "None"),
             ("read-value success", "Some 2"),
             ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
-            ("copy-offer ((share-table, after-read success, last-report), held)", "None"),
+            ("copy-offer ((share-table, after-read success), (held, last-report))", "None"),
         ])
 
     def test_delivery_progress(self):
@@ -227,9 +227,9 @@ check-wrong is progress wrong
 check-extra is progress extra
 check-resumed is progress resumed
 check-restart is progress restart
-confirmed-owner is (share-table, share-files, last-report)
-copied is (share-table, share-files, Some (4096, head), last-report)
-success is finish-held (copied, held)
+confirmed-owner is (share-table, share-files)
+copied is (share-table, share-files, Some (4096, head))
+success is finish-held (copied, (held, last-report))
 """, [
             ("(check-start waiting, check-start ready)", "(true, false)"),
             ("fresh-window starting", provider(5, 0)),
@@ -238,8 +238,8 @@ success is finish-held (copied, held)
             ("fresh-window partial", "None"),
             ("for-window? (partial, original-window)", "true"),
             ("for-window? (partial, (5, view, 1, 1))", "false"),
-            ("copy-offer ((share-table, share-files, initial-report), partial)", "None"),
-            ("read-value (finish-held (copied, partial))", "None"),
+            ("copy-offer (confirmed-owner, (partial, initial-report))", "None"),
+            ("read-value (finish-held (copied, (partial, last-report)))", "None"),
             ("piece-report two", display((Some((5, 0, 2)), Some((VIEW, 1, b"b")), None))),
             ("(check-end waiting, check-end ready)", "(false, true)"),
             ("fresh-window held", "None"),
@@ -248,7 +248,7 @@ success is finish-held (copied, held)
             (f"for-window? (held, (5, {display((*VIEW[:5], 1, *VIEW[6:]))}, 0, 2))", "false"),
             ("for-window? (held, (5, view, 1, 2))", "false"),
             ("for-window? (held, (5, view, 0, 1))", "false"),
-            ("copy-offer (confirmed-owner, held)", display(Some((4096, b"ab")))),
+            ("copy-offer (confirmed-owner, (held, last-report))", display(Some((4096, b"ab")))),
             ("read-value success", "Some 2"),
             ("window (begin (after-read success, (alias-command, Some 2)))", provider(5, 2)),
             ("(check-wrong waiting, check-wrong ready)", "(false, false)"),
@@ -257,8 +257,8 @@ success is finish-held (copied, held)
             ("(check-resumed waiting, check-resumed ready)", "(false, false)"),
             ("(check-extra waiting, check-extra ready)", "(false, false)"),
             ("(check-restart waiting, check-restart ready)", "(false, false)"),
-            ("read-value (finish-held (copied, extra))", "None"),
-            ("copy-offer (confirmed-owner, resumed)", "None"),
+            ("read-value (finish-held (copied, (extra, last-report)))", "None"),
+            ("copy-offer (confirmed-owner, (resumed, last-report))", "None"),
         ])
 
     def test_receipts(self):

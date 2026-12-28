@@ -1,3 +1,18 @@
+fn dma_direction_name(direction: CompilerDmaDirection) -> &'static str {
+    match direction {
+        CompilerDmaDirection::Bidirectional => "bidirectional",
+        CompilerDmaDirection::DeviceToMemory => "device-to-memory",
+        CompilerDmaDirection::MemoryToDevice => "memory-to-device",
+    }
+}
+
+fn dma_role_name(role: CompilerDmaBufferRole) -> &'static str {
+    match role {
+        CompilerDmaBufferRole::VirtqueueControl => "virtqueue-control",
+        CompilerDmaBufferRole::EntropyPayload => "entropy-payload",
+    }
+}
+
 #[allow(clippy::too_many_lines)] // Exhaustive transition detail remains beside its canonical trace spelling.
 pub(crate) fn semantic_trace(
     program: &CompilerSystemsProgram,
@@ -48,14 +63,8 @@ pub(crate) fn semantic_trace(
                     request.desired_masked_value
                 ),
                 CompilerSystemsTransition::CreateDmaBuffer { request } => {
-                    let direction = match request.direction {
-                        CompilerDmaDirection::Bidirectional => "bidirectional",
-                        CompilerDmaDirection::DeviceToMemory => "device-to-memory",
-                    };
-                    let role = match request.role {
-                        CompilerDmaBufferRole::VirtqueueControl => "virtqueue-control",
-                        CompilerDmaBufferRole::EntropyPayload => "entropy-payload",
-                    };
+                    let direction = dma_direction_name(request.direction);
+                    let role = dma_role_name(request.role);
                     format!(
                         "{identity}:buffer={}:device={}:domain={}:bytes={}:alignment={}:direction={direction}:visibility=provider-managed:role={role}",
                         request.buffer_identity,
@@ -80,31 +89,10 @@ pub(crate) fn semantic_trace(
                     request.width_bytes,
                     request.value,
                 ),
-                CompilerSystemsTransition::PrepareDmaBufferForDevice { request } => {
-                    let direction = match request.direction {
-                        CompilerDmaDirection::Bidirectional => "bidirectional",
-                        CompilerDmaDirection::DeviceToMemory => "device-to-memory",
-                    };
-                    let role = match request.role {
-                        CompilerDmaBufferRole::VirtqueueControl => "virtqueue-control",
-                        CompilerDmaBufferRole::EntropyPayload => "entropy-payload",
-                    };
-                    format!(
-                        "{identity}:buffer={}:device={}:domain={}:direction={direction}:visibility=provider-managed:role={role}",
-                        request.buffer_identity,
-                        request.device_identity,
-                        request.translation_domain_identity,
-                    )
-                }
-                CompilerSystemsTransition::CompleteDmaBufferForCpu { request } => {
-                    let direction = match request.direction {
-                        CompilerDmaDirection::Bidirectional => "bidirectional",
-                        CompilerDmaDirection::DeviceToMemory => "device-to-memory",
-                    };
-                    let role = match request.role {
-                        CompilerDmaBufferRole::VirtqueueControl => "virtqueue-control",
-                        CompilerDmaBufferRole::EntropyPayload => "entropy-payload",
-                    };
+                CompilerSystemsTransition::PrepareDmaBufferForDevice { request }
+                | CompilerSystemsTransition::CompleteDmaBufferForCpu { request } => {
+                    let direction = dma_direction_name(request.direction);
+                    let role = dma_role_name(request.role);
                     format!(
                         "{identity}:buffer={}:device={}:domain={}:direction={direction}:visibility=provider-managed:role={role}",
                         request.buffer_identity,

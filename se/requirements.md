@@ -1333,6 +1333,13 @@ be bidirectional shared-control memory and one shall be device-write payload
 memory, both qualified by the pinned device and translation domain and retained
 in `CpuOwned` state. It shall expose no address and grant no device ownership.
 
+The separate split-read planning profile shall check five directional
+storage requests against one current device lifetime and translation
+domain. Preserve each role, reservation, usable extent, private capacity
+and alignment. Reject missing, substituted or widened requests before
+emitting storage. Planning shall grant no authority and shall leave the
+bounded entropy sequence unchanged.
+
 The bounded virtio split-ring refinement shall construct descriptor zero and
 available entry zero in the CPU-owned control buffer through bounded integer
 stores and one opaque same-domain reference to the payload buffer. It shall

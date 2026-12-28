@@ -301,7 +301,7 @@ enum CapturedPattern {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct NamedFunction {
     name: String,
-    candidates: Vec<UserFunction>,
+    candidates: Overloads,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -827,7 +827,11 @@ struct UserFunctionMetadata {
 // TOPAL-FUNCTION-FORWARD-DECLARATION-001, TOPAL-FUNCTION-OVERLOAD-001.
 // A call, suspended generator or snapshot can share immutable declarations.
 // Writers detach the table before changing visibility or overload order.
-type FunctionTable = Rc<BTreeMap<String, Vec<UserFunction>>>;
+// Each lexical capture retains the exact overload set visible at its
+// declaration. Rebinding one name need not duplicate other function bodies,
+// contracts or captured values.
+type Overloads = Rc<Vec<UserFunction>>;
+type FunctionTable = Rc<BTreeMap<String, Overloads>>;
 
 // Keep the declaration scope separate from the published namespace.
 // Ordinary values remain in the individual function's lexical captures.
@@ -858,7 +862,7 @@ pub struct TaskDefinitionValue {
     task_type: TaskTypeValue,
     source: SourceText,
     state_fields: Vec<(String, String)>,
-    handlers: BTreeMap<String, Vec<UserFunction>>,
+    handlers: BTreeMap<String, Overloads>,
     streams: BTreeMap<String, Vec<UserGenerator>>,
 }
 

@@ -1,0 +1,1 @@
+Advanced Transferred Entry ( (0, 0, 11), Entry ( (8, 1, 9), Entry ( (2, 4, 17), Entry ( (8, 1, 23), Empty ) ) ) )

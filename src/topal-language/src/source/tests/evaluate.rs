@@ -20,14 +20,26 @@ fn function_tables_detach_only_for_declarations_and_shadowing() {
     assert_eq!(result, Value::Int(BigInt::from(42)));
     assert!(Rc::ptr_eq(&root.functions, &child.functions));
     assert!(Rc::ptr_eq(&original.functions, &child.functions));
+    let Value::NamedFunction(saved) = &child.bindings["saved"] else {
+        panic!("expected the captured overload set");
+    };
+    assert!(Rc::ptr_eq(&saved.candidates, &original.functions["pick"]));
 
     child
         .evaluate("pick is fn (b : Boolean) -> Int\n  7\n", &mut trace)
         .unwrap();
     assert!(!Rc::ptr_eq(&original.functions, &child.functions));
+    assert!(!Rc::ptr_eq(
+        &original.functions["pick"],
+        &child.functions["pick"]
+    ));
     assert_eq!(child.functions["pick"].len(), 2);
     assert_eq!(root.functions["pick"].len(), 1);
     assert_eq!(original.functions["pick"].len(), 1);
+    assert_eq!(
+        child.evaluate("saved true", &mut trace).unwrap_err().code,
+        "E-FUNCTION-ARGUMENT-TYPE"
+    );
     assert_eq!(
         child
             .evaluate("(pick true, saved 41)", &mut trace)

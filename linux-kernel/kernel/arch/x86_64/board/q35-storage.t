@@ -1268,9 +1268,18 @@ pub volume-access is fn (
 checked-access is fn (
   storage : RootStorage, request : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
-  drivers block-read block-request (drivers block-read selected-read request)
-    None then no-access ()
-    Some command then (current-installation storage, request)
+  drivers block-read block-pending? (drivers block-read selected-read request)
+    false then no-access ()
+    true then (current-installation storage, request)
+
+# TK-DEC-761/813. The current scan supplies the original limit and
+# disk grant. Only the GPT cursor can name the next ticket and range.
+pub discovery-access is fn (
+  attempt : (Discovery : Type), (scan : StorageScan, storage : RootStorage)
+) -> (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+  grant is current-table (scan, storage)
+  request is drivers gpt selected-discovery-request (attempt, grant)
+  checked-access (storage, request)
 
 # TK-DEC-777. Select the relative two-byte PCI field only for
 # queue zero of the same installed session. Keep the token private.
@@ -1527,11 +1536,15 @@ storage-review is fn (
     None then NoReview
     Some session then assigned-review ((storage, site), request)
 
+fields-for is fn (
+  site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), sequence : (Check : Type)
+) -> List (Int, Int, Int, Int, Int, Int)
+  transport virtio-pci running-fields (Some site, transport virtio-config running-reads sequence)
+
 review-fields is fn (
   (request : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)), profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int))
 ) -> List (Int, Int, Int, Int, Int, Int)
-  sequence is transport virtio-config running-check (profile, words)
-  transport virtio-pci running-fields (Some site, transport virtio-config running-reads sequence)
+  fields-for (site, transport virtio-config running-check (profile, words))
 
 pub storage-reads is fn (
   (assignment : StorageAssignment, storage : RootStorage), (request : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), site : Optional ((Int, Int, Int, Int, Int, Int, Int), List (Int, Int, Int, Int, Int, Int)))
@@ -1555,10 +1568,9 @@ checked-notice? is fn (
 
 checked-sample? is fn (
   (source : (Int, Int, Int, Int, Int, Int, Int), rows : List (Int, Int, Int, Int, Int, Int)),
-  (profile : (Int, Int, Int, Int, Int, Int, Int), words : List (Int, Int), field : (Int, Int, Int, Int, Int, Int),
+  (sequence : (Check : Type), field : (Int, Int, Int, Int, Int, Int),
     owner : (Int, Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int))
 ) -> Boolean
-  sequence is transport virtio-config running-check (profile, words)
   sample is transport virtio-pci running-words (rows, reports)
   offset is transport virtio-config running-index (sequence, sample)
   (source = owner) and (checked-notice? (((source, rows), field), offset))
@@ -1568,10 +1580,13 @@ reviewed is fn (
   (observed : ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean), owner : (Int, Int, Int, Int, Int, Int, Int), reports : List (Int, Int, Int, Int, Int, Int, Int))
 ) -> Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean)
   absent : Optional ((Int, Int, Int, Int), (Int, Int, Int, Int), (Int, Int, Int, Int), Boolean) is None
-  fields is review-fields (request, site, profile, words, field)
+  # Recompute at receipt. Use this same check for the expected fields
+  # and the reported values, including the notification offset.
+  sequence is transport virtio-config running-check (profile, words)
+  fields is fields-for (site, sequence)
   complete is (not (empty? fields)) and ((entry-count fields) = (entry-count reports))
   current is (request = observed) and complete
-  current and (checked-sample? (site, (profile, words, field, owner, reports)))
+  current and (checked-sample? (site, (sequence, field, owner, reports)))
     false then absent
     true then Some request
 

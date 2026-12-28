@@ -19,6 +19,90 @@ fn dma_initial_fields_fit_the_sealed_buffer_declarations() {
 }
 
 #[test]
+fn dma_start_alignment_does_not_extend_the_usable_interval() {
+    // TOPAL-SYSTEMS-DMA-BUFFER-001, TOPAL-SYSTEMS-DMA-COMPLETE-001.
+    // A four-byte header, 256 eight-byte records, then one two-byte field.
+    let mut buffer = DmaBufferRequest {
+        byte_count: 4 + 256 * 8 + 2,
+        alignment_bytes: 4,
+        ..DmaBufferRequest::INITIAL_Q35_VIRTIO_RNG[0]
+    };
+    assert!(buffer.is_well_formed());
+    for (offset, width, fits) in [
+        (2048, 4, true),
+        (2052, 2, true),
+        (2052, 4, false),
+        (2053, 1, true),
+        (2053, 2, false),
+        (2054, 1, false),
+        (2049, 2, false),
+        (2040, 8, false),
+    ] {
+        let load = DmaBufferIntegerLoadRequest {
+            buffer_identity: buffer.buffer_identity,
+            offset_bytes: offset,
+            width_bytes: width,
+            expected_value: 0,
+        };
+        assert_eq!(load.fits_buffer(&buffer), fits, "{load:?}");
+    }
+    buffer.alignment_bytes = 3;
+    assert!(!buffer.is_well_formed());
+    buffer.alignment_bytes = 0;
+    assert!(!buffer.is_well_formed());
+    buffer.alignment_bytes = 4;
+    buffer.byte_count = 0;
+    assert!(!buffer.is_well_formed());
+}
+
+#[test]
+fn dma_layout_alone_cannot_admit_another_allocation_to_the_initial_profile() {
+    // TOPAL-SEM-SYSTEMS-001, TOPAL-SYSTEMS-DMA-BUFFER-001.
+    let mut candidate = program(SystemsDisposition::Resume);
+    validate_systems_program(&candidate).unwrap();
+    let request = candidate
+        .bootstrap
+        .handler
+        .operations
+        .iter_mut()
+        .find_map(|operation| match operation {
+            SystemsOperation::CreateDmaBuffer { request } => Some(request),
+            _ => None,
+        })
+        .unwrap();
+    request.byte_count -= 1;
+    assert!(request.is_well_formed());
+    assert_eq!(
+        validate_systems_program(&candidate).unwrap_err().code,
+        "E-SYSTEMS-DMA-BUFFER"
+    );
+}
+
+#[test]
+fn split_read_direction_is_not_an_initial_entropy_request() {
+    // TOPAL-SYSTEMS-DMA-SPLIT-READ-001, TOPAL-SYSTEMS-DMA-BUFFER-001.
+    for index in 0..2 {
+        let mut candidate = program(SystemsDisposition::Resume);
+        let request = candidate
+            .bootstrap
+            .handler
+            .operations
+            .iter_mut()
+            .filter_map(|operation| match operation {
+                SystemsOperation::CreateDmaBuffer { request } => Some(request),
+                _ => None,
+            })
+            .nth(index)
+            .unwrap();
+        request.direction = DmaDirection::MemoryToDevice;
+        assert_eq!(
+            validate_systems_program(&candidate).unwrap_err().code,
+            "E-SYSTEMS-DMA-BUFFER"
+        );
+    }
+}
+
+#[test]
 fn dma_integer_fields_check_both_ends_alignment_and_value_without_wrap() {
     let mut buffer = DmaBufferRequest {
         byte_count: 8192,

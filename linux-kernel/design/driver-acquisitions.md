@@ -59,8 +59,11 @@ Immutable ledger values alone cannot prevent an owner from reusing an old
 snapshot. This stage leaves native storage, cancellation, recovery from
 external inconsistency, concurrent removal and session teardown open.
 
-The [hosted tests](../tools/drivers/test_acquisitions.py) exercise records
-and compare every failure position with the expected outstanding list.
+The [Topal comparison](../tools/drivers/ledger-cases.t) exercises all
+75 histories through the same public replay function as the [command
+line](../tools/drivers/README.md#check-the-acquisition-ledger). Each
+case starts from the initial ledger. The [expected states](../tools/tests/drivers/ledger-cases.expected.txt)
+are independent of the transition functions.
 The [hosted compiler comparison](../tools/device-tree/test_compiled_policy.py)
 checks fixed transitions separately from complete event sequences.
 It compares each result with the expected ledger and refusal reason,

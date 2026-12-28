@@ -330,6 +330,8 @@ ReturnStep is Enum (SignalStep, CheckBeforeWait, CheckBeforeControl, ControlStep
 # the request buffers it can reference. Preserve the failed step.
 pub CleanupStep is Enum (MaskSignals, RequestReset, CheckReset, DrainAccess, SettleRequest, ReleaseUsed, ReleaseAvailable, ReleaseTable, ReleaseReply, ReleaseHeader)
 
+pub ReleaseStep is Enum (CheckOwner, ReturnToCpu, DetachReferences, FreeAllocation)
+
 # Keep the order once, independent of the current progress. Only a
 # reclaimed submission holds returned bytes.
 Progress is Union
@@ -345,6 +347,8 @@ Progress is Union
   Closing
   Retiring : (Boolean, Int, Int, CleanupStep)
   CleanupFailed : (Boolean, Int, Int, CleanupStep)
+  Releasing : ((Boolean, Int, Int, CleanupStep), ReleaseStep)
+  ReleaseFailed : ((Boolean, Int, Int, CleanupStep), ReleaseStep)
 
 pub BlockPort is Union
   NoPort
@@ -358,6 +362,9 @@ cleanup-phase is fn ((broken : Boolean, remaining : Int, index : Int, step : Cle
   broken
     true then Broken
     false then Draining
+
+release-cursor is fn ((cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)) -> (Boolean, Int, Int, CleanupStep)
+  cursor
 
 held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
   progress
@@ -373,6 +380,8 @@ held-phase is fn ((order : Order, progress : Progress)) -> PortPhase
     Closing then Draining
     Retiring fields then cleanup-phase fields
     CleanupFailed fields then cleanup-phase fields
+    Releasing fields then cleanup-phase (release-cursor fields)
+    ReleaseFailed fields then cleanup-phase (release-cursor fields)
 
 pub port-phase is fn (port : BlockPort) -> PortPhase
   port
@@ -638,6 +647,25 @@ pub port-plan is fn (port : BlockPort) -> Publication
 pub BufferRequest is Union
   NoBuffers
   RequestBuffers : ((Int, Int, Int, Int), Int, (Int, Int, Int, Int, Int), (Int, Int), (Int, Int))
+
+# TK-DEC-863. The provider needs the two extents together. Retain the
+# full request at the port for the independent supply check.
+message-owner is fn (
+  (device : Int, lifetime : Int, revision : Int, ordinal : Int), domain : Int
+) -> (Int, Int, Int)
+  (device, lifetime, domain)
+
+message-parts is fn (
+  (token : (Int, Int, Int, Int), domain : Int, key : (Int, Int, Int, Int, Int), header : (Int, Int), reply : (Int, Int))
+) -> Optional ((Int, Int, Int), List (Int, Int))
+  empty : List (Int, Int) is Empty
+  Some (message-owner (token, domain), empty append header append reply)
+
+pub message-allocation is fn (request : BufferRequest) -> Optional ((Int, Int, Int), List (Int, Int))
+  absent : Optional ((Int, Int, Int), List (Int, Int)) is None
+  request
+    NoBuffers then absent
+    RequestBuffers fields then message-parts fields
 
 buffer-sizes is fn (
   (token : (Int, Int, Int, Int), domain : Int),
@@ -1981,6 +2009,8 @@ close-order is fn ((order : Order, progress : Progress)) -> BlockPort
     Malformed then HeldPort (order, Malformed)
     Retiring fields then HeldPort (order, progress)
     CleanupFailed fields then HeldPort (order, progress)
+    Releasing fields then HeldPort (order, progress)
+    ReleaseFailed fields then HeldPort (order, progress)
     otherwise HeldPort (order, Closing)
 
 pub close-port is fn (port : BlockPort) -> BlockPort
@@ -1995,6 +2025,8 @@ drain-order is fn ((order : Order, progress : Progress)) -> Reservation
     Malformed then Current order
     Retiring fields then Current order
     CleanupFailed fields then Current order
+    Releasing fields then Current order
+    ReleaseFailed fields then Current order
     otherwise Inactive
 
 closing-order is fn (port : BlockPort) -> Reservation
@@ -2103,6 +2135,7 @@ cleanup-observation is fn ((order : Order, progress : Progress), failed : Boolea
   progress
     Retiring data then selected-cleanup ((order, data), not failed)
     CleanupFailed data then selected-cleanup ((order, data), failed)
+    ReleaseFailed data then selected-cleanup ((order, release-cursor data), failed)
     otherwise NoCleanup
 
 selected-cleanup is fn ((order : Order, cursor : (Boolean, Int, Int, CleanupStep)), wanted : Boolean) -> QueueCleanup
@@ -2166,16 +2199,24 @@ checked-reset is fn (
 CleanupEvidence is Union
   ActionDone : Boolean
   ResetStatus : Optional Int
+  RequestSettled : Boolean
 
-cleanup-action is fn ((broken : Boolean, remaining : Int, index : Int, step : CleanupStep), order : Order) -> BlockPort
+ReleaseMode is Enum (WholeAction, IndividualSteps)
+
+release-role is fn ((order : Order, mode : ReleaseMode), cursor : (Boolean, Int, Int, CleanupStep)) -> BlockPort
+  mode
+    IndividualSteps then HeldPort (order, Releasing (cursor, CheckOwner))
+    WholeAction then HeldPort (order, Retiring cursor)
+
+cleanup-action is fn ((broken : Boolean, remaining : Int, index : Int, step : CleanupStep), (order : Order, mode : ReleaseMode)) -> BlockPort
   step
     MaskSignals then HeldPort (order, Retiring (broken, remaining, 0, RequestReset))
     DrainAccess then HeldPort (order, Retiring (broken, remaining, index, SettleRequest))
-    SettleRequest then HeldPort (order, Retiring (broken, remaining, index, ReleaseUsed))
-    ReleaseUsed then HeldPort (order, Retiring (broken, remaining, index, ReleaseAvailable))
-    ReleaseAvailable then HeldPort (order, Retiring (broken, remaining, index, ReleaseTable))
-    ReleaseTable then HeldPort (order, Retiring (broken, remaining, index, ReleaseReply))
-    ReleaseReply then HeldPort (order, Retiring (broken, remaining, index, ReleaseHeader))
+    SettleRequest then release-role ((order, mode), (broken, remaining, index, ReleaseUsed))
+    ReleaseUsed then release-role ((order, mode), (broken, remaining, index, ReleaseAvailable))
+    ReleaseAvailable then release-role ((order, mode), (broken, remaining, index, ReleaseTable))
+    ReleaseTable then release-role ((order, mode), (broken, remaining, index, ReleaseReply))
+    ReleaseReply then release-role ((order, mode), (broken, remaining, index, ReleaseHeader))
     ReleaseHeader then StoppedPort
     otherwise HeldPort (order, CleanupFailed (broken, remaining, index, step))
 
@@ -2201,7 +2242,15 @@ confirmed-cleanup is fn (
 ) -> BlockPort
   success
     false then HeldPort (order, CleanupFailed cursor)
-    true then cleanup-action (cursor, order)
+    true then cleanup-action (cursor, (order, WholeAction))
+
+settled-request is fn (
+  (order : Order, success : Boolean), (broken : Boolean, remaining : Int, index : Int, step : CleanupStep)
+) -> BlockPort
+  cursor is (broken, remaining, index, step)
+  success and (step = SettleRequest)
+    true then cleanup-action (cursor, (order, IndividualSteps))
+    false then HeldPort (order, CleanupFailed cursor)
 
 apply-cleanup is fn (
   (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), evidence : CleanupEvidence
@@ -2209,6 +2258,7 @@ apply-cleanup is fn (
   evidence
     ActionDone success then confirmed-cleanup ((order, cursor), success)
     ResetStatus status then cleanup-status ((order, cursor), status)
+    RequestSettled success then settled-request ((order, success), cursor)
 
 match-cleanup is fn (
   (order : Order, cursor : (Boolean, Int, Int, CleanupStep)), (observed : QueueCleanup, evidence : CleanupEvidence)
@@ -2235,6 +2285,131 @@ pub port-reset is fn (
   port
     HeldPort data then accept-cleanup (data, (observed, ResetStatus (checked-reset (observed, receipt))))
     otherwise port
+
+# TK-DEC-862. Use the existing release order. Within a role require
+# the provider to account for CPU access, references and storage.
+pub ReleaseWork is Union
+  NoRelease
+  ReleaseBuffer : (QueueCleanup, Int, ReleaseStep)
+
+pub ReleaseReceipt is Enum (CpuOwned, DeviceOwned, CpuReturned, ReferencesRemoved, AllocationFreed, ReleaseRefused)
+
+pub cpu-owned : ReleaseReceipt is CpuOwned
+pub device-owned : ReleaseReceipt is DeviceOwned
+pub cpu-returned : ReleaseReceipt is CpuReturned
+pub references-removed : ReleaseReceipt is ReferencesRemoved
+pub allocation-freed : ReleaseReceipt is AllocationFreed
+pub release-refused : ReleaseReceipt is ReleaseRefused
+
+# Use the exact labels that entered TrackReturn, even after withdrawal.
+release-label is fn (
+  (domain : Int, table : Int, available : Int, used : Int), (header : Int, reply : Int, role : CleanupStep)
+) -> Int
+  role
+    ReleaseUsed then used
+    ReleaseAvailable then available
+    ReleaseTable then table
+    ReleaseReply then reply
+    ReleaseHeader then header
+    otherwise 0
+
+release-target is fn (
+  (token : (Int, Int, Int, Int), key : (Int, Int, Int, Int, Int), controls : (Int, Int, Int, Int), header : Int, reply : Int,
+    broken : Boolean, remaining : Int, index : Int, role : CleanupStep)
+) -> ((Int, Int, Int), Int)
+  (message-owner (token, buffer-domain controls), release-label (controls, (header, reply, role)))
+
+allocation-key is fn (work : QueueCleanup) -> Optional ((Int, Int, Int), Int)
+  absent : Optional ((Int, Int, Int), Int) is None
+  work
+    NoCleanup then absent
+    Clean fields then Some (release-target fields)
+
+allocation-label is fn ((owner : (Int, Int, Int), label : Int)) -> Int
+  label
+
+target-label is fn (work : QueueCleanup) -> Int
+  allocation-key work
+    None then 0
+    Some key then allocation-label key
+
+release-at is fn (order : Order, (cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)) -> ReleaseWork
+  work is cleanup-at (order, cursor)
+  label is target-label work
+  label > 0
+    false then NoRelease
+    true then ReleaseBuffer (work, label, step)
+
+selected-release is fn (
+  (order : Order, state : ((Boolean, Int, Int, CleanupStep), ReleaseStep)), wanted : Boolean
+) -> ReleaseWork
+  wanted
+    true then release-at (order, state)
+    false then NoRelease
+
+release-observation is fn ((order : Order, progress : Progress), failed : Boolean) -> ReleaseWork
+  progress
+    Releasing state then selected-release ((order, state), not failed)
+    ReleaseFailed state then selected-release ((order, state), failed)
+    otherwise NoRelease
+
+pub port-release is fn (port : BlockPort) -> ReleaseWork
+  port
+    HeldPort data then release-observation (data, false)
+    otherwise NoRelease
+
+pub port-release-failure is fn (port : BlockPort) -> ReleaseWork
+  port
+    HeldPort data then release-observation (data, true)
+    otherwise NoRelease
+
+# Select once at settlement. Only this provider's final confirmation
+# for a label can invoke the existing transition to the next role.
+pub port-settled is fn (port : BlockPort, (observed : QueueCleanup, success : Boolean)) -> BlockPort
+  port
+    HeldPort data then accept-cleanup (data, (observed, RequestSettled success))
+    otherwise port
+
+# TK-DEC-863. Only the exact final confirmation retires a reservation.
+# Derive its key from the held port before advancing to the next role.
+keep-slot is fn (port : BlockPort) -> (BlockPort, Optional ((Int, Int, Int), Int))
+  absent : Optional ((Int, Int, Int), Int) is None
+  (port, absent)
+
+advance-release is fn (
+  (order : Order, cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep), receipt : ReleaseReceipt
+) -> (BlockPort, Optional ((Int, Int, Int), Int))
+  (step, receipt)
+    = (CheckOwner, CpuOwned) then keep-slot (HeldPort (order, Releasing (cursor, DetachReferences)))
+    = (CheckOwner, DeviceOwned) then keep-slot (HeldPort (order, Releasing (cursor, ReturnToCpu)))
+    = (ReturnToCpu, CpuReturned) then keep-slot (HeldPort (order, Releasing (cursor, DetachReferences)))
+    = (DetachReferences, ReferencesRemoved) then keep-slot (HeldPort (order, Releasing (cursor, FreeAllocation)))
+    = (FreeAllocation, AllocationFreed) then (cleanup-action (cursor, (order, IndividualSteps)), allocation-key (cleanup-at (order, cursor)))
+    otherwise keep-slot (HeldPort (order, ReleaseFailed (cursor, step)))
+
+match-release is fn (
+  (order : Order, observed : ReleaseWork, receipt : ReleaseReceipt),
+  (cursor : (Boolean, Int, Int, CleanupStep), step : ReleaseStep)
+) -> (BlockPort, Optional ((Int, Int, Int), Int))
+  (not (observed = NoRelease)) and (observed = (release-at (order, (cursor, step))))
+    false then keep-slot (HeldPort (order, Releasing (cursor, step)))
+    true then advance-release ((order, cursor, step), receipt)
+
+accept-release is fn ((order : Order, progress : Progress), (observed : ReleaseWork, receipt : ReleaseReceipt)) -> (BlockPort, Optional ((Int, Int, Int), Int))
+  progress
+    Releasing state then match-release ((order, observed, receipt), state)
+    otherwise keep-slot (HeldPort (order, progress))
+
+pub release-return is fn (port : BlockPort, (observed : ReleaseWork, receipt : ReleaseReceipt)) -> (BlockPort, Optional ((Int, Int, Int), Int))
+  port
+    HeldPort data then accept-release (data, (observed, receipt))
+    otherwise keep-slot port
+
+released-port is fn ((port : BlockPort, confirmation : Optional ((Int, Int, Int), Int))) -> BlockPort
+  port
+
+pub port-released is fn (port : BlockPort, (observed : ReleaseWork, receipt : ReleaseReceipt)) -> BlockPort
+  released-port (release-return (port, (observed, receipt)))
 
 # TK-DEC-531. Keep the selection for the entire logical read.
 # Only a finished reader can return the port after admission.
@@ -2396,10 +2571,14 @@ pub refused-port is fn (reader : BlockReader) -> BlockPort
     DeclinedRead then reader-port reader
     otherwise NoPort
 
-active-port is fn (reader : BlockReader) -> BlockPort
-  read-progress reader
-    ActiveRead data then reader-port reader
+active-reader-port is fn ((port : BlockPort, state : ReadProgress)) -> BlockPort
+  state
+    ActiveRead data then port
     otherwise NoPort
+
+active-port is fn (reader : BlockReader) -> BlockPort
+  reader
+    Reader fields then active-reader-port fields
 
 pub reader-phase is fn (reader : BlockReader) -> PortPhase
   port-phase (active-port reader)
@@ -2797,14 +2976,21 @@ active-selection? is fn (
 
 # TK-DEC-837. A new observation can invalidate the read. Only the
 # original owner may withdraw it. Never take a result during this check.
-keep-reader? is fn (
-  reader : BlockReader,
+keep-state? is fn (
+  (port : BlockPort, state : ReadProgress),
   (installation : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)),
     selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
 ) -> Boolean
-  read-progress reader
-    ActiveRead data then (active-selection? (data, selection)) and (on-installation? (reader-port reader, installation))
+  state
+    ActiveRead data then (active-selection? (data, selection)) and (on-installation? (port, installation))
     otherwise true
+
+keep-reader? is fn (
+  reader : BlockReader,
+  current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))
+) -> Boolean
+  reader
+    Reader fields then keep-state? (fields, current)
 
 pub installed-recheck is fn (
   (reader : BlockReader, retained : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))),
@@ -2978,11 +3164,11 @@ session-domain is fn (
   buffer-domain controls
 
 session-buffers is fn (
-  reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
+  port : BlockPort, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int))
 ) -> BufferRequest
   installed
     None then NoBuffers
-    Some fields then reader-buffers (reader, session-domain fields)
+    Some fields then port-buffers (port, session-domain fields)
 
 poll-installed is fn (
   (reader : BlockReader, installed : Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), selection : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))),
@@ -2990,11 +3176,16 @@ poll-installed is fn (
 ) -> (ReadSession, BufferRequest, QueueWork, QueueNotice, QueueWork)
   checked is installed-recheck ((reader, (installed, selection)), current)
   next is InstalledRead (checked, installed, selection)
-  buffers is session-buffers (checked, installed)
-  work is reader-work (checked, installed)
-  notice is reader-notice (checked, installed)
-  collect is reader-collection (checked, installed)
-  (next, buffers, work, notice, collect)
+  # TK-DEC-859. Only one proposal can be current. Select it from
+  # the rechecked reader and keep the successor in every outcome.
+  port is active-port checked
+  port-phase port
+    Prepared then (next, session-buffers (port, installed), NoWork, NoNotice, NoWork)
+    Building then (next, NoBuffers, port-work (port, installed), NoNotice, NoWork)
+    Published then (next, NoBuffers, NoWork, port-notice (port, installed), NoWork)
+    Notifying then (next, NoBuffers, NoWork, port-notice (port, installed), NoWork)
+    Completing then (next, NoBuffers, NoWork, NoNotice, port-collection (port, installed))
+    otherwise (next, NoBuffers, NoWork, NoNotice, NoWork)
 
 pub session-poll is fn (
   session : ReadSession, current : (Optional ((Int, Int, Int, Int, Int), (Int, Int, Int, Int, Int), (Int, Int, Int, Int)), Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)))

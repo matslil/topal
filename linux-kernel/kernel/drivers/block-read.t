@@ -100,6 +100,13 @@ request is fn (
 ) -> (Int, Int, Int, Int, Int)
   transfer (read-owner key, (position, stop, unit, maximum))
 
+# TK-BLOCK-READ-001. Admission needs to know whether a transfer is
+# pending. Only the issuer needs the aligned command for that window.
+pub block-pending? is fn (window : ReadWindow) -> Boolean
+  window
+    WaitingWindow data then true
+    otherwise false
+
 pub block-request is fn (window : ReadWindow) -> Optional (Int, Int, Int, Int, Int)
   absent : Optional (Int, Int, Int, Int, Int) is None
   window

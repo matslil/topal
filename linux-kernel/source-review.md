@@ -1,6 +1,6 @@
 # Kernel and tool language review
 
-The [implementation tree](kernel/) has 94 Topal files, including 27
+The [implementation tree](kernel/) has 96 Topal files, including 27
 under [x86-64](kernel/arch/x86_64/). It has no assembler, foreign
 source, embedded object or linker script. The whole project still
 depends on other languages. In particular, the source of the boot
@@ -23,6 +23,58 @@ image extends beyond the implementation tree.
 * Keep independent Linux and application witnesses intact. A Linux
   reference program is evidence for an interface. Never link it
   into the replacement kernel or count it as a kernel implementation.
+
+## Remaining tool sources
+
+At `91369f74762c` all 96 [kernel paths](kernel/) are Topal. The
+[checker](tools/source/check.t) found 52 more Topal paths in the tools,
+no assembly candidates and **517 unresolved source paths** outside
+`results/`. The ordered list matched a separate inventory of the Git
+index. That leaves 497 Python files, 13 Rust files, five C files and
+two headers. The [wider check](#reproduce-the-wider-check) also counts
+386 historical source paths, which explains its total of 903.
+
+| Tool area | Topal | Other sources | Of those, named `test_*` |
+| --- | ---: | ---: | ---: |
+| [Block](tools/block/), [drivers](tools/drivers/), [source](tools/source/) and [tests](tools/tests/) | 50 | 0 | 0 |
+| [Device Tree and hosted comparisons](tools/device-tree/) | 0 | 234 | 228 |
+| [User memory](tools/user-memory/) and [process memory](tools/process-memory/) | 0 | 255 | 70 |
+| [Image packaging and its tests](tools/toolchain-gate-builder/) | 2 | 16 | 0 |
+| [Inventory](tools/inventory_linux.py), [archive](tools/archive-publication/), [source audit](tools/systems-source-audit/) and [qualification](tools/rust-qualification/) | 0 | 12 | 3 |
+| **Total** | **52** | **517** | **301** |
+
+To repeat this check from the root, inspect the exclusions first.
+At this revision they cover 2,767 saved files, eight Markdown files,
+51 text input and answer files, a workflow example and a Cargo
+manifest. Review changes to those inputs separately. The command
+keeps unfamiliar suffixes visible in the rest of the tree. It passes
+only file names to Topal. Use the existing release interpreter.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
+rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools \
+  ':(exclude,glob)linux-kernel/tools/**/results/**' \
+  ':(exclude,glob)linux-kernel/tools/*/README.md' ':!linux-kernel/tools/user-memory/caller-routing.md' \
+  ':(exclude,glob)linux-kernel/tools/tests/**/*.input.txt' \
+  ':(exclude,glob)linux-kernel/tools/tests/**/*.expected.txt' \
+  ':!linux-kernel/tools/rust-qualification/workflow.yml.example' \
+  ':!linux-kernel/tools/toolchain-gate-builder/Cargo.toml' > "$review/paths.txt" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  linux-kernel/tools/source/check.t "$review/paths.txt" > "$review/result.txt"
+```
+
+For these 665 names expect `Unresolved` with 148 Topal files, an
+empty assembly list and the 517 paths above. Inspect the complete
+list in `result.txt`. A path leaving this list needs an explanation.
+Moving it to a record directory or generating the same code elsewhere
+cannot demonstrate a migration.
+
+The separate [lab](labs/qemu/x86_64/) has seven Topal files and 244
+other source paths outside results, including three LLVM IR files.
+Distinguish guest controls from kernel dependencies by checking the
+selected inputs for each artifact. Follow the [migration order](plan/x86_64/q35-completion.md#remove-language-dependencies)
+before treating a build as Topal-only.
 
 ## Inventory at the language review
 
@@ -75,9 +127,13 @@ the tools being changed. For a tool directory with non-source files,
 review those files before excluding them from the input.
 
 ```sh
-rtk proxy mkdir -p linux-kernel/.cache
-review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX)
-rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source > "$review/paths.txt"
+rtk proxy mkdir -p linux-kernel/.cache &&
+review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
+rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source \
+  linux-kernel/tools/tests/x86_64/read-owners/selected.t linux-kernel/tools/tests/x86_64/read-owners/changed.t \
+  linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t linux-kernel/tools/tests/source/paths.t \
+  linux-kernel/tools/drivers/ledger-cases.t 'linux-kernel/tools/tests/drivers/*.t' \
+  linux-kernel/tools/drivers/clock-state.t linux-kernel/tools/drivers/clocks linux-kernel/tools/drivers/fixtures > "$review/paths.txt" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
 ```
 
@@ -89,7 +145,17 @@ contents, file modes, imports and any generated inputs separately.
 An unlisted file, a misleading suffix or code in an emitter cannot
 be cleared by this check.
 
-The kernel and two new tools returned `Checked 96`. The combined
+The selection includes the [read report](plan/x86_64/read-ownership.md),
+its two tests, the [delivery program](tools/block/x86_64/q35-delivery.t),
+its file fixture, the [file program](tools/block/x86_64/q35-file.t),
+the [running queue program](tools/block/x86_64/q35-running.t),
+the [storage comparison](tools/block/x86_64/q35-backing.t), the
+source checker test and the [driver ledger comparison](tools/drivers/README.md#check-the-acquisition-ledger)
+with three application tests. It also covers the [fixed clocks](tools/drivers/README.md#compare-fixed-clock-implementations),
+including the typed program, replay applications, shared fixture and
+two file tests. This selection returned `Checked 146`.
+
+At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
 interrupted manually. In batches of 40 paths, the same check classified
 all 1,004 names. All 98 Topal names and all 906 rejected names matched
@@ -131,6 +197,62 @@ places one split after a newline and one inside an assembly name.
 It also checks a single backslash, which is literal in
 [Topal strings](../docs/syntax.md#string-literals).
 
+With the delivery application and its file fixture, the wider check
+covered 1,010 paths. It counted 104 Topal paths, no assembly candidates
+and the same 906 unresolved paths in order. The new comparison removed
+the board double and the Python construction of its caller. The host
+comparison still selects inputs and checks the results, so its path
+remains in the inventory.
+
+With the [production ext4 comparison](step-4-source-descriptors.md#reading-one-regular-file-through-the-q35-volume)
+the wider check covered 1,011 paths. The 105 Topal paths, zero assembly
+candidates and the same 906 unresolved paths in order matched the
+independent list. The new comparison uses Topal and a text expectation.
+Its interpreter check needs the standard toolchain and a file comparison.
+
+With the [running queue comparison](step-4-source-descriptors.md#checking-one-installed-queue)
+the wider check covered 1,012 paths. All 106 Topal names, zero
+assembly candidates and the ordered list of 906 unresolved names
+matched the independent inventory. The focused case constructs the
+installation, replies and failure cases in Topal. Its expected output
+is plain text. The 386 records under `results/` remain in the count.
+
+With the [Topal DMA pool](kernel/drivers/dma-pool.t) the wider
+comparison covered 1,013 paths. All 107 Topal names and the 906
+unresolved names in order matched the independent inventory.
+There were no assembly candidates. The [reservation checks](step-4-source-descriptors.md#reserving-the-five-buffers)
+run in the existing Topal queue application.
+
+With [CPU-owned creation](kernel/transport/virtio-storage.t) the
+wider check covered 1,014 paths. It found 108 Topal paths, no assembly
+candidates and the same 906 unresolved paths in order. All matched
+the independent inventory. The implementation and [rollback cases](step-4-source-descriptors.md#creating-and-rolling-back-cpu-owned-buffers)
+use existing Topal constructs. The interpreter rejected a packaged
+`List Part` parameter with a union element. Keeping a single ordered
+assignment and cursor avoids maintaining two lists of those parts.
+
+With the [storage comparison](plan/x86_64/read-ownership.md#where-can-the-five-slots-fit)
+the wider check covered 1,015 paths. All 109 Topal paths, zero assembly
+candidates and the 906 unresolved paths in order matched the independent
+inventory. The Topal caller selects the requests and reservations.
+Only the compiler test binds the result to private object symbols.
+
+The [driver ledger comparison](tools/drivers/ledger-cases.t) replaces
+one Python test runner. The [migration](design/source-architecture-review.md#tk-dec-867--keep-the-driver-replay-in-topal)
+keeps all 75 histories and their independent expected results. The
+wider check then covered 1,018 paths. The 113 Topal paths, zero assembly
+candidates and 905 unresolved names matched the independent inventory.
+The unresolved list lost only the retired runner. It still includes
+386 historical records under `results/`.
+
+The [fixed clock migration](design/source-architecture-review.md#tk-dec-868--exercise-fixed-clocks-through-the-registry-owner)
+retired two Python suites. Of 1,051 paths, the checker now reports
+148 Topal paths, zero assembly candidates and 903 unresolved names.
+The entire ordered result matches the independent inventory. The
+unresolved paths include 386 historical records, 301 other files with
+names beginning with `test_` and 216 other paths. The [clock checks](step-4-device-tree.md#shutting-down-the-clock-registry)
+do not cover the separate board session or firmware tooling.
+
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t
 ```
@@ -166,3 +288,30 @@ reads the pinned manifest and both Linux inventories as data. It
 checks the unmodified application in two interpreter modes and on
 hosted x86-64 at both optimization levels. The partition extent and
 data are synthetic. This provides no new boot or device evidence.
+
+## Check delivery on a Q35 volume
+
+The [Topal application](tools/block/x86_64/q35-delivery.t) owns the
+controller observations, reservation, scheduling, port transitions,
+simulated copy and descriptor calls. The
+[host comparison](tools/device-tree/test_volume_delivery.py) selects
+the modules, supplies independent expectations and checks both
+compiled artifacts. It passes the same source to all four modes.
+The [file fixture](tools/tests/x86_64/volume/filesystems/ext4.t)
+is explicit Topal source, separate from the production filesystem.
+Follow the [comparison instructions](tools/device-tree/README.md#check-one-scheduled-volume-handoff)
+to keep those modules distinct.
+
+The [file application](tools/block/x86_64/q35-file.t) uses the
+production provider. Its [Topal setup](step-4-source-descriptors.md#from-pci-observations-to-an-installed-port)
+supplies synthetic PCI field reports to the production negotiation,
+survey, publication and activation code. It builds synthetic sectors and
+carries one port across 50 submissions covering identification,
+GPT discovery, ext4 preparation, lookup and file delivery. It
+checks losses during all five stages. The [cleanup comparison](step-4-source-descriptors.md#who-retires-a-cancelled-read)
+uses the same synthetic PCI layout to select the queue and reset
+field. It checks which owner retains the buffers, when a port can
+stop and what remains pending after reset failure.
+Compare its output with the [independent text result](tools/tests/x86_64/volume/q35-file.expected.txt)
+using the [isolated module list](step-4-source-descriptors.md#reproduce-the-file-comparison).
+Keep the earlier file fixture outside this library root.

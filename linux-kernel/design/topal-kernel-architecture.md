@@ -6,6 +6,9 @@ the repository-root systems-profile design, requirements, and specification;
 the originating element analysis remains in
 [the systems-profile design record](kernel-elements.md).
 
+The [implementation review](source-architecture-review.md) follows
+these choices into the current source and the mounted read path.
+
 ## TK-KERNEL-ARCH-001 — Design objective
 
 The kernel is a new, capability-oriented monolithic kernel whose observable

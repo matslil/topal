@@ -533,6 +533,12 @@ integer fields against the buffer's guaranteed alignment, size and
 the width of the value. These tests of layout cannot prove allocation
 freshness, physical separation, authority or publication order.
 
+The [alignment](../../docs/layouts.md) constrains the start of the
+buffer. Its usable extent stops at the requested byte count. For
+example, the [used ring](../knowledge/common/driver-frameworks.md#lk-driver-block-005--split-queue-storage)
+needs 2054 bytes aligned to four bytes. A provider can reserve
+additional space privately. No field may extend into that space.
+
 TK-DEC-770 requests two fresh zeroed buffers from the provider
 while the order is prepared. Carry the submission token, positive
 translation domain and entire command key with both requirements.

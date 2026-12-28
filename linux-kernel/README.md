@@ -11,6 +11,10 @@ kernel. Other architectures inform the abstraction of new Topal elements, but
 they do not receive code generation, a boot target, or conformance commitments
 in this phase.
 
+The [Q35 completion plan](plan/x86_64/q35-completion.md) gives the
+next three changes and the acceptance criteria for distribution boot,
+Docker, Podman, VM hosting and interface coverage.
+
 ## Qualification artifacts
 
 Git holds text files only. Keep binary artifacts and compressed logs

@@ -4186,15 +4186,19 @@ signal 15. Neither compiled result is confirmed for that version.
 
 ## Check one scheduled volume handoff
 
-The [handoff comparison](test_volume_delivery.py) uses the same
-file double with 512-byte blocks. It also checks two public
-[board declarations](../../kernel/arch/x86_64/board/q35-storage.t)
-as text and stages a fixed board double. The
+The [handoff comparison](test_volume_delivery.py) runs the
+[Topal application](../block/x86_64/q35-delivery.t) unchanged in
+directory, file and hosted compiler modes. It checks the six shared
+public functions of the [file fixture](../tests/x86_64/volume/filesystems/ext4.t)
+against the declarations in ext4 before staging it. The
+[board](../../kernel/arch/x86_64/board/q35-storage.t),
 [x86-64 adapter](../../kernel/arch/x86_64/startup/volume-read.t),
 [block selection](../../kernel/drivers/block-read.t) and
 [transport reader](../../kernel/transport/virtio-block.t) use
 ordinary Topal values. No device, guest or image is involved.
-Check the [retained request and port](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
+Read the output as three groups. First check the installation, ticket
+interval and request capacity. Then check the
+[retained request and port](../../step-4-source-descriptors.md#completing-a-scheduled-read-on-the-current-volume)
 when the assignment disappears and when the reader is cancelled.
 For [successful delivery](../../step-4-source-descriptors.md#publishing-a-scheduled-read-through-the-volume-adapter)
 follow byte `b` through the final receipt. Only the matching
@@ -4202,8 +4206,18 @@ copy of `ab` at 4096 can advance the shared position to 2.
 The [reader comparison](test_read_session.py) folds nine collection
 receipts in Topal, in the same order as the provider requests them.
 
+For this comparison build both host tools with the optimized
+development profile below. The unoptimized host compiler exceeded
+the 60-second limit on the combined program. The profile only affects
+the host tools. Keep both target optimization levels and the existing
+per-command deadline. Stop on any failure.
+
 ```sh
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_volume_delivery.py -f -v VolumeDelivery.test_delivery VolumeDelivery.test_handoff
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 \
+  CARGO_PROFILE_DEV_OPT_LEVEL=1 CARGO_PROFILE_DEV_DEBUG=0 \
+  CARGO_PROFILE_DEV_CODEGEN_UNITS=1024 CARGO_INCREMENTAL=0 \
+  cargo build --offline --locked -j1 -p topal-interpreter -p topal-compiler --bin topal --bin topalc &&
+rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_volume_delivery.py -f -v VolumeDelivery.test_handoff_and_delivery
 ```
 
 ## Check a root member through a descriptor

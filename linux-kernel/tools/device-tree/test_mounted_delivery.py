@@ -6,7 +6,6 @@ from published_directory import PublishedComparison, VFS_LIBRARY
 from test_compiled_policy import KERNEL
 from test_descriptor_handoff import MODULES
 from test_device_tree import Some, display
-from test_dirent64 import PREAMBLE
 from test_range_file import VIEW
 from test_range_files import provider
 from test_range_read import BINDING, OPENED, START
@@ -17,157 +16,13 @@ BRIDGE = KERNEL / "kernel/filesystems/ext4-vfs.t"
 LIBRARIES = ("use library filesystems (version is v0.1)\n"
              "use library startup (version is v0.1)\n" + VFS_LIBRARY)
 
-# One fixed assignment. An offer has no reply until collection. The
-# provider can withhold confirmation even after supplying a piece.
-REPLIES = PREAMBLE + """
-pub RootCollection is Union
-  Silent
-  Fetching : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
-  Offered : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
-  Withheld : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
-  Answer : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-
-pub fixed is fn (
-  reply : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> RootCollection
-  Answer reply
-
-pub stage is fn (
-  piece : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), accept : Boolean
-) -> RootCollection
-  accept
-    true then Offered piece
-    false then Withheld piece
-
-answer is fn (
-  collection : RootCollection, missing : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-  collection
-    Answer reply then reply
-    otherwise missing
-
-selected? is fn (
-  (mount : Int, source : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
-) -> Boolean
-  source
-    None then false
-    Some selection then (mount = 3) and (selection = ((7, 3, 1048576, 2097152, 512, 512), 1, 8, 4096))
-
-pub root-collection-reply is fn (
-  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
-) -> (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-  no-origin : Optional (Int, Int, Int) is None
-  no-piece : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
-  no-window : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
-  selected? current
-    true then answer (collection, (no-origin, no-piece, no-window))
-    false then (no-origin, no-piece, no-window)
-
-pub RootRead is Union
-  Cursor : RootCollection
-
-pub root-collection-read is fn (
-  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
-) -> RootRead
-  selected? current
-    true then Cursor collection
-    false then Cursor Silent
-
-contents is fn (read : RootRead) -> RootCollection
-  read
-    Cursor collection then collection
-
-active is fn (read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))) -> RootCollection
-  selected? current
-    true then contents read
-    false then Silent
-
-pub root-read-piece is fn (
-  read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int)
-  absent : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int) is None
-  active (read, current)
-    Offered piece then Some piece
-    Withheld piece then Some piece
-    otherwise absent
-
-pub root-read-collect is fn (
-  (read : RootRead, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
-  report : (Optional (Int, Int, Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> RootCollection
-  active (read, current)
-    Offered piece then Answer report
-    otherwise Silent
-
-# After a confirmed prefix this double needs one more byte, at ticket 7.
-remainder is fn (
-  (key : Optional (Int, Int, Int), confirmed : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, List Int), remaining : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
-  remaining
-
-pending is fn (collection : RootCollection) -> Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int)
-  missing : Optional ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int) is None
-  collection
-    Answer fields then remainder fields
-    Fetching fields then Some fields
-    otherwise missing
-
-pub root-collection-request is fn (
-  collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))
-) -> Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int))
-  absent : Optional ((Int, Int, Int, Int, Int, Int), (Int, Int, Int, Int)) is None
-  pending (active (Cursor collection, current))
-    None then absent
-    Some window then Some ((7, 3, 1048576, 2097152, 512, 512), (7, 2048, 1, 1))
-
-answer-byte is fn (
-  (view : (Int, Int, Int, Int, Int, Int, Int, Int, Int), offset : Int, count : Int),
-  (region : (Int, Int, Int, Int, Int, Int), ticket : Int, at : Int, size : Int, data : List Int)
-) -> RootCollection
-  matches is (region = (7, 3, 1048576, 2097152, 512, 512)) and ((ticket, at, size) = (7, 2048, 1))
-  expected : List Int is Entry (98, Empty)
-  matches and (((offset = 1) and (count = 1)) and (data = expected))
-    false then Silent
-    true then Offered (view, offset, data)
-
-apply-report is fn (
-  window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
-  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-) -> RootCollection
-  report waiting
-    true then wait-for-byte (window, report delivered)
-    false then finish-byte (window, report delivered)
-
-wait-for-byte is fn (
-  window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
-  supplied : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
-) -> RootCollection
-  supplied
-    None then Fetching window
-    Some fields then Silent
-
-finish-byte is fn (
-  window : ((Int, Int, Int, Int, Int, Int, Int, Int, Int), Int, Int),
-  supplied : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int)
-) -> RootCollection
-  supplied
-    None then Silent
-    Some fields then answer-byte (window, fields)
-
-pub root-collection-return is fn (
-  (collection : RootCollection, current : (Int, Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int))),
-  report : Record (waiting : Boolean, delivered : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int, List Int))
-) -> RootCollection
-  pending (active (Cursor collection, current))
-    None then Silent
-    Some window then apply-report (window, report)
-"""
+FIXTURE = KERNEL / "tools/tests/x86_64/volume/filesystems/ext4.t"
 
 CALLER = OPENED + START + """
 mounted-offer is startup mounted-read offer
 mounted-finish is startup mounted-read finish
 region is (7, 3, 1048576, 2097152, 512, 512)
-selection-now is Some (region, 1, 8, 4096)
+selection-now is Some (region, 5, 10, 4096)
 no-volume : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int) is None
 mount is (3, selection-now)
 save-source is filesystems ext4-vfs delivery-source
@@ -189,14 +44,14 @@ BOUND = """
 piece is Some (view, 0, head)
 collection is filesystems ext4 fixed (Some (5, 0, 2), piece, complete)
 replacement is (4, selection-now)
-reassigned is (3, Some (region, 8, 16, 4096))
+reassigned is (3, Some (region, 10, 16, 4096))
 mount-reply is filesystems ext4 root-collection-reply (collection, mount)
 held is vfs immutable-file ranges-hold (propose (first, piece), mount-reply)
 delivery is (issuing, held, collection)
 different is (issuing, held, filesystems ext4 fixed (Some (6, 0, 2), piece, complete))
 other-mount is (save-source (pending-read, replacement), held, collection)
 other-window is (save-source (pending-read, reassigned), held, collection)
-other-limit is (save-source (pending-read, (3, Some (region, 1, 8, 2048))), held, collection)
+other-limit is (save-source (pending-read, (3, Some (region, 5, 10, 2048))), held, collection)
 missing-source is (save-source (pending-read, withdrawn), held, collection)
 cross-file is (other-file, held, collection)
 cross-offset is (later-file, held, collection)
@@ -205,26 +60,20 @@ success is mounted-finish (checked, delivery)
 """
 
 
-def checked_double(test, module, text, names):
-    """Compare public declarations as text and stage only the double."""
+def provider_double(test):
+    """Match all six public declarations before admitting the fixed file fixture."""
     def declaration(contents, name):
         start = contents.index(f"pub {name} is fn (")
         return contents[start:contents.index("\n", contents.index(") ->", start))].split()
 
-    original = module.read_text(encoding="utf-8")
-    for name in names:
-        test.assertEqual(declaration(text, name), declaration(original, name))
-    source = test.work / "double" / module.parent.name / module.name
-    source.parent.mkdir(parents=True)
-    source.write_text(text, encoding="utf-8")
-    return source
-
-
-def provider_double(test):
-    return checked_double(test, BRIDGE.with_name("ext4.t"), REPLIES, (
+    original = BRIDGE.with_name("ext4.t").read_text(encoding="utf-8")
+    fixture = FIXTURE.read_text(encoding="utf-8")
+    for name in (
         "root-collection-reply", "root-collection-read", "root-read-piece",
         "root-read-collect", "root-collection-request", "root-collection-return",
-    ))
+    ):
+        test.assertEqual(declaration(fixture, name), declaration(original, name))
+    return FIXTURE
 
 
 class MountedDelivery(PublishedComparison):
@@ -266,7 +115,7 @@ class MountedDelivery(PublishedComparison):
         ])
 
     def test_schedule(self):
-        request = display(Some(((7, 3, 1048576, 2097152, 512, 512), (7, 2048, 1, 1))))
+        request = display(Some(((7, 3, 1048576, 2097152, 512, 512), (7, 2048, 1, 4096))))
         self.compare_delivery("""
 inspect-request is filesystems ext4-vfs delivery-request
 drive is filesystems ext4-vfs drive-delivery
@@ -326,7 +175,7 @@ retained is source-value partial
 delivery is exchange ((retained, current, stage-piece (suffix, true)), mount)
 lost is exchange ((retained, current, stage-piece (suffix, true)), withdrawn)
 denied is exchange ((retained, current, stage-piece (suffix, false)), mount)
-other-source is save-source (pending-read, (3, Some (region, 2, 8, 4096)))
+other-source is save-source (pending-read, (3, Some (region, 6, 10, 4096)))
 crossed is exchange ((other-source, current, stage-piece (suffix, true)), mount)
 crossed-state is vfs immutable-file ranges-progress (held-value crossed)
 wrong-file is exchange ((other-file, current, stage-piece (suffix, true)), mount)

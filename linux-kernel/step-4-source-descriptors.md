@@ -1046,11 +1046,28 @@ only the matching terminal report. Return its successor with the
 consumed handoff so the owner can account for the port.
 
 The [hosted comparison](tools/device-tree/test_volume_delivery.py)
-uses the [block policy](kernel/drivers/block-read.t) and
-[virtio reader](kernel/transport/virtio-block.t) with a fixed board
-and filesystem double. The first byte is immediately available.
+uses the [board](kernel/arch/x86_64/board/q35-storage.t),
+[block policy](kernel/drivers/block-read.t) and
+[virtio reader](kernel/transport/virtio-block.t) with a
+[file fixture](tools/tests/x86_64/volume/filesystems/ext4.t).
+The first byte is immediately available.
 The second requires ticket 7 at relative offset 2048. On a partition
 starting at 1048576, the block selection covers 512 bytes at 1050624.
+
+The earlier board double accepted a request with capacity 1 against
+a grant of 4096. The real board requires equality. The
+[Topal caller](tools/block/x86_64/q35-delivery.t) checks that the
+old request fails and that a one-byte selection with capacity 4096
+succeeds. The queue's writable space of 513 covers one sector and
+its status. These three sizes serve different purposes.
+
+The caller supplies fixed controller, queue and identity observations
+and an invented partition result. The board reserves tickets 1
+through 9. Identification takes ticket 1 and discovery of a four-slot
+table accounts for three more. The board accepts 5 and 9 and refuses
+4 and 10. A stale identity ticket yields no volume. Replacing only
+the used-ring label leaves the layout equal but invalidates the
+original assignment.
 
 The waiting reader keeps its request and releases no port. A missing
 volume retires the delivery. Only the original admission can cancel
@@ -1080,8 +1097,9 @@ scheduler a matching terminal report. Take the current board
 observation again at `copy-offer` and `publish`.
 
 The [delivery comparison](tools/device-tree/test_volume_delivery.py)
-uses the same board and filesystem doubles as the cancellation
-case. The first file piece is `a`. The [ordered observations](tools/device-tree/test_read_session.py)
+shares the board and file fixture with the cancellation case in
+one [Topal program](tools/block/x86_64/q35-delivery.t). The first
+file piece is `a`. The [ordered observations](tools/device-tree/test_read_session.py)
 reach the last copy with ticket 7. Losing the volume at this point
 retires the VFS request and keeps a draining transport port.
 On the current volume, the reader selects `b` from the 512-byte
@@ -1093,6 +1111,9 @@ volume at offer withholds the bytes. A receipt at 4097 cannot
 publish a result. Loss after the offer also withholds the result,
 leaving the alias at offset zero. With the current volume, returning
 the offer as a simulated receipt gives 2 and the alias sees offset 2.
+Descriptor 5, opened independently on the same file, remains at zero.
+Changing only the queue installation after the offer also withholds
+the result and leaves the alias at zero.
 
 The first hosted build exposed a [packaged call scope error](step-4-root-block.md#binding-a-type-name-in-a-packaged-call).
 After that correction, the unrolled comparison exceeded the 60-second
@@ -1101,8 +1122,525 @@ in Topal kept the check within the original deadline. Both delivery
 and cancellation passed in the directory and file interpreters and
 on hosted x86-64 at `-O0` and `-O2`, including artifact checks. Both
 standalone session comparisons passed those checks as well.
-Real Q35 admission, ext4 integration, user memory and physical
-cleanup remain open.
+
+The [combined comparison](tools/device-tree/README.md#check-one-scheduled-volume-handoff)
+keeps the original 32 observations and adds 24 checks. The interpreter
+first rejected an unused checksum import. The compiler required direct
+references to the board's dependencies. The Topal caller now checks
+the controller, ticket remainder, discovery cost, transfer ceiling,
+interrupt bits and the checksum of the offered bytes. The unoptimized
+host compiler exceeded the original build deadline. With optimized
+host tools all 56 observations passed in both interpreter modes and
+hosted x86-64 at `-O0` and `-O2`. Both compiles verified the source,
+17 module identities and digests, and the executable digest. The
+60-second per-command deadline and 512 MiB test limit were unchanged.
+
+This queue comparison leaves live Q35 admission, ext4 integration,
+user memory and physical cleanup open. The comparison supplies
+observations to ordinary Topal functions.
+
+## Reading one regular file through the Q35 volume
+
+The [Topal application](tools/block/x86_64/q35-file.t) uses the
+production [board](kernel/arch/x86_64/board/q35-storage.t),
+[ext4 provider](kernel/filesystems/ext4.t), [bridge](kernel/filesystems/ext4-vfs.t)
+and [descriptor adapter](kernel/arch/x86_64/vfs/range-read.t).
+It exercises [TK-EXT4-ROOT-SESSION-001](design/root-block.md#tk-ext4-root-session-001)
+and [TK-DEC-861](design/source-architecture-review.md#tk-dec-861--a-fresh-view-for-each-read-boundary).
+No module is a test double. Every observation of a device, process,
+permission or user copy is synthetic.
+
+Build the [expected result](tools/tests/x86_64/volume/q35-file.expected.txt)
+from the layout and the three characters in `Q35`. Keep that expectation
+independent of the application output. The partition begins at sector
+2048. Its first allocation group has 57 usable 1 KiB blocks. The
+group descriptor locates the two bitmaps in blocks 3 and 4 and the
+inode table at block 8. Inode `n` begins at `8192 + 256 * (n - 1)`.
+The primary uses UUID bytes from `Topal ext4 test!`. The fixed metadata
+checksums use raw CRC-32C, seeded from that UUID for group metadata
+and extended with inode number and generation for each inode. The
+primary itself starts at 4294967295. No image or encoded archive
+is an input.
+
+| Tickets | Expected relative requests in bytes, given as offset and length | Evidence |
+| --- | --- | --- |
+| 36–39 | (1024, 1024), (2048, 32), (4096, 8), (8448, 256) | The prepared root retains tickets 40 through 48. |
+| 40–43 | (3072, 1024), (25600, 1024), (4096, 8), (11264, 256) | The name `q35` resolves to inode 13. The open reserves through ticket 45, leaving 46 through 48 to the mount. |
+| 44–45 | (3072, 1024), (26624, 1024) | The file reader checks the allocation bitmap and block 26. Each request covers two sectors. |
+
+All ten replies go through the production [ordered transport](kernel/transport/virtio-block.t).
+The fixed records only check the result. Keep the pending file read
+with `root-retain-read`. The alternative `root-read-offer` requires
+a piece already in hand and would discard the pending bitmap request.
+Keep the separate [queue case](tools/block/x86_64/q35-delivery.t)
+for its file double and independent failure cases.
+
+An eight-byte read of fd 4 ends at three bytes, even though the block
+also contains a trailing `!`. Both copy offers must contain just
+`81, 51, 53` at 4096. CRC-32 of those bytes is 820460678.
+After publication, `SEEK_CUR` on fd 4 and fd 5 reports 3. In a separate
+outcome the volume disappears and the alias stays at zero. Closing fd 4
+invalidates serial 1 and leaves serial 2 at offset 3. Only the close
+of fd 5 reports the last reference. This tests logical release. DMA
+and physical teardown require their own evidence.
+
+### From disk identification through the last GPT page
+
+Open one installed port on the supplied Q35 storage observation.
+The queue starts with token 1 and both indices zero. Confirm the
+[identity command](design/root-block.md#tk-virtio-port-001) with
+a 20-byte field holding `topal-root`, ten zero bytes and a separate
+status byte. A missing installation at handoff withholds the serial.
+
+The [board](kernel/arch/x86_64/board/q35-storage.t) keeps the grant
+and installation together. Its `discovery-access` checks the current
+scan and the [driver's next request](kernel/drivers/gpt.t).
+The [startup adapter](kernel/arch/x86_64/startup/root.t) repeats
+the check before taking the report. An unavailable grant cancels the
+attempt. A foreign reply cannot move a current cursor. Even a failed
+table checksum leaves the owner responsible for the returned port.
+
+| Ticket and token | Synthetic disk observation | Expected result |
+| --- | --- | --- |
+| 1 | Identity on the installed queue | Retain the checked disk and spend one ticket. |
+| 2 | Protective record at sector 0 | Expect the primary header. |
+| 3 | Header at sector 1, 128 slots of 128 bytes | Require all 32 pages. |
+| 4 | First page at sector 2, slot 1 covers 2048 through 6143 | Withhold the partition. |
+| 5–34 | Thirty empty pages | Check every ticket, offset, length and full reply. |
+| 35 | Last page at sector 33, slot 128 covers 8192 through 9215 | Return slot 1 and the interval `[36, 49)` only after checking the whole array. |
+
+The expected CRC-32 values are 2838839569 over the 16 KiB array
+and 556258383 over the first 92 header bytes with its checksum
+field cleared. Substituting an empty last page still completes
+the transfer but fails validation. Losing the installation before
+that page's buffer supply leaves the original port draining
+token 35, sector 33. A restored observation cannot restart it.
+
+The test uses fixed controller and device observations. It verifies
+[discovery](design/root-block.md#tk-gpt-discovery-001) and port
+continuity on invented sectors. Only the separate grant-change
+control supplies a partition record directly.
+
+### From root preparation through lookup
+
+The [startup adapter](kernel/arch/x86_64/startup/root.t) obtains
+the current board selection on each poll, receipt and handoff.
+For [root preparation](design/root-block.md#tk-ext4-root-prepare-001)
+the filesystem checks the original grant with `selected-root-request`.
+The board independently checks the byte range. For [lookup](design/root-block.md#tk-x64-q35-root-001)
+the filesystem also requires the mount identity. Each client pairs
+its access and receipt functions in one Topal record. One queue
+driver exercises GPT, preparation, lookup and file delivery.
+
+Continue with the port returned after the last GPT page and the
+assignment selected by the board. In each row compare the
+checked handoff with the expected ticket, range and bytes. Use the
+port from the consumed handoff for the next row. Require an idle
+port and no second terminal reply after consumption.
+
+| Ticket | Read | Sector | Token ordinal | Bytes in sectors, end excluded |
+| --- | --- | --- | --- | --- |
+| 36 | Primary | 2050, 2051 | 36, 37 | 0–1024 |
+| 37 | Group descriptor | 2052 | 38 | 0–32 |
+| 38 | Inode bitmap | 2056 | 39 | 0–8 |
+| 39 | Root inode | 2064 | 40 | 256–512 |
+| 40 | Block bitmap | 2054, 2055 | 41, 42 | 0–1024 |
+| 41 | Directory | 2098, 2099 | 43, 44 | 0–1024 |
+| 42 | Inode bitmap | 2056 | 45 | 0–8 |
+| 43 | File inode | 2070 | 46 | 0–256 |
+
+Fill unused bytes around short fields with 171. Check both visits
+to the inode bitmap under their own tokens. In separate outcomes
+verify that each owner rejects the wrong evidence.
+
+* Replay the primary reply against ticket 37. The descriptor request
+  stays pending and the old reply releases no port.
+* Withdraw the board before receiving the second primary buffer.
+  Preparation is cancelled. Only the original transport retains
+  the drain key for token 37 and sector 2051. Restoring the old
+  observation cannot produce another buffer request.
+* Replace the upper ticket bound 49 with 48. The range of ticket
+  36 still fits, yet preparation on the original grant must stop.
+* Change the mount from 3 to 4 at lookup completion. The previous
+  mount cannot recover the request or the port.
+* Clear the second primary sector. A complete transport reply
+  returns its idle port, while ext4 rejects the damaged checksum.
+
+### Passing both blocks through one ordered port
+
+[TK-DEC-859](design/root-block.md#tk-virtio-reader-001) and
+[TK-DEC-860](design/root-block.md#tk-x64-q35-root-001) apply to
+both file requests. Continue on the port returned after ticket 43.
+Only the consumed bitmap handoff can supply the port for ticket 45.
+
+| Ticket | Block | Sector | Token ordinal | Buffer labels |
+| --- | --- | --- | --- | --- |
+| 44 | Allocation bitmap | 2054 | 47 | 126, 127 |
+| 44 | Allocation bitmap | 2055 | 48 | 128, 129 |
+| 45 | File data | 2100 | 49 | 130, 131 |
+| 45 | File data | 2101 | 50 | 132, 133 |
+
+Each sector starts with fresh header and reply labels. Follow buffer supply
+with 24 ordered publication receipts, the notice flags, a joint signal,
+a configuration check and ten collection receipts. The used
+index advances once per sector. Head zero writes 512 bytes and
+one status byte into a 513-byte reply. Recheck access on each
+poll and receipt. Preserve both the session returned by the poll
+and the delivery returned at acceptance.
+
+After each first sector the reader must still be waiting. It has
+no report bytes and no copy offer, even when the whole file fits
+in the first sector. Compare each completed report to a separate
+two-sector block calculation using fixed addresses. Only the
+ordered handoff may advance the file owner. After consumption the
+port must be idle and the reply cannot authorize another release.
+
+In separate outcomes withdraw the volume between polling for the
+second sector and receiving its buffer supply. Restoring the old
+observation must expose neither a request nor a copy. The draining
+port keeps token 48 with sector 2055 or token 50 with sector 2101.
+The read cannot restart. Actual reset and release of the physical
+resources remain open.
+
+### From PCI observations to an installed port
+
+The [file application](tools/block/x86_64/q35-file.t) starts with
+23 invented PCI configuration words for function `0000:00:03.0`.
+Walk the linked capabilities and bind BAR 4 with length 16384.
+Queue zero's notification index 1023 and multiplier 4 select
+displacement 4092 within the region at 12288. The standalone
+queue projection checks that arithmetic. The installation comes
+from the following [board operations](kernel/arch/x86_64/board/q35-storage.t).
+
+| Observations | Required outcome |
+| --- | --- |
+| Feature reports 1–15 | Reduce offered words 4164 and 5 to 68 and 1. Check the pending write of 11 at common offset 20 before accepting the separate readback. |
+| Survey reports 16–29 | Check the selected field for the capacity read. Keep generation 42 across the queue and device words. A change to 43 at report 28 requests a fresh survey and offers neither a field nor a buffer. An extra report invalidates that attempt. |
+| Three publications | Check the size and alignment of each part. Bind labels 31, 32 and 33 to the table and both rings. Compare the logical references at offsets 32, 40 and 48. |
+| Activation reports 31–48 | Check both ends of the sequence against the binding, including the limits 4096 and 513 and domain 9. The last status read must confirm 15 with the same labels. |
+
+Withhold the last activation receipt or change just label 33 to
+34. Neither case supplies storage. Use the mismatched result as
+the absent installation for separate withdrawal cases. The good
+result alone feeds the reservation for identity, GPT and ext4.
+
+On the successful route the same installation checks all 50
+submissions. The identity request and last data sector require a
+queue-zero notification. Supply the token, domain, PCI source,
+field and written value independently. The intervening 48 read a
+suppression flag of one and skip the write.
+
+Each wait receives status 3 at operation zero from the interrupt
+field. Carry the queue indication into operation one. At receipt,
+use the client's current storage to check the source, operation,
+labels and thirteen configuration fields. Supply the sample
+separately from the request, including generation 42 at both ends.
+Only after that check may collection begin. The [single queue
+comparison](#checking-one-installed-queue) also covers the other
+three status bytes and mismatched observations.
+
+In another outcome, report the used ring at offset 40. Keep the two
+confirmed parts separate from the prepared third part. A later
+correct receipt must leave these obligations intact and must never
+authorize activation. A real provider must retain ownership even
+when an activation fails. These observations cannot establish that
+a physical buffer was allocated, published or reclaimed.
+
+### Who retires a cancelled read?
+
+For each row, lose the installation during supply in one outcome
+and on the first publication receipt in another. Each starts from
+the same pending sector in a separate run of the transition.
+
+| Client | Token | Ticket | Sector | Header and reply |
+| --- | ---: | ---: | ---: | --- |
+| Last GPT page | 35 | 35 | 33 | 102, 103 |
+| Primary | 37 | 36 | 2051 | 106, 107 |
+| Directory | 44 | 41 | 2099 | 120, 121 |
+| Bitmap for file | 48 | 44 | 2055 | 128, 129 |
+| File data | 50 | 45 | 2101 | 132, 133 |
+
+* Before acceptance the proposed pair stays with the supplier.
+  Expect no ordered cleanup. The matching token and confirmations
+  of handling, quiescence and reclamation together close the port.
+  Withhold reclamation or substitute an earlier token and it stays busy.
+* After acceptance the [port](kernel/transport/virtio-block.t)
+  retains the pair and controls `(9, 31, 32, 33)`. For every row
+  check the exact first cleanup action and the final stopped port.
+  A blanket confirmation cannot discharge a tracked submission.
+* For token 50 also compare every intermediate action. Mask signals.
+  The [board](kernel/arch/x86_64/board/q35-storage.t) selects the
+  common status byte at offset 20 through gateway 132. Acknowledge a
+  zero write, then report 1 and 0 on distinct reads. Drain access,
+  settle the request and retire used ring, available ring, table,
+  reply and header in that order. The stopped port has no drain key.
+* Only the retained installation and its original layout are
+  available for reset. Withhold either and the write stays pending.
+  Replaying the mask confirmation has the same effect. Two busy
+  reads exhaust the allowance. Even a new retirement request and
+  aggregate confirmation leave the failed second read and key intact.
+
+These are [protocol checks](design/root-block.md#tk-virtio-port-001)
+with invented receipts. Keeping exclusive access after loss of
+ordinary admission, reclaiming rejected supplies and releasing every
+allocation exactly once still require provider evidence.
+
+### Checking one installed queue
+
+The [running queue comparison](tools/block/x86_64/q35-running.t)
+takes one invented installation, a region starting at 1048576 and a
+one-byte request at offset 2048. Ticket 7 therefore needs sector
+2052. The active read reaches the proposal to return the used ring.
+Separate outcomes exercise retirement. There is no device or file I/O.
+
+For [TK-DEC-859](design/root-block.md#tk-virtio-reader-001), check
+all four proposal slots at each phase. Start with a buffer request
+for header 16 and reply 513. After receiving labels 34 and 35 the
+first publication checks ownership. After 24 acknowledgements the
+reader needs the two-byte suppression field. A value of one skips
+the write. Zero requires the matching queue-zero write through
+gateway 132 in BAR 4 at displacement 4092 within the last region.
+Both routes reach the same numbered wait. Changing the used-ring
+label before the receipt must withhold confirmation.
+
+For [TK-DEC-782/783](design/root-block.md#tk-virtio-port-001),
+compare four separate outcomes of the first status observation.
+
+| Byte | Next action | After a matching configuration receipt |
+| ---: | --- | --- |
+| 0 | New wait numbered 1 | No configuration request |
+| 1 | Return used ring 33 at operation 1 | No configuration request |
+| 2 | Check configuration with no saved queue indication | Wait at operation 2 |
+| 3 | Check configuration with the queue indication saved | Return used ring 33 at operation 2 |
+
+The clear-on-read field is the first byte of the region at 4096.
+A reply for wait zero cannot confirm wait one. Compare the thirteen
+[configuration fields](step-4-root-block.md#checking-an-enabled-queue)
+in order. Common status and device block size both have displacement
+20 and differ in region and width. A bad field anywhere invalidates
+the entire plan. Cover missing regions, a changed source, generation,
+gateway, width or offset, a replaced queue, a missing or extra report,
+a changed queue indication and a stale notification token.
+
+An inconsistent receipt leaves a broken port with its original
+drain key. Changing only the read allowance withdraws an active
+session. Check that the successor stays inactive after restoring
+the original access. Also compare admission for an ordinary request,
+an empty range at the end, one byte beyond and the final valid byte.
+
+#### Releasing the five buffers
+
+For [TK-DEC-862](design/source-architecture-review.md#tk-dec-862--account-for-each-allocation-during-retirement)
+withdraw the read before publication and again at the joint indication
+in separate outcomes. Also take the broken port from a mismatched
+configuration. Each case uses the original assignment for the reset
+write and one zero read. Both observations name controller 7, lifetime
+3, generation 42, submission 1, command `(7, 3, 7, 2052, 1)`, domain
+9 and all five labels. The last read has index 1. One read remains.
+Only after draining access and settling the request can release start.
+
+| Group | Checks | Expected observations |
+| --- | ---: | --- |
+| Device ownership | 11 | Check ownership of used ring 33, return it to the CPU, remove references and free it. Repeat for available ring 32, table 31, reply 35 and header 34. Only then expect a stopped port with no drain key or release work. |
+| Mixed ownership | 5 | Before publication the provider reports device ownership for the used ring and exclusive CPU ownership for the other four. A broken port retains its failure cause between roles. |
+| Admission | 15 | Withhold release before settlement. Neither a whole-action acknowledgement, second close, changed cause, stale role, stale step nor absent receipt advances individual work. |
+| Failed actions | 12 | Refuse premature actions at each stage. A failure removing references to reply 35 retains that action and the drain key after another close. No work is offered for retry. |
+| Other labels | 6 | Hold the queue and token fixed. Replace header and reply with 97 and 52. Ignore a replay naming 34 and 35 even for the same used ring. Check both new labels and stale or premature settlement. |
+| Whole actions | 6 | With the earlier provider continue in the same role order after the first used-ring proposal. Stop on the header receipt. |
+
+Use `port-release` for current work and `port-release-failure` for
+the precise failed stage. The [older failure view](step-4-root-block.md#retiring-an-ordered-submission)
+still reports the failed role. Neither view proves physical release.
+
+#### Reserving the five buffers
+
+For [TK-DEC-863](design/source-architecture-review.md#tk-dec-863--reserve-storage-before-exposing-a-buffer)
+the [pool](kernel/drivers/dma-pool.t) receives five invented slots
+from provider `(7, 3, 9)` with labels 31 through 37. The installation
+and first command take their labels from these reservations.
+
+| Role | Slot | Capacity | Requested bytes | Start alignment | Label |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Table | 81 | 4096 | 4096 | 16 | 31 |
+| Available ring | 37 | 518 | 518 | 2 | 32 |
+| Used ring | 91 | 2054 | 2054 | 4 | 33 |
+| Header | 63 | 16 | 16 | 8 | 34 |
+| Reply | 15 | 4096 | 513 | 1 | 35 |
+
+The 52 reservation checks cover the two plans and assignments (7),
+shortages and rollback (8), invalid inputs and other owners (12),
+retirement (12), rejected confirmations (9) and reuse (4).
+Separate shortages stop before each role. With room for only one
+more label, the pair fails and a header alone still gets 34.
+After settlement, `release-return` supplies one key per confirmed
+free in the original order. Check that five claims fall to zero.
+Reusing slot 81 takes label 36. Replaying the confirmation for 31
+leaves 36 live. Label 37 exhausts the range despite free slots.
+
+The program supplies observations. It cannot prove slot separation,
+hardware access, a provider's exclusive use of the current pool or
+physical rollback after an attempted device operation.
+
+#### Creating and rolling back CPU-owned buffers
+
+For [TK-DEC-864](design/source-architecture-review.md#tk-dec-864--confirm-creation-before-using-the-reservation)
+the [transport](kernel/transport/virtio-storage.t) checks each provider
+observation before exposing the labels to the queue and command
+owners. Keep the original plan, pool successor, batch and outstanding
+action together. The provider reports a successful creation only after
+confirming exclusive CPU access, disjoint storage, zero initialization,
+managed visibility, capacity and alignment. The comparison supplies
+those observations without allocating device storage.
+
+| Group | Checks | Expected observations |
+| --- | ---: | --- |
+| Creation | 15 | The device reads the table, available ring and header. It writes the used ring and reply. Only complete batches supply labels. Creation never returns a slot. |
+| Admission | 14 | Withhold work for an absent grant, wrong batch, changed owner, repeated or zero label or slot, short reply or changed alignment. |
+| Queue rollback | 21 | On failure at the table, cancel 31, 32 and 33. At the available ring cancel 32 and 33, then release 31. At the used ring cancel 33, then release 32 and 31. |
+| Command rollback and reuse | 16 | Cancel both unused slots or cancel 35 and release 34. Preserve the three queue buffers. A fresh command gets 36 and 37. The independent queue rollback leaves no live slots. |
+| Incomplete creation | 6 | Remove one guarantee at a time for the available ring. Retain the exact failed action. |
+| Stale and uncertain replies | 22 | Withhold return keys for unconfirmed operations. Replay a creation and cancellation with identical slot and shape after reuse. Stop on mismatched outcomes for the current action. Keep completed and stopped states closed. |
+
+This rollback ends at the original batch handoff. After possible device
+exposure, require the [separate shutdown checks](#releasing-the-five-buffers).
+
+### Checking the current reservation
+
+[TK-DEC-869](design/source-architecture-review.md#tk-dec-869--bind-each-request-to-its-live-reservation)
+checks each action against the latest pool. For example, an old
+assignment can still name slots 63 and 15 after their labels change
+from 34 and 35 to 36 and 37. The old assignment must yield no action
+and no labels. The queue's three labels remain valid. A matching
+response to an outstanding operation after the backing has changed
+keeps that operation unresolved.
+
+| Group | Checks | Expected observations |
+| --- | ---: | --- |
+| Placement | 8 | Match all five slots, another reply capacity and alignment, a release and a fresh command. The reply is always 513 usable bytes. |
+| Withheld proposals | 14 | Return `(Idle, None)` for missing, mismatched, foreign or returned claims, including a different claim in a batch being created. |
+| Lost backing | 12 | Preserve five exact failed actions with no release keys. Restoring an old snapshot cannot resume the stopped batch or deliver labels. |
+| Label handoff | 7 | Withhold incomplete or replaced batches. Preserve unaffected labels and issue the new command labels only after both confirmations. |
+
+These are synthetic observations. The [object comparison](plan/x86_64/read-ownership.md#where-can-the-five-slots-fit)
+checks the same request dimensions against the private data section.
+An actual provider must still control the storage and the current pool.
+
+### Which actions can declare storage?
+
+[TK-DEC-870](design/source-architecture-review.md#tk-dec-870--keep-split-read-directions-through-storage-planning)
+projects only a pending creation into a storage request. Check that
+an idle queue, cancellation of an unused table and release of a
+CPU-owned ring each yield `None`. The [sizing comparison](tools/block/x86_64/q35-backing.t)
+checks the five successful declarations and their directions separately.
+
+The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
+counts 321 observations. The first 76 include ten four-slot proposals.
+The next 55 cover release, 52 cover reservation, 94 cover creation
+and rollback, 41 cover the current reservation and three exclude
+non-creation actions. Topal lint and both interpreter modes passed using eleven
+production modules. Use a fresh directory, a reviewed release
+interpreter and only these inputs.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+work=$(rtk proxy mktemp -d linux-kernel/.cache/file-XXXXXXXX) &&
+review=$work/library &&
+rtk proxy mkdir "$review" "$work/caller" &&
+kernel=linux-kernel/kernel &&
+arch=$kernel/arch/x86_64 &&
+rtk proxy mkdir "$review/board" "$review/checksums" "$review/drivers" "$review/transport" &&
+rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &&
+rtk proxy cp $kernel/checksums/crc32.t "$review/checksums/" &&
+rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t $kernel/drivers/dma-pool.t "$review/drivers/" &&
+rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t $kernel/transport/virtio-storage.t "$review/transport/" &&
+rtk proxy cp linux-kernel/tools/block/x86_64/q35-running.t "$work/caller/application.t" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  --library-root "$review" "$work/caller" > "$work/directory.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt "$work/directory.txt" &&
+rtk proxy printf 'Directory comparison passed\n' &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  --library-root "$review" linux-kernel/tools/block/x86_64/q35-running.t > "$work/actual.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-running.expected.txt "$work/actual.txt"
+```
+
+### Reproduce the file comparison
+
+Review the 22 production modules below. Build the release interpreter
+from the same revision and stop on failure. Use an empty library root
+and only the named caller. The two comparisons stop on the first
+failed prerequisite or different output. Run from the repository root.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- env RUST_MIN_STACK=16777216 \
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS=256 cargo build --offline --locked --release -j1 -p topal-interpreter --bin topal
+```
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+work=$(rtk proxy mktemp -d linux-kernel/.cache/file-XXXXXXXX) &&
+review=$work/library &&
+rtk proxy mkdir "$review" "$work/caller" &&
+kernel=linux-kernel/kernel &&
+arch=$kernel/arch/x86_64 &&
+rtk proxy mkdir "$review/board" "$review/checksums" "$review/drivers" "$review/filesystems" \
+  "$review/startup" "$review/transport" "$review/vfs" &&
+rtk proxy cp $arch/board/q35-root.t $arch/board/q35-storage.t "$review/board/" &&
+rtk proxy cp $kernel/checksums/crc32.t $kernel/checksums/crc32c.t "$review/checksums/" &&
+rtk proxy cp $kernel/drivers/block-read.t $kernel/drivers/block-tickets.t $kernel/drivers/gpt.t "$review/drivers/" &&
+rtk proxy cp $kernel/filesystems/ext4.t $kernel/filesystems/ext4-directory.t $kernel/filesystems/ext4-extents.t $kernel/filesystems/ext4-tree.t $kernel/filesystems/ext4-vfs.t "$review/filesystems/" &&
+rtk proxy cp $arch/startup/root.t $arch/startup/mounted-read.t $arch/startup/volume-read.t "$review/startup/" &&
+rtk proxy cp $kernel/transport/virtio-block.t $kernel/transport/virtio-config.t $kernel/transport/virtio-pci.t "$review/transport/" &&
+rtk proxy cp $arch/vfs/descriptor-arguments.t $arch/vfs/range-read.t "$review/vfs/" &&
+rtk proxy cp $kernel/vfs/descriptors.t $kernel/vfs/immutable-file.t "$review/vfs/" &&
+rtk proxy cp linux-kernel/tools/block/x86_64/q35-file.t "$work/caller/application.t" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  --library-root "$review" "$work/caller" > "$work/directory.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/directory.txt" &&
+rtk proxy printf 'Directory comparison passed\n' &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 60s target/release/topal \
+  --library-root "$review" linux-kernel/tools/block/x86_64/q35-file.t > "$work/actual.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/x86_64/volume/q35-file.expected.txt "$work/actual.txt"
+```
+
+Topal lint passed. Both interpreter modes matched all 227 observations
+with the [updated transport](#releasing-the-five-buffers). This file
+application still confirms each release as a whole action.
+The first 72 cover structure, owner transitions, both file requests
+and withdrawals. The next 54 check 11 metadata buffer requests,
+eight triples of reply, port and consumption, and 19 refusal or
+cancellation observations. Another 23 cover identification, all
+34 table reads and the separate damaged and cancelled outcomes.
+The next 56 check 16 aggregate outcomes, nine client observations,
+five pairs of cleanup action and final phase, 11 ordered observations
+and ten checks on selection, withdrawal and failed work.
+The last 22 cover negotiation, survey, publication and activation.
+
+Before the board checked the running samples, both interpreter
+modes passed on this host. With the new checks the first file run
+reached the 60-second timeout. Selecting the current proposal
+alone brought a successful file comparison to 59.25 seconds.
+With the pending-window check the [release interpreter](../src/topal-language/src/source/session_evaluate_block.rs)
+matched the same expected text in 57.97 seconds. These earlier
+timings apply only to the supplied observations on this host.
+
+A separate extension with 44 additional observations passed lint.
+The bounded runner then reported signal 15 for its direct child.
+The cause and comparison result are unknown. That extension was
+set aside. Leave it paused. The retained file program is the
+227-observation version above.
+
+The interpreter rejected a function returning `List QueueObservation`.
+Keep the event list local to `transfer-events` and fold the receipt
+function over it. Only the updated owner crosses that boundary.
+The interpreter also rejected a record result with generic port
+fields. The cleanup comparison returns a tuple of port states.
+
+The earlier hosted build rejected an optional payload containing an
+inferred length. The expected records declare their lengths explicitly.
+At the next hosted `-O0` build the 512 MiB wrapper reported that its
+direct child ended on signal 9. The cause and build outcome are
+unknown. Leave that build paused. Neither compiled result nor a live
+read is verified. The checks above only use the interpreter.
 
 ## Reading a regular root member through a descriptor
 

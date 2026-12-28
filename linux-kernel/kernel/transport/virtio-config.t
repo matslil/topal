@@ -778,6 +778,50 @@ pub queue-needed is fn (population : QueuePopulation) -> Optional ((Int, Int, In
     NoPopulation then absent
     Installing data then next-part data
 
+# TK-DEC-863. Reserve storage before the first publication. The
+# ordinary per-part planner remains the sole source of dimensions.
+part-shape is fn (
+  prior : List (Int, Int), (key : (Int, Int, Int, Int, Int, Int), role : Int, length : Int, alignment : Int)
+) -> List (Int, Int)
+  prior append (length, alignment)
+
+include-part is fn (
+  prior : List (Int, Int), part : Optional ((Int, Int, Int, Int, Int, Int), Int, Int, Int)
+) -> List (Int, Int)
+  part
+    None then prior
+    Some fields then part-shape (prior, fields)
+
+pool-owner is fn (
+  (device : Int, lifetime : Int, revision : Int, queue : Int, depth : Int, domain : Int)
+) -> (Int, Int, Int)
+  (device, lifetime, domain)
+
+queue-parts is fn (
+  (queue : BlockQueue, domain : Int), (key : (Int, Int, Int, Int, Int, Int), role : Int, length : Int, alignment : Int)
+) -> Optional ((Int, Int, Int), List (Int, Int))
+  absent : Optional ((Int, Int, Int), List (Int, Int)) is None
+  empty : List (Int, Int) is Empty
+  two is include-part (empty append (length, alignment), queue-storage (queue, (domain, 2)))
+  three is include-part (two, queue-storage (queue, (domain, 3)))
+  ((role = 1) and ((entry-count three) = 3))
+    false then absent
+    true then Some (pool-owner key, three)
+
+initial-parts is fn (
+  (queue : BlockQueue, domain : Int, labels : List Int)
+) -> Optional ((Int, Int, Int), List (Int, Int))
+  absent : Optional ((Int, Int, Int), List (Int, Int)) is None
+  next-part (queue, domain, labels)
+    None then absent
+    Some part then queue-parts ((queue, domain), part)
+
+pub queue-allocation is fn (population : QueuePopulation) -> Optional ((Int, Int, Int), List (Int, Int))
+  absent : Optional ((Int, Int, Int), List (Int, Int)) is None
+  population
+    NoPopulation then absent
+    Installing data then initial-parts data
+
 part-matches? is fn (
   (queue : BlockQueue, domain : Int, labels : List Int),
   (reported : ((Int, Int, Int, Int, Int, Int), Int, Int, Int), label : Int)

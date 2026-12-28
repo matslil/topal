@@ -2829,6 +2829,15 @@ direction, visibility policy, and role; reject malformed, overlapping,
 omitted, duplicated, reordered, or substituted requests; and leave both
 buffers CPU-owned.
 
+For `TOPAL-SYSTEMS-DMA-SPLIT-READ-001` a separate compiler library
+operation shall accept a checked plan for one split read. The x86-64
+object shall contain private uninitialized storage in inventory order.
+Keep symbol extents equal to the usable sizes and charge private capacity
+and alignment padding to the provider budget. Reject an unsupported
+alignment or excess budget before emitting any object. This operation
+shall emit no code, grant no address or device authority and leave the
+initial profile and its accepted source operations unchanged.
+
 The bounded split-ring refinement shall accept exactly one opaque DMA-reference
 binding and four ordered integer stores after both DMA buffers exist. It shall
 retain buffer identities, offsets, widths, values, device/domain compatibility,

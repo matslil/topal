@@ -507,7 +507,7 @@ impl Execution {
                 }
             }
         }
-        let handlers: BTreeMap<String, Vec<UserFunction>> = declarations
+        let handlers: BTreeMap<String, Overloads> = declarations
             .iter()
             .filter_map(|declaration| match declaration {
                 Statement::Function { name, .. } => {
@@ -542,7 +542,7 @@ impl Execution {
             ));
         }
         for (handler_name, candidates) in &handlers {
-            for handler in candidates {
+            for handler in candidates.iter() {
                 if matches!(handler_name.as_str(), "start" | "terminate") {
                     if result_success_classifier(&handler.result) == Some("Unit") {
                         return Err(diagnostic(
@@ -908,9 +908,9 @@ impl Execution {
         };
         let functions = Rc::make_mut(&mut session.functions);
         if session.local_function_names.contains(name_text) {
-            functions.get_mut(name_text).unwrap().push(function);
+            Rc::make_mut(functions.get_mut(name_text).unwrap()).push(function);
         } else {
-            functions.insert(name_text.to_owned(), vec![function]);
+            functions.insert(name_text.to_owned(), Rc::new(vec![function]));
         }
         session.bindings.remove(name_text);
         session.declared_names.insert(name_text.to_owned());
