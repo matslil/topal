@@ -3,13 +3,13 @@ use language (version is v0.1)
 use library std (version is v0.1)
 
 # TK-KERNEL-LAYERS-001, TK-DEC-861. One committed source selection
-# at 6389b4cc5230. Only compare names and Git identities as text.
+# at 0fdea7bfcaee. Only compare names and Git identities as text.
 reviewed is fn () -> List (String, String)
   empty : List (String, String) is Empty
   p1 is empty append ("100644 550223308bb0efd8d163b6dd8750c640b7c137d3", "Cargo.lock")
   p2 is p1 append ("100644 3e2113bc23954d202b9a4ff5f21eb8fc0b77a718", "Cargo.toml")
   p3 is p2 append ("040000 6b38d5fe6c32436c12cd56f80bb6f40e6116925d", "library/std")
-  p4 is p3 append ("040000 b3facc9288a502dc12be1d18c7d929cd4072dc1a", "linux-kernel/kernel")
+  p4 is p3 append ("040000 5fc785b722de8949a7aa28450a060f1eece270ae", "linux-kernel/kernel")
   p5 is p4 append ("100644 2a45896a0b3c5820755b01e9ecf76e04d7eb13d0", "linux-kernel/labs/qemu/x86_64/manifest.json")
   p6 is p5 append ("100644 36c73f75dd0243c1edd60d188fbb2178e3c77523", "linux-kernel/labs/qemu/x86_64/results/topal-toolchain-gate.json")
   p7 is p6 append ("100644 b7665d1d411b55f380c32ddc667fbfeafa932bb0", "linux-kernel/labs/qemu/x86_64/results/verification.json")
