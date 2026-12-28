@@ -1504,10 +1504,31 @@ those observations without allocating device storage.
 This rollback ends at the original batch handoff. After possible device
 exposure, require the [separate shutdown checks](#releasing-the-five-buffers).
 
+### Checking the current reservation
+
+[TK-DEC-869](design/source-architecture-review.md#tk-dec-869--bind-each-request-to-its-live-reservation)
+checks each action against the latest pool. For example, an old
+assignment can still name slots 63 and 15 after their labels change
+from 34 and 35 to 36 and 37. The old assignment must yield no action
+and no labels. The queue's three labels remain valid. A matching
+response to an outstanding operation after the backing has changed
+keeps that operation unresolved.
+
+| Group | Checks | Expected observations |
+| --- | ---: | --- |
+| Placement | 8 | Match all five slots, another reply capacity and alignment, a release and a fresh command. The reply is always 513 usable bytes. |
+| Withheld proposals | 14 | Return `(Idle, None)` for missing, mismatched, foreign or returned claims, including a different claim in a batch being created. |
+| Lost backing | 12 | Preserve five exact failed actions with no release keys. Restoring an old snapshot cannot resume the stopped batch or deliver labels. |
+| Label handoff | 7 | Withhold incomplete or replaced batches. Preserve unaffected labels and issue the new command labels only after both confirmations. |
+
+These are synthetic observations. The [object comparison](plan/x86_64/read-ownership.md#where-can-the-five-slots-fit)
+checks the same request dimensions against the private data section.
+An actual provider must still control the storage and the current pool.
+
 The [expected text](tools/tests/x86_64/volume/q35-running.expected.txt)
-counts 277 observations. The first 76 include ten four-slot proposals.
-The next 55 cover release, 52 cover reservation and the last 94 cover
-creation and rollback. Topal lint and both interpreter modes passed using eleven
+counts 318 observations. The first 76 include ten four-slot proposals.
+The next 55 cover release, 52 cover reservation, 94 cover creation
+and rollback and 41 cover the current reservation. Topal lint and both interpreter modes passed using eleven
 production modules. Use a fresh directory, a reviewed release
 interpreter and only these inputs.
 

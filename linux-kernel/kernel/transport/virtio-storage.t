@@ -1,4 +1,5 @@
 use language (version is v0.1)
+use library drivers (version is v0.1)
 
 # TK-DEC-864. Ask for the minimum device access for each part of
 # this split queue. No device access occurs during creation.
@@ -130,12 +131,55 @@ next-cancel is fn ((plan : Plan, first-unused : Int, cursor : Int)) -> Action
 next-release is fn ((plan : Plan, count : Int)) -> Action
   selected (plan, (count - 1, Free))
 
-pub next-action is fn (batch : Batch) -> Action
+pending is fn (batch : Batch) -> Action
   batch
     Creating state then next-create state
     Cancelling state then next-cancel state
     Releasing state then next-release state
     otherwise Idle
+
+# TK-DEC-869. Keep the whole batch live until handoff. During
+# rollback already returned slots can be absent.
+current? is fn (pool : (Pool : Type), plan : Plan) -> Boolean
+  plan
+    Assignment data then drivers dma-pool holds? (pool, data)
+
+reservation is fn (
+  (role : Role, owner : (Int, Int, Int), claim : (Int, Int, Int, Int))
+) -> ((Int, Int, Int), (Int, Int, Int, Int))
+  (owner, claim)
+
+claim-of is fn (item : Part) -> ((Int, Int, Int), (Int, Int, Int, Int))
+  item
+    DeviceReads data then reservation data
+    DeviceWrites data then reservation data
+
+no-backing : Optional (Int, Int, Int, Int) is None
+
+bound is fn (
+  pool : (Pool : Type), (action : Action, item : Part)
+) -> (Action, Optional (Int, Int, Int, Int))
+  row is drivers dma-pool backing-for (pool, claim-of item)
+  row
+    None then (Idle, no-backing)
+    Some slot then (action, row)
+
+offer is fn (pool : (Pool : Type), action : Action) -> (Action, Optional (Int, Int, Int, Int))
+  action
+    Idle then (Idle, no-backing)
+    Create item then bound (pool, (action, item))
+    CancelSlot item then bound (pool, (action, item))
+    ReleaseCpu item then bound (pool, (action, item))
+
+create-offer is fn (pool : (Pool : Type), (plan : Plan, cursor : Int)) -> (Action, Optional (Int, Int, Int, Int))
+  current? (pool, plan)
+    false then (Idle, no-backing)
+    true then offer (pool, next-create (plan, cursor))
+
+pub next-action is fn (pool : (Pool : Type), batch : Batch) -> (Action, Optional (Int, Int, Int, Int))
+  batch
+    Creating state then create-offer (pool, state)
+    otherwise offer (pool, pending batch)
 
 failure is fn ((action : Action, plan : Plan, count : Int, cursor : Int)) -> Action
   action
@@ -188,20 +232,13 @@ creation is fn (
 label-of is fn ((label : Int, slot : Int, length : Int, alignment : Int)) -> Int
   label
 
-key-of is fn (
-  (role : Role, owner : (Int, Int, Int), claim : (Int, Int, Int, Int))
-) -> ((Int, Int, Int), Int)
+key-of is fn ((owner : (Int, Int, Int), claim : (Int, Int, Int, Int))) -> ((Int, Int, Int), Int)
   (owner, label-of claim)
-
-part-key is fn (item : Part) -> ((Int, Int, Int), Int)
-  item
-    DeviceReads data then key-of data
-    DeviceWrites data then key-of data
 
 return-key is fn (action : Action) -> Optional ((Int, Int, Int), Int)
   action
-    CancelSlot target then Some (part-key target)
-    ReleaseCpu target then Some (part-key target)
+    CancelSlot target then Some (key-of (claim-of target))
+    ReleaseCpu target then Some (key-of (claim-of target))
     otherwise no-key
 
 release-prefix is fn (plan : Plan, count : Int) -> Batch
@@ -228,14 +265,23 @@ release is fn (
     CpuReleased then (release-prefix (plan, count - 1), return-key action)
     otherwise keep (Unresolved (action, plan, count, count - 1))
 
-# A stale observation has no effect. An inconsistent result for the
-# exact outstanding action stops the batch without returning a key.
+offered is fn ((action : Action, backing : Optional (Int, Int, Int, Int))) -> Action
+  action
+
+confirmed is fn (same : Boolean, report : Report) -> Report
+  same
+    true then report
+    false then Uncertain
+
+# A stale observation has no effect. Lost or changed backing on a
+# reply for the exact outstanding action leaves ownership unresolved.
 pub observe is fn (
-  batch : Batch, (action : Action, report : Report)
+  (pool : (Pool : Type), batch : Batch), (response : (Action, Optional (Int, Int, Int, Int)), report : Report)
 ) -> (Batch, Optional ((Int, Int, Int), Int))
-  (not (action = Idle)) and (action = (next-action batch))
+  action is offered response
+  (not (action = Idle)) and (action = (pending batch))
     false then keep batch
-    true then accept (batch, (action, report))
+    true then accept (batch, (action, confirmed (response = (next-action (pool, batch)), report)))
 
 accept is fn (batch : Batch, reply : (Action, Report)) -> (Batch, Optional ((Int, Int, Int), Int))
   batch
@@ -244,8 +290,13 @@ accept is fn (batch : Batch, reply : (Action, Report)) -> (Batch, Optional ((Int
     Releasing state then release (state, reply)
     otherwise keep batch
 
-pub ready-labels is fn (batch : Batch) -> List Int
+live-labels is fn (pool : (Pool : Type), plan : Plan) -> List Int
   names : List Int is Empty
+  current? (pool, plan)
+    true then (ordered plan) fold names { prior, claim } prior append (label-of claim)
+    false then names
+
+pub ready-labels is fn (pool : (Pool : Type), batch : Batch) -> List Int
   batch
-    Complete plan then (ordered plan) fold names { prior, claim } prior append (label-of claim)
-    otherwise names
+    Complete plan then live-labels (pool, plan)
+    otherwise Empty Int

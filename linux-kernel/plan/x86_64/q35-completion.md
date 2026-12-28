@@ -93,7 +93,10 @@ architectures remain design inputs.
    found that native allocation is still specific to entropy.
    The [object layout check](read-ownership.md#where-can-the-five-slots-fit)
    takes all five extents directly from the Topal pool and checks
-   private capacity, alignment and placement. Next bind the typed
+   private capacity, alignment and placement. The [current reservation
+   check](../../step-4-source-descriptors.md#checking-the-current-reservation)
+   now ties each proposal and reply to the current pool and supplies
+   the five proposed extents to the object check. Next bind the typed
    actions to a native provider for the three queue parts
    and two request buffers. Check role, direction, disjoint backing and
    exact usable extent. Confirm rollback before publication and exclusive

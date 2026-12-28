@@ -48,24 +48,25 @@ parts is allocate (initial-pool, requirements)
 # confirms that every CPU-owned allocation matches its proposal.
 start-queue is transport virtio-storage queue-batch
 start-command is transport virtio-storage command-batch
-proposal is transport virtio-storage next-action
+dispatch is transport virtio-storage next-action
 unresolved is transport virtio-storage failed-action
 check-storage is transport virtio-storage observe
 storage-proof is transport virtio-storage created
-ready-labels is transport virtio-storage ready-labels
+handoff is transport virtio-storage ready-labels
 absent-storage is transport virtio-storage unavailable
 slot-cancelled is transport virtio-storage cancelled
 cpu-released is transport virtio-storage released
 uncertain is transport virtio-storage uncertain
 allocated is storage-proof (cpu is true, disjoint is true, cleared is true, managed is true, capacity is true, aligned is true)
-check-action : Function is { batch, report } check-storage (batch, (proposal batch, report))
+answer-storage : Function is { pool, batch, report } check-storage ((pool, batch), (dispatch (pool, batch), report))
 batch-of : Function is { (batch, result) } batch
-acquire : Function is { batch } batch-of (check-action (batch, allocated))
+acquire : Function is { pool, batch } batch-of (answer-storage (pool, batch, allocated))
+part-pool is remaining-pool parts
 want-table is start-queue (requirements, assignment-of parts)
-want-ring is acquire want-table
-want-used is acquire want-ring
-created-queue is acquire want-used
-control-labels is (ready-labels created-queue) fold (0, 0, 0) { (a, b, c), label } (b, c, label)
+want-ring is acquire (part-pool, want-table)
+want-used is acquire (part-pool, want-ring)
+created-queue is acquire (part-pool, want-used)
+control-labels is (handoff (part-pool, created-queue)) fold (0, 0, 0) { (a, b, c), label } (b, c, label)
 table-label : Function is { (a, b, c) } a
 ring-label : Function is { (a, b, c) } b
 used-label : Function is { (a, b, c) } c
@@ -111,10 +112,11 @@ initial is poll (open (port, access), access)
 pair-plan is transport virtio-block message-allocation
 messages is pair-plan (need initial)
 pair is allocate (remaining-pool parts, messages)
+all-held is remaining-pool pair
 want-header is start-command (messages, assignment-of pair)
-want-reply is acquire want-header
-created-pair is acquire want-reply
-pair-labels is (ready-labels created-pair) fold (0, 0) { (a, b), label } (b, label)
+want-reply is acquire (all-held, want-header)
+created-pair is acquire (all-held, want-reply)
+pair-labels is (handoff (all-held, created-pair)) fold (0, 0) { (a, b), label } (b, label)
 supply-for : Function is { (a, b) } transport virtio-block buffer-supply (installed, (need initial, a, b))
 supply is supply-for pair-labels
 building is step (initial, transport virtio-block session-supply supply)
@@ -338,7 +340,6 @@ whole is (
 
 # TK-DEC-863. Only unstarted work can request a batch. Keep every
 # reservation until the provider confirms the corresponding release.
-all-held is remaining-pool pair
 advance-part is transport virtio-config queue-installed
 batches is (
   requirements, messages, claims-of parts, claims-of pair,
@@ -416,6 +417,10 @@ reused is (
 )
 
 # TK-DEC-864. A complete CPU-owned batch is the only success.
+action-of : Function is { (action, backing) } action
+proposal : Function is { batch } action-of (dispatch (all-held, batch))
+ready-labels : Function is { batch } handoff (all-held, batch)
+check-action : Function is { batch, report } answer-storage (all-held, batch, report)
 creating is (
   proposal want-table, proposal want-ring, proposal want-used,
   proposal want-header, proposal want-reply, proposal created-queue, proposal created-pair,
@@ -443,20 +448,25 @@ refusals is (
 # Each shortage starts from an independent prefix of the same
 # batch. Cancel only unused slots. Release CPU buffers newest first.
 miss : Function is { batch } batch-of (check-action (batch, absent-storage))
-cancel-slot : Function is { batch } check-action (batch, slot-cancelled)
-free-cpu : Function is { batch } check-action (batch, cpu-released)
+back : Function is { pool, response } give-back (pool, return-key response)
+cancel-slot : Function is { pool, batch } answer-storage (pool, batch, slot-cancelled)
+free-cpu : Function is { pool, batch } answer-storage (pool, batch, cpu-released)
 none-made is miss want-table
-no-table-slot is cancel-slot none-made
-no-ring-slot is cancel-slot (batch-of no-table-slot)
-no-used-slot is cancel-slot (batch-of no-ring-slot)
+no-table-slot is cancel-slot (part-pool, none-made)
+only-rings is back (part-pool, no-table-slot)
+no-ring-slot is cancel-slot (only-rings, batch-of no-table-slot)
+no-used-slot is cancel-slot (back (only-rings, no-ring-slot), batch-of no-ring-slot)
 table-made is miss want-ring
-unused-ring is cancel-slot table-made
-unused-used is cancel-slot (batch-of unused-ring)
-one-free is free-cpu (batch-of unused-used)
+unused-ring is cancel-slot (part-pool, table-made)
+no-ring is back (part-pool, unused-ring)
+unused-used is cancel-slot (no-ring, batch-of unused-ring)
+one-free is free-cpu (back (no-ring, unused-used), batch-of unused-used)
 ring-made is miss want-used
-unused-last is cancel-slot ring-made
-free-ring is free-cpu (batch-of unused-last)
-free-table is free-cpu (batch-of free-ring)
+unused-last is cancel-slot (part-pool, ring-made)
+without-used is back (part-pool, unused-last)
+free-ring is free-cpu (without-used, batch-of unused-last)
+without-ring is back (without-used, free-ring)
+free-table is free-cpu (without-ring, batch-of free-ring)
 queue-failures is (
   proposal none-made, proposal (batch-of no-table-slot), proposal (batch-of no-ring-slot),
   return-key no-table-slot, return-key no-ring-slot, return-key no-used-slot, batch-of no-used-slot,
@@ -465,17 +475,14 @@ queue-failures is (
   proposal ring-made, proposal (batch-of unused-last), proposal (batch-of free-ring),
   return-key unused-last, return-key free-ring, return-key free-table, batch-of free-table
 )
-back : Function is { pool, response } give-back (pool, return-key response)
-without-used is back (remaining-pool parts, unused-last)
-without-ring is back (without-used, free-ring)
 without-table is back (without-ring, free-table)
 no-message is miss want-header
-unused-header is cancel-slot no-message
-unused-reply is cancel-slot (batch-of unused-header)
+unused-header is cancel-slot (all-held, no-message)
+unused-reply is cancel-slot (back (all-held, unused-header), batch-of unused-header)
 header-made is miss want-reply
-unused-payload is cancel-slot header-made
-free-header is free-cpu (batch-of unused-payload)
+unused-payload is cancel-slot (all-held, header-made)
 without-reply is back (all-held, unused-payload)
+free-header is free-cpu (without-reply, batch-of unused-payload)
 without-pair is back (without-reply, free-header)
 new-pair is allocate (without-pair, messages)
 new-command is start-command (messages, assignment-of new-pair)
@@ -502,17 +509,19 @@ incomplete is (
 lost-create is blocked (want-reply, uncertain)
 lost-slot is blocked (header-made, cpu-released)
 lost-release is blocked (batch-of unused-payload, slot-cancelled)
-recheck : Function is { batch, old, report } check-storage (batch, (proposal old, report))
+recheck : Function is { batch, old, report } check-storage ((all-held, batch), (dispatch (all-held, old), report))
 unchanged-batch? : Function is { batch, old, report } (batch-of (recheck (batch, old, report))) = batch
 # A confirmation for the previous command has the right device,
 # slot and shape, but its label is stale.
-new-refusal is miss new-command
+renewed is remaining-pool new-pair
+new-refusal is batch-of (answer-storage (renewed, new-command, absent-storage))
 old-refusal is miss want-header
+replay-old : Function is { batch, old, report } check-storage ((renewed, batch), (dispatch (all-held, old), report))
 protect is (
   unresolved lost-create, unresolved lost-slot, unresolved lost-release,
   proposal lost-create, proposal lost-slot, proposal lost-release, ready-labels lost-create,
-  unchanged-batch? (new-command, want-header, allocated),
-  unchanged-batch? (new-refusal, old-refusal, slot-cancelled),
+  (batch-of (replay-old (new-command, want-header, allocated))) = new-command,
+  (batch-of (replay-old (new-refusal, old-refusal, slot-cancelled))) = new-refusal,
   unchanged-batch? (want-ring, want-table, allocated),
   unchanged-batch? (want-header, want-reply, absent-storage),
   unchanged-batch? (header-made, want-reply, allocated),
@@ -521,10 +530,56 @@ protect is (
   unchanged-batch? (lost-release, batch-of unused-payload, cpu-released),
   unchanged-batch? (created-queue, want-used, absent-storage),
   unchanged-batch? (created-pair, want-reply, absent-storage),
-  return-key (recheck (new-refusal, old-refusal, slot-cancelled)),
+  return-key (replay-old (new-refusal, old-refusal, slot-cancelled)),
   return-key (recheck (lost-release, batch-of unused-payload, cpu-released)),
   return-key (recheck (batch-of free-header, batch-of unused-payload, cpu-released)),
   back (all-held, check-action (header-made, uncertain)) = all-held,
   back (without-reply, check-action (batch-of unused-payload, uncertain)) = without-reply
 )
-(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole, batches, shortages, invalid-pools, retired, denied, reused, creating, refusals, queue-failures, command-failures, incomplete, protect)
+
+# TK-DEC-869. The proposed part keeps its usable length. The
+# provider supplies its own capacity and start alignment.
+row-of : Function is { (action, backing) } backing
+row : Function is { pool, batch } row-of (dispatch (pool, batch))
+stronger is inventory (four-slots append (15, 1024, 16))
+second-pool is remaining-pool (allocate (controls-in stronger, messages))
+placements is (
+  row (part-pool, want-table), row (part-pool, want-ring), row (part-pool, want-used),
+  row (all-held, want-header), row (all-held, want-reply), row (second-pool, want-reply),
+  row (without-reply, batch-of unused-payload), row (renewed, new-command)
+)
+
+# Withdraw the pending, earlier or still unstarted claim separately.
+# A different owner can have identical labels and slot shapes.
+same-claims : Function is { source } remaining-pool (allocate (create-pool (source, (31, 38, slots)), Some (source, empty append (4096, 16) append (518, 2) append (2054, 4))))
+withheld is (
+  dispatch (initial-pool, want-table), dispatch (only-rings, want-ring), dispatch (no-ring, want-ring),
+  dispatch (without-used, want-ring), dispatch (without-reply, want-header),
+  dispatch (renewed, want-header), dispatch (all-held, new-command),
+  dispatch (same-claims (8, 3, 9), want-table), dispatch (same-claims (7, 4, 9), want-table),
+  dispatch (same-claims (7, 3, 10), want-table),
+  dispatch (all-held, bad-reply (35, 91, 513, 1)), dispatch (all-held, bad-reply (36, 15, 513, 1)),
+  dispatch (without-reply, header-made), dispatch (without-pair, batch-of unused-payload)
+)
+
+# Loss during an outstanding action must retain that precise action.
+arrives : Function is { pool, batch, report } check-storage ((pool, batch), (dispatch (all-held, batch), report))
+lost-prefix is arrives (only-rings, want-ring, allocated)
+lost-suffix is arrives (without-reply, want-header, absent-storage)
+lost-extent is arrives (second-pool, want-reply, allocated)
+lost-reservation is arrives (renewed, header-made, slot-cancelled)
+lost-buffer is arrives (without-pair, batch-of unused-payload, cpu-released)
+retains? : Function is { response, before } (unresolved (batch-of response)) = (proposal before)
+lost-backing is (
+  retains? (lost-prefix, want-ring), retains? (lost-suffix, want-header), retains? (lost-extent, want-reply),
+  retains? (lost-reservation, header-made), retains? (lost-buffer, batch-of unused-payload),
+  return-key lost-prefix, return-key lost-suffix, return-key lost-extent, return-key lost-reservation, return-key lost-buffer,
+  dispatch (all-held, batch-of lost-extent), handoff (all-held, batch-of lost-extent)
+)
+checked-labels is (
+  handoff (only-rings, created-queue), handoff (without-used, created-queue),
+  handoff (without-reply, created-pair), handoff (renewed, created-pair),
+  handoff (renewed, created-queue), handoff (after-table, created-pair),
+  handoff (renewed, acquire (renewed, acquire (renewed, new-command)))
+)
+(windows, publication, interrupts, cases, invalid, rejected, inactive, ordered, mixed, guards, failures, separate, whole, batches, shortages, invalid-pools, retired, denied, reused, creating, refusals, queue-failures, command-failures, incomplete, protect, placements, withheld, lost-backing, checked-labels)

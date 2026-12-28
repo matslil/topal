@@ -104,6 +104,13 @@ A missing guarantee leaves the action in `failed-action` and
 the provider retains its obligations. For a confirmed failure
 before exposure, apply each returned key once to the current pool.
 
+[TK-DEC-869](../../design/source-architecture-review.md#tk-dec-869--bind-each-request-to-its-live-reservation)
+requires the current pool at issue, reply and handoff. The
+[41 checks](../../step-4-source-descriptors.md#checking-the-current-reservation)
+include a lost sibling reservation, a changed placement during creation
+and a cancellation reply for a reused slot. The pool checks the entire
+batch during creation and the individual return during rollback.
+
 **The current native path stops before the first block allocation.**
 The [boot source](../../kernel/arch/x86_64/toolchain-gate.t) creates
 two page-sized buffers for entropy. The [x86 encoder](../../../src/topal-compiler/src/systems_root_encoder_devices.rs)
@@ -136,7 +143,11 @@ uses a 4096-byte slot for a 513-byte reply.
 Under [TK-DEC-866](../../design/source-architecture-review.md#tk-dec-866--take-storage-dimensions-from-the-topal-reservations)
 the [Topal program](../../tools/block/x86_64/q35-backing.t) sizes the
 three queue parts and one read on a separate unbound port. It uses
-only the block reader, pool, configuration and block transport.
+the block reader, pool, configuration, block transport and split queue
+storage protocol. It takes each row from the corresponding pending
+action, using simulated CPU confirmations to reach the next action.
+The inventory for this case is in request order. All five rows must
+match the complete pool projection before the compiler sees them.
 The compiler test evaluates this program with the shared interpreter.
 It reads the typed plan directly, checks the five slot identities
 and compares the object with the independent table below. All offsets

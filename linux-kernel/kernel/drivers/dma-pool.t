@@ -202,3 +202,34 @@ pub backing-plan is fn (pool : Pool) -> Optional List (Int, Int, Int, Int)
   pool
     InvalidPool then no-plan
     Inventory state then complete-plan state
+
+# TK-DEC-869. Check an assignment against the current owner. Other
+# batches can occupy the remaining slots. Comparing a slot alone
+# would accept a claim from a previous use of the same backing.
+held-by? is fn (
+  (owner : (Int, Int, Int), next : Int, stop : Int, slots : List (Int, Int, Int), held : List (Int, Int, Int, Int)),
+  (source : (Int, Int, Int), claims : List (Int, Int, Int, Int))
+) -> Boolean
+  current is claims fold true { ok, claim } ok and (held contains-entry claim)
+  (owner = source) and ((not (empty? claims)) and current)
+
+pub holds? is fn (pool : Pool, assignment : ((Int, Int, Int), List (Int, Int, Int, Int))) -> Boolean
+  pool
+    Inventory state then held-by? (state, assignment)
+    InvalidPool then false
+
+placement is fn (
+  (owner : (Int, Int, Int), next : Int, stop : Int, slots : List (Int, Int, Int), held : List (Int, Int, Int, Int)),
+  (source : (Int, Int, Int), claim : (Int, Int, Int, Int))
+) -> Optional (Int, Int, Int, Int)
+  one is empty append claim
+  absent : Optional (Int, Int, Int, Int) is None
+  held-by? ((owner, next, stop, slots, held), (source, one))
+    false then absent
+    true then first (slots fold empty { rows, slot } include-slot ((rows, one), slot))
+
+pub backing-for is fn (pool : Pool, request : ((Int, Int, Int), (Int, Int, Int, Int))) -> Optional (Int, Int, Int, Int)
+  absent : Optional (Int, Int, Int, Int) is None
+  pool
+    Inventory state then placement (state, request)
+    InvalidPool then absent

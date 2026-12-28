@@ -2,8 +2,8 @@ use language (version is v0.1)
 use library drivers (version is v0.1)
 use library transport (version is v0.1)
 
-# TK-DEC-866. Two synthetic sizing requests. No queue activation,
-# provider creation, addresses or device access.
+# TK-DEC-866/869. Two synthetic sizing requests. No queue activation,
+# physical allocation, addresses or device access.
 controller is Some (7, 3, 4096)
 features is (7, 3, 3, 4164, 5, false)
 selection is (7, 3, 68, 1, 11)
@@ -29,16 +29,53 @@ rings is none-free append (81, 4096, 16) append (37, 518, 2) append (91, 2054, 4
 slots is rings append (63, 16, 8) append (15, 4096, 16)
 initial is drivers dma-pool open-pool (owner, (31, 39, slots))
 reserve is drivers dma-pool reserve
-remaining : Function is { (pool, assignment) } pool
-queue is remaining (reserve (initial, controls))
-full is remaining (reserve (queue, message (buffers (held, 9))))
-foreign is remaining (reserve (queue, message (buffers (held, 10))))
+first-of : Function is { (value, other) } value
+assignment : Function is { (pool, batch) } batch
+parts is reserve (initial, controls)
+queue is first-of parts
+command is message (buffers (held, 9))
+pair is reserve (queue, command)
+full is first-of pair
+foreign is first-of (reserve (queue, message (buffers (held, 10))))
+
+# Get each extent from the exact action for that part. Supply successful
+# observations to advance the synthetic provider to its next request.
+dispatch is transport virtio-storage next-action
+observe is transport virtio-storage observe
+proof is transport virtio-storage created (cpu is true, disjoint is true, cleared is true, managed is true, capacity is true, aligned is true)
+row : Function is { (action, backing) } backing
+advance : Function is { pool, batch } first-of (observe ((pool, batch), (dispatch (pool, batch), proof)))
+table is transport virtio-storage queue-batch (controls, assignment parts)
+available is advance (queue, table)
+used is advance (queue, available)
+header is transport virtio-storage command-batch (command, assignment pair)
+reply is advance (full, header)
+
+include is fn (rows : List (Int, Int, Int, Int), candidate : Optional (Int, Int, Int, Int)) -> List (Int, Int, Int, Int)
+  candidate
+    None then rows
+    Some extent then rows append extent
+
+none : List (Int, Int, Int, Int) is Empty
+first-row is include (none, row (dispatch (queue, table)))
+second-row is include (first-row, row (dispatch (queue, available)))
+third-row is include (second-row, row (dispatch (queue, used)))
+fourth-row is include (third-row, row (dispatch (full, header)))
+fifth-row is include (fourth-row, row (dispatch (full, reply)))
+
+# This inventory is in request order. Keep the independent full-pool
+# check so an omitted proposal cannot become a smaller object.
+checked is fn (rows : List (Int, Int, Int, Int), inventory : Optional List (Int, Int, Int, Int)) -> Optional List (Int, Int, Int, Int)
+  missing : Optional List (Int, Int, Int, Int) is None
+  ((entry-count rows) = 5) and ((Some rows) = inventory)
+    true then Some rows
+    false then missing
 
 # Return the first batch and reserve it last.
 release is drivers dma-pool released
 one is release (full, Some (owner, 31))
 two is release (one, Some (owner, 32))
 three is release (two, Some (owner, 33))
-reused is remaining (reserve (three, controls))
+reused is first-of (reserve (three, controls))
 plan is drivers dma-pool backing-plan
-(plan full, plan initial, plan queue, plan foreign, plan one, plan reused)
+(checked (fifth-row, plan full), plan initial, plan queue, plan foreign, plan one, plan reused)

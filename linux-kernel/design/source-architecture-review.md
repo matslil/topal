@@ -364,3 +364,28 @@ these modules. Constructing the initial state locally also avoids a
 reference to a defining module's value from a compiled caller.
 These are implementation constraints on the [examples](../tools/drivers/README.md#compare-fixed-clock-implementations).
 They add no core language rule.
+
+## TK-DEC-869 — Bind each request to its live reservation
+
+The split queue receives an immutable assignment. Its labels can
+outlive the reservation they describe. Before asking the provider
+to create a buffer, check the device, lifetime, domain and all the
+claims in the batch against the current [pool](../kernel/drivers/dma-pool.t).
+Include the pending slot's usable length, private capacity and start
+alignment with the [transport action](../kernel/transport/virtio-storage.t).
+Derive them from the inventory. Keep the requested alignment and
+direction on the action. The provider may reserve more space or
+guarantee stronger alignment without increasing the usable length.
+
+Check again on the corresponding reply and before handing out the
+completed labels. If the current action returns after the reservation
+has disappeared, preserve the unresolved action and withhold the
+return key. A reply for an earlier action leaves the batch unchanged.
+During rollback check the specific claim being returned. Previously
+acknowledged returns may already be absent.
+
+The provider must serialize access to the latest pool and batch.
+Matching these values cannot establish physical ownership, authorize
+an address or recover an allocation whose outcome is unknown. The
+same checks apply to coherent and noncoherent providers. Visibility
+and mapping operations stay with each machine implementation.
