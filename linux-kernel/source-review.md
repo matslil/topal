@@ -79,7 +79,8 @@ rtk proxy mkdir -p linux-kernel/.cache &&
 review=$(rtk proxy mktemp -d linux-kernel/.cache/language-XXXXXXXX) &&
 rtk proxy git ls-files --cached --others --exclude-standard -- linux-kernel/kernel linux-kernel/tools/block linux-kernel/tools/source \
   linux-kernel/tools/tests/x86_64/read-owners/selected.t linux-kernel/tools/tests/x86_64/read-owners/changed.t \
-  linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t linux-kernel/tools/tests/source/paths.t > "$review/paths.txt" &&
+  linux-kernel/tools/tests/x86_64/volume/filesystems/ext4.t linux-kernel/tools/tests/source/paths.t \
+  linux-kernel/tools/drivers/ledger-cases.t 'linux-kernel/tools/tests/drivers/*.t' > "$review/paths.txt" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal linux-kernel/tools/source/check.t "$review/paths.txt"
 ```
 
@@ -95,10 +96,9 @@ The selection includes the [read report](plan/x86_64/read-ownership.md),
 its two tests, the [delivery program](tools/block/x86_64/q35-delivery.t),
 its file fixture, the [file program](tools/block/x86_64/q35-file.t),
 the [running queue program](tools/block/x86_64/q35-running.t),
-the [storage comparison](tools/block/x86_64/q35-backing.t) and
-the source checker test. Only input and expected output text files
-are omitted from those test directories. This selection returned
-`Checked 107`.
+the [storage comparison](tools/block/x86_64/q35-backing.t), the
+source checker test and the [driver ledger comparison](tools/drivers/README.md#check-the-acquisition-ledger)
+with three application tests. This selection returned `Checked 111`.
 
 At the language review the kernel and two tools returned `Checked 96`. The combined
 kernel and tool list took over ten minutes as one input and was
@@ -181,6 +181,14 @@ the wider check covered 1,015 paths. All 109 Topal paths, zero assembly
 candidates and the 906 unresolved paths in order matched the independent
 inventory. The Topal caller selects the requests and reservations.
 Only the compiler test binds the result to private object symbols.
+
+The [driver ledger comparison](tools/drivers/ledger-cases.t) replaces
+one Python test runner. The [migration](design/source-architecture-review.md#tk-dec-867--keep-the-driver-replay-in-topal)
+keeps all 75 histories and their independent expected results. The
+wider check now covers 1,018 paths. The 113 Topal paths, zero assembly
+candidates and 905 unresolved names matched the independent inventory.
+The unresolved list lost only the retired runner. It still includes
+386 historical records under `results/`.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --library-root library --jobs 1 linux-kernel/tools/tests/source/paths.t

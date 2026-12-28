@@ -321,3 +321,19 @@ result, binds the expected slot identities to private symbols and
 checks the emitted data against independent offsets and lengths.
 This comparison grants no access to storage. The production provider
 still accepts only its original entropy requests.
+
+## TK-DEC-867 — Keep the driver replay in Topal
+
+The [acquisition ledger](driver-acquisitions.md#tk-driver-acquisition-001)
+owns the interpretation of a complete attempt. Share the existing
+`solve` entry with the [Topal comparison](../tools/drivers/ledger-cases.t).
+Keep the plan, acquisition prefixes, reverse acknowledgments and invalid
+events in the comparison. Every history starts at the initial state.
+The test supplies ordinary records. It never interprets a record as code.
+
+Keep expected states and refusal reasons in [independent text](../tools/tests/drivers/ledger-cases.expected.txt).
+Compare every outstanding request and every held receipt in order.
+Check [file input](../tools/drivers/README.md#check-the-acquisition-ledger)
+separately so successful calls within a module cannot hide a broken
+application entry. The ledger describes obligations. A live provider
+must still confirm each acquisition and release.

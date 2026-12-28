@@ -1375,14 +1375,16 @@ supplier still held and then rolled back exactly that receipt. The
 adapter checks also rejected an incomplete or changed reply history
 without losing the last confirmed state.
 
-The [acquisition checks](tools/drivers/test_acquisitions.py) exercise the
+The [acquisition checks](tools/drivers/ledger-cases.t) exercise the
 [transition rules](design/driver-acquisitions.md) at every prefix of a
 four-request plan. They check partial reversal after each release, refusal
 of early transfer, mixed generations, stale confirmations, reused tickets,
 out-of-order and repeated releases, terminal states and malformed records.
-All six groups passed in 44 seconds with the same 512 MiB command limit
-and swap disabled.
-See the [replay guide](tools/drivers/README.md) for a smaller example.
+The [Topal suite](tools/drivers/README.md#check-the-acquisition-ledger)
+replaces the Python runner. All 75 inputs and expected results matched
+the six previous groups byte for byte. The original cases passed again
+with the public replay function. Three direct application tests passed
+with a 512 MiB command limit and swap disabled.
 
 The [compiled ledger test](tools/device-tree/test_compiled_policy.py) checks
 seven decisions on fixed snapshots. The interpreter and hosted
@@ -1479,7 +1481,6 @@ rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_inspect_dtb.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/device-tree/test_provider_graph.py -v
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_acquisitions.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
 ```
 

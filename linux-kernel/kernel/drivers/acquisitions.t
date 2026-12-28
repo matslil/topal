@@ -169,5 +169,5 @@ replay is fn (previous : Change, line : String) -> Change
     Advanced ledger then read-record (ledger, words line)
     Refused reason then previous
 
-solve is fn (input : String) -> Change
+pub solve is fn (input : String) -> Change
   (lines input) fold (Advanced (@ initial)) { previous, line } replay (previous, line)

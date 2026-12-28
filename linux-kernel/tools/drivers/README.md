@@ -195,9 +195,52 @@ unsupported input, failed checks and tool errors. Each hosted call has
 a 60-second timeout. The harness replays prior operations to check
 continuity and is intended for small fixtures.
 
+## Check the acquisition ledger
+
+The [Topal comparison](ledger-cases.t) runs 75 independent histories
+in six groups. It uses the same `solve` as file input. The [expected
+text](../tests/drivers/ledger-cases.expected.txt) retains the results
+specified by the earlier tests, including the complete ledger on
+refusal. The groups appear in this order.
+
+| Group | Histories | What to check |
+| --- | ---: | --- |
+| Acquisition and release prefixes | 25 | Stop after zero through four grants. Try to transfer, then fail and check every reverse release prefix separately. |
+| Empty plan | 4 | Distinguish initial planning, transfer, rollback and an unexpected grant. |
+| Acquisition evidence | 10 | Reject mixed generations and retain the first error through later records. |
+| Rollback evidence | 10 | Refuse stale, out-of-order and repeated acknowledgments and other events during cleanup. |
+| Closed attempts | 12 | Refuse every event kind after rollback and after transfer. |
+| Input failures | 14 | Distinguish invalid identities, unexpected events and malformed input. |
+
+From the repository root use a release interpreter built from this
+revision. Review the four selected modules and the three single-file
+tests first. The temporary root keeps the ledger and its text, number
+and test dependencies together. A failed stage stops the comparison.
+
+```sh
+rtk proxy mkdir -p linux-kernel/.cache &&
+ledger=$(rtk proxy mktemp -d linux-kernel/.cache/ledger-XXXXXXXX) &&
+rtk proxy mkdir -p "$ledger/library/std" "$ledger/library/drivers" &&
+rtk proxy cp library/std/text.t library/std/parse.t library/std/test.t "$ledger/library/std/" &&
+rtk proxy cp linux-kernel/kernel/drivers/acquisitions.t "$ledger/library/drivers/" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 15s target/release/topal --library-root "$ledger/library" \
+  linux-kernel/tools/drivers/ledger-cases.t > "$ledger/actual.txt" &&
+rtk proxy cmp linux-kernel/tools/tests/drivers/ledger-cases.expected.txt "$ledger/actual.txt" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- timeout 15s target/release/topal test --library-root "$ledger/library" --jobs 1 \
+  linux-kernel/tools/tests/drivers/first-refusal.t linux-kernel/tools/tests/drivers/partial-release.t \
+  linux-kernel/tools/tests/drivers/transfer.t
+```
+
+Expect a silent `cmp` and three passing application tests. These check
+the actual input-file interface, including stderr and exact stdout for
+[a reused ticket](../tests/drivers/first-refusal.t), [one remaining
+receipt](../tests/drivers/partial-release.t) and [full transfer](../tests/drivers/transfer.t).
+The batch evaluates all 75 histories in one interpreter process.
+The compiled comparison and any live provider evidence remain separate.
+
 ## Run the checks
 
-The [ledger checks](test_acquisitions.py) compare complete ledger states
+The [ledger checks](#check-the-acquisition-ledger) compare complete ledger states
 at each acquisition and rollback position. The [binding checks](../device-tree/test_provider_policy.py)
 also exercise two requests for the same provider from a
 [compiled board](../../labs/qemu/x86_64/device-tree/fixed-clock.dts).
@@ -213,7 +256,6 @@ in `DTC` if needed.
 
 ```sh
 rtk scripts/run_bounded.py --memory-limit 512M -- target/debug/topal test --jobs 1 linux-kernel/kernel/firmware linux-kernel/kernel/drivers
-rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_acquisitions.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- python3 -B linux-kernel/tools/drivers/test_fixed_clock_registry.py -v
 rtk scripts/run_bounded.py --memory-limit 512M -- env DTC="${DTC:-dtc}" python3 -B linux-kernel/tools/device-tree/test_provider_policy.py -v
 ```

@@ -1,0 +1,1 @@
+Refused (Collecting (Entry ( (9, 4), Empty ), Entry ( (2, 3, 6), Empty )), ReusedTicket)
