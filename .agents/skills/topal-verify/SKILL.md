@@ -146,6 +146,12 @@ answer. Derive the expected bytes from the pinned contract and fixture.
 
 ## Select evidence for the claim
 
+Use [Topal for helpers](../../../AGENTS.md#repository-helpers) and
+[numbered work directories](../../../README.md#bounded-commands-and-work-directories)
+for fresh validation inputs and outputs. A reused name can refer to
+different content. Check the actual selection and keep the command
+and its arguments visible for review.
+
 | Claim | Useful evidence |
 | --- | --- |
 | Design or formal rule | Trace the requirement to the rule and back. Work through a valid example, rejection, boundary and interaction. Check for ambiguity and an observable diagnostic. |

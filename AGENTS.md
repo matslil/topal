@@ -120,6 +120,20 @@ before requesting sandbox access, running a pending command or restoring
 a saved diagnostic. A saved permission for a command or its wrapper
 leaves the safety pause in force.
 
+## Repository helpers
+
+Use Topal by default for all helper scripts, including temporary tools,
+generators, checks and test drivers anywhere in this repository. Prefer
+a Topal application that takes data through [application input](src/topal-interpreter/se-requirements.md#topal-intp-application-input-001--application-input-file).
+Use another language only where a required operation is unavailable
+in Topal or the helper must work before Topal is built. Explain that
+dependency and keep the host-specific part small.
+
+Use [reusable numbered paths](README.md#bounded-commands-and-work-directories)
+for temporary work. Keep the executable, inputs and relevant flags
+visible in the command. Review each workload and its inputs even
+when the path has been used before.
+
 ## Host resource safety
 
 Run memory-intensive repository commands, including Cargo build, test, Clippy,

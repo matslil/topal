@@ -541,8 +541,8 @@ domain-wide measurements. Preserve existing baselines during diagnosis.
 
 To check whether a low memory budget stops validation, inspect the
 [runner](../../../../scripts/run_bounded.py) and its [tests](../../../../scripts/run_bounded_test.py).
-In `main`, budget calculation precedes the scope message and the only
-launch through `subprocess.run`. The tests replace that call and the
+In `main`, budget calculation precedes the scope lookup, budget
+message and workload launch. The tests replace the lookup, launcher and
 memory reading before entering `main`. Only a temporary lock file is
 needed. Check that this is still true before selecting the four methods.
 
@@ -570,6 +570,11 @@ Use the saved validation report and the [runner source](../../../../scripts/run_
 Find the last confirmed stage. Keep the scope identifier private.
 Treat it as data. Leave host logs, private work directories and the
 original workload alone.
+
+The runner reuses the lowest available [scope and directory numbers](../../../../README.md#bounded-commands-and-work-directories).
+Keep the budget, launch and outcome together in the same report. A
+matching scope name or scratch path in a different report cannot
+identify the same invocation.
 
 | Saved observation | What it establishes |
 | --- | --- |
