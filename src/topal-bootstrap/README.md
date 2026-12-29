@@ -155,6 +155,12 @@ keeping abandoned operands and unreachable tails out of the module.
   For [Int Lists](../../examples/language/lists.t), `uncons` returns
   an Optional pair of the head and tail. The `rest` projection returns
   `Some Empty` for a singleton and `None` for an empty List.
+  [Inline anonymous functions](../../examples/language/anonymous-list-functions.t)
+  support Int List `map`, `select` and Int-state `fold`, including
+  inside product fields. The compiler specializes each body in a
+  forward loop with lexical captures. Map and select reverse a private
+  accumulator to preserve source order. The receiver runs once before
+  the fold seed, even for an empty List.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered

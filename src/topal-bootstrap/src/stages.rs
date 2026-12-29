@@ -13,6 +13,7 @@ mod exits;
 mod list_queries;
 mod reader;
 mod singletons;
+mod traversals;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
@@ -248,6 +249,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    traversals::check(compiler, application);
     list_queries::check(compiler, application);
     singletons::check(compiler, application);
     check_blocks(compiler, application);

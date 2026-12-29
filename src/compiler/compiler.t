@@ -2035,7 +2035,7 @@ fold-action is fn ((env : List String, stream : String, ty : String, tokens : Li
   local is env prepend state-type prepend (key-for acc)
   c is fold-check (vacant (local, item), "ok", b)
   scope is local prepend (item-type ty) prepend (key-for item) prepend mark prepend "//loop"
-  prefix is code concat (loop-body (local-reference (env, stream), ty, mark, initial, state-type))
+  prefix is code concat (loop-body (stream, ty, mark, initial, state-type))
   step is simple-expr (scope, tl rest, prefix, data, increment mark)
   valid is fold-check (expr-type step, state-type, c)
   body is (expr-code step) concat (loop-end (ty, mark, expr-value step, state-type))
@@ -2051,7 +2051,7 @@ fold-code is fn ((env : List String, stream : String, ty : String, xs : List Str
   check is fold-check (find-name (env, stream), ty, "ok")
   valid is usable (expr-value seed, check)
   valid
-    = "ok" then fold-action (env, stream, ty, after-tokens parts, expr-type seed, expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
+    = "ok" then fold-action (env, local-reference (env, stream), ty, after-tokens parts, expr-type seed, expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
     otherwise ("bad", "", "", "", "")
 
 list-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
@@ -2070,12 +2070,148 @@ text-fold is fn ((env : List String, xs : List String, body : String, globals : 
     = "ok" then fold-code (env, third xs, "s", skip-two rest, body, globals, stamp)
     otherwise ("bad", "", "", "", "")
 
+# TOPAL-COMPILER-LIST-INT-FUNCTIONS-001. Reuse the fold loop, with
+# a private reversed result. The body runs once in forward order.
+# For select the predicate controls retention of the original item.
+traversal-result is fn (op : String) -> String
+  op
+    = "map" then "i"
+    = "select" then "b"
+    otherwise "bad"
+
+traversal-item is fn ((op : String, mark : String, ref : String)) -> String
+  tail is ", ptr %acc." concat mark concat ")
+"
+  op
+    = "map" then "call ptr @cons(ptr " concat ref concat tail
+    otherwise "call ptr @retain.if(ptr " concat ref concat ", ptr %item." concat mark concat tail
+
+traversal-end is fn ((ty : String, ref : String, code : String, data : String, stamp : String, op : String, mark : String, check : String)) -> (String, String, String, String, String)
+  valid is usable (ref, fold-check (ty, traversal-result op, check))
+  next is "%kept." concat mark
+  result is "%ordered." concat mark
+  suffix is next concat " = " concat (traversal-item (op, mark, ref)) concat (loop-end ("j", mark, next, "j"))
+  finish is result concat " = call ptr @reverse.into(ptr %acc." concat mark concat ", ptr null)
+"
+  valid
+    = "ok" then ("j", result, code concat suffix concat finish, data, stamp)
+    otherwise ("bad", "", "", "", "")
+
+unary-traversal is fn ((env : List String, ref : String, body : String, globals : String, mark : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  item is second tokens
+  valid is fold-check (hd tokens, "{", fold-check (third tokens, "}", id-name item))
+  scope is env prepend "j" prepend "//unused" prepend "i" prepend (key-for item) prepend mark prepend "//loop"
+  prefix is body concat (loop-body (ref, "j", mark, "null", "j"))
+  step is simple-expr (scope, more tokens, prefix, globals, increment mark)
+  traversal-end (expr-type step, expr-value step, expr-code step, expr-data step, expr-stamp step, op, mark, valid)
+
+int-fold is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, tokens : List String)) -> (String, String, String, String, String)
+  parts is cut-at (tokens, "{")
+  seed is simple-expr (env, before-tokens parts, body, globals, stamp)
+  valid is usable (expr-value seed, expr-type seed)
+  valid
+    = "i" then fold-action (env, ref, "j", after-tokens parts, "i", expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
+    otherwise ("bad", "", "", "", "")
+
+traverse is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  op
+    = "fold" then int-fold (env, ref, body, globals, stamp, tokens)
+    otherwise unary-traversal (env, ref, body, globals, stamp, op, tokens)
+
+# Inside a product or parenthesized call, consume the whole anonymous
+# body up to its enclosing delimiter. Keep pattern commas and inner
+# calls in that body. Resume the ordinary operand parser at the delimiter.
+resume-expression is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String, String, List String, List String)
+  nil is Empty String
+  (env, stack, kind, value, body, globals, stamp, "", nil, nil)
+
+traversal-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String)) -> (List String, List String, String, String, String, String, String)
+  answer is traverse (env, value, body, globals, stamp, op, ordered pending)
+  ref is expr-value answer
+  ref
+    = "" then bad-expr env
+    otherwise accept-value (env, stack, expr-type answer, ref, expr-code answer, expr-data answer, expr-stamp answer)
+
+traversal-op is fn (x : String) -> String
+  x
+    = "map" then x
+    = "select" then x
+    = "fold" then x
+    otherwise ""
+
+unbound-op is fn ((env : List String, x : String)) -> String
+  bound is find-name (env, x)
+  bound
+    = "" then traversal-op x
+    otherwise ""
+
+traversal-start is fn ((env : List String, kind : String, x : String)) -> String
+  kind
+    = "j" then unbound-op (env, x)
+    otherwise ""
+
+traversal-stack is fn ((closers : List String, x : String)) -> List String
+  x
+    = "(" then closers prepend ")"
+    = "{" then closers prepend "}"
+    = ")" then tl closers
+    = "}" then tl closers
+    otherwise closers
+
+traversal-delimiter is fn ((closers : List String, x : String)) -> String
+  closer is hd closers
+  closer
+    = "" then x
+    otherwise ""
+
+scan-traversal is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String, x : String)) -> (List String, List String, String, String, String, String, String, String, List String, List String)
+  delimiter is traversal-delimiter (closers, x)
+  delimiter
+    = "," then resume-expression ((traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers)) expression-step x)
+    = ")" then resume-expression ((traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers)) expression-step x)
+    otherwise (env, stack, kind, value, body, globals, stamp, op, pending prepend x, traversal-stack (closers, x))
+
+scan-ordinary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String, x : String)) -> (List String, List String, String, String, String, String, String, String, List String, List String)
+  operator is traversal-start (env, kind, x)
+  prior is (env, stack, kind, value, body, globals, stamp)
+  operator
+    = "" then resume-expression (prior expression-step x)
+    otherwise (env, stack, kind, value, body, globals, stamp, operator, pending, closers)
+
+scan-collection is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String), x : String) -> (List String, List String, String, String, String, String, String, String, List String, List String)
+  op
+    = "" then scan-ordinary (env, stack, kind, value, body, globals, stamp, op, pending, closers, x)
+    otherwise scan-traversal (env, stack, kind, value, body, globals, stamp, op, pending, closers, x)
+
+collection-end is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String)) -> (String, String, String, String, String)
+  op
+    = "" then end-expr (env, stack, kind, value, body, globals, stamp)
+    otherwise end-expr (traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers))
+
+has-traversal is fn (prior : String, token : String) -> String
+  op is traversal-op token
+  op
+    = "" then prior
+    otherwise "yes"
+
+collection-expr is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  nil is Empty String
+  initial is (env, nil, "", "", body, globals, stamp, "", nil, nil)
+  final is xs fold initial { state, x } state scan-collection x
+  collection-end final
+
+application-expr is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  traversal is xs fold "" { state, x } state has-traversal x
+  traversal
+    = "yes" then collection-expr (env, xs, body, globals, stamp)
+    otherwise simple-expr (env, xs, body, globals, stamp)
+
 expression is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   op is second xs
   op
     = "fold" then list-fold (env, xs, body, globals, stamp)
     = "unicode-scalar-characters" then text-fold (env, xs, body, globals, stamp)
-    otherwise simple-expr (env, xs, body, globals, stamp)
+    otherwise application-expr (env, xs, body, globals, stamp)
 
 capital is fn (symbol : String) -> String
   symbol
@@ -3569,8 +3705,16 @@ define internal i64 @size(ptr %s) {
   ret i64 %length
 }
 
-; The descriptor length fits in i64. Its decimal spelling needs
-; at most 20 bytes, including the single digit for an empty value.
+define internal ptr @retain.if(ptr %predicate, ptr %x, ptr %tail) {
+  %keep = icmp ne ptr %predicate, null
+  br i1 %keep, label %take, label %skip
+take:
+  %added = call ptr @cons(ptr %x, ptr %tail)
+  ret ptr %added
+skip:
+  ret ptr %tail
+}
+
 define internal ptr @reverse.into(ptr %source, ptr %destination) {
 entry:
   br label %walk
@@ -3729,6 +3873,8 @@ entry:
   ret ptr %count
 }
 
+; The descriptor length fits in i64. Its decimal spelling needs
+; at most 20 bytes, including the single digit for an empty value.
 define internal ptr @decimal(i64 %size) {
 entry:
   %digits = alloca [20 x i8], align 1
