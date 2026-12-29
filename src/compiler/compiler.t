@@ -2007,6 +2007,8 @@ close-function is fn ((mode : String, expected : String, ty : String, ref : Stri
     = "initial" then "
 "
     = "value" then normal-close (expected, ty, ref, code)
+    = "subject-exit" then code concat "}
+"
     = "exited" then code concat "}
 "
     = "returned" then code concat "}
@@ -2223,6 +2225,14 @@ action-end is fn ((env : List String, xs : List String)) -> String
     = "returned" then prior
     otherwise action-kind xs
 
+# A bare returning block may be the subject of a decision. A
+# return in an action or an explicit return statement cannot be.
+return-state is fn ((env : List String, mode : String, line : List String)) -> String
+  direct is fold-check (mode, "statements", hd line)
+  direct
+    = "{" then "subject-exit"
+    otherwise action-end (env, line)
+
 return-in is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, scope : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   answer is expected-expression (scope, action-operand line, body, globals, stamp, result-ty)
@@ -2230,7 +2240,7 @@ return-in is fn ((pubs : List String, env : List String, mode : String, result-t
   code is (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
 "
   ty
-    = result-ty then (pubs, env, action-end (env, line), result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    = result-ty then (pubs, env, return-state (env, mode, line), result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
 return-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -2253,6 +2263,7 @@ skipped-result is fn ((pubs : List String, env : List String, mode : String, res
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
     = "statements" then function-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
+    = "subject-exit" then skipped-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "exited" then skipped-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     otherwise bad-file line
 
@@ -2611,8 +2622,95 @@ initial-case is fn ((pubs : List String, env : List String, mode : String, resul
     = "s" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise container-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+# TOPAL-COMPILER-LEXICAL-RETURN-COMPLETE-DECISION-SUBJECT-001.
+# Check the grammar and completeness of a table without resolving
+# its matcher operands, binding a pattern or generating an action.
+bare-pattern is fn ((xs : List String, tag : String)) -> String
+  fold-check (second xs, "", tag)
+
+named-pattern is fn (xs : List String) -> String
+  name is parameter-name (Empty String, second xs)
+  shape is fold-check (third xs, "", name)
+  fold-check (shape, "ok", hd xs)
+
+list-pattern is fn (xs : List String) -> String
+  tail is more xs
+  a is fold-check (second xs, "(", parameter-name (Empty String, third xs))
+  b is fold-check (hd tail, ",", a)
+  c is fold-check (parameter-name (Empty String, second tail), "ok", b)
+  d is fold-check (third tail, ")", c)
+  e is fold-check (hd (more tail), "", d)
+  fold-check (e, "ok", "Entry")
+
+exit-pattern is fn (xs : List String) -> String
+  tag is hd xs
+  comparison is usable (second xs, "comparison")
+  tag
+    = "true" then bare-pattern (xs, tag)
+    = "false" then bare-pattern (xs, tag)
+    = "Empty" then bare-pattern (xs, tag)
+    = "None" then bare-pattern (xs, tag)
+    = "Entry" then list-pattern xs
+    = "Some" then named-pattern xs
+    = "Ok" then named-pattern xs
+    = "Error" then named-pattern xs
+    = "<" then comparison
+    = ">" then comparison
+    = "=" then comparison
+    = "<=" then comparison
+    = ">=" then comparison
+    = "!=" then comparison
+    otherwise "bad"
+
+exit-rule is fn (line : List String) -> String
+  nil is Empty String
+  pieces is line fold ("then", nil, nil) { state, x } state split-tokens x
+  usable (hd (after-tokens pieces), exit-pattern (before-tokens pieces))
+
+other-pattern is fn (tag : String) -> String
+  tag
+    = "true" then "false"
+    = "false" then "true"
+    = "Some" then "None"
+    = "None" then "Some"
+    = "Ok" then "Error"
+    = "Error" then "Ok"
+    = "Entry" then "Empty"
+    = "Empty" then "Entry"
+    otherwise "fallback"
+
+# TOPAL-COMPILER-LEXICAL-RETURN-FALLBACK-DECISION-SUBJECT-001.
+# Mixed alternatives require a final fallback. A two-case table
+# with complementary alternatives is already complete.
+exit-progress is fn ((required : String, tag : String)) -> String
+  required
+    = "" then other-pattern tag
+    = tag then "done"
+    otherwise "fallback"
+
+exit-match is fn ((required : String, tag : String)) -> String
+  tag
+    = "bad" then "bad"
+    otherwise exit-progress (required, tag)
+
+exit-table-state is fn ((required : String, line : List String)) -> String
+  tag is hd line
+  tag
+    = "otherwise" then usable (required, usable (second line, "done"))
+    otherwise exit-match (required, exit-rule line)
+
+exit-table is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  pending is exit-table-state (subject-ty, line)
+  nil is Empty String
+  pending
+    = "bad" then bad-file line
+    = "done" then (pubs, env, "exited", result-ty, "", "", body, globals, stamp, nil)
+    otherwise (pubs, env, "pending-exit", result-ty, pending, "", body, globals, stamp, nil)
+
 decision-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "subject-exit" then exit-table (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "pending-exit" then exit-table (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "some-arm" then optional-rest (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "none-arm" then optional-rest (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "true" then remaining-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)

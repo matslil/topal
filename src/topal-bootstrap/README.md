@@ -185,6 +185,12 @@ module as the decision example. A final line feed is optional.
   appear directly or in a single-statement block. If every
   [decision action](../../examples/language/function-return-ordered-comparison-decision-actions.t)
   returns, the compiler checks a trailing result without emitting it.
+  When a [decision subject](../../examples/language/function-return-decision-subject.t)
+  is a block that returns from the function, the compiler checks the
+  table shape without emitting matcher or action instructions. It
+  recognizes complementary Boolean, Optional, Result and List patterns
+  and tables with a final fallback. This does not add Result values
+  to the set of supported runtime representations.
   General control transfers inside operands remain unsupported.
   Functions can bind locals,
   construct and unpack flat positional products, concatenate Strings,
