@@ -175,8 +175,8 @@ keeping abandoned operands and unreachable tails out of the module.
   Definition checks currently require the body to type-check with at
   least one of the uniform Int, String or Boolean input signatures.
   Other input types can work at a call site, for example when returning
-  one parameter unchanged. Calls through private Function parameters,
-  escaping closures and destructuring patterns remain unsupported.
+  one parameter unchanged. Escaping closures and destructuring
+  patterns remain unsupported.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports
@@ -192,6 +192,13 @@ keeping abandoned operands and unreachable tails out of the module.
   receives a private observation tag and knows the returned identity
   at compile time. Uses of a returned anonymous function preserve its
   original static context. Returning captured data remains unsupported.
+  A declaration with one [Function input](../../examples/language/function-value-boundary.t)
+  can apply it to a fixed expression or
+  [forward it](../../examples/language/function-results.t) as its
+  result. Each call specializes the body for the supplied declaration
+  or operator. The private `i32` parameter records identity and never
+  selects an operation. General higher-order bodies and mixed Function
+  and data parameters remain unsupported.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered

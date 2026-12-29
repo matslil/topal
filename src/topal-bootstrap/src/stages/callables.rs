@@ -5,6 +5,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    parameters(compiler, application);
     results(compiler, application);
     retained(compiler, application);
     check_closed(
@@ -71,6 +72,63 @@ invert is { x } not x
         "f is { a } a + 1\nf false",
         "f is { a } a + 1\nf (1, 2)",
         "f is { a } a + 1\nf ()",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNCTION-PARAMETER-001. Applying and forwarding an
+// input must retain the declaration or operator supplied at this call.
+fn parameters(compiler: &Path, application: &Path) {
+    for (source, expected) in [
+        (
+            include_str!("../../../../examples/language/function-value-boundary.t"),
+            "42\n",
+        ),
+        (
+            include_str!("../../../../examples/language/function-results.t"),
+            "(42, 42)\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let source = "use language (version is v0.1)
+plus is fn (x : Int, y : Int) -> Int
+  x + y
+apply is fn (operation : Function) -> Int
+  operation (21, 2)
+forward is fn (operation : Function) -> Function
+  operation
+alias is plus
+addition is forward alias
+multiply : Function is *
+times is forward multiply
+(apply +, apply -, apply alias, apply times, addition (20, 22), times (2, 21), times, addition)";
+    let ir = translate(compiler, source);
+    assert_eq!(
+        ir.matches("call fastcc i32 @specialized.forward.").count(),
+        2
+    );
+    assert_eq!(ir.matches("call fastcc ptr @specialized.apply.").count(), 4);
+    assert!(!ir.contains("switch i32 %operation"));
+    assert!(ir.contains("ret i32 %operation"));
+    assert!(ir.contains("call ptr @f.plus("));
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(23, 19, 23, 42, 42, 42, *, <fn plus>)\n",
+    );
+    for bad in [
+        "apply is fn (op : Function) -> Int\n  op 1\napply +",
+        "apply is fn (op : Function) -> Boolean\n  op (1, 2)\napply +",
+        "apply is fn (op : Function) -> Int\n  op (1, 2)\napply 42",
+        "apply is fn (op : Function) -> Int\n  op (1, 2)\napply missing",
+        "apply is fn (op : Function) -> Int\n  op (1, 2)\napply",
+        "pass is fn (op : Function) -> Function\n  other\npass +",
+        "pass is fn (op : Function) -> Function\n  op\nf is pass 1\nf 2",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
