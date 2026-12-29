@@ -11,7 +11,12 @@ use std::process::{Command, Output, Stdio};
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
-const COMPILER: Entry = Entry::Compiler(check::Revision::Two);
+const PROFILE: check::Revision = check::Revision::Three;
+const COMPILER: Entry = Entry::Compiler(PROFILE);
+
+fn compiler_program() -> check::Program {
+    check::for_revision(SOURCE, PROFILE).unwrap()
+}
 
 fn work() -> Work {
     let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
@@ -67,10 +72,10 @@ fn rejects_beyond_profile_even_if_unreachable() {
 fn compiler_build_and_fresh_programs() {
     let work = work();
     let compiler = work.0.join("compiler");
-    let module = emit::module(&check::check(SOURCE).unwrap());
+    let module = emit::module(&compiler_program());
     publish(&module, &compiler, COMPILER).unwrap();
     let first = std::fs::read(&compiler).unwrap();
-    let rebuilt = emit::module(&check::check(SOURCE).unwrap());
+    let rebuilt = emit::module(&compiler_program());
     publish(&rebuilt, &compiler, COMPILER).unwrap();
     assert_eq!(module, rebuilt);
     assert!(
@@ -122,7 +127,7 @@ fn compiler_build_and_fresh_programs() {
 fn compiled_transform_consumes_fresh_data() {
     let work = work();
     let compiler = work.0.join("compiler");
-    let module = emit::module(&check::check(SOURCE).unwrap());
+    let module = emit::module(&compiler_program());
     publish(&module, &compiler, COMPILER).unwrap();
     let application = work.0.join("application");
     let example = include_str!("../tests/fixtures/transform.t");
@@ -190,7 +195,8 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let work = work();
     let compiler = work.0.join("compiler");
     let application = work.0.join("application");
-    let program = check::check(SOURCE).unwrap();
+    assert!(check::for_revision(SOURCE, check::Revision::Two).is_err());
+    let program = compiler_program();
     let first = emit::module(&program);
     publish(&first, &compiler, COMPILER).unwrap();
     let second = translate(&compiler, SOURCE);
@@ -249,6 +255,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_classified_bindings(compiler, application);
     check_direct_recursion(compiler, application);
     check_string_size(compiler, application);
+    check_utf8(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -359,6 +366,46 @@ fn check_string_size(compiler: &Path, application: &Path) {
         "byte-count Utf8",
         "\"a\" byte-count \"Utf8\"",
     ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-SYN-SOURCE-001, TOPAL-STRING-CONCAT-001 and
+// TOPAL-COMPILER-STRING-UTF8-BYTE-COUNT-001.
+fn check_utf8(compiler: &Path, application: &Path) {
+    reject_encoding(compiler);
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../examples/language/string-utf8-byte-count.t"),
+        "(5, 2, 11)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../examples/language/string-construction.t"),
+        "(\"\", true, false, true, \"e\u{301}\", text\"say \"hello\"!\"text, text__\"value \"text and \"text_ marker!\"text__, \"ab\", \"adjacent literals\")\n",
+    );
+    let text =
+        format!("{HEADER}# 日本語\ns is \"é\n🦊\"\n(s, s byte-count Utf8, \"é\" = \"e\u{301}\")");
+    let crlf = format!("\u{feff}{}", text.replace('\n', "\r\n"));
+    let ir = translate(compiler, &text);
+    assert!(
+        ir == translate(compiler, &crlf),
+        "source normalization changed LLVM"
+    );
+    check_closed(compiler, application, &crlf, "(\"é\n🦊\", 7, false)\n");
+    // Frozen Unicode scalar traversal differs from both byte traversal
+    // and grapheme segmentation. Exercise the generated loop on fresh data.
+    let source = include_str!("../tests/fixtures/scalar-width.t");
+    let ir = translate(compiler, source);
+    publish(&ir, application, COMPILER).unwrap();
+    let output = run(application, "aé月🦊e\u{301}".as_bytes());
+    assert!(output.status.success());
+    assert_eq!(output.stdout, "1a2é3月4🦊1e2\u{301}".as_bytes());
+    for bad in ["\u{feff}\u{feff}", "e\u{301}\"x\"e\u{301}", "é is 1\né"] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
@@ -925,6 +972,11 @@ fn profile_two_adds_immutable_lists_and_bound_matches() {
         Entry::Compiler(check::Revision::Two),
     )
     .unwrap();
+    for bytes in ["é", "a\r\n"] {
+        let output = run(&compiler, bytes.as_bytes());
+        assert_eq!(output.status.code(), Some(65));
+        assert!(output.stdout.is_empty());
+    }
     for (input, expected) in [
         ("a", "names:found"),
         ("b", "names:found"),
@@ -1058,7 +1110,7 @@ fn incomplete_self_build_keeps_previous_compiler() {
     std::fs::write(&output, "previous").unwrap();
     for (body, expected) in [("\"\"", "running stage 1"), ("source", "did not emit")] {
         let text = format!("{HEADER}solve is fn (source : String) -> String\n  {body}\n");
-        let first = emit::module(&check::check(&text).unwrap());
+        let first = emit::module(&check::for_revision(&text, PROFILE).unwrap());
         let error = crate::tools::self_host(&first, &text, &output, COMPILER).unwrap_err();
         assert!(error.contains(expected), "{error}");
         assert_eq!(std::fs::read_to_string(&output).unwrap(), "previous");

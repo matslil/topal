@@ -42,8 +42,9 @@ old bootstrap revision for that source. Never silently reinterpret a
 released profile. Applications, libraries, other tools and the kernel
 must remain independent of profile membership and revision.
 
-The [second profile](../spec/compiler-bootstrap.md) builds a
-self-hosting compiler. The minimum subset for full language coverage
+The [second profile](../spec/compiler-bootstrap.md) built the first
+self-hosting compiler. Revision 3 builds the UTF-8 reader.
+The minimum subset for full language coverage
 remains provisional. Track it separately from the set of programs the
 resulting compiler can compile.
 
@@ -57,8 +58,13 @@ resulting compiler can compile.
 | Left fold over scalar characters | Traverse the input once in source order. |
 | List String, prepend, ordered fold and decomposition | Retain token streams and pending expressions across nested products and calls. |
 | Bound String comparison | Resolve function and local names and recognize closing literal tags. |
+| UTF-8 byte count as a decision subject | Count bytes in generated LLVM String constants while traversing Unicode scalars. |
 
-The self-hosted compiler source needs no numbers, recursion, general indexing,
+The revision 2 compiler needed no numbers. Its scalar counter could
+also count bytes because the input was ASCII. In revision 3 a scalar
+can require four bytes. The compiler tests widths 1, 2 and 3 and uses
+the fallback for 4. It still needs no general numeric operations,
+recursion, general indexing,
 imports, user-defined type declarations, generics, effects or inline
 assembly in its Topal source. It constructs LLVM text for the target
 runtime. Only the bootstrap compiler uses Rust for frontend checks and

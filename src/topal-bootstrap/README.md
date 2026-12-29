@@ -1,6 +1,6 @@
 # Building the self-hosted Topal compiler
 
-The Rust builder accepts [bootstrap-compiler/2](../../spec/compiler-bootstrap.md)
+The Rust builder accepts [bootstrap-compiler/3](../../spec/compiler-bootstrap.md)
 as a private build argument. It shares only the Rust source and syntax
 crates with the existing tools. Its input is the [compiler written in
 Topal](../compiler/compiler.t). Its output is a native compiler that reads
@@ -16,7 +16,7 @@ self-hosted compiler. It needs no preinstalled Topal or build script.
 The repository's existing bounded runner provides host resource limits.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/2 src/compiler/compiler.t target/topalc-self-hosted
+rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/3 src/compiler/compiler.t target/topalc-self-hosted
 ```
 
 Use `--self-host` only with trusted compiler source. It runs stages 1
@@ -32,7 +32,7 @@ numbered directory under the ignored Cargo output directory.
 rtk proxy mkdir -p target/bootstrap &&
 work=$(rtk scripts/run_bounded.py --reserve-dir target/bootstrap) &&
 rtk scripts/run_bounded.py --memory-limit 1455M -- cargo build --offline --locked -j1 -p topal-bootstrap --target-dir "$work/build" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/2 src/compiler/compiler.t "$work/topalc" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/3 src/compiler/compiler.t "$work/topalc" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- "$work/topalc" < src/topal-bootstrap/tests/fixtures/xor.t
 ```
 
@@ -69,7 +69,8 @@ revision and Unicode context in the LLVM text and respects the
 It rejects feature selections and assurance clauses. Both revisions
 accept declarations, a closed program or declarations followed by a
 closed program. The private builder still requires `v0.1` compiler source.
-Its reader recognizes blank lines, comments and ordinary and tagged
+Its reader accepts UTF-8 in String literals and comments. Identifiers
+and tags remain ASCII. It recognizes blank lines and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
 decision-arm depth, ignoring layout inside paired parentheses and braces.
 The [alternate layout](tests/fixtures/layout.t) must produce the same
@@ -170,10 +171,15 @@ bindings per function and 257 items per application. Names begin with
 a lowercase ASCII letter and contain lowercase letters, digits and
 hyphens. Revision 1 supports flat products of Strings. Revision 2 adds
 String lists for tokens and scope entries, and comparison against bound
-String values. The [Linux adapter](platform/linux-x86_64.s) handles
-short reads and writes, interrupted calls and I/O failure (status 74).
-It calls the typed Topal `solve` function. Compiler input is ASCII up
-to 1 MiB with LF line endings and no NUL. Status 65 means invalid
+String values. Revision 3 adds a [byte width decision](tests/fixtures/scalar-width.t).
+Scalar folds consume a complete Unicode scalar per iteration. The
+[Linux adapter](platform/linux-x86_64.s) handles short reads and writes,
+interrupted calls and I/O failure (status 74). It checks up to 1 MiB of
+source bytes before calling the typed Topal `solve` function. Revisions
+1 and 2 require ASCII input with LF line endings. Revision 3 validates
+UTF-8, removes one initial byte order mark and normalizes CRLF to LF.
+It rejects bare CR, NUL, invalid encodings and Unicode noncharacters.
+Status 65 means invalid
 input or an empty compiler module. Temporary
 immutable values occupy a bounded arena for the life of one process.
 A large input can exhaust the arena (status 71) before reaching the

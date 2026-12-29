@@ -94,8 +94,18 @@ escape-byte is fn (symbol : String) -> String
 " then "\0A"
     otherwise symbol
 
+# Count the original UTF-8 bytes before escaping LLVM syntax. A
+# scalar always occupies one to four bytes, even inside a grapheme.
+advance-width is fn ((digits : String, symbol : String)) -> String
+  first is increment digits
+  symbol byte-count Utf8
+    = 1 then first
+    = 2 then increment first
+    = 3 then increment (increment first)
+    otherwise increment (increment (increment first))
+
 literal-step is fn ((digits : String, bytes : String), symbol : String) -> (String, String)
-  (increment digits, bytes concat (escape-byte symbol))
+  (advance-width (digits, symbol), bytes concat (escape-byte symbol))
 
 constant is fn ((digits : String, bytes : String)) -> String
   length is decimal digits
@@ -124,6 +134,17 @@ slash is fn ((pending : String, tokens : List String, symbol : String)) -> (Stri
     = "=" then ("code", pending concat "/=", "", "", tokens)
     otherwise ("bad", "", "", "", tokens)
 
+# Literal contents and comments preserve Unicode. Tags are source
+# identifiers, so keep them ASCII until NFC validation is available.
+tag-scalar is fn (status : String, symbol : String) -> String
+  symbol byte-count Utf8
+    = 1 then status
+    otherwise "bad"
+
+open-text is fn ((tag : String, tokens : List String)) -> (String, String, String, String, List String)
+  mode is (unicode-scalar-characters tag) fold "literal" { state, ch } state tag-scalar ("" concat ch)
+  (mode, "", tag, "", tokens)
+
 ordinary is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
     = " " then ("code", "", "", "", word-end (pending, tokens))
@@ -135,7 +156,7 @@ ordinary is fn ((pending : String, tokens : List String, symbol : String)) -> (S
     = "{" then punctuate (pending, tokens, symbol)
     = "}" then punctuate (pending, tokens, symbol)
     = "," then punctuate (pending, tokens, symbol)
-    = q"""q then ("literal", "", pending, "", tokens)
+    = q"""q then open-text (pending, tokens)
     = "#" then ("hash", "", "", "", word-end (pending, tokens))
     = "
 " then ("indent", "", "", "", (word-end (pending, tokens)) prepend symbol)
@@ -1419,8 +1440,14 @@ loop-item is fn ((ty : String, mark : String)) -> String
 
 loop-next is fn ((ty : String, mark : String)) -> String
   ty
-    = "s" then "add i64 %cursor." concat mark concat ", 1"
+    = "s" then "add i64 %cursor." concat mark concat ", %width." concat mark
     otherwise "call ptr @right(ptr %cursor." concat mark concat ")"
+
+loop-width is fn ((ty : String, mark : String)) -> String
+  ty
+    = "s" then "%width." concat mark concat " = load i64, ptr %item." concat mark concat ", align 8
+"
+    otherwise ""
 
 loop-body is fn ((stream : String, ty : String, mark : String, initial : String)) -> String
   entry is "br label %enter." concat mark concat "
@@ -1436,7 +1463,7 @@ br i1 %end." concat mark concat ", label %done." concat mark concat ", label %ea
 each." concat mark concat ":
 %item." concat mark concat " = " concat (loop-item (ty, mark)) concat "
 "
-  entry concat phis concat guard
+  entry concat phis concat guard concat (loop-width (ty, mark))
 
 loop-end is fn ((ty : String, mark : String, updated : String)) -> String
   "%update." concat mark concat " = getelementptr i8, ptr " concat updated concat ", i64 0
@@ -2279,13 +2306,20 @@ take:
 }
 
 define internal ptr @character(ptr %input, i64 %index) {
+  ; Validated UTF-8. Each scalar starts at the end of its predecessor.
   %offset = add i64 %index, 8
   %from = getelementptr i8, ptr %input, i64 %offset
-  %value = load i8, ptr %from
-  %out = call ptr @reserve(i64 9)
-  store i64 1, ptr %out, align 8
-  %slot = getelementptr i8, ptr %out, i64 8
-  store i8 %value, ptr %slot
+  %lead = load i8, ptr %from
+  %ascii = icmp ult i8 %lead, 128
+  %short = icmp ult i8 %lead, 224
+  %bmp = icmp ult i8 %lead, 240
+  %large = select i1 %bmp, i64 3, i64 4
+  %wide = select i1 %short, i64 2, i64 %large
+  %width = select i1 %ascii, i64 1, i64 %wide
+  %out = call ptr @reserve(i64 12)
+  store i64 %width, ptr %out, align 8
+  %base = getelementptr i8, ptr %input, i64 %index
+  call void @copy(ptr %out, ptr %base, i64 %width)
   ret ptr %out
 }
 
