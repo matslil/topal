@@ -86,7 +86,7 @@ module as the decision example. A final line feed is optional.
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
-  Int, String, a supported enum or Optional, or a flat product of these types.
+  Int, String, a supported enum, Optional or List, or a flat product of these types.
   Root and local bindings may carry explicit classifiers. An unclassified
   discard evaluates its expression without introducing a name.
   The display record includes a line feed.
@@ -108,11 +108,17 @@ module as the decision example. A final line feed is optional.
 * [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit
   and Boolean elements. A classified binding or a function result
   supplies the element type for an `Entry` chain ending in `Empty`.
-  The compiler also checks explicit empty lists, immutable `prepend`,
-  `empty?`, `entry-count`, ordered folds and
+  The compiler also checks [list operations](tests/fixtures/list-values.t)
+  including `empty List T`, `one`, `prepend`, `append`, `concat`,
+  `reverse`, `first`, `empty?`, `entry-count`, structural equality,
+  ordered folds and
   [decisions](../../examples/language/function-return-list-decision-actions.t)
   in either arm order. Only the selected `Entry` action sees its two
   bindings. Local names take precedence over the `empty` constructor.
+  Display and equality traverse immutable nodes iteratively. Reversing
+  or extending a list preserves the original, and `first` returns the
+  corresponding Optional without copying the tail. Nested lists,
+  `rest` and `uncons` remain unsupported.
 * [Payload-free enums](../../examples/language/enum-values.t) have
   nominal identity in signatures, overloads, products and equality.
   The compiler accepts capitalized ASCII names and distinct labels in

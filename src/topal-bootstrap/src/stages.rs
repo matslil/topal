@@ -419,6 +419,7 @@ fn check_utf8(compiler: &Path, application: &Path) {
 // TOPAL-COLLECTION-FOLD-001, TOPAL-LIST-ENTRY-COUNT-001,
 // TOPAL-LIST-EMPTY-PREDICATE-001 and TOPAL-DECISION-LIST-001.
 fn check_lists(compiler: &Path, application: &Path) {
+    check_list_operations(compiler, application);
     let lists = include_str!("../tests/fixtures/typed-lists.t");
     check_closed(
         compiler,
@@ -453,6 +454,53 @@ fn check_lists(compiler: &Path, application: &Path) {
         format!("{HEADER}x is Empty\nentry-count x"),
     ] {
         let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-LIST-EQUALITY-001, TOPAL-LIST-FIRST-001, TOPAL-LIST-ONE-001,
+// TOPAL-LIST-APPEND-001, TOPAL-LIST-CONCAT-001 and TOPAL-LIST-REVERSE-001.
+fn check_list_operations(compiler: &Path, application: &Path) {
+    let source = include_str!("../tests/fixtures/list-values.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(Entry ( 7, Entry ( 12, Empty ) ), true, true, Entry ( \"a\", Entry ( \"Topal\", Empty ) ), Entry ( false, Empty ), Entry ( (), Empty ), Empty, Some 7, None, true, true, Entry ( 12, Entry ( 7, Empty ) ), Some false, Entry ( true, Empty ), Some (), true, true)\n",
+    );
+    for (expression, expected) in [
+        ("one \"🦊\"", "Entry ( \"🦊\", Empty )\n"),
+        ("empty List Boolean", "Empty\n"),
+        (
+            "(one 99999999999999999999) append 1",
+            "Entry ( 99999999999999999999, Entry ( 1, Empty ) )\n",
+        ),
+        (
+            "a is one 1\nb is a append 2\n(a = b, b = a, b = (b reverse), a = (one 1), a concat b)",
+            "(false, false, false, true, Entry ( 1, Entry ( 1, Entry ( 2, Empty ) ) ))\n",
+        ),
+        ("(first (one false)) = (Some false)", "true\n"),
+    ] {
+        check_closed(
+            compiler,
+            application,
+            &format!("{HEADER}{expression}"),
+            expected,
+        );
+    }
+    for bad in [
+        "first false",
+        "one (one 1)",
+        "(one 42) append true",
+        "(one 42) concat 42",
+        "(one 42) concat (one true)",
+        "(one false) = (one 0)",
+        "(one false) = (Some false)",
+        "(empty List Boolean) = (empty List Unit)",
+        "true reverse",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

@@ -631,6 +631,14 @@ element-of is fn (ty : String) -> String
     = "m" then "u"
     otherwise ""
 
+list-of is fn (item : String) -> String
+  item
+    = "s" then "l"
+    = "i" then "j"
+    = "b" then "k"
+    = "u" then "m"
+    otherwise ""
+
 enum-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   ty is find-name (env, "/type/" concat x)
   ty
@@ -888,7 +896,7 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
 nominal-equality is fn ((env : List String, pending : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  count is (payload-of ty) concat (enum-size (env, ty))
+  count is (element-of ty) concat (payload-of ty) concat (enum-size (env, ty))
   count
     = "" then bad-expr env
     otherwise (env, pending, "", "", body, globals, stamp)
@@ -904,17 +912,23 @@ equality-frame is fn ((env : List String, stack : List String, kind : String, va
 
 # TOPAL-TYPE-OPTIONAL-EQUALITY-001. Test alternatives before reading
 # either payload. Booleans have a distinct pointer representation.
-optional-test is fn ((inner : String, left : String, right : String)) -> String
-  prefix is "call i1 @optional.equal(ptr " concat left concat ", ptr " concat right
+cell-test is fn ((operation : String, inner : String, left : String, right : String)) -> String
+  prefix is "call i1 @" concat operation concat ".equal(ptr " concat left concat ", ptr " concat right
   inner
     = "" then "call i1 @equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "b" then prefix concat ", i1 true)"
     otherwise prefix concat ", i1 false)"
 
+container-test is fn ((kind : String, left : String, right : String)) -> String
+  item is element-of kind
+  item
+    = "" then cell-test ("optional", payload-of kind, left, right)
+    otherwise cell-test ("list", item, left, right)
+
 equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
     = "b" then "icmp eq ptr " concat left concat ", " concat right
-    otherwise optional-test (payload-of kind, left, right)
+    otherwise container-test (kind, left, right)
 
 equality-result is fn (op : String) -> String
   op
@@ -963,16 +977,44 @@ empty-predicate is fn ((env : List String, stack : List String, kind : String, v
     = "s" then (env, tl stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise list-observation (env, stack, kind, value, body, globals, stamp)
 
-# TOPAL-LIST-PREPEND-001. Both prepend and the Entry constructor
-# accept exactly one element of the List's original classifier.
-prepend-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  ty is second stack
-  item is element-of ty
+# TOPAL-LIST-FIRST-001. A List cell already has the discriminator
+# and first field of an Optional. No load or tail copy is needed.
+first-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty is optional-of (element-of kind)
+  ty
+    = "" then bad-expr env
+    otherwise (env, tl stack, ty, value, body, globals, stamp)
+
+one-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty is list-of kind
   tmp is "%r." concat stamp
-  code is body concat tmp concat " = call ptr @cons(ptr " concat value concat ", ptr " concat (third stack) concat ")
+  code is body concat tmp concat " = call ptr @cons(ptr " concat value concat ", ptr null)
+"
+  ty
+    = "" then bad-expr env
+    otherwise (env, tl stack, ty, tmp, code, globals, increment stamp)
+
+# TOPAL-LIST-PREPEND-001, TOPAL-LIST-APPEND-001 and TOPAL-LIST-CONCAT-001.
+list-call is fn ((op : String, left : String, right : String)) -> String
+  op
+    = "prepend" then "@cons(ptr " concat right concat ", ptr " concat left concat ")"
+    = "append" then "@list.append(ptr " concat left concat ", ptr " concat right concat ")"
+    otherwise "@list.concat(ptr " concat left concat ", ptr " concat right concat ")"
+
+list-operand is fn ((op : String, ty : String)) -> String
+  op
+    = "list-concat" then ty
+    otherwise element-of ty
+
+list-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty is second stack
+  op is hd stack
+  expected is list-operand (op, ty)
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = call ptr " concat (list-call (op, third stack, value)) concat "
 "
   kind
-    = item then (env, more stack, ty, tmp, code, globals, increment stamp)
+    = expected then (env, more stack, ty, tmp, code, globals, increment stamp)
     otherwise bad-expr env
 
 # A non-null cell marks presence even when its payload is false.
@@ -1001,7 +1043,11 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "binary" then accept-binary (env, stack, kind, value, body, globals, stamp)
     = "call" then call-arg (env, tl (more stack), kind, value, body, globals, stamp, second stack, third stack, hd (more stack))
     = "concat" then string-op (env, stack, kind, value, body, globals, stamp)
-    = "prepend" then prepend-value (env, stack, kind, value, body, globals, stamp)
+    = "one" then one-value (env, stack, kind, value, body, globals, stamp)
+    = "first" then first-value (env, stack, kind, value, body, globals, stamp)
+    = "append" then list-value (env, stack, kind, value, body, globals, stamp)
+    = "list-concat" then list-value (env, stack, kind, value, body, globals, stamp)
+    = "prepend" then list-value (env, stack, kind, value, body, globals, stamp)
     otherwise (env, stack, kind, value, body, globals, stamp)
 
 # Only an explicitly packaged product can supply several fields.
@@ -1089,12 +1135,6 @@ push-operator is fn ((env : List String, stack : List String, kind : String, val
     = expected then (env, stack prepend value prepend op, "", "", body, globals, stamp)
     otherwise bad-expr env
 
-infix-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  operator is find-name (env, x)
-  operator
-    = "function" then (env, stack prepend value prepend kind prepend x prepend "binary", "", "", body, globals, stamp)
-    otherwise bad-expr env
-
 # TOPAL-STRING-UTF8-BYTE-COUNT-001. Keep the operand until the
 # encoding has been checked. An unfinished operation has no result.
 count-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -1110,11 +1150,37 @@ count-encoding is fn ((env : List String, stack : List String, body : String, gl
     = "Utf8" then (env, tl stack, "i", tmp, code, globals, increment stamp)
     otherwise bad-expr env
 
-prepend-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+list-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   item is element-of kind
   item
     = "" then bad-expr env
-    otherwise (env, stack prepend value prepend kind prepend "prepend", "", "", body, globals, stamp)
+    otherwise (env, stack prepend value prepend kind prepend op, "", "", body, globals, stamp)
+
+concat-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "s" then push-operator (env, stack, kind, value, body, globals, stamp, "concat", "s")
+    otherwise list-frame (env, stack, kind, value, body, globals, stamp, "list-concat")
+
+reverse-list is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  item is element-of kind
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = call ptr @reverse.into(ptr " concat value concat ", ptr null)
+"
+  item
+    = "" then bad-expr env
+    otherwise (env, stack, kind, tmp, code, globals, increment stamp)
+
+builtin-infix is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "append" then list-frame (env, stack, kind, value, body, globals, stamp, x)
+    = "reverse" then reverse-list (env, stack, kind, value, body, globals, stamp)
+    otherwise bad-expr env
+
+infix-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  operator is find-name (env, x)
+  operator
+    = "function" then (env, stack prepend value prepend kind prepend x prepend "binary", "", "", body, globals, stamp)
+    otherwise builtin-infix (env, stack, kind, value, body, globals, stamp, x)
 
 after-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
@@ -1134,8 +1200,8 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "and" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "or" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "xor" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
-    = "concat" then push-operator (env, stack, kind, value, body, globals, stamp, x, "s")
-    = "prepend" then prepend-frame (env, stack, kind, value, body, globals, stamp)
+    = "concat" then concat-frame (env, stack, kind, value, body, globals, stamp)
+    = "prepend" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     otherwise infix-op (env, stack, kind, value, body, globals, stamp, x)
 
 # Local names are checked before they can become LLVM identifiers.
@@ -1439,6 +1505,8 @@ enum-literal is fn ((env : List String, stack : List String, kind : String, valu
 
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "first" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "one" then (env, stack prepend x, "", "", body, globals, stamp)
     = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
@@ -2570,6 +2638,10 @@ runtime is fn (program : String) -> String
 @false-text = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"false"}, align 8
 @none.text = private constant {i64, [4 x i8]} {i64 4, [4 x i8] c"None"}, align 8
 @some.text = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"Some "}, align 8
+@entry.text = private constant {i64, [8 x i8]} {i64 8, [8 x i8] c"Entry ( "}, align 8
+@empty.text = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"Empty"}, align 8
+@end.text = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c" )"}, align 8
+@separator = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c", "}, align 8
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 @used = internal global i64 0, align 8
 declare void @exhausted() noreturn
@@ -2691,6 +2763,86 @@ define internal i64 @size(ptr %s) {
 
 ; The descriptor length fits in i64. Its decimal spelling needs
 ; at most 20 bytes, including the single digit for an empty value.
+define internal ptr @reverse.into(ptr %source, ptr %destination) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%source, %entry], [%tail, %item]
+  %ys = phi ptr [%destination, %entry], [%next, %item]
+  %empty = icmp eq ptr %xs, null
+  br i1 %empty, label %done, label %item
+item:
+  %head = call ptr @left(ptr %xs)
+  %tail = call ptr @right(ptr %xs)
+  %next = call ptr @cons(ptr %head, ptr %ys)
+  br label %walk
+done:
+  ret ptr %ys
+}
+
+define internal ptr @list.concat(ptr %left, ptr %right) {
+  %backwards = call ptr @reverse.into(ptr %left, ptr null)
+  %result = call ptr @reverse.into(ptr %backwards, ptr %right)
+  ret ptr %result
+}
+
+define internal ptr @list.append(ptr %xs, ptr %x) {
+  %last = call ptr @cons(ptr %x, ptr null)
+  %result = call ptr @list.concat(ptr %xs, ptr %last)
+  ret ptr %result
+}
+
+define internal i1 @list.equal(ptr %left, ptr %right, i1 %flag) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%left, %entry], [%next.x, %item]
+  %ys = phi ptr [%right, %entry], [%next.y, %item]
+  %same = call i1 @optional.equal(ptr %xs, ptr %ys, i1 %flag)
+  %more = icmp ne ptr %xs, null
+  %advance = and i1 %same, %more
+  br i1 %advance, label %item, label %done
+item:
+  %next.x = call ptr @right(ptr %xs)
+  %next.y = call ptr @right(ptr %ys)
+  br label %walk
+done:
+  ret i1 %same
+}
+
+define internal ptr @identity.text(ptr %x) {
+  ret ptr %x
+}
+
+define internal ptr @boolean.text(ptr %x) {
+  %flag = icmp ne ptr %x, null
+  %result = select i1 %flag, ptr @true-text, ptr @false-text
+  ret ptr %result
+}
+
+define internal ptr @list.text(ptr %list, ptr %render) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%list, %entry], [%tail, %item]
+  %start = phi ptr [@empty, %entry], [%added, %item]
+  %end = phi ptr [@empty.text, %entry], [%closed, %item]
+  %empty = icmp eq ptr %xs, null
+  br i1 %empty, label %done, label %item
+item:
+  %head = call ptr @left(ptr %xs)
+  %tail = call ptr @right(ptr %xs)
+  %text = call ptr %render(ptr %head)
+  %opened = call ptr @join(ptr %start, ptr @entry.text)
+  %shown = call ptr @join(ptr %opened, ptr %text)
+  %added = call ptr @join(ptr %shown, ptr @separator)
+  %closed = call ptr @join(ptr %end, ptr @end.text)
+  br label %walk
+done:
+  %result = call ptr @join(ptr %start, ptr %end)
+  ret ptr %result
+}
+
 define internal ptr @entry.count(ptr %list) {
 entry:
   br label %walk
@@ -2966,6 +3118,7 @@ render is fn (value : String) -> String
 
 display-needed is fn (state : String, field : String) -> String
   field
+    = "l" then "yes"
     = "s" then "yes"
     = "S" then "yes"
     otherwise state
@@ -3010,10 +3163,23 @@ shown." concat mark concat ":
 %show." concat mark concat " = phi ptr [@none.text, %absent." concat mark concat "], [%some." concat mark concat ", " concat present concat "]
 "
 
+list-renderer is fn (item : String) -> String
+  item
+    = "s" then "@f..display.render"
+    = "b" then "@boolean.text"
+    otherwise "@identity.text"
+
+plain-display is fn ((ty : String, value : String, mark : String)) -> String
+  item is element-of ty
+  item
+    = "" then scalar-display (ty, value, mark)
+    otherwise "%show." concat mark concat " = call ptr @list.text(ptr " concat value concat ", ptr " concat (list-renderer item) concat ")
+"
+
 field-display is fn ((ty : String, value : String, mark : String)) -> String
   inner is payload-of ty
   inner
-    = "" then scalar-display (ty, value, mark)
+    = "" then plain-display (ty, value, mark)
     otherwise show-option (inner, value, mark)
 
 render-field is fn ((ty : String, path : String, suffix : String, code : String, mark : String, next : String)) -> (String, String, String, String, String)
@@ -3050,7 +3216,6 @@ display-end is fn ((ty : String, path : String, suffix : String, code : String, 
 product-result is fn ((ty : String, value : String, body : String, globals : String)) -> String
   records is ir"@opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
 @closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
-@separator = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c", "}, align 8
 "ir
   fields is reverse-text ty
   initial is ("", value, "@closing", body, "v")
@@ -3061,7 +3226,7 @@ product-result is fn ((ty : String, value : String, body : String, globals : Str
     otherwise text-result ("%product", code, records concat globals)
 
 aggregate-result is fn ((ty : String, value : String, body : String, globals : String)) -> String
-  inner is payload-of ty
+  inner is (payload-of ty) concat (element-of ty)
   inner
     = "" then product-result (ty, value, body, globals)
     otherwise text-result ("%show.v", body concat (field-display (ty, value, "v")), globals)
