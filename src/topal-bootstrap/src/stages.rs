@@ -188,7 +188,8 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let work = work();
     let compiler = work.0.join("compiler");
     let application = work.0.join("application");
-    let first = emit::module(&check::check(SOURCE).unwrap());
+    let program = check::check(SOURCE).unwrap();
+    let first = emit::module(&program);
     publish(&first, &compiler, Entry::Compiler).unwrap();
     let second = translate(&compiler, SOURCE);
     // Prevent LLVM from inferring a stage-dependent source name from
@@ -199,9 +200,9 @@ fn rebuild_the_compiler_to_a_fixed_point() {
             .any(|line| line == r#"source_filename = "stdin.t""#)
     );
     check_programs(&compiler, &application);
-    let names = SOURCE
-        .lines()
-        .filter_map(|line| line.split_once(" is fn (").map(|(name, _)| name));
+    // A tagged String may itself contain a complete library. Count
+    // declarations from the independent parse, never matches in data.
+    let names = program.functions.iter().map(|f| f.name.as_str());
     let emitted = second
         .lines()
         .filter_map(|line| line.strip_prefix("define internal ptr @f."))
@@ -225,6 +226,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 fn check_programs(compiler: &Path, application: &Path) {
     check_booleans(compiler, application);
     check_integers(compiler, application);
+    check_arithmetic(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -264,6 +266,49 @@ fn check_programs(compiler: &Path, application: &Path) {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-NUM-ADD-001, TOPAL-NUM-SUB-001, TOPAL-NUM-MUL-001,
+// TOPAL-NUM-ABS-001, TOPAL-NUM-NEG-001 and TOPAL-NUM-COMPARE-001.
+fn check_arithmetic(compiler: &Path, application: &Path) {
+    let source = include_str!("../tests/fixtures/arithmetic.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "340282366920938463463374607431768211456\n",
+    );
+    for (expression, expected) in [
+        ("-999 + -1", "-1000"),
+        ("-8 - -16", "8"),
+        ("3 - 10", "-7"),
+        ("(absolute -10) + (- 10)", "0"),
+        ("-3 * -40", "120"),
+        ("-3 * 40", "-120"),
+        ("0 * -7", "0"),
+        ("2 + 3 * 4", "20"),
+        ("(-2 <= -2) and ((7 > 6) and (3 >= 3))", "true"),
+        ("add is fn (x : Int) -> Int\n  x + 1\nadd 41", "42"),
+    ] {
+        check_closed(
+            compiler,
+            application,
+            &format!("{HEADER}{expression}"),
+            &format!("{expected}\n"),
+        );
+    }
+    for expr in [
+        "1 + false",
+        "true * 2",
+        "1 >= \"2\"",
+        "absolute true",
+        "negate",
+        "1 add 2",
+    ] {
+        let output = run(compiler, format!("{HEADER}{expr}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{expr}");
+        assert!(output.stdout.is_empty());
     }
 }
 

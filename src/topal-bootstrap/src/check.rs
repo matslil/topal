@@ -30,6 +30,8 @@ pub enum Key {
 
 #[derive(Debug)]
 pub struct Function {
+    #[cfg(test)]
+    pub name: String,
     pub parameters: usize,
     pub body: Expr,
 }
@@ -268,12 +270,15 @@ impl Checker<'_> {
         for (index, value) in bindings.into_iter().rev() {
             body = Expr::Bind(index, Box::new(value), Box::new(body));
         }
-        self.functions
-            .insert(name, (types, ty, self.functions.len()));
-        Ok(Function {
+        let function = Function {
+            #[cfg(test)]
+            name: name.clone(),
             parameters: parameters.len(),
             body,
-        })
+        };
+        self.functions
+            .insert(name, (types, ty, self.functions.len()));
+        Ok(function)
     }
 
     fn literal(&self, span: Span) -> Checked<String> {

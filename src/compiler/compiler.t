@@ -398,6 +398,8 @@ id-name is fn (word : String) -> String
     = "concat" then "bad"
     = "fold" then "bad"
     = "prepend" then "bad"
+    = "negate" then "bad"
+    = "absolute" then "bad"
     = "not" then "bad"
     = "and" then "bad"
     = "or" then "bad"
@@ -557,9 +559,29 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
 bad-expr is fn (env : List String) -> (List String, List String, String, String, String, String, String)
   (env, env, "bad", "", "", "", "")
 
+# Builtin symbols are chosen here. A dot cannot occur in a source
+# name, so private runtime functions cannot collide with user code.
+unit-name is fn ((env : List String, name : String)) -> String
+  (find-name (env, "/unit")) concat name
+
+integer-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, output : String)) -> (List String, List String, String, String, String, String, String)
+  pending is stack prepend value prepend output prepend op prepend "integer"
+  kind
+    = "i" then (env, pending, "", "", body, globals, stamp)
+    otherwise bad-expr env
+
+integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  rest is more stack
+  line is tmp concat " = call ptr @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
+"
+  kind
+    = "i" then (env, tl rest, third stack, tmp, body concat line, globals, stamp concat "v")
+    otherwise bad-expr env
+
 call-arg is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, expected : String, output : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @f." concat fn-name concat "(ptr " concat value concat ")
+  line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat value concat ")
 "
   kind
     = expected then (env, stack, output, tmp, body concat line, globals, stamp concat "v")
@@ -601,7 +623,7 @@ accept-binary is fn ((env : List String, stack : List String, kind : String, val
   fn-name is second stack
   right-name-slot is third stack
   tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @f." concat fn-name concat "(ptr " concat right-name-slot concat ", ptr " concat value concat ")
+  line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat right-name-slot concat ", ptr " concat value concat ")
 "
   expected is find-name (env, fn-name concat "/right")
   output is find-name (env, fn-name concat "/out")
@@ -657,6 +679,7 @@ equality-op is fn ((env : List String, stack : List String, kind : String, value
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "=" then equality-op (env, stack, kind, value, body, globals, stamp)
     = "!=" then equality-op (env, stack, kind, value, body, globals, stamp)
     = "and" then boolean-op (env, stack, kind, value, body, globals, stamp)
@@ -727,6 +750,13 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
   x
     = ")" then boundary (env, stack, kind, value, body, globals, stamp, x)
     = "," then boundary (env, stack, kind, value, body, globals, stamp, x)
+    = "+" then integer-frame (env, stack, kind, value, body, globals, stamp, "add", "i")
+    = "-" then integer-frame (env, stack, kind, value, body, globals, stamp, "subtract", "i")
+    = "*" then integer-frame (env, stack, kind, value, body, globals, stamp, "multiply", "i")
+    = "<" then integer-frame (env, stack, kind, value, body, globals, stamp, "less", "b")
+    = ">" then integer-frame (env, stack, kind, value, body, globals, stamp, "greater", "b")
+    = "<=" then integer-frame (env, stack, kind, value, body, globals, stamp, "at-most", "b")
+    = ">=" then integer-frame (env, stack, kind, value, body, globals, stamp, "at-least", "b")
     = "=" then equality-frame (env, stack, kind, value, body, globals, stamp, x)
     = "!=" then equality-frame (env, stack, kind, value, body, globals, stamp, x)
     = "and" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
@@ -851,6 +881,9 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
 
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "-" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
+    = "negate" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
+    = "absolute" then (env, stack prepend ".int.magnitude" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
     = "true" then accept-value (env, stack, "b", "@truth", body, globals, stamp)
     = "false" then accept-value (env, stack, "b", "null", body, globals, stamp)
     = "not" then (env, stack prepend "@truth" prepend "xor", "", "", body, globals, stamp)
@@ -1090,9 +1123,10 @@ declare is fn ((pubs : List String, name : String, tokens : List String, code : 
   ty is signature-output final
   scope is save-right (pubs, name, signature-right final)
   declared is scope prepend ty prepend (key-for (name concat "/out")) prepend (signature-input final) prepend (key-for (name concat "/arg")) prepend (signature-kind final) prepend (key-for name)
-  head-code is code concat "define internal ptr @f." concat name concat (function-head final)
+  symbol is unit-name (pubs, name)
+  head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
   valid
-    = "done" then (declared, signature-env final, "statements", ty, "", "", head-code, data, name concat ".", nil)
+    = "done" then (declared, signature-env final, "statements", ty, "", "", head-code, data, symbol concat ".", nil)
     otherwise bad-file nil
 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1588,11 +1622,251 @@ file-end is fn ((pubs : List String, env : List String, mode : String, result-ty
     = "root" then root-result (mode, subject-ty, value, body, globals)
     otherwise function-end (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
-program-source is fn (tokens : List String) -> String
+# TOPAL-NUM-INT-001. Compile this private Topal source through the
+# normal frontend. Only finite Int operations can request its functions.
+# Digits travel through the ordinary immutable String and List primitives.
+integer-source is fn (unused : String) -> String
+  arithmetic"# An integer has one sign and at least one decimal digit.
+collect is fn (digits : String, digit : String) -> String
+  digit
+    = "-" then digits
+    otherwise digits concat digit
+
+magnitude is fn (n : String) -> String
+  (unicode-scalar-characters n) fold "" { digits, ch } digits collect ("" concat ch)
+
+find-sign is fn (sign : String, digit : String) -> String
+  digit
+    = "-" then "-"
+    otherwise sign
+
+polarity is fn (n : String) -> String
+  (unicode-scalar-characters n) fold "" { sign, ch } sign find-sign ("" concat ch)
+
+invert is fn (sign : String) -> String
+  sign
+    = "-" then ""
+    otherwise "-"
+
+signed is fn (sign : String, digits : String) -> String
+  digits
+    = "0" then digits
+    otherwise sign concat digits
+
+opposite is fn (n : String) -> String
+  sign is invert (polarity n)
+  sign signed (magnitude n)
+
+nonzero is fn (digit : String) -> String
+  digit
+    = "0" then ""
+    otherwise digit
+
+trim-digit is fn (result : String, digit : String) -> String
+  result
+    = "" then nonzero digit
+    otherwise result concat digit
+
+canonical is fn (n : String) -> String
+  short is (unicode-scalar-characters n) fold "" { digits, ch } digits trim-digit ("" concat ch)
+  short
+    = "" then "0"
+    otherwise short
+
+reversed is fn (n : String) -> List String
+  (unicode-scalar-characters n) fold (Empty String) { digits, ch } digits prepend ("" concat ch)
+
+front is fn (xs : List String) -> String
+  xs
+    Empty then "0"
+    Entry (digit, rest) then digit
+
+tail is fn (xs : List String) -> List String
+  xs
+    Empty then xs
+    Entry (digit, rest) then rest
+
+# A step count has at most nine characters. An incoming carry adds
+# at most one step, so the carry can change from zero to one only once.
+steps is fn (digit : String) -> String
+  digit
+    = "0" then ""
+    = "1" then "."
+    = "2" then ".."
+    = "3" then "..."
+    = "4" then "...."
+    = "5" then "....."
+    = "6" then "......"
+    = "7" then "......."
+    = "8" then "........"
+    otherwise "........."
+
+complement is fn (digit : String) -> String
+  digit
+    = "0" then "9"
+    = "1" then "8"
+    = "2" then "7"
+    = "3" then "6"
+    = "4" then "5"
+    = "5" then "4"
+    = "6" then "3"
+    = "7" then "2"
+    = "8" then "1"
+    otherwise "0"
+
+advance is fn ((digit : String, carry : String)) -> (String, String)
+  digit
+    = "0" then ("1", carry)
+    = "1" then ("2", carry)
+    = "2" then ("3", carry)
+    = "3" then ("4", carry)
+    = "4" then ("5", carry)
+    = "5" then ("6", carry)
+    = "6" then ("7", carry)
+    = "7" then ("8", carry)
+    = "8" then ("9", carry)
+    otherwise ("0", "1")
+
+adjusted is fn (op : String, digit : String) -> String
+  op
+    = "-" then complement digit
+    otherwise digit
+
+column is fn ((left : String, right : String, carry : String)) -> (String, String)
+  ticks is (steps right) concat (steps carry)
+  (unicode-scalar-characters ticks) fold (left, "0") { state, ch } advance state
+
+carry-out is fn ((digit : String, carry : String)) -> String
+  carry
+
+place is fn ((digit : String, carry : String)) -> String
+  digit
+
+# Walk the longer magnitude by consuming the left list first, then
+# the unconsumed suffix of the right list with implicit left zeros.
+add-column is fn ((op : String, pending : List String, carry : String, result : String), digit : String) -> (String, List String, String, String)
+  right is op adjusted (front pending)
+  value is column (digit, right, carry)
+  (op, tail pending, carry-out value, (place value) concat result)
+
+remaining is fn ((op : String, pending : List String, carry : String, result : String)) -> List String
+  pending
+
+difference-end is fn ((carry : String, result : String)) -> String
+  carry
+    = "1" then canonical result
+    otherwise ""
+
+finish is fn ((op : String, pending : List String, carry : String, result : String)) -> String
+  op
+    = "-" then difference-end (carry, result)
+    otherwise canonical (carry concat result)
+
+combine is fn ((left : String, right : String, op : String, carry : String)) -> String
+  digits is reversed left
+  seed is (op, reversed right, carry, "")
+  first is digits fold seed { state, digit } state add-column digit
+  rest is remaining first
+  last is rest fold first { state, digit } state add-column "0"
+  finish last
+
+# Subtraction adds the nines' complement and one. A missing carry
+# indicates that the magnitude must be recomputed in reverse order.
+difference is fn ((left : String, right : String, sign : String)) -> String
+  positive is combine (left, right, "-", "1")
+  positive
+    = "" then (invert sign) signed (combine (right, left, "-", "1"))
+    otherwise sign signed positive
+
+sum is fn ((a : String, b : String, left : String, right : String)) -> String
+  a
+    = b then a signed (combine (left, right, "+", "0"))
+    otherwise difference (left, right, a)
+
+add is fn (left : String, right : String) -> String
+  sum (polarity left, polarity right, magnitude left, magnitude right)
+
+subtract is fn (left : String, right : String) -> String
+  left add (opposite right)
+
+multiply-digit is fn ((product : String, factor : String, digit : String)) -> String
+  count is steps digit
+  shifted is product concat "0"
+  (unicode-scalar-characters count) fold shifted { state, ch } combine (state, factor, "+", "0")
+
+unsigned-product is fn (left : String, right : String) -> String
+  result is (unicode-scalar-characters left) fold "0" { state, ch } multiply-digit (state, right, "" concat ch)
+  canonical result
+
+product-sign is fn (left : String, right : String) -> String
+  left
+    = right then ""
+    otherwise "-"
+
+multiply is fn (left : String, right : String) -> String
+  sign is (polarity left) product-sign (polarity right)
+  sign signed ((magnitude left) unsigned-product (magnitude right))
+
+less is fn (left : String, right : String) -> Boolean
+  (polarity (left subtract right)) = "-"
+
+greater is fn (left : String, right : String) -> Boolean
+  right less left
+
+at-most is fn (left : String, right : String) -> Boolean
+  not (right less left)
+
+at-least is fn (left : String, right : String) -> Boolean
+  not (left less right)
+"arithmetic
+
+# Keep each scope independent. The private definitions have neither
+# a solve entry nor visible names in the importing program.
+library-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
+  code is close-function (mode, result-ty, subject-ty, value, body)
+  code
+    = "" then ""
+    otherwise globals concat code
+
+integer-library is fn (source : String) -> String
   nil is Empty String
-  start is (nil, nil, "initial", "", "", "", "", "", "", nil)
+  scope is nil prepend ".int." prepend (key-for "/unit")
+  start is (scope, scope, "initial", "", "", "", "", "", "", nil)
+  tokens is lex-source source
+  final is tokens fold start { state, x } state file-step x
+  tokens
+    Empty then ""
+    Entry (one, rest) then library-end final
+
+needs-integers is fn (needed : String, token : String) -> String
+  token
+    = "+" then "yes"
+    = "-" then "yes"
+    = "*" then "yes"
+    = "negate" then "yes"
+    = "absolute" then "yes"
+    = "<" then "yes"
+    = ">" then "yes"
+    = "<=" then "yes"
+    = ">=" then "yes"
+    otherwise needed
+
+compile-unit is fn ((tokens : List String, support : String)) -> String
+  nil is Empty String
+  start is (nil, nil, "initial", "", "", "", "", support, "", nil)
   final is tokens fold start { state, x } state file-step x
   file-end final
+
+with-integers is fn ((tokens : List String, support : String)) -> String
+  support
+    = "" then ""
+    otherwise compile-unit (tokens, support)
+
+program-source is fn (tokens : List String) -> String
+  needed is tokens fold "no" { state, x } state needs-integers x
+  needed
+    = "yes" then with-integers (tokens, integer-library (integer-source ""))
+    otherwise compile-unit (tokens, "")
 
 checked-source is fn (tokens : List String) -> String
   part is more tokens

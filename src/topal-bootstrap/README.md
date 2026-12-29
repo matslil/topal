@@ -85,6 +85,13 @@ module as the decision example. A final line feed is optional.
   validates decimal grouping and canonicalizes negative zero. Equality
   and inequality require two values of the same supported scalar type
   (Boolean, Int or String).
+* [Exact arithmetic](tests/fixtures/arithmetic.t) supports addition,
+  subtraction, multiplication, unary minus, `negate`, `absolute` and
+  the four ordering predicates on finite Int values. The compiler
+  carries the arithmetic library as a tagged Topal source literal.
+  When needed it compiles those functions through the same frontend
+  in an isolated scope. The library uses decimal digits and immutable
+  folds. Arena exhaustion fails the run without rounding or wrapping.
 * Functions are checked in dependency order. They can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists
