@@ -106,7 +106,9 @@ constant is fn ((digits : String, bytes : String)) -> String
 encode is fn (raw : String) -> String
   initial is ("", "")
   final is (unicode-scalar-characters raw) fold initial { state, ch } state literal-step ("" concat ch)
-  constant final
+  raw
+    = "" then "/empty-string"
+    otherwise constant final
 
 word-end is fn ((pending : String, tokens : List String)) -> List String
   pending
@@ -632,7 +634,7 @@ integer-op is fn ((env : List String, stack : List String, kind : String, value 
   line is tmp concat " = call ptr @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
 "
   kind
-    = "i" then (env, tl rest, third stack, tmp, body concat line, globals, stamp concat "v")
+    = "i" then (env, tl rest, third stack, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
 call-arg is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, expected : String, output : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
@@ -640,20 +642,20 @@ call-arg is fn ((env : List String, stack : List String, kind : String, value : 
   line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat value concat ")
 "
   kind
-    = expected then (env, stack, output, tmp, body concat line, globals, stamp concat "v")
+    = expected then (env, stack, output, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
 make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   line is tmp concat " = call ptr @cons(ptr " concat left concat ", ptr " concat value concat ")
 "
-  (env, stack, left-type concat kind, tmp, body concat line, globals, stamp concat "v")
+  (env, stack, left-type concat kind, tmp, body concat line, globals, increment stamp)
 
 make-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   line is tmp concat " = call ptr @" concat op concat "(ptr " concat left concat ", ptr " concat value concat ")
 "
-  (env, stack, "s", tmp, body concat line, globals, stamp concat "v")
+  (env, stack, "s", tmp, body concat line, globals, increment stamp)
 
 apply-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
@@ -661,7 +663,7 @@ apply-op is fn ((env : List String, stack : List String, kind : String, value : 
 "
   op
     = "concat" then make-op (env, stack, kind, value, body, globals, stamp, "join", left)
-    otherwise (env, stack, "l", tmp, body concat line, globals, stamp concat "v")
+    otherwise (env, stack, "l", tmp, body concat line, globals, increment stamp)
 
 character-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
@@ -684,7 +686,7 @@ accept-binary is fn ((env : List String, stack : List String, kind : String, val
   expected is find-name (env, fn-name concat "/right")
   output is find-name (env, fn-name concat "/out")
   kind
-    = expected then (env, more stack, output, tmp, body concat line, globals, stamp concat "v")
+    = expected then (env, more stack, output, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
 # TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
@@ -698,7 +700,7 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
 " concat tmp concat " = select i1 %bool." concat stamp concat ", ptr @truth, ptr null
 "
   kind
-    = "b" then (env, skip-two stack, "b", tmp, body concat line, globals, stamp concat "v")
+    = "b" then (env, skip-two stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
@@ -729,7 +731,7 @@ equality-op is fn ((env : List String, stack : List String, kind : String, value
 " concat tmp concat " = select i1 %same." concat stamp concat (equality-result (hd stack)) concat "
 "
   kind
-    = expected then (env, more stack, "b", tmp, body concat line, globals, stamp concat "v")
+    = expected then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -922,12 +924,17 @@ decimal-value is fn (word : String) -> String
   final is (unicode-scalar-characters word) fold initial { state, ch } state decimal-step ("" concat ch)
   decimal-end final
 
+# Only module constants need a function prefix. Instruction names
+# within each function use short, unique least-significant-first digits.
+constant-name is fn ((env : List String, kind : String, stamp : String)) -> String
+  kind concat (find-name (env, "/function")) concat "." concat stamp
+
 integer-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   digits is decimal-value x
-  global is "@int." concat stamp
+  global is constant-name (env, "@int.", stamp)
   digits
     = "" then bad-expr env
-    otherwise accept-value (env, stack, "i", global, body, globals concat global concat " = " concat (encode digits), stamp concat "v")
+    otherwise accept-value (env, stack, "i", global, body, globals concat global concat " = " concat (encode digits), increment stamp)
 
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
@@ -968,14 +975,19 @@ empty-string is fn ((env : List String, stack : List String, body : String, glob
     = "String" then accept-value (env, stack, "s", "@empty", body, globals, stamp)
     otherwise bad-expr env
 
+quoted-value is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  global is constant-name (env, "@str.", stamp)
+  x
+    = "/empty-string" then accept-value (env, stack, "s", "@empty", body, globals, stamp)
+    otherwise accept-value (env, stack, "s", global, body, globals concat global concat " = " concat x, increment stamp)
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
-  global is "@str." concat stamp
   kind
     = "bad" then bad-expr env
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "empty" then empty-list (env, stack, kind, value, body, globals, stamp, x)
-    = "quote" then accept-value (env, stack, "s", global, body, globals concat global concat " = " concat x, stamp concat "v")
+    = "quote" then quoted-value (env, stack, body, globals, stamp, x)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
 end-expr is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
@@ -1099,7 +1111,7 @@ fold-action is fn ((env : List String, stream : String, ty : String, tokens : Li
   c is fold-check (vacant (local, item), "ok", b)
   scope is local prepend (item-type ty) prepend (key-for item) prepend mark prepend "//loop"
   prefix is code concat (loop-body (stream, ty, mark, initial))
-  step is simple-expr (scope, tl rest, prefix, data, mark concat "v")
+  step is simple-expr (scope, tl rest, prefix, data, increment mark)
   valid is fold-check (expr-type step, state-type, c)
   body is (expr-code step) concat (loop-end (ty, mark, expr-value step))
   valid
@@ -1196,9 +1208,10 @@ declare is fn ((pubs : List String, name : String, tokens : List String, code : 
   scope is save-right (pubs, name, signature-right final)
   declared is scope prepend ty prepend (key-for (name concat "/out")) prepend (signature-input final) prepend (key-for (name concat "/arg")) prepend (signature-kind final) prepend (key-for name)
   symbol is unit-name (pubs, name)
+  bindings is (signature-env final) prepend symbol prepend (key-for "/function")
   head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
   valid
-    = "done" then (declared, signature-env final, "statements", ty, "", "", head-code, data, symbol concat ".", nil)
+    = "done" then (declared, bindings, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1268,7 +1281,7 @@ branch is fn ((pubs : List String, env : List String, mode : String, result-ty :
 br i1 %test." concat stamp concat ", label %yes." concat stamp concat ", label %no." concat stamp concat "
 yes." concat stamp concat ":
 "
-  answer is expression (env, line, begin, globals, stamp concat "v")
+  answer is expression (env, line, begin, globals, increment stamp)
   ty is expr-type answer
   code is (expr-code answer) concat "ret ptr " concat (expr-value answer) concat "
 no." concat stamp concat ":
@@ -1297,11 +1310,17 @@ case-key is fn (line : List String) -> String
     = q"""q then "/literal/" concat (third line)
     otherwise "/bound/" concat which
 
+literal-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  label is constant-name (env, "@key.", stamp)
+  key is third line
+  key
+    = "/empty-string" then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, more line, "@empty")
+    otherwise string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals concat label concat " = " concat key, stamp, more line, label)
+
 fresh-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   which is second line
-  label is "@key." concat stamp
   which
-    = q"""q then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals concat label concat " = " concat (third line), stamp, more line, label)
+    = q"""q then literal-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bound-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 comparison-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1440,10 +1459,11 @@ decision-line is fn ((pubs : List String, env : List String, mode : String, resu
 # Root expressions use the same locals, calls and checked operators
 # as any function. Keep display formatting at the module boundary.
 root-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  bindings is pubs prepend ".root" prepend (key-for "/function")
   prior is close-function (mode, result-ty, subject-ty, value, body)
   prior
     = "" then bad-file line
-    otherwise statement-line (pubs, pubs, "root", "root", "", "", "", globals concat prior, ".root.", line)
+    otherwise statement-line (pubs, bindings, "root", "root", "", "", "", globals concat prior, "0", line)
 
 top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   head is third line

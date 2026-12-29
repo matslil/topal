@@ -208,6 +208,16 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         .filter_map(|line| line.strip_prefix("define internal ptr @f."))
         .map(|line| line.split_once('(').unwrap().0);
     assert!(names.eq(emitted), "function identities or order changed");
+    assert_eq!(
+        second
+            .lines()
+            .filter_map(|line| line.split_once(" = "))
+            .filter(|(name, rhs)| name.starts_with('@')
+                && rhs.starts_with("private constant {i64, [0 x i8]}"))
+            .count(),
+        1,
+        "all empty literals and matchers should share one constant"
+    );
     crate::tools::self_host(&first, SOURCE, &compiler).unwrap();
     assert!(
         second == translate(&compiler, SOURCE),
