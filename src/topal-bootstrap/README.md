@@ -161,6 +161,12 @@ keeping abandoned operands and unreachable tails out of the module.
   forward loop with lexical captures. Map and select reverse a private
   accumulator to preserve source order. The receiver runs once before
   the fold seed, even for an empty List.
+  A [bound anonymous function](../../examples/language/bound-anonymous-functions.t)
+  keeps its parameter names, body tokens and immutable defining scope.
+  A caller can shadow a captured value without changing the callback.
+  A fold seed sees the caller's bindings. The compiler checks the
+  callback at definition time with one or two Int inputs and checks its
+  result against each operation. Its display includes the arity.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered

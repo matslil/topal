@@ -1,9 +1,11 @@
 //! TOPAL-COLLECTION-MAP-001, TOPAL-COLLECTION-SELECT-001,
-//! TOPAL-COLLECTION-FOLD-001 and TOPAL-COMPILER-LIST-INT-FUNCTIONS-001.
+//! TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-LIST-INT-FUNCTIONS-001
+//! and TOPAL-COMPILER-LIST-INT-BOUND-FUNCTIONS-001.
 use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    bound(compiler, application);
     let direct = include_str!("../../../../examples/language/anonymous-list-functions.t");
     check_closed(
         compiler,
@@ -58,6 +60,66 @@ z is ((input 22) fold (seed ()) { prior, x } prior + x)
         "(xs fold 1 { a, b } true, 0)",
         "(xs fold 1 { a, a } a, 0)",
         "(one false) map { x } 0",
+    ] {
+        let output = run(compiler, format!("{HEADER}xs is one 1\n{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+fn bound(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/bound-anonymous-functions.t"),
+        "(Entry ( 2, Entry ( 4, Entry ( 6, Empty ) ) ), Entry ( 1, Entry ( 2, Entry ( 3, Empty ) ) ), 6)\n",
+    );
+    let source = r#"use language (version is v0.1)
+shift is fn (xs : List Int, delta : Int) -> List Int
+  add is { item } item + delta
+  xs map add
+xs is one 2
+offset is 40
+add : Function is { item } item + offset
+sum is { offset, item } offset + item
+keep is { item } "offset" = "offset"
+intern is 1
+ys is {
+  offset is 99
+  xs map add
+}
+result is xs fold offset sum
+(ys, xs select keep, result, shift (xs, intern), add, sum, xs map add)"#;
+    let ir = translate(compiler, source);
+    for symbol in ["@f.shift(", "@f..answer("] {
+        let definition = format!("define internal ptr {symbol}");
+        let function = ir
+            .split_once(&definition)
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        assert!(function.contains("phi ptr"));
+        assert!(!function.contains("call ptr %"));
+    }
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(Entry ( 42, Empty ), Entry ( 2, Empty ), 42, Entry ( 3, Empty ), <anonymous fn/1>, <anonymous fn/2>, Entry ( 42, Empty ))\n",
+    );
+    for bad in [
+        "f is { x } x + later\nlater is 42\nxs map f",
+        "f is { x, x } x\n1",
+        "f is { x } missing\n1",
+        "f is { x } x\nxs select f",
+        "f is { x } x\nxs fold 0 f",
+        "f is { x, y } x + y\nxs map f",
+        "f is { x, y } x + y\nxs fold true f",
+        "f is { x, y } true\nxs fold 1 f",
+        "f is { x } x\nxs map f f",
+        "f : Int is { x } x\nxs map f",
     ] {
         let output = run(compiler, format!("{HEADER}xs is one 1\n{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
