@@ -47,3 +47,27 @@ can compare against a bound String. These operations support token
 stacks, scopes and lookup of names whose spelling is known only at
 run time. Revision 1 continues to reject these additional forms.
 Both use ordinary v0.1 semantics. No application profile changes.
+
+## TOPAL-BOOT-PROFILE-003 — bootstrap-compiler/3 (provisional)
+
+Revision 3 retains the revision 2 compiler source subset, including
+ASCII literal contents. A decision may also test a String's
+[`byte-count Utf8`](strings.md#topal-string-utf8-byte-count-001--prospective-utf-8-byte-count)
+against distinct decimal literals `1`, `2` and `3` with a final
+`otherwise`. Evaluate the operand once. This is the only numeric use
+in the private profile. It distinguishes the four encoded widths of an
+individual scalar without admitting general arithmetic or Int bindings.
+
+For this revision the native compiler entry SHALL validate the complete
+input as [source text](syntax.md#topal-syn-source-001--source-decoding)
+in UTF-8 before invoking `solve`. Measure the 1 MiB input limit on the
+original bytes. Ignore one initial byte order mark, normalize CRLF to
+LF, and preserve the remaining scalar sequence. Reject malformed or
+truncated UTF-8, surrogate encodings, noncharacters, NUL and bare CR with
+status 65 and no output. Each iteration of a scalar fold consumes one
+complete scalar. The output and arena limits remain unchanged.
+
+Revision 1 and 2 builders retain their original input restrictions.
+The [source selection](syntax.md#topal-syn-context-001--source-language-selection)
+of programs compiled by the resulting compiler is independent of this
+private revision.

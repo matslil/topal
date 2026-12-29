@@ -24,13 +24,20 @@ take:
 }
 
 define internal ptr @character(ptr %input, i64 %index) {
+  ; Validated UTF-8. Each scalar starts at the end of its predecessor.
   %offset = add i64 %index, 8
   %from = getelementptr i8, ptr %input, i64 %offset
-  %value = load i8, ptr %from
-  %out = call ptr @reserve(i64 9)
-  store i64 1, ptr %out, align 8
-  %slot = getelementptr i8, ptr %out, i64 8
-  store i8 %value, ptr %slot
+  %lead = load i8, ptr %from
+  %ascii = icmp ult i8 %lead, 128
+  %short = icmp ult i8 %lead, 224
+  %bmp = icmp ult i8 %lead, 240
+  %large = select i1 %bmp, i64 3, i64 4
+  %wide = select i1 %short, i64 2, i64 %large
+  %width = select i1 %ascii, i64 1, i64 %wide
+  %out = call ptr @reserve(i64 12)
+  store i64 %width, ptr %out, align 8
+  %base = getelementptr i8, ptr %input, i64 %index
+  call void @copy(ptr %out, ptr %base, i64 %width)
   ret ptr %out
 }
 

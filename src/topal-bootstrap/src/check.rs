@@ -19,12 +19,14 @@ enum Type {
 pub enum Revision {
     One,
     Two,
+    Three,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Key {
     Text(String),
     Bound(usize),
+    Width(u8),
     Empty,
 }
 
@@ -167,7 +169,7 @@ impl Checker<'_> {
     fn simple_type(&self, text: &str) -> Checked<Type> {
         match text.trim() {
             "String" => Ok(Type::Text),
-            "List String" if self.revision == Revision::Two => Ok(Type::Strings),
+            "List String" if self.revision != Revision::One => Ok(Type::Strings),
             _ => Err(format!("unsupported classifier {text}")),
         }
     }
@@ -294,6 +296,20 @@ impl Checker<'_> {
         Ok(text.into())
     }
 
+    // TOPAL-BOOT-PROFILE-003. The only numeric use is a decision on
+    // prospective UTF-8 size. No general Int values enter the builder.
+    fn width_subject<'a>(&self, subject: &'a E) -> Option<&'a E> {
+        if self.revision == Revision::Three
+            && let E::Application { items, .. } = subject
+            && let [value, E::Identifier(op), E::Identifier(encoding)] = &items[..]
+            && self.source.slice(*op) == "byte-count"
+            && self.source.slice(*encoding) == "Utf8"
+        {
+            return Some(value);
+        }
+        None
+    }
+
     fn expression(&mut self, e: &E, names: &Names) -> Checked<(Type, Expr)> {
         match e {
             E::String(span) => Ok((Type::Text, Expr::Text(self.literal(*span)?))),
@@ -317,8 +333,9 @@ impl Checker<'_> {
                 Ok((Type::Product(types), Expr::Product(values)))
             }
             E::DecisionTable { subject, rules, .. } => {
-                let (ty, subject) = self.expression(subject, names)?;
-                if ty == Type::Strings {
+                let width = self.width_subject(subject);
+                let (ty, subject) = self.expression(width.unwrap_or(subject), names)?;
+                if ty == Type::Strings && width.is_none() {
                     return self.list_decision(subject, rules, names);
                 }
                 if ty != Type::Text {
@@ -339,11 +356,18 @@ impl Checker<'_> {
                         ..
                     } = &rule.matcher
                     else {
-                        return Err("expected a String literal pattern".into());
+                        return Err("expected an equality pattern".into());
                     };
                     let key = match operand {
+                        E::Integer(span) if width.is_some() => match self.source.slice(*span) {
+                            "1" => Key::Width(1),
+                            "2" => Key::Width(2),
+                            "3" => Key::Width(3),
+                            _ => return Err("expected a width of 1, 2 or 3".into()),
+                        },
+                        _ if width.is_some() => return Err("expected a byte width".into()),
                         E::String(span) => Key::Text(self.literal(*span)?),
-                        E::Identifier(span) if self.revision == Revision::Two => {
+                        E::Identifier(span) if self.revision != Revision::One => {
                             let Some((Type::Text, slot)) = names.get(self.source.slice(*span))
                             else {
                                 return Err("expected bound String matcher".into());
@@ -455,7 +479,7 @@ impl Checker<'_> {
         }
         if let [E::Identifier(name), argument] = items {
             let name = self.source.slice(*name);
-            if self.revision == Revision::Two
+            if self.revision != Revision::One
                 && name == "Empty"
                 && matches!(argument, E::Identifier(id) if self.source.slice(*id)=="String")
             {

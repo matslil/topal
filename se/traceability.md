@@ -3,7 +3,7 @@
 [TOPAL-BOOT-001](compiler-bootstrap.md) connects `TOPAL-GOAL-TOOLCHAIN-001`,
 `TOPAL-REQ-COMPILER-001` and `TOPAL-REQ-LLVM-001` to
 [TOPAL-BOOT-COMP-001 and TOPAL-BOOT-NATIVE-001](../src/topal-bootstrap/se-requirements.md),
-[TOPAL-BOOT-PROFILE-001 and 002](../spec/compiler-bootstrap.md), the
+[TOPAL-BOOT-PROFILE-001 through 003](../spec/compiler-bootstrap.md), the
 [bootstrap compiler](../src/topal-bootstrap/src/main.rs),
 [TOPAL-SELF-COMP-001](../src/compiler/se-requirements.md),
 [the Topal implementation](../src/compiler/compiler.t) and its

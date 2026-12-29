@@ -13,7 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-const PROFILE: &str = "bootstrap-compiler/2";
+const PROFILE: &str = "bootstrap-compiler/3";
 
 fn build() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -28,7 +28,8 @@ fn build() -> Result<(), String> {
     };
     let revision = match profile.to_str() {
         Some("bootstrap-compiler/1") => check::Revision::One,
-        Some(PROFILE) => check::Revision::Two,
+        Some("bootstrap-compiler/2") => check::Revision::Two,
+        Some(PROFILE) => check::Revision::Three,
         _ => return Err(format!("unsupported compiler profile, expected {PROFILE}")),
     };
     let file = fs::File::open(source).map_err(|e| format!("cannot open compiler source: {e}"))?;
@@ -47,10 +48,11 @@ fn build() -> Result<(), String> {
     }
     let program = check::for_revision(&text, revision)?;
     let module = emit::module(&program);
+    let entry = tools::Entry::Compiler(revision);
     if self_host {
-        tools::self_host(&module, &text, Path::new(output))
+        tools::self_host(&module, &text, Path::new(output), entry)
     } else {
-        tools::publish(&module, Path::new(output), tools::Entry::Compiler)
+        tools::publish(&module, Path::new(output), entry)
     }
 }
 

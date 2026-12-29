@@ -1,4 +1,4 @@
-//! TOPAL-BOOT-PROFILE-001, TOPAL-BOOT-PROFILE-002 and TOPAL-BOOT-NATIVE-001.
+//! TOPAL-BOOT-PROFILE-001 through 003 and TOPAL-BOOT-NATIVE-001.
 //! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
@@ -11,6 +11,7 @@ use std::process::{Command, Output, Stdio};
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
+const COMPILER: Entry = Entry::Compiler(check::Revision::Two);
 
 fn work() -> Work {
     let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
@@ -67,10 +68,10 @@ fn compiler_build_and_fresh_programs() {
     let work = work();
     let compiler = work.0.join("compiler");
     let module = emit::module(&check::check(SOURCE).unwrap());
-    publish(&module, &compiler, Entry::Compiler).unwrap();
+    publish(&module, &compiler, COMPILER).unwrap();
     let first = std::fs::read(&compiler).unwrap();
     let rebuilt = emit::module(&check::check(SOURCE).unwrap());
-    publish(&rebuilt, &compiler, Entry::Compiler).unwrap();
+    publish(&rebuilt, &compiler, COMPILER).unwrap();
     assert_eq!(module, rebuilt);
     assert!(
         first == std::fs::read(&compiler).unwrap(),
@@ -122,7 +123,7 @@ fn compiled_transform_consumes_fresh_data() {
     let work = work();
     let compiler = work.0.join("compiler");
     let module = emit::module(&check::check(SOURCE).unwrap());
-    publish(&module, &compiler, Entry::Compiler).unwrap();
+    publish(&module, &compiler, COMPILER).unwrap();
     let application = work.0.join("application");
     let example = include_str!("../tests/fixtures/transform.t");
     let translation = run(&compiler, example.as_bytes());
@@ -191,7 +192,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let application = work.0.join("application");
     let program = check::check(SOURCE).unwrap();
     let first = emit::module(&program);
-    publish(&first, &compiler, Entry::Compiler).unwrap();
+    publish(&first, &compiler, COMPILER).unwrap();
     let second = translate(&compiler, SOURCE);
     // Prevent LLVM from inferring a stage-dependent source name from
     // the temporary IR path and retaining it in the ELF file table.
@@ -219,7 +220,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         1,
         "all empty literals and matchers should share one constant"
     );
-    crate::tools::self_host(&first, SOURCE, &compiler).unwrap();
+    crate::tools::self_host(&first, SOURCE, &compiler, COMPILER).unwrap();
     assert!(
         second == translate(&compiler, SOURCE),
         "published compiler did not reproduce the module"
@@ -921,7 +922,7 @@ fn profile_two_adds_immutable_lists_and_bound_matches() {
     publish(
         &emit::module(&check::check(source).unwrap()),
         &compiler,
-        Entry::Compiler,
+        Entry::Compiler(check::Revision::Two),
     )
     .unwrap();
     for (input, expected) in [
@@ -945,12 +946,87 @@ fn profile_two_adds_immutable_lists_and_bound_matches() {
 }
 
 #[test]
+fn profile_three_counts_complete_scalars() {
+    let source = include_str!("../tests/fixtures/scalar-width.t");
+    let revision = check::Revision::Three;
+    for old in [check::Revision::One, check::Revision::Two] {
+        assert!(check::for_revision(source, old).is_err());
+    }
+    for bad in [
+        source.replace("Utf8", "Utf16"),
+        source.replace("= 1", "= 0"),
+        source.replace("= 1", "= 2"),
+        source.replace("= 1", "= \"1\""),
+        source.replace("text byte-count Utf8", "text"),
+        source.replace("text byte-count Utf8", "(Empty String) byte-count Utf8"),
+        source.replace("= 1 then \"1\"", "= 1 then text byte-count Utf8"),
+    ] {
+        assert!(check::for_revision(&bad, revision).is_err(), "{bad}");
+    }
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let program = check::for_revision(source, revision).unwrap();
+    publish(
+        &emit::module(&program),
+        &compiler,
+        Entry::Compiler(revision),
+    )
+    .unwrap();
+    for (input, expected) in [
+        ("aé月🦊", "1a2é3月4🦊"),
+        (
+            "\u{feff}e\u{301}\r\n😃\u{feff}",
+            "1e2\u{301}1\n4😃3\u{feff}",
+        ),
+        ("👩‍🔬", "4👩3\u{200d}4🔬"),
+    ] {
+        let output = run(&compiler, input.as_bytes());
+        assert!(output.status.success());
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+    reject_encoding(&compiler);
+}
+
+// Place invalid input after a valid prefix, including in an ignored
+// comment. A correct decoder rejects the whole input before solve.
+fn reject_encoding(compiler: &Path) {
+    for bytes in [
+        &b"\0"[..],
+        b"\r",
+        b"\ra",
+        b"\x80",
+        b"\xc0\x80",
+        b"\xc2",
+        b"\xc2x",
+        b"\xe0\x80\x80",
+        b"\xe2\x82",
+        b"\xed\xa0\x80",
+        b"\xed\xbf\xbf",
+        b"\xf0\x80\x80\x80",
+        b"\xf0\x90\x80",
+        b"\xf4\x90\x80\x80",
+        b"\xf5\x80\x80\x80",
+        b"\xef\xb7\x90",
+        b"\xef\xb7\xaf",
+        b"\xef\xbf\xbe",
+        b"\xf0\x9f\xbf\xbf",
+        b"\xf4\x8f\xbf\xbe",
+    ] {
+        let mut input = format!("{HEADER}true\n# malformed ").into_bytes();
+        input.extend_from_slice(bytes);
+        let output = run(compiler, &input);
+        assert_eq!(output.status.code(), Some(65), "{bytes:?}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
 fn nested_calls_preserve_the_original_string_and_fold_scope() {
     let work = work();
     let compiler = work.0.join("compiler");
     let source = include_str!("../tests/fixtures/fold.t");
     let module = emit::module(&check::for_revision(source, check::Revision::One).unwrap());
-    publish(&module, &compiler, Entry::Compiler).unwrap();
+    publish(&module, &compiler, Entry::Compiler(check::Revision::One)).unwrap();
     for (input, expected) in [("", ":"), ("axb", "axb:a!b"), ("xx", "xx:!!")] {
         let output = run(&compiler, input.as_bytes());
         assert!(output.status.success());
@@ -970,7 +1046,7 @@ fn verify_before_replacing_a_known_output() {
     let work = work();
     let destination = work.0.join("compiler");
     std::fs::write(&destination, "previous").unwrap();
-    let error = publish("invalid module", &destination, Entry::Compiler).unwrap_err();
+    let error = publish("invalid module", &destination, COMPILER).unwrap_err();
     assert!(error.contains("llvm-as"), "{error}");
     assert_eq!(std::fs::read_to_string(destination).unwrap(), "previous");
 }
@@ -983,7 +1059,7 @@ fn incomplete_self_build_keeps_previous_compiler() {
     for (body, expected) in [("\"\"", "running stage 1"), ("source", "did not emit")] {
         let text = format!("{HEADER}solve is fn (source : String) -> String\n  {body}\n");
         let first = emit::module(&check::check(&text).unwrap());
-        let error = crate::tools::self_host(&first, &text, &output).unwrap_err();
+        let error = crate::tools::self_host(&first, &text, &output, COMPILER).unwrap_err();
         assert!(error.contains(expected), "{error}");
         assert_eq!(std::fs::read_to_string(&output).unwrap(), "previous");
         assert_eq!(std::fs::read_dir(&work.0).unwrap().count(), 1);

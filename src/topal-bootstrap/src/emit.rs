@@ -116,26 +116,7 @@ impl Emitter {
                     .collect();
                 self.instruction(&format!("call ptr @f{index}({})", args.join(", ")))
             }
-            Expr::Match(subject, arms, fallback) => {
-                let value = self.lower(subject);
-                let end = format!("done{}", self.fresh());
-                let mut incoming = Vec::new();
-                for (text, arm) in arms {
-                    let k = self.fresh();
-                    let test = self.test(&value, text);
-                    writeln!(self.code, "  br i1 {test}, label %yes{k}, label %no{k}").unwrap();
-                    self.label(&format!("yes{k}"));
-                    let result = self.lower(arm);
-                    incoming.push(format!("[{result}, %{}]", self.block));
-                    writeln!(self.code, "  br label %{end}").unwrap();
-                    self.label(&format!("no{k}"));
-                }
-                let result = self.lower(fallback);
-                incoming.push(format!("[{result}, %{}]", self.block));
-                writeln!(self.code, "  br label %{end}").unwrap();
-                self.label(&end);
-                self.instruction(&format!("phi ptr {}", incoming.join(", ")))
-            }
+            Expr::Match(subject, arms, fallback) => self.decision(subject, arms, fallback),
             Expr::Fold(text, initial, state, item, step) => {
                 let input = self.lower(text);
                 let input = self.instruction(&format!("call ptr @flat(ptr {input})"));
@@ -149,12 +130,13 @@ impl Emitter {
                 self.label(&format!("body{k}"));
                 let scalar =
                     self.instruction(&format!("call ptr @character(ptr {input}, i64 %i{k})"));
+                let width = self.instruction(&format!("load i64, ptr {scalar}, align 8"));
                 self.locals.insert(*item, scalar);
                 self.locals.insert(*state, format!("%state{k}"));
                 let result = self.lower(step);
                 writeln!(self.code, "  br label %back{k}").unwrap();
                 self.label(&format!("back{k}"));
-                writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %next{k} = add i64 %i{k}, 1\n  br label %loop{k}").unwrap();
+                writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %next{k} = add i64 %i{k}, {width}\n  br label %loop{k}").unwrap();
                 self.label(&format!("end{k}"));
                 format!("%state{k}")
             }
@@ -180,10 +162,39 @@ impl Emitter {
         }
     }
 
+    // The checker guarantees that a width test has only width keys.
+    // Measure the subject once before choosing the first matching arm.
+    fn decision(&mut self, subject: &Expr, arms: &[(Key, Expr)], fallback: &Expr) -> String {
+        let value = self.lower(subject);
+        let value = if matches!(arms.first(), Some((Key::Width(_), _))) {
+            self.instruction(&format!("call i64 @size(ptr {value})"))
+        } else {
+            value
+        };
+        let end = format!("done{}", self.fresh());
+        let mut incoming = Vec::new();
+        for (text, arm) in arms {
+            let k = self.fresh();
+            let test = self.test(&value, text);
+            writeln!(self.code, "  br i1 {test}, label %yes{k}, label %no{k}").unwrap();
+            self.label(&format!("yes{k}"));
+            let result = self.lower(arm);
+            incoming.push(format!("[{result}, %{}]", self.block));
+            writeln!(self.code, "  br label %{end}").unwrap();
+            self.label(&format!("no{k}"));
+        }
+        let result = self.lower(fallback);
+        incoming.push(format!("[{result}, %{}]", self.block));
+        writeln!(self.code, "  br label %{end}").unwrap();
+        self.label(&end);
+        self.instruction(&format!("phi ptr {}", incoming.join(", ")))
+    }
+
     fn test(&mut self, value: &str, key: &Key) -> String {
         let word = match key {
             Key::Text(s) => self.literal(s),
             Key::Bound(index) => self.locals[index].clone(),
+            Key::Width(n) => return self.instruction(&format!("icmp eq i64 {value}, {n}")),
             Key::Empty => return self.instruction(&format!("icmp eq ptr {value}, null")),
         };
         self.instruction(&format!("call i1 @equal(ptr {value}, ptr {word})"))
