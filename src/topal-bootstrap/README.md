@@ -11,8 +11,22 @@ that input as commands.
 
 Use Linux x86-64, Rust 1.97 with the LLVM 22 tools component and GNU
 assembler. Run from the repository root with the locked dependencies
-available offline. For a fresh build with no earlier Topal executables,
-use a new numbered directory under the ignored Cargo output directory.
+available offline. This one Cargo invocation builds and publishes the
+self-hosted compiler. It needs no preinstalled Topal or build script.
+The repository's existing bounded runner provides host resource limits.
+
+```sh
+rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/2 src/compiler/compiler.t target/topalc-self-hosted
+```
+
+Use `--self-host` only with trusted compiler source. It runs stages 1
+and 2 on the checked source snapshot. It verifies and links the resulting
+modules, compares module and executable bytes and publishes stage 3 by
+rename. Any failure leaves the previous output intact. Omitting the flag
+only builds stage 1 and never executes the supplied compiler.
+
+To check stage 1 independently in a fresh build directory, use a new
+numbered directory under the ignored Cargo output directory.
 
 ```sh
 rtk proxy mkdir -p target/bootstrap &&

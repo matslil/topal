@@ -17,10 +17,14 @@ const PROFILE: &str = "bootstrap-compiler/2";
 
 fn build() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
-    let [profile, source, output] = &args[..] else {
-        return Err(format!(
-            "usage: topal-bootstrap {PROFILE} COMPILER.t OUTPUT"
-        ));
+    let (self_host, profile, source, output) = match &args[..] {
+        [profile, source, output] => (false, profile, source, output),
+        [flag, profile, source, output] if flag == "--self-host" => (true, profile, source, output),
+        _ => {
+            return Err(format!(
+                "usage: topal-bootstrap [--self-host] {PROFILE} COMPILER.t OUTPUT"
+            ));
+        }
     };
     let revision = match profile.to_str() {
         Some("bootstrap-compiler/1") => check::Revision::One,
@@ -43,7 +47,11 @@ fn build() -> Result<(), String> {
     }
     let program = check::for_revision(&text, revision)?;
     let module = emit::module(&program);
-    tools::publish(&module, Path::new(output), tools::Entry::Compiler)
+    if self_host {
+        tools::self_host(&module, &text, Path::new(output))
+    } else {
+        tools::publish(&module, Path::new(output), tools::Entry::Compiler)
+    }
 }
 
 fn main() -> ExitCode {

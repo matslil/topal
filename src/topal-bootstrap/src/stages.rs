@@ -207,14 +207,10 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         .filter_map(|line| line.strip_prefix("define internal ptr @f."))
         .map(|line| line.split_once('(').unwrap().0);
     assert!(names.eq(emitted), "function identities or order changed");
-    publish(&second, &compiler, Entry::Compiler).unwrap();
-    let stage_two = std::fs::read(&compiler).unwrap();
-    let third = translate(&compiler, SOURCE);
-    assert!(second == third, "stage 2 and stage 3 modules differ");
-    publish(&third, &compiler, Entry::Compiler).unwrap();
+    crate::tools::self_host(&first, SOURCE, &compiler).unwrap();
     assert!(
-        stage_two == std::fs::read(&compiler).unwrap(),
-        "stage 2 and stage 3 binaries differ"
+        second == translate(&compiler, SOURCE),
+        "published compiler did not reproduce the module"
     );
     check_programs(&compiler, &application);
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
@@ -385,4 +381,19 @@ fn verify_before_replacing_a_known_output() {
     let error = publish("invalid module", &destination, Entry::Compiler).unwrap_err();
     assert!(error.contains("llvm-as"), "{error}");
     assert_eq!(std::fs::read_to_string(destination).unwrap(), "previous");
+}
+
+#[test]
+fn incomplete_self_build_keeps_previous_compiler() {
+    let work = work();
+    let output = work.0.join("compiler");
+    std::fs::write(&output, "previous").unwrap();
+    for (body, expected) in [("\"\"", "running stage 1"), ("source", "did not emit")] {
+        let text = format!("{HEADER}solve is fn (source : String) -> String\n  {body}\n");
+        let first = emit::module(&check::check(&text).unwrap());
+        let error = crate::tools::self_host(&first, &text, &output).unwrap_err();
+        assert!(error.contains(expected), "{error}");
+        assert_eq!(std::fs::read_to_string(&output).unwrap(), "previous");
+        assert_eq!(std::fs::read_dir(&work.0).unwrap().count(), 1);
+    }
 }

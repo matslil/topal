@@ -81,6 +81,7 @@ impl Drop for Work {
                 "compiler.bc",
                 "verified.bc",
                 "compiler.o",
+                "compiler.t",
                 "entry.s",
                 "entry.o",
                 "compiler",
@@ -100,6 +101,42 @@ pub enum Entry {
     Closed,
     #[cfg(test)]
     Transform,
+}
+
+/// TOPAL-BOOT-001. Only the explicit self-build executes the supplied
+/// compiler. Feed every stage the exact snapshot checked by stage zero.
+/// Keep all intermediate compilers private until both comparisons pass.
+pub fn self_host(first: &str, source: &str, output: &Path) -> Result<(), String> {
+    let work = Work::reserve(output.parent().ok_or("expected output filename")?)?;
+    let compiler = work.0.join("compiler");
+    let input = work.0.join("compiler.t");
+    fs::write(&input, source).map_err(|e| format!("cannot store compiler source: {e}"))?;
+
+    let rebuild = |module: &str, stage: u8| -> Result<String, String> {
+        publish(module, &compiler, Entry::Compiler)
+            .map_err(|e| format!("building stage {stage}: {e}"))?;
+        let file = fs::File::open(&input).map_err(|e| e.to_string())?;
+        let ir = run(Command::new(&compiler).stdin(file))
+            .map_err(|e| format!("running stage {stage}: {e}"))?;
+        if !ir.starts_with(crate::emit::TARGET) {
+            return Err(format!(
+                "stage {stage} did not emit a compiler module for the target"
+            ));
+        }
+        Ok(ir)
+    };
+    let second = rebuild(first, 1)?;
+    let third = rebuild(&second, 2)?;
+    if second != third {
+        return Err("stage 2 and stage 3 modules differ".into());
+    }
+    let binary = || fs::read(&compiler).map_err(|e| format!("cannot read compiler: {e}"));
+    let expected = binary()?;
+    publish(&third, &compiler, Entry::Compiler).map_err(|e| format!("building stage 3: {e}"))?;
+    if expected != binary()? {
+        return Err("stage 2 and stage 3 binaries differ".into());
+    }
+    fs::rename(&compiler, output).map_err(|e| format!("cannot publish compiler: {e}"))
 }
 
 pub fn publish(module: &str, output: &Path, entry: Entry) -> Result<(), String> {
