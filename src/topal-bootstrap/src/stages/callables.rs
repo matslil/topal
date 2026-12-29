@@ -5,6 +5,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    results(compiler, application);
     retained(compiler, application);
     check_closed(
         compiler,
@@ -70,6 +71,61 @@ invert is { x } not x
         "f is { a } a + 1\nf false",
         "f is { a } a + 1\nf (1, 2)",
         "f is { a } a + 1\nf ()",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNCTION-RESULT-001. A call produces an observation
+// tag, while applications retain the known identity independently.
+fn results(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/anonymous-function-captures.t"),
+        "(42, 42)\n",
+    );
+    let source = "use language (version is v0.1)
+choose is fn (x : Int) -> Int
+  x
+choose is fn static (x : Int) -> Int
+  42
+make-op is fn () -> Function
+  +
+make-name is fn () -> Function
+  choose
+make-body is fn static () -> Function
+  { y } choose y
+f is make-op ()
+g is make-name ()
+h : Function is make-body ()
+alias is h
+xs is one 1
+(f (21, 21), g 7, alias 0, xs map h, f, g, h)";
+    let ir = translate(compiler, source);
+    for symbol in ["make-op", "make-name", "make-body.static"] {
+        assert_eq!(
+            ir.matches(&format!("call fastcc i32 @f.{symbol}()"))
+                .count(),
+            1
+        );
+        assert!(ir.contains(&format!("define internal fastcc i32 @f.{symbol}()")));
+    }
+    assert!(!ir.contains("switch i32 %tag."));
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(42, 7, 42, Entry ( 42, Empty ), +, <fn choose>, <anonymous fn/1>)\n",
+    );
+    for bad in [
+        "build is fn () -> Function\n  42\nf is build ()\nf",
+        "build is fn () -> Function\n  { x } x + later\nlater is 42\nf is build ()\nf 0",
+        "build is fn () -> Function\n  { x } x\n  42\nf is build ()\nf 0",
+        "build is fn () -> Function\n  +\nf is build 0\nf",
+        "build is fn (y : Int) -> Function\n  { x } x + y\nf is build 1\nf 2",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

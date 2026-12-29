@@ -186,6 +186,12 @@ keeping abandoned operands and unreachable tails out of the module.
   [Function classifier](../../examples/language/function-classifier.t)
   preserves identity. Calls use the retained declaration or operation
   directly. The display value never selects a call.
+  A [nullary function](../../examples/language/anonymous-function-captures.t)
+  can return a declared function, a supported operator or a
+  noncapturing anonymous function in a single expression. The caller
+  receives a private observation tag and knows the returned identity
+  at compile time. Uses of a returned anonymous function preserve its
+  original static context. Returning captured data remains unsupported.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered

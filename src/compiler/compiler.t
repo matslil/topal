@@ -732,9 +732,17 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "List" then ("right-element", env, first, names, "", arg, right, out, pack)
     otherwise enum-right (env, first, names, arg, right, out, pack, x)
 
+# Function results currently require a nullary declaration. The
+# single expression defining the result is checked in its own mode.
+factory-output is fn ((env : List String, names : List String, arg : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  arg
+    = "nullary" then ("done", env, "", names, "", arg, "", "r", "done")
+    otherwise reject-signature env
+
 first-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "(" then ("out-type", env, first, names, "", arg, right, out, "out-field")
+    = "Function" then factory-output (env, names, arg)
     otherwise output-type (phase, env, first, names, name, arg, right, out, "done", x)
 
 expect-token is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String, expected : String, then-phase : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1016,6 +1024,14 @@ project-args is fn ((machine : String, left : String, right : String)) -> String
     = "{i8,ptr}" then "i8 " concat left concat ", ptr " concat right
     otherwise "ptr " concat left concat ", ptr " concat right
 
+# TOPAL-COMPILER-FUNCTION-RESULT-001. The tag is only for
+# observation. The private display constant identifies the retained
+# definition during compilation, even if the tag is never consumed.
+returned-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String)) -> (List String, List String, String, String, String, String, String)
+  call is "%tag." concat stamp concat " = call fastcc i32 @f." concat symbol concat "()
+"
+  (env, stack, "f", "@returned." concat symbol, body concat call, globals, increment stamp)
+
 typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
   key is call-key (name, inputs)
   mode is select-mode (env, key)
@@ -1026,6 +1042,7 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
 "
   output
     = "" then bad-expr env
+    = "r" then returned-call (env, stack, body, globals, stamp, symbol)
     otherwise (env, stack, output, tmp, body concat line, globals, increment stamp)
 
 accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -2065,9 +2082,20 @@ fold-action is fn ((env : List String, stream : String, ty : String, tokens : Li
 # TOPAL-COMPILER-LIST-INT-BOUND-FUNCTIONS-001. The immutable tail
 # after the terminator is the exact environment at definition time.
 # An application sees the caller only when checking its operands.
+result-context is fn ((part : String, before : List String, after : List String), context : String) -> (String, List String, List String)
+  context
+    = "static" then (part, before, ordered ((ordered after) prepend context prepend (key-for "/context")))
+    otherwise (part, before, after)
+
+remember-body is fn ((env : List String, ref : String, tokens : List String)) -> List String
+  reversed is ordered tokens
+  definition is reversed fold (env prepend "//captured") { state, x } state prepend x
+  definition prepend ("//anonymous/" concat ref)
+
 anonymous-record is fn ((env : List String, name : String)) -> (String, List String, List String)
   rest is after-tokens (cut-at (env, "//anonymous/" concat name))
-  cut-at (rest, "//captured")
+  info is cut-at (rest, "//captured")
+  info result-context (find-name (env, "/returned-context/" concat name))
 
 bound-fold is fn ((env : List String, ref : String, tokens : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   reversed is ordered tokens
@@ -2732,6 +2760,7 @@ close-function is fn ((mode : String, expected : String, ty : String, ref : Stri
     = "initial" then "
 "
     = "value" then normal-close (expected, ty, ref, code)
+    = "factory-done" then code
     = "subject-exit" then code concat "}
 "
     = "exited" then code concat "}
@@ -2807,6 +2836,11 @@ exit-arity is fn ((env : List String, name : String, left : String, right : Stri
     = "" then flat-arity (env, left, right)
     otherwise "multiple"
 
+declaration-kind is fn ((valid : String, ty : String)) -> String
+  ty
+    = "r" then fold-check (valid, "done", "factory")
+    otherwise valid
+
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
@@ -2815,7 +2849,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   right is signature-right final
   inputs is left concat "." concat right
   unique is overload-key (pubs, name, inputs, mode)
-  valid is fold-check (unique, "ok", signature-ok final)
+  valid is declaration-kind (fold-check (unique, "ok", signature-ok final), signature-output final)
   arity is exit-arity (pubs, name, left, right)
   scope is (declare-name (pubs, name, inputs)) prepend arity prepend (key-for ("/arity/" concat name))
   ty is signature-output final
@@ -2826,6 +2860,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   checked is direct-scope (bindings, inputs, name, signature-first final)
   head-code is code concat "define internal " concat (carrier ty) concat " @f." concat symbol concat (function-head final)
   valid
+    = "factory" then (declared, checked, "factory", ty, "", "", code, data, "0", nil)
     = "done" then (declared, checked, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
 
@@ -2962,7 +2997,7 @@ expected-expression is fn ((env : List String, line : List String, body : String
 local-binding is fn ((env : List String, name : String, ty : String, ref : String)) -> List String
   local is env prepend ty prepend (key-for name)
   ty
-    = "f" then local prepend ref prepend (key-for ("/source/%x." concat name))
+    = "f" then local prepend ref prepend (key-for ("/source/%x." concat name)) prepend "yes" prepend (key-for "/callable")
     otherwise local
 
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -3027,9 +3062,8 @@ bind-anonymous is fn ((pubs : List String, env : List String, mode : String, res
   name is hd line
   tokens is tl line
   arity is anonymous-arity (env, tokens)
-  reversed is ordered tokens
-  definition is reversed fold (env prepend "//captured") { state, x } state prepend x
-  local is definition prepend ("//anonymous/%x." concat name) prepend "f" prepend (key-for name) prepend "yes" prepend (key-for "/callable")
+  definition is remember-body (env, "%x." concat name, tokens)
+  local is definition prepend "f" prepend (key-for name) prepend "yes" prepend (key-for "/callable")
   code is body concat "%x." concat name concat " = " concat (alias-value ("f", "@anonymous." concat arity)) concat "
 "
   valid is fold-check (vacant (env, name), "ok", arity)
@@ -3465,8 +3499,57 @@ skipped-result is fn ((pubs : List String, env : List String, mode : String, res
     = result-ty then (pubs, env, "returned", result-ty, "", "", body, globals, stamp, Empty String)
     otherwise bad-file line
 
+# A nullary factory returns one known private identity. It has no
+# invocation locals that could escape. The caller retains the original
+# body with its static context, or the exact root declaration or symbol.
+publish-factory is fn ((scope : List String, body : String, globals : String, symbol : String, display : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is increment (find-name (scope, "/tag"))
+  declarations is scope prepend tag prepend (key-for "/tag")
+  code is body concat "define internal fastcc i32 @f." concat symbol concat "() {
+ret i32 " concat (decimal tag) concat "
+}
+"
+  data is globals concat "@returned." concat symbol concat " = " concat (encode display)
+  display
+    = "" then bad-file scope
+    otherwise (declarations, declarations, "factory-done", "r", "", "", code, data, "0", Empty String)
+
+anonymous-display is fn (arity : String) -> String
+  arity
+    = "bad" then ""
+    otherwise "<anonymous fn/" concat arity concat ">"
+
+function-context is fn (env : List String) -> String
+  context is find-name (env, "/context")
+  context
+    = "static" then "static"
+    otherwise "ordinary"
+
+known-result is fn ((scope : List String, body : String, globals : String, symbol : String, name : String, valid : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  valid
+    = "function" then publish-factory (scope, body, globals, symbol, callable-spelling name)
+    otherwise bad-file scope
+
+anonymous-result is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String, symbol : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  arity is anonymous-arity (env, tokens)
+  ref is "@returned." concat symbol
+  retained is remember-body (pubs, ref, tokens)
+  context is function-context env
+  scope is retained prepend context prepend (key-for ("/returned-context/" concat ref))
+  publish-factory (scope, body, globals, symbol, anonymous-display arity)
+
+factory-result is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  symbol is find-name (env, "/function")
+  name is hd tokens
+  valid is fold-check (second tokens, "", retained-name (env, name))
+  scope is pubs prepend name prepend (key-for ("/operation/@returned." concat symbol))
+  name
+    = "{" then anonymous-result (pubs, env, body, globals, tokens, symbol)
+    otherwise known-result (scope, body, globals, symbol, name, valid)
+
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "factory" then factory-result (pubs, env, body, globals, tl line)
     = "statements" then function-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "subject-exit" then skipped-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "exited" then skipped-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
@@ -3692,12 +3775,6 @@ proof-step is fn ((name : String, param : String, op : String, phase : String), 
 proof-end is fn ((name : String, param : String, op : String, phase : String)) -> String
   phase
 
-recursive-mode is fn (env : List String) -> String
-  context is find-name (env, "/context")
-  context
-    = "static" then "static"
-    otherwise "ordinary"
-
 check-edges is fn ((env : List String, ty : String, line : List String, op : String)) -> List String
   name is find-name (env, "/direct")
   param is find-name (env, "/parameter")
@@ -3705,7 +3782,7 @@ check-edges is fn ((env : List String, ty : String, line : List String, op : Str
   final is line fold initial { state, x } state proof-step x
   valid is proof-end final
   valid
-    = "scan" then register-header (declare-name (env, name, "i."), call-key (name, "i."), recursive-mode env, ty)
+    = "scan" then register-header (declare-name (env, name, "i."), call-key (name, "i."), function-context env, ty)
     otherwise env
 
 fallback-scope is fn ((env : List String, ty : String, line : List String)) -> List String
