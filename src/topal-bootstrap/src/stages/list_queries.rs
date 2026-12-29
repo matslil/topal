@@ -3,6 +3,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    projections(compiler, application);
     let search = include_str!("../../../../examples/language/list-containment.t");
     let removal = include_str!("../../../../examples/language/list-removal.t");
     check_closed(
@@ -40,6 +41,71 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "(one 2) remove-first (one 2)",
         "(one true) remove-all true",
         "(one 2) remove-all",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-LIST-REST-001, TOPAL-LIST-UNCONS-001, TOPAL-COMPILER-LIST-INT-CORE-001.
+fn projections(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/lists.t"),
+        concat!(
+            "(Some 6, Some 6, Some Entry ( 7, Entry ( 8, Entry ( 9, Entry ( 10, Empty ) ) ) ), ",
+            "None, None, 5, false, true, true, Some (6, Entry ( 7, Entry ( 8, Entry ( 9, ",
+            "Entry ( 10, Empty ) ) ) )), Some 10, true)\n",
+        ),
+    );
+    let source = "use language (version is v0.1)
+tail-of is fn (xs : List Int) -> Optional List Int
+  rest xs
+split is fn (xs : List Int) -> Optional (Int, List Int)
+  uncons xs
+count is fn (fallback : Int, result : Optional List Int) -> Int
+  result
+    Some items then entry-count items
+    None then fallback
+nil : List Int is Empty
+xs is one 1234567890123456789012345
+absent : Optional List Int is None
+entry : Optional (Int, List Int) is split xs
+tail : Optional List Int is tail-of xs
+(tail, tail != absent, tail = (Some nil), 42 count tail, 42 count (rest nil),
+ entry, entry = (Some (1234567890123456789012345, nil)), uncons nil, first xs)";
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(Some Empty, true, true, 0, 42, Some (1234567890123456789012345, Empty), true, None, Some 1234567890123456789012345)\n",
+    );
+    // TOPAL-TYPE-OPTIONAL-CONSTRUCT-001 explicitly preserves compound
+    // classifiers. Only the contextual spelling has interpreter evidence.
+    for expr in [
+        "tail : Optional List Int is None\nentry : Optional (Int, List Int) is None\n((rest nil) = tail, (uncons nil) = entry)",
+        "((rest nil) = (None (List Int)), (uncons nil) = (None (Int, List Int)))",
+    ] {
+        check_closed(
+            compiler,
+            application,
+            &format!("{HEADER}nil is Empty Int\n{expr}"),
+            "(true, true)\n",
+        );
+    }
+    for bad in [
+        "rest true",
+        "uncons (one false)",
+        "(rest (one 1)) = (uncons (one 1))",
+        "r : Optional Int is rest (one 1)\nr",
+        "r : Optional List Boolean is None\nr",
+        "r : Optional (Int, List Boolean) is None\nr",
+        "r : Optional (Int, List Int) is Some (1, 2)\nr",
+        "r : Optional List Int is None\nr = (None Int)",
+        "r : List List Int is Empty\nr",
+        "None (Int, List)",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

@@ -613,6 +613,8 @@ after-field is fn ((phase : String, env : List String, first : String, names : L
 # distinct from its payload even when the value is absent.
 optional-of is fn (ty : String) -> String
   ty
+    = "j" then "J"
+    = "ij" then "P"
     = "i" then "I"
     = "s" then "S"
     = "b" then "B"
@@ -621,6 +623,8 @@ optional-of is fn (ty : String) -> String
 
 payload-of is fn (ty : String) -> String
   ty
+    = "J" then "j"
+    = "P" then "ij"
     = "I" then "i"
     = "S" then "s"
     = "B" then "b"
@@ -760,10 +764,47 @@ container-name is fn ((phase : String, x : String)) -> String
     = "out-opt" then optional-name x
     otherwise list-name x
 
+# The two projections from a List Int introduce compound payloads.
+# Keep the slot that requested the classifier until the whole type
+# has been read. No internal classifier code is a source spelling.
+payload-token is fn ((state : String, token : String)) -> String
+  key is state concat "/" concat token
+  key
+    = "start/List" then "list-item"
+    = "list-item/Int" then "J"
+    = "start/(" then "tuple-item"
+    = "tuple-item/List" then "group-element"
+    = "group-element/Int" then "group-close"
+    = "group-close/)" then "J"
+    = "tuple-item/Int" then "separator"
+    = "separator/," then "tuple-list"
+    = "tuple-list/List" then "tuple-element"
+    = "tuple-element/Int" then "tuple-close"
+    = "tuple-close/)" then "P"
+    otherwise ""
+
+compound-slot is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  next is payload-token (hd env, x)
+  slot is second env
+  scope is skip-two env
+  next
+    = "" then reject-signature scope
+    = "J" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
+    = "P" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
+    otherwise ("compound", (tl env) prepend next, first, names, name, arg, right, out, pack)
+
+compound-start is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  scope is env prepend phase prepend "start"
+  phase
+    = "element" then reject-signature env
+    = "right-element" then reject-signature env
+    = "out-element" then reject-signature env
+    otherwise compound-slot (scope, first, names, name, arg, right, out, pack, x)
+
 container-signature is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   ty is container-name (phase, x)
   ty
-    = "" then reject-signature env
+    = "" then compound-start (phase, env, first, names, name, arg, right, out, pack, x)
     otherwise container-slot (phase, env, first, names, name, arg, right, out, pack, ty)
 
 sig-step is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), x : String) -> (String, List String, String, List String, String, String, String, String, String)
@@ -789,6 +830,7 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "opt" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "right-opt" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "out-opt" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
+    = "compound" then compound-slot (env, first, names, name, arg, right, out, pack, x)
     otherwise reject-signature env
 
 # Expression checking and lowering. A stack frame contains either a
@@ -1053,6 +1095,8 @@ equality-frame is fn ((env : List String, stack : List String, kind : String, va
 cell-test is fn ((operation : String, inner : String, left : String, right : String)) -> String
   prefix is "call i1 @" concat operation concat ".equal(ptr " concat left concat ", ptr " concat right
   inner
+    = "j" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "ij" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then "call i1 @equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "d" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
     = "e" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
@@ -1118,6 +1162,43 @@ empty-predicate is fn ((env : List String, stack : List String, kind : String, v
   kind
     = "s" then (env, tl stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise list-observation (env, stack, kind, value, body, globals, stamp)
+
+# TOPAL-LIST-REST-001 and TOPAL-LIST-UNCONS-001. A present entry
+# already is the (Int, List Int) pair. Wrap that entry or its tail
+# in a fresh Some. The empty branch never touches either field.
+projection-body is fn (op : String) -> String
+  op
+    = "rest" then "%payload = call ptr @right(ptr %xs)
+"
+    otherwise "%payload = getelementptr i8, ptr %xs, i64 0
+"
+
+projection-helper is fn ((label : String, op : String)) -> String
+  "define internal ptr " concat label concat "(ptr %xs) {
+  %missing = icmp eq ptr %xs, null
+  br i1 %missing, label %none, label %entry
+none:
+  ret ptr null
+entry:
+  " concat (projection-body op) concat "  %some = call ptr @cons(ptr %payload, ptr null)
+  ret ptr %some
+}
+"
+
+projection-type is fn (op : String) -> String
+  op
+    = "rest" then "J"
+    otherwise "P"
+
+list-projection is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  label is "@projection." concat (find-name (env, "/function")) concat "." concat stamp
+  tmp is "%r." concat stamp
+  op is hd stack
+  code is body concat tmp concat " = call ptr " concat label concat "(ptr " concat value concat ")
+"
+  kind
+    = "j" then (env, tl stack, projection-type op, tmp, code, globals concat (projection-helper (label, op)), increment stamp)
+    otherwise bad-expr env
 
 # TOPAL-LIST-FIRST-001. A List cell already has the discriminator
 # and first field of an Optional. No load or tail copy is needed.
@@ -1227,6 +1308,8 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "concat" then string-op (env, stack, kind, value, body, globals, stamp)
     = "one" then one-value (env, stack, kind, value, body, globals, stamp)
     = "first" then first-value (env, stack, kind, value, body, globals, stamp)
+    = "rest" then list-projection (env, stack, kind, value, body, globals, stamp)
+    = "uncons" then list-projection (env, stack, kind, value, body, globals, stamp)
     = "append" then list-value (env, stack, kind, value, body, globals, stamp)
     = "list-concat" then list-value (env, stack, kind, value, body, globals, stamp)
     = "prepend" then list-value (env, stack, kind, value, body, globals, stamp)
@@ -1711,6 +1794,8 @@ enum-literal is fn ((env : List String, stack : List String, kind : String, valu
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "first" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "rest" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "uncons" then (env, stack prepend x, "", "", body, globals, stamp)
     = "one" then (env, stack prepend x, "", "", body, globals, stamp)
     = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -1762,10 +1847,18 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "Empty" then (env, stack, "empty", "", body, globals, stamp)
     otherwise resolve-name (env, stack, kind, value, body, globals, stamp, x)
 
+compound-none is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  next is payload-token (hd stack, x)
+  next
+    = "" then bad-expr env
+    = "J" then accept-value (env, tl stack, next, "null", body, globals, stamp)
+    = "P" then accept-value (env, tl stack, next, "null", body, globals, stamp)
+    otherwise (env, (tl stack) prepend next, "compound-none", "", body, globals, stamp)
+
 absent-value is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is optional-name x
   ty
-    = "" then bad-expr env
+    = "" then compound-none (env, stack prepend "start", body, globals, stamp, x)
     otherwise accept-value (env, stack, ty, "null", body, globals, stamp)
 
 typed-empty is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -1802,6 +1895,7 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "none" then absent-value (env, stack, body, globals, stamp, x)
+    = "compound-none" then compound-none (env, stack, body, globals, stamp, x)
     = "encoding" then count-encoding (env, stack, body, globals, stamp, x)
     = "empty" then typed-empty (env, stack, list-name x, body, globals, stamp)
     = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
@@ -3354,6 +3448,8 @@ runtime is fn (program : String) -> String
 @empty.text = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"Empty"}, align 8
 @end.text = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c" )"}, align 8
 @separator = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c", "}, align 8
+@opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
+@closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 @used = internal global i64 0, align 8
 declare void @exhausted() noreturn
@@ -3551,6 +3647,21 @@ item:
   br label %walk
 done:
   ret i1 %same
+}
+
+define internal i1 @list.option.equal(ptr %x, ptr %y) {
+  %a = icmp eq ptr %x, null
+  %b = icmp eq ptr %y, null
+  %missing = or i1 %a, %b
+  br i1 %missing, label %tags, label %both
+tags:
+  %same = icmp eq i1 %a, %b
+  ret i1 %same
+both:
+  %xs = call ptr @left(ptr %x)
+  %ys = call ptr @left(ptr %y)
+  %equal = call i1 @list.equal(ptr %xs, ptr %ys, i1 false)
+  ret i1 %equal
 }
 
 define internal ptr @identity.text(ptr %x) {
@@ -3883,9 +3994,22 @@ display-library is fn (ty : String) -> String
 
 # A flat product is stored as nested pairs. Render the fields from
 # right to left, holding the first field until no pair remains.
+pair-display is fn ((value : String, mark : String)) -> String
+  slot is "%pair." concat mark
+  project is extract-pair ("ptr", value, slot concat ".left", slot concat ".right")
+  project concat slot concat ".first = call ptr @join(ptr @opening, ptr " concat slot concat ".left)
+" concat slot concat ".next = call ptr @join(ptr " concat slot concat ".first, ptr @separator)
+" concat slot concat ".tail = call ptr @list.text(ptr " concat slot concat ".right, ptr @identity.text)
+" concat slot concat ".text = call ptr @join(ptr " concat slot concat ".next, ptr " concat slot concat ".tail)
+%show." concat mark concat " = call ptr @join(ptr " concat slot concat ".text, ptr @closing)
+"
+
 scalar-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%show." concat mark
   ty
+    = "ij" then pair-display (value, mark)
+    = "j" then slot concat " = call ptr @list.text(ptr " concat value concat ", ptr @identity.text)
+"
     = "d" then slot concat " = getelementptr i8, ptr @completed, i64 0
 "
     = "e" then slot concat " = getelementptr i8, ptr @effect, i64 0
@@ -3969,16 +4093,13 @@ display-end is fn ((ty : String, path : String, suffix : String, code : String, 
     otherwise code concat show concat ending
 
 product-result is fn ((ty : String, value : String, body : String, globals : String)) -> String
-  records is ir"@opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
-@closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
-"ir
   fields is reverse-text ty
   initial is ("", value, "@closing", body, "v")
   final is (unicode-scalar-characters fields) fold initial { state, ch } state display-step ("" concat ch)
   code is display-end final
   code
     = "" then ""
-    otherwise text-result ("%product", code, records concat globals)
+    otherwise text-result ("%product", code, globals)
 
 aggregate-result is fn ((ty : String, value : String, body : String, globals : String)) -> String
   inner is (payload-of ty) concat (element-of ty)

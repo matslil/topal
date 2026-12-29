@@ -128,10 +128,11 @@ keeping abandoned operands and unreachable tails out of the module.
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
   grouping, converts each magnitude exactly and canonicalizes negative zero. Equality
   and inequality require two values of the same supported scalar type
-  (Unit, Boolean, Int, String or a declared enum).
+  (Unit, Boolean, Int, String, Completed, empty Effect or a declared enum).
 * [Optional values](../../examples/language/optional-values.t) support
-  Int, String, Unit and [Boolean](../../examples/language/optional-boolean-values.t)
-  payloads. A classified binding or a function result can supply the type
+  Int, String, Unit, [Boolean](../../examples/language/optional-boolean-values.t),
+  `List Int` and `(Int, List Int)` payloads.
+  A classified binding or a function result can supply the type
   for bare `None`. Equality checks both alternatives before comparing
   payloads, including [exact String equality](../../examples/language/string-exact-equality.t).
   A [decision](../../examples/language/function-return-optional-decision-actions.t)
@@ -139,8 +140,8 @@ keeping abandoned operands and unreachable tails out of the module.
   distinguishes `Some false` from absence even when the Boolean uses a
   null pointer. Other payload types and nested Optionals remain unsupported.
 * [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit,
-  Boolean, Completed and empty Effect elements. A classified binding or a function result
-  supplies the element type for an `Entry` chain ending in `Empty`.
+  Boolean, Completed and empty Effect elements. A classified binding or
+  a function result supplies the element type for an `Entry` chain ending in `Empty`.
   The compiler also checks [list operations](tests/fixtures/list-values.t)
   including `empty List T`, `one`, `prepend`, `append`, `concat`,
   `reverse`, `first`, `empty?`, `entry-count`, structural equality,
@@ -150,8 +151,11 @@ keeping abandoned operands and unreachable tails out of the module.
   bindings. Local names take precedence over the `empty` constructor.
   Display and equality traverse immutable nodes iteratively. Reversing
   or extending a list preserves the original. For element types admitted
-  in an Optional, `first` returns it without copying the tail. Nested lists,
-  `rest` and `uncons` remain unsupported.
+  in an Optional, `first` returns it without copying the tail.
+  For [Int Lists](../../examples/language/lists.t), `uncons` returns
+  an Optional pair of the head and tail. The `rest` projection returns
+  `Some Empty` for a singleton and `None` for an empty List.
+  Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered
   subsequence with gaps. An empty pattern always matches.
