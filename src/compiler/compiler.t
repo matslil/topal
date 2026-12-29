@@ -1669,6 +1669,9 @@ split-tokens is fn ((part : String, before : List String, after : List String), 
 before-tokens is fn ((part : String, before : List String, after : List String)) -> List String
   ordered before
 
+split-remaining is fn ((part : String, before : List String, after : List String)) -> String
+  part
+
 after-tokens is fn ((part : String, before : List String, after : List String)) -> List String
   ordered after
 
@@ -2063,6 +2066,31 @@ direct-scope is fn ((env : List String, inputs : String, name : String, param : 
     = "i." then direct-candidate (env, name, param)
     otherwise env
 
+# Only an unambiguous flat declaration can abandon a direct operand
+# before ordinary overload selection. Keep the arity in the scope.
+flat-shape is fn ((env : List String, right : String)) -> String
+  right
+    = "" then "unary"
+    = "d" then "binary"
+    otherwise fold-check (product-kind (env, right), "ok", "binary")
+
+completion-shape is fn ((env : List String, left : String, right : String)) -> String
+  left
+    = "d" then flat-shape (env, right)
+    otherwise "indirect"
+
+flat-arity is fn ((env : List String, left : String, right : String)) -> String
+  shape is product-kind (env, left)
+  shape
+    = "ok" then flat-shape (env, right)
+    otherwise completion-shape (env, left, right)
+
+exit-arity is fn ((env : List String, name : String, left : String, right : String)) -> String
+  prior is find-name (env, name)
+  prior
+    = "" then flat-arity (env, left, right)
+    otherwise "multiple"
+
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
@@ -2072,7 +2100,8 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   inputs is left concat "." concat right
   unique is overload-key (pubs, name, inputs, mode)
   valid is fold-check (unique, "ok", signature-ok final)
-  scope is declare-name (pubs, name, inputs)
+  arity is exit-arity (pubs, name, left, right)
+  scope is (declare-name (pubs, name, inputs)) prepend arity prepend (key-for ("/arity/" concat name))
   ty is signature-output final
   calls is register-call (scope, name, left, right, inputs, mode)
   declared is register-header (calls, call-key (name, inputs), mode, ty)
@@ -2246,9 +2275,267 @@ return-in is fn ((pubs : List String, env : List String, mode : String, result-t
 return-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   return-in (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line, env)
 
+# TOPAL-COMPILER-LEXICAL-RETURN-OPERATOR-001 and
+# TOPAL-COMPILER-LEXICAL-RETURN-CALL-001. Check the enclosing form
+# before lowering. Only the already evaluated part contributes code.
+cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
+  nil is Empty String
+  initial is (separator, nil, nil)
+  words fold initial { state, x } state split-tokens x
+
+keep-inner is fn (phase : String) -> String
+  phase
+    = "inner" then "inner"
+    otherwise ""
+
+exit-position is fn (phase : String, token : String) -> String
+  token
+    = "{" then "opening"
+    = "return" then fold-check (phase, "opening", "inner")
+    otherwise keep-inner phase
+
+binary-position is fn ((env : List String, op : String)) -> String
+  op
+    = "+" then "ok"
+    = "-" then "ok"
+    = "*" then "ok"
+    = "=" then "ok"
+    = "!=" then "ok"
+    = "<" then "ok"
+    = "<=" then "ok"
+    = ">" then "ok"
+    = ">=" then "ok"
+    = "<=>" then "ok"
+    otherwise fold-check (find-name (env, "/arity/" concat op), "binary", "ok")
+
+unary-position is fn ((env : List String, op : String)) -> String
+  op
+    = "Some" then "ok"
+    = "Character" then "ok"
+    = "Int" then "ok"
+    = "String" then "ok"
+    = "Nat" then "ok"
+    = "Rational" then "ok"
+    = "collect" then fold-check (find-name (env, op), "", "ok")
+    = "collect-set" then fold-check (find-name (env, op), "", "ok")
+    = "collect-bag" then fold-check (find-name (env, op), "", "ok")
+    otherwise fold-check (find-name (env, "/arity/" concat op), "unary", "ok")
+
+# A collection target or collision policy is selected before its
+# source. An unknown policy cannot be hidden behind a returning block.
+collision-policy is fn (policy : String) -> String
+  policy
+    = "reject" then "ok"
+    = "keep-first" then "ok"
+    = "keep-last" then "ok"
+    otherwise "bad"
+
+collection-target is fn (target-name : String) -> String
+  target-name
+    = "Array" then "ok"
+    = "String" then "ok"
+    otherwise "bad"
+
+exit-suffix is fn ((env : List String, after : List String)) -> String
+  op is hd after
+  op
+    = "" then "ok"
+    = "collect" then fold-check (find-name (env, op), "", fold-check (third after, "", collection-target (second after)))
+    otherwise usable (second after, binary-position (env, op))
+
+single-position is fn ((env : List String, op : String, after : List String)) -> String
+  tail is hd after
+  op
+    = "" then exit-suffix (env, after)
+    = "collect-map" then fold-check (find-name (env, op), "", fold-check (tail, "resolving", fold-check (third after, "", collision-policy (second after))))
+    otherwise fold-check (tail, "", unary-position (env, op))
+
+exit-start is fn ((valid : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  valid
+    = "ok" then ("u", "@unit", body, globals, stamp)
+    otherwise ("bad", "", "", "", "")
+
+preceding-operand is fn ((env : List String, op : String, left : List String, after : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  valid is fold-check (exit-suffix (env, after), "ok", binary-position (env, op))
+  valid
+    = "ok" then simple-expr (env, left, body, globals, stamp)
+    otherwise ("bad", "", "", "", "")
+
+# TOPAL-COMPILER-LEXICAL-RETURN-PRODUCT-001. A field before
+# the exit is evaluated as an expression, never as part of a pair.
+field-form is fn (xs : List String) -> String
+  token is second xs
+  token
+    = "is" then "record"
+    otherwise "tuple"
+
+field-expr is fn ((form : String, xs : List String)) -> List String
+  form
+    = "record" then skip-two xs
+    otherwise xs
+
+check-label is fn ((names : List String, form : String, xs : List String)) -> String
+  form
+    = "record" then vacant (names, hd xs)
+    otherwise "ok"
+
+field-agreement is fn ((style : String, form : String)) -> String
+  style
+    = "" then form
+    = form then form
+    otherwise "bad"
+
+# Retain a separate set of field labels. Labels never become
+# bindings that a subsequent field could look up.
+prefix-field is fn ((env : List String, names : List String, style : String, xs : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, List String, String, String, String)
+  form is field-form xs
+  answer is simple-expr (env, field-expr (form, xs), body, globals, stamp)
+  check is usable (expr-value answer, check-label (names, form, xs))
+  valid is fold-check (check, "ok", field-agreement (style, form))
+  nil is Empty String
+  valid
+    = "bad" then (env, names, "bad", nil, "", "", "")
+    otherwise (env, names prepend form prepend (key-for (hd xs)), form, nil, expr-code answer, expr-data answer, expr-stamp answer)
+
+prefix-field-step is fn ((env : List String, names : List String, style : String, pending : List String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, List String, String, String, String)
+  x
+    = "," then prefix-field (env, names, style, ordered pending, body, globals, stamp)
+    otherwise (env, names, style, pending prepend x, body, globals, stamp)
+
+field-separator is fn ((style : String, after : List String)) -> String
+  token is hd after
+  token
+    = "," then usable (third after, "ok")
+    = ")" then usable (style, fold-check (second after, "", "ok"))
+    otherwise "bad"
+
+end-fields is fn ((env : List String, names : List String, style : String, pending : List String, body : String, globals : String, stamp : String), after : List String) -> (String, String, String, String, String)
+  xs is ordered pending
+  form is field-form xs
+  a is fold-check (field-agreement (style, form), form, check-label (names, form, xs))
+  b is fold-check (hd (field-expr (form, xs)), "", a)
+  c is fold-check (field-separator (style, after), "ok", b)
+  exit-start (fold-check (hd (ordered after), ")", c), body, globals, stamp)
+
+exit-fields is fn ((env : List String, xs : List String, after : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  nil is Empty String
+  initial is (env, nil, "", nil, body, globals, stamp)
+  final is xs fold initial { state, x } state prefix-field-step x
+  final end-fields after
+
+exit-operand is fn ((env : List String, before : List String, after : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  last is ordered before
+  op is hd last
+  first-word is second last
+  first-word
+    = "" then exit-start (single-position (env, op, after), body, globals, stamp)
+    otherwise preceding-operand (env, op, ordered (tl last), after, body, globals, stamp)
+
+exit-context is fn ((env : List String, before : List String, after : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  start is hd before
+  start
+    = "(" then exit-fields (env, tl before, after, body, globals, stamp)
+    otherwise exit-operand (env, before, after, body, globals, stamp)
+
+# A binding initializer is outside its new name's scope. An exit
+# retains its declared syntax but produces neither a value nor a slot.
+erased-leaf is fn (name : String) -> String
+  name
+    = "Character" then "ok"
+    = "Nat" then "ok"
+    = "Rational" then "ok"
+    otherwise usable (list-name name, "ok")
+
+erased-pair is fn ((xs : List String, valid : String)) -> String
+  tail is more xs
+  a is fold-check (second xs, "(", valid)
+  b is fold-check (hd tail, ",", a)
+  c is fold-check (erased-leaf (second tail), "ok", b)
+  d is fold-check (third tail, ")", c)
+  fold-check (hd (more tail), "", d)
+
+extent-digit is fn (valid : String, ch : String) -> String
+  ch
+    = "-" then "bad"
+    otherwise valid
+
+erased-extent is fn (token : String) -> String
+  digits is integer-value token
+  valid is usable (digits, "ok")
+  (unicode-scalar-characters digits) fold valid { state, ch } state extent-digit ("" concat ch)
+
+erased-type is fn (xs : List String) -> String
+  name is hd xs
+  name
+    = "Array" then erased-pair (xs, erased-extent (third xs))
+    = "Map" then erased-pair (xs, erased-leaf (third xs))
+    = "Bag" then fold-check (third xs, "", erased-leaf (second xs))
+    = "Set" then fold-check (third xs, "", erased-leaf (second xs))
+    otherwise fold-check (second xs, "", erased-leaf name)
+
+abandoned-type is fn ((env : List String, xs : List String)) -> String
+  nil is Empty String
+  initial is ("output", env, "", nil, "", "", "", "", "")
+  final is xs fold initial { state, x } state sig-step x
+  phase is signature-ok final
+  phase
+    = "done" then "ok"
+    otherwise erased-type xs
+
+exit-binding is fn ((env : List String, xs : List String, check : String)) -> List String
+  parts is cut-at (skip-two xs, "is")
+  typed is fold-check (check, "ok", abandoned-type (env, before-tokens parts))
+  valid is fold-check (split-remaining parts, "", typed)
+  valid
+    = "ok" then after-tokens parts
+    otherwise xs
+
+initializer-exit is fn ((xs : List String, check : String)) -> List String
+  check
+    = "bad" then xs
+    otherwise skip-two xs
+
+exit-prefix is fn ((env : List String, xs : List String)) -> List String
+  token is second xs
+  check is binding-name (env, hd xs)
+  token
+    = "is" then initializer-exit (xs, check)
+    = ":" then exit-binding (env, xs, check)
+    otherwise xs
+
+operand-exit is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  parts is cut-at (line, "{")
+  suffix is cut-at (after-tokens parts, "}")
+  before is before-tokens parts
+  after is after-tokens suffix
+  action is before-tokens suffix
+  prior is exit-context (env, exit-prefix (env, before), after, body, globals, stamp)
+  ok is usable (expr-value prior, fold-check (hd action, "return", "ok"))
+  ok
+    = "ok" then return-line (pubs, env, mode, result-ty, subject-ty, value, expr-code prior, expr-data prior, expr-stamp prior, action)
+    otherwise bad-file line
+
+inner-kind is fn (line : List String) -> String
+  first-word is hd line
+  tail is hd (ordered line)
+  direct is fold-check (first-word, "{", tail)
+  direct
+    = "}" then "exited"
+    otherwise "operand"
+
+statement-kind is fn (line : List String) -> String
+  start is hd line
+  phase is line fold "" { state, x } state exit-position x
+  internal is fold-check (phase, "inner", start)
+  internal
+    = "bad" then action-kind line
+    = "return" then "exited"
+    otherwise inner-kind line
+
 function-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  kind is action-kind line
+  kind is statement-kind line
   kind
+    = "operand" then operand-exit (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "exited" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
