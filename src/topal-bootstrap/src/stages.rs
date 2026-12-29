@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+mod callables;
 mod exits;
 mod list_queries;
 mod reader;
@@ -249,6 +250,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    callables::check(compiler, application);
     traversals::check(compiler, application);
     list_queries::check(compiler, application);
     singletons::check(compiler, application);

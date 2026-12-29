@@ -165,8 +165,18 @@ keeping abandoned operands and unreachable tails out of the module.
   keeps its parameter names, body tokens and immutable defining scope.
   A caller can shadow a captured value without changing the callback.
   A fold seed sees the caller's bindings. The compiler checks the
-  callback at definition time with one or two Int inputs and checks its
-  result against each operation. Its display includes the arity.
+  body before accepting a definition and checks its result against
+  each operation. Its display includes the arity.
+* [Direct anonymous calls](../../examples/language/anonymous-function-application.t)
+  accept one binding or two bindings supplied in a positional pair.
+  Each call infers the argument types, emits one private `fastcc`
+  function and passes immutable data captures in lexical name order
+  after the explicit arguments. Aliases retain the original value.
+  Definition checks currently require the body to type-check with at
+  least one of the uniform Int, String or Boolean input signatures.
+  Other input types can work at a call site, for example when returning
+  one parameter unchanged. Calls through private Function parameters,
+  escaping closures and destructuring patterns remain unsupported.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered

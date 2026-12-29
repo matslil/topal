@@ -1804,12 +1804,22 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
     otherwise integer-literal (env, stack, body, globals, stamp, x)
 
+# Resolve an alias once. The observation value is never loaded to
+# determine which function to call.
+function-reference is fn ((env : List String, name : String)) -> String
+  ref is local-reference (env, name)
+  original is find-name (env, "/source/" concat ref)
+  original
+    = "" then ref
+    otherwise original
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
     = "label" then enum-literal (env, stack, kind, value, body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
+    = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
 
 unit-value is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -1889,10 +1899,17 @@ empty-row is fn ((env : List String, stack : List String, kind : String, body : 
     = "close-row)" then accept-value (env, stack, "e", "0", body, globals, stamp)
     otherwise bad-expr env
 
+function-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "," then boundary (env, stack, kind, value, body, globals, stamp, x)
+    = ")" then boundary (env, stack, kind, value, body, globals, stamp, x)
+    otherwise primary (env, stack prepend value prepend "apply", "", "", body, globals, stamp, x)
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
     = "bad" then bad-expr env
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
+    = "f" then function-operand (env, stack, kind, value, body, globals, stamp, x)
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
@@ -2056,7 +2073,7 @@ anonymous-record is fn ((env : List String, name : String)) -> (String, List Str
 bound-fold is fn ((env : List String, ref : String, tokens : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   reversed is ordered tokens
   name is hd reversed
-  info is anonymous-record (env, name)
+  info is anonymous-record (env, function-reference (env, name))
   seed is simple-expr (env, ordered (tl reversed), body, globals, stamp)
   check is fold-check (find-name (env, name), "f", expr-type seed)
   valid is usable (expr-value seed, check)
@@ -2143,7 +2160,7 @@ int-fold is fn ((env : List String, ref : String, body : String, globals : Strin
     otherwise ("bad", "", "", "", "")
 
 bound-traversal is fn ((env : List String, name : String, ref : String, body : String, globals : String, stamp : String, op : String)) -> (String, String, String, String, String)
-  info is anonymous-record (env, name)
+  info is anonymous-record (env, function-reference (env, name))
   unary-traversal (after-tokens info, ref, body, globals, stamp, op, before-tokens info)
 
 apply-traversal is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
@@ -2211,11 +2228,170 @@ scan-traversal is fn ((env : List String, stack : List String, kind : String, va
     = ")" then resume-expression ((traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers)) expression-step x)
     otherwise (env, stack, kind, value, body, globals, stamp, op, pending prepend x, traversal-stack (closers, x))
 
+# TOPAL-COMPILER-ANONYMOUS-CAPTURE-001. Sort distinct free names
+# in source spelling order. The private compiler profile only provides
+# equality on Strings, so compare the first different identifier bytes.
+letter-order is fn ((left : String, right : String, order : String), x : String) -> (String, String, String)
+  x
+    = left then (left, right, "after")
+    = right then (left, right, "before")
+    otherwise (left, right, order)
+
+letter-result is fn ((left : String, right : String, order : String)) -> String
+  order
+
+different-letter is fn ((left : String, right : String)) -> String
+  alphabet is "-0123456789abcdefghijklmnopqrstuvwxyz"
+  start is (left, right, "")
+  final is (unicode-scalar-characters alphabet) fold start { state, ch } state letter-order ("" concat ch)
+  right
+    = left then ""
+    = "" then "after"
+    otherwise letter-result final
+
+compare-letter is fn ((other : List String, order : String), x : String) -> (List String, String)
+  y is hd other
+  test is fold-check (order, "", "compare")
+  test
+    = "compare" then (tl other, different-letter (x, y))
+    otherwise (other, order)
+
+name-result is fn ((other : List String, order : String)) -> String
+  order
+    = "" then "before"
+    otherwise order
+
+name-order is fn ((left : String, right : String)) -> String
+  letters is (unicode-scalar-characters right) fold (Empty String) { out, ch } out prepend ("" concat ch)
+  initial is (ordered letters, "")
+  final is (unicode-scalar-characters left) fold initial { state, ch } state compare-letter ("" concat ch)
+  name-result final
+
+insert-capture is fn ((out : List String, name : String), x : String) -> (List String, String)
+  order is name-order (name, x)
+  order
+    = "before" then (out prepend name, x)
+    otherwise (out prepend x, name)
+
+sorted-captures is fn ((out : List String, name : String)) -> List String
+  ordered (out prepend name)
+
+add-capture is fn ((names : List String, name : String)) -> List String
+  initial is (Empty String, name)
+  final is names fold initial { state, x } state insert-capture x
+  sorted-captures final
+
+include-capture is fn ((env : List String, seen : List String, names : List String, unique : String, x : String)) -> (List String, List String, List String)
+  unique
+    = "yes" then (env, seen prepend "seen" prepend (key-for x), add-capture (names, x))
+    otherwise (env, seen, names)
+
+capture-name is fn ((env : List String, seen : List String, names : List String), x : String) -> (List String, List String, List String)
+  ty is find-name (env, x)
+  unique is fold-check (find-name (seen, x), "", "yes")
+  ty
+    = "" then (env, seen, names)
+    = "label" then (env, seen, names)
+    = "function" then (env, seen, names)
+    otherwise include-capture (env, seen, names, unique, x)
+
+append-capture is fn ((env : List String, args : String, operand : String)) -> (List String, String)
+  args
+    = "unsupported" then (env, args)
+    otherwise (env, args concat ", " concat operand)
+
+capture-argument is fn ((env : List String, args : String), x : String) -> (List String, String)
+  ty is find-name (env, x)
+  operand is typed-operand (ty, "%x." concat x)
+  ty
+    = "f" then (env, "unsupported")
+    otherwise append-capture (env, args, operand)
+
+argument-text is fn ((env : List String, args : String)) -> String
+  args
+
+capture-arguments is fn ((env : List String, seen : List String, names : List String)) -> String
+  initial is (env, "")
+  final is names fold initial { state, x } state capture-argument x
+  argument-text final
+
+hidden-arguments is fn ((env : List String, pattern : List String, tokens : List String)) -> String
+  nil is Empty String
+  bound is nil prepend "bound" prepend (key-for (hd pattern)) prepend "bound" prepend (key-for (third pattern))
+  initial is (env, bound, nil)
+  final is tokens fold initial { state, x } state capture-name x
+  capture-arguments final
+
+# TOPAL-COMPILER-ANONYMOUS-DIRECT-001. Each use gets an exact
+# private signature. The explicit operand has already run, so projection
+# and capture passing cannot repeat a call or change evaluation order.
+specialized-body is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, params : String, args : String, tokens : List String, scope : List String)) -> (List String, List String, String, String, String, String, String)
+  local is scope prepend symbol prepend (key-for "/function")
+  result is simple-expr (local, tokens, "", globals, "0")
+  ty is expr-type result
+  tmp is "%r." concat stamp
+  signature is (carrier ty) concat " @anon." concat symbol concat "("
+  definition is "define internal fastcc " concat signature concat params concat ") {
+" concat (expr-code result) concat "ret " concat (typed-operand (ty, expr-value result)) concat "
+}
+"
+  call is tmp concat " = call fastcc " concat signature concat args concat ")
+"
+  valid is usable (expr-value result, ty)
+  valid
+    = "bad" then bad-expr env
+    = "f" then bad-expr env
+    otherwise accept-value (env, skip-two stack, ty, tmp, body concat call, (expr-data result) concat definition, increment stamp)
+
+specialized-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String)) -> (List String, List String, String, String, String, String, String)
+  fields is (unicode-scalar-characters kind) fold (Empty String) { out, ch } out prepend ("" concat ch)
+  a is second fields
+  b is hd fields
+  left is "%left." concat stamp
+  right is "%right." concat stamp
+  machine is carrier kind
+  code is body concat (extract-pair (machine, value, left, right))
+  args is (project-args (machine, left, right)) concat hidden
+  params is (project-args (machine, "%x." concat (hd pattern), "%x." concat (third pattern))) concat hidden
+  scope is outer prepend a prepend (key-for (hd pattern)) prepend b prepend (key-for (third pattern))
+  pair is fold-check (third fields, "", fold-check (product-kind (env, a), "ok", product-kind (env, b)))
+  pair
+    = "ok" then specialized-body (env, stack, kind, value, code, globals, stamp, symbol, params, args, tokens, scope)
+    otherwise bad-expr env
+
+checked-shape is fn ((hidden : String, shape : String)) -> String
+  hidden
+    = "unsupported" then hidden
+    otherwise shape
+
+apply-anonymous is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  info is anonymous-record (env, second stack)
+  outer is after-tokens info
+  parts is cut-at (tl (before-tokens info), "}")
+  pattern is before-tokens parts
+  tokens is after-tokens parts
+  hidden is hidden-arguments (outer, pattern, tokens)
+  symbol is constant-name (env, "call.", stamp)
+  params is (typed-operand (kind, "%x." concat (hd pattern))) concat hidden
+  args is (typed-operand (kind, value)) concat hidden
+  scope is outer prepend kind prepend (key-for (hd pattern))
+  shape is checked-shape (hidden, second pattern)
+  shape
+    = "unsupported" then bad-expr env
+    = "," then specialized-pair (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden)
+    otherwise specialized-body (env, stack, kind, value, body, globals, stamp, symbol, params, args, tokens, scope)
+
+finish-application is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  action is usable (value, hd stack)
+  action
+    = "apply" then apply-anonymous (env, stack, kind, value, body, globals, stamp)
+    otherwise (env, stack, kind, value, body, globals, stamp)
+
 scan-ordinary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String, x : String)) -> (List String, List String, String, String, String, String, String, String, List String, List String)
   operator is traversal-start (env, kind, x)
   prior is (env, stack, kind, value, body, globals, stamp)
   operator
-    = "" then resume-expression (prior expression-step x)
+    = "" then resume-expression (finish-application (prior expression-step x))
     otherwise (env, stack, kind, value, body, globals, stamp, operator, pending, closers)
 
 scan-collection is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String), x : String) -> (List String, List String, String, String, String, String, String, String, List String, List String)
@@ -2241,7 +2417,8 @@ collection-expr is fn ((env : List String, xs : List String, body : String, glob
   collection-end final
 
 application-expr is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
-  traversal is xs fold "" { state, x } state has-traversal x
+  active is find-name (env, "/callable")
+  traversal is xs fold active { state, x } state has-traversal x
   traversal
     = "yes" then collection-expr (env, xs, body, globals, stamp)
     otherwise simple-expr (env, xs, body, globals, stamp)
@@ -2719,6 +2896,12 @@ expected-expression is fn ((env : List String, line : List String, body : String
     = "{" then block-value (env, line, body, globals, stamp, expected)
     otherwise plain-expression (env, line, body, globals, stamp, expected)
 
+local-binding is fn ((env : List String, name : String, ty : String, ref : String)) -> List String
+  local is env prepend ty prepend (key-for name)
+  ty
+    = "f" then local prepend ref prepend (key-for ("/source/%x." concat name))
+    otherwise local
+
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   name is hd line
@@ -2731,7 +2914,7 @@ ordinary-local is fn ((pubs : List String, env : List String, mode : String, res
   valid is usable (ref, binding-check (subject-ty, ty, check))
   valid
     = "discard" then (pubs, env prepend "yes" prepend (key-for "/statement"), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
-    = "ok" then (pubs, env prepend ty prepend (key-for name), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    = "ok" then (pubs, local-binding (env, name, ty, ref), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
 # Check a retained body before accepting its declaration, even when
@@ -2746,21 +2929,36 @@ anonymous-shape is fn ((pattern : List String, check : String)) -> String
     = "," then fold-check (hd following, "", fold-check (pair, "ok", "2"))
     otherwise "bad"
 
-anonymous-parameters is fn ((env : List String, pattern : List String, arity : String)) -> List String
-  local is env prepend "i" prepend (key-for (hd pattern))
+anonymous-parameters is fn ((env : List String, pattern : List String, arity : String, ty : String)) -> List String
+  local is env prepend ty prepend (key-for (hd pattern))
   second-name is third pattern
   arity
-    = "2" then local prepend "i" prepend (key-for second-name)
+    = "2" then local prepend ty prepend (key-for second-name)
     otherwise local
+
+# These probes check a definition even if it is never used. They
+# produce no module data. Every invocation infers its own input types.
+probe-parameters is fn ((env : List String, pattern : List String, arity : String, tokens : List String, ty : String)) -> String
+  scope is anonymous-parameters (env, pattern, arity, ty)
+  answer is simple-expr (scope, tokens, "", "", "0")
+  usable (expr-value answer, arity)
+
+probe-other is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
+  text is probe-parameters (env, pattern, arity, tokens, "s")
+  text
+    = "bad" then probe-parameters (env, pattern, arity, tokens, "b")
+    otherwise text
 
 anonymous-arity is fn ((env : List String, tokens : List String)) -> String
   parts is cut-at (tl tokens, "}")
   pattern is before-tokens parts
   check is fold-check (hd tokens, "{", id-name (hd pattern))
   arity is anonymous-shape (pattern, check)
-  scope is anonymous-parameters (env, pattern, arity)
-  answer is simple-expr (scope, after-tokens parts, "", "", "0")
-  usable (expr-value answer, arity)
+  action is after-tokens parts
+  result is probe-parameters (env, pattern, arity, action, "i")
+  result
+    = "bad" then probe-other (env, pattern, arity, action)
+    otherwise result
 
 bind-anonymous is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is hd line
@@ -2768,7 +2966,7 @@ bind-anonymous is fn ((pubs : List String, env : List String, mode : String, res
   arity is anonymous-arity (env, tokens)
   reversed is ordered tokens
   definition is reversed fold (env prepend "//captured") { state, x } state prepend x
-  local is definition prepend ("//anonymous/" concat name) prepend "f" prepend (key-for name)
+  local is definition prepend ("//anonymous/%x." concat name) prepend "f" prepend (key-for name) prepend "yes" prepend (key-for "/callable")
   code is body concat "%x." concat name concat " = " concat (alias-value ("f", "@anonymous." concat arity)) concat "
 "
   valid is fold-check (vacant (env, name), "ok", arity)
