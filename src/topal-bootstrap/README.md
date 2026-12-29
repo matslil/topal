@@ -60,9 +60,15 @@ output on failed verification.
 
 ## Current boundary
 
-The Topal compiler accepts a `use language (version is v0.1)`
-header (optionally preceded by a hashbang and comments) followed by function declarations, a closed program,
-or declarations followed by a closed program.
+The Topal compiler accepts the supported common subset of `v0.1` and
+`v0.2` programs. The required `use language (version is v0.1)` or
+`use language (version is v0.2)` header may follow a hashbang and comments.
+The compiler accepts zero patch and build components, records the canonical
+revision and Unicode context in the LLVM text and respects the
+[`v0.2` property names](../../spec/contracts-and-evidence.md#topal-evidence-name-001--language-owned-property-vocabulary).
+It rejects feature selections and assurance clauses. Both revisions
+accept declarations, a closed program or declarations followed by a
+closed program. The private builder still requires `v0.1` compiler source.
 Its reader recognizes blank lines, comments and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
 decision-arm depth, ignoring layout inside paired parentheses and braces.

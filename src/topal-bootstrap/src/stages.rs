@@ -82,6 +82,7 @@ fn compiler_build_and_fresh_programs() {
         (include_str!("../tests/fixtures/xor.t"), "true\n"),
         ("use language (version is v0.1)\nnot true", "false\n"),
         ("use language (version is v0.1)\ntrue and true\n", "true\n"),
+        ("use language (version is v0.2)\nfalse\n", "false\n"),
     ] {
         let translated = run(&compiler, source.as_bytes());
         assert!(translated.status.success(), "{translated:?}");
@@ -100,7 +101,7 @@ fn compiler_build_and_fresh_programs() {
     for invalid in [
         "",
         "true",
-        "use language (version is v0.2)\nfalse\n",
+        "use language (version is v0.3)\nfalse\n",
         "use language (version is v0.1)\n",
         "use language (version is v0.1)\ntrue and\n",
         "use language (version is v0.1)\nfalse or 1\n",
@@ -234,6 +235,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_revisions(compiler, application);
     check_booleans(compiler, application);
     check_integers(compiler, application);
     check_arithmetic(compiler, application);
@@ -282,6 +284,52 @@ fn check_programs(compiler: &Path, application: &Path) {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-SYN-CONTEXT-001 and TOPAL-EVIDENCE-NAME-001. Accept the common
+// subset without silently dropping an obligation or a feature selection.
+fn check_revisions(compiler: &Path, application: &Path) {
+    let example = include_str!("../../../examples/language/forward-function-declarations.t");
+    for version in ["v0.1", "v0.2"] {
+        let short = example.replace("v0.1", version);
+        let full = format!("{version}.0-0");
+        let ir = translate(compiler, &short);
+        assert!(ir.contains(&format!("; Topal {full}, Unicode 17.0.0")));
+        for spelling in [full, format!("{version}.0")] {
+            let expanded = translate(compiler, &example.replace("v0.1", &spelling));
+            assert!(
+                ir == expanded,
+                "module changed for equivalent revision {spelling}"
+            );
+        }
+        check_closed(compiler, application, &short, "\"[Topal]\"\n");
+    }
+    let context = HEADER.replace("v0.1", "v0.2");
+    let name = "State is Enum (RetrySafe, Other)\nRetrySafe";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{name}"),
+        "RetrySafe\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{context}atomic is 40\nlock is 2\natomic + lock"),
+        "42\n",
+    );
+    for bad in [
+        format!("{context}{name}"),
+        format!("{context}Progress is Enum (One, Two)\nOne"),
+        format!("{context}f is fn (x : Int) requires (x > 0) -> Int\n  x\nf 1"),
+        format!("{context}f is fn (x : Int) -> Int : Effects ()\n  x\nf 1"),
+        format!("{}1", HEADER.replace("v0.1", "v0.2.0-1")),
+        format!("{}1", HEADER.replace("v0.1", "v0.2, features is (debug)")),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
     }
 }
 

@@ -1474,8 +1474,38 @@ enum-name is fn (name : String) -> String
     = "Completed" then "bad"
     otherwise spelling
 
+# TOPAL-EVIDENCE-NAME-001. These root names belong to the v0.2
+# language context. No claim or proof is inferred from their spelling.
+property-name is fn (name : String) -> String
+  name
+    = "AtomicCommit" then "bad"
+    = "Compensates" then "bad"
+    = "Consumes" then "bad"
+    = "DeadlineMet" then "bad"
+    = "Durable" then "bad"
+    = "Exclusive" then "bad"
+    = "ImmediateHandler" then "bad"
+    = "MultiShot" then "bad"
+    = "NoAlloc" then "bad"
+    = "OAlloc" then "bad"
+    = "OExec" then "bad"
+    = "Progress" then "bad"
+    = "ReleaseJitter" then "bad"
+    = "ResourceBound" then "bad"
+    = "ResponseWithin" then "bad"
+    = "RetrySafe" then "bad"
+    = "Specialized" then "bad"
+    = "WorstCaseExecution" then "bad"
+    otherwise enum-name name
+
+root-name is fn ((revision : String, name : String)) -> String
+  revision
+    = "v0.2.0-0" then property-name name
+    otherwise enum-name name
+
 available-label is fn ((env : List String, name : String)) -> String
-  a is fold-check (find-name (env, "/type/" concat name), "", enum-name name)
+  spelling is root-name (find-name (env, "/revision"), name)
+  a is fold-check (find-name (env, "/type/" concat name), "", spelling)
   fold-check (find-name (env, name), "", a)
 
 with-label is fn ((env : List String, name : String, ty : String)) -> List String
@@ -2758,29 +2788,49 @@ declaration-order is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state mark-step x
   order-functions final
 
-lower-unit is fn ((tokens : List String, support : String)) -> String
+lower-unit is fn ((tokens : List String, support : String, revision : String)) -> String
   nil is Empty String
-  scope is comparison-scope nil
+  scope is comparison-scope (nil prepend revision prepend (key-for "/revision"))
   start is (scope, scope, "initial", "", "", "", "", support, "", nil)
   final is tokens fold start { state, x } state file-step x
   file-end final
 
-compile-unit is fn ((tokens : List String, support : String)) -> String
-  module is lower-unit (tokens, support)
+compile-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+  module is lower-unit (tokens, support, revision)
   module
-    = "" then lower-unit (declaration-order tokens, support)
+    = "" then lower-unit (declaration-order tokens, support, revision)
     otherwise module
 
-with-integers is fn ((tokens : List String, support : String)) -> String
+with-integers is fn ((tokens : List String, support : String, revision : String)) -> String
   support
     = "" then ""
-    otherwise compile-unit (tokens, support)
+    otherwise compile-unit (tokens, support, revision)
 
-program-source is fn (tokens : List String) -> String
+program-source is fn ((tokens : List String, revision : String)) -> String
   needed is tokens fold "no" { state, x } state needs-integers x
   needed
-    = "yes" then with-integers (tokens, private-library (integer-source "", ".int."))
-    otherwise compile-unit (tokens, "")
+    = "yes" then with-integers (tokens, private-library (integer-source "", ".int."), revision)
+    otherwise compile-unit (tokens, "", revision)
+
+# TOPAL-SYN-CONTEXT-001. The private builder remains a v0.1 subset.
+# Application input may select either revision of the shared grammar.
+language-revision is fn (token : String) -> String
+  token
+    = "v0.1" then "v0.1.0-0"
+    = "v0.1.0" then "v0.1.0-0"
+    = "v0.1.0-0" then "v0.1.0-0"
+    = "v0.2" then "v0.2.0-0"
+    = "v0.2.0" then "v0.2.0-0"
+    = "v0.2.0-0" then "v0.2.0-0"
+    otherwise ""
+
+versioned-module is fn ((tokens : List String, revision : String)) -> String
+  module is program-source (tokens, revision)
+  module
+    = "" then ""
+    otherwise module concat "
+; Topal " concat revision concat ", Unicode 17.0.0
+"
 
 checked-source is fn (tokens : List String) -> String
   part is more tokens
@@ -2790,12 +2840,13 @@ checked-source is fn (tokens : List String) -> String
   c is fold-check (third tokens, "(", b)
   d is fold-check (hd part, "version", c)
   e is fold-check (second part, "is", d)
-  f is fold-check (third part, "v0.1", e)
+  revision is language-revision (third part)
+  f is usable (revision, e)
   g is fold-check (hd suffix, ")", f)
   valid is fold-check (second suffix, "
 ", g)
   valid
-    = "ok" then program-source (skip-two suffix)
+    = "ok" then versioned-module (skip-two suffix, revision)
     otherwise ""
 
 solve is fn (source : String) -> String
