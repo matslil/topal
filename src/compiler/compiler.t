@@ -276,10 +276,31 @@ outside-pair is fn ((outer : String, inner : String, stack : List String, out : 
     = "/indent" then ("width", outer, inner, stack, out)
     otherwise line-break (outer, inner, stack, out, x)
 
+# Parentheses continue the same expression. Braces retain a private
+# separator between statements, including around comments and blank lines.
+brace-break is fn (out : List String) -> List String
+  prior is hd out
+  prior
+    = "{" then out
+    = "," then out
+    = "/line" then out
+    otherwise out prepend "/line"
+
+inner-break is fn ((closer : String, out : List String)) -> List String
+  closer
+    = "}" then brace-break out
+    otherwise out
+
+strip-break is fn (out : List String) -> List String
+  prior is hd out
+  prior
+    = "/line" then tl out
+    otherwise out
+
 inside-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
   x
     = "/indent" then ("skip", outer, inner, stack, out)
-    otherwise ("code", outer, inner, stack, out)
+    otherwise ("code", outer, inner, stack, inner-break (hd stack, out))
 
 line-marker is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
   stack
@@ -327,7 +348,8 @@ layout-token is fn ((outer : String, inner : String, stack : List String, out : 
     = "(" then ("code", outer, inner, stack prepend ")", out prepend x)
     = "{" then ("code", outer, inner, stack prepend "}", out prepend x)
     = ")" then close-pair (outer, inner, stack, out, x)
-    = "}" then close-pair (outer, inner, stack, out, x)
+    = "}" then close-pair (outer, inner, stack, strip-break out, x)
+    = "," then ("code", outer, inner, stack, (strip-break out) prepend x)
     = "/indent" then line-marker (outer, inner, stack, out, x)
     = "
 " then line-marker (outer, inner, stack, out, x)
@@ -1255,6 +1277,20 @@ pending-call is fn ((env : List String, stack : List String, kind : String, valu
   pending is stack prepend x prepend "invoke"
   (env, pending, invocation argument, "", body, globals, stamp)
 
+# A block can shadow any outer name. Its bindings reuse the actual SSA
+# value of the initializer, so no inner name can collide with an outer one.
+block-reference is fn ((env : List String, name : String)) -> String
+  ref is find-name (env, "/local/" concat name)
+  ref
+    = "" then "%x." concat name
+    otherwise ref
+
+plain-reference is fn ((env : List String, name : String)) -> String
+  first is hd env
+  first
+    = "//block" then block-reference (env, name)
+    otherwise "%x." concat name
+
 loop-reference is fn ((env : List String, name : String)) -> String
   mark is second env
   item is third env
@@ -1263,13 +1299,13 @@ loop-reference is fn ((env : List String, name : String)) -> String
   key
     = item then "%item." concat mark
     = acc then "%acc." concat mark
-    otherwise "%x." concat name
+    otherwise plain-reference (more (more env), name)
 
 local-reference is fn ((env : List String, name : String)) -> String
   first is hd env
   first
     = "//loop" then loop-reference (env, name)
-    otherwise "%x." concat name
+    otherwise plain-reference (env, name)
 
 # TOPAL-SYN-NUM-001 and TOPAL-NUM-LITERAL-001. A finite integer is a
 # canonical signed sequence of decimal digits, distinct from String.
@@ -1675,11 +1711,16 @@ split-remaining is fn ((part : String, before : List String, after : List String
 after-tokens is fn ((part : String, before : List String, after : List String)) -> List String
   ordered after
 
+cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
+  nil is Empty String
+  initial is (separator, nil, nil)
+  words fold initial { state, x } state split-tokens x
+
 # Each loop has a unique stem. The body only contains ordinary
 # expressions, so references to enclosing bindings dominate every use.
 loop-prefix is fn ((stream : String, ty : String, mark : String)) -> String
   ty
-    = "s" then "%text." concat mark concat " = call ptr @flat(ptr %x." concat stream concat ")
+    = "s" then "%text." concat mark concat " = call ptr @flat(ptr " concat stream concat ")
 %size." concat mark concat " = load i64, ptr %text." concat mark concat ", align 8
 "
     otherwise ""
@@ -1687,7 +1728,7 @@ loop-prefix is fn ((stream : String, ty : String, mark : String)) -> String
 loop-index is fn ((stream : String, ty : String, mark : String)) -> String
   ty
     = "s" then "i64 [0, %enter." concat mark
-    otherwise "ptr [%x." concat stream concat ", %enter." concat mark
+    otherwise "ptr [" concat stream concat ", %enter." concat mark
 
 loop-test is fn ((ty : String, mark : String)) -> String
   ty
@@ -1747,7 +1788,7 @@ fold-action is fn ((env : List String, stream : String, ty : String, tokens : Li
   local is env prepend state-type prepend (key-for acc)
   c is fold-check (vacant (local, item), "ok", b)
   scope is local prepend (item-type ty) prepend (key-for item) prepend mark prepend "//loop"
-  prefix is code concat (loop-body (stream, ty, mark, initial, state-type))
+  prefix is code concat (loop-body (local-reference (env, stream), ty, mark, initial, state-type))
   step is simple-expr (scope, tl rest, prefix, data, increment mark)
   valid is fold-check (expr-type step, state-type, c)
   body is (expr-code step) concat (loop-end (ty, mark, expr-value step, state-type))
@@ -2164,11 +2205,84 @@ contextual-value is fn ((env : List String, line : List String, body : String, g
     = "Empty" then absent-result (expected, element-of expected, body, globals, stamp)
     otherwise expression (env, line, body, globals, stamp)
 
-expected-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+plain-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
   constructor is hd line
   constructor
     = "Entry" then expected-entry (env, line, body, globals, stamp, expected)
     otherwise contextual-value (env, line, body, globals, stamp, expected)
+
+# TOPAL-EXEC-BLOCK-001 and TOPAL-COMPILER-BLOCK-001. Compile each
+# initializer against its incoming scope. A child scope stores the
+# checked type and the SSA operand separately and is never exported.
+block-name is fn ((env : List String, name : String)) -> String
+  name
+    = "_" then "discard"
+    = "" then "unit"
+    otherwise fold-check (find-name (env, "/local/" concat name), "", id-name name)
+
+block-check is fn ((kind : String, ty : String, expected : String)) -> String
+  kind
+    = "unit" then fold-check (ty, "u", "discard")
+    otherwise binding-check (expected, ty, kind)
+
+block-bind is fn ((env : List String, name : String, rhs : List String, body : String, globals : String, stamp : String, expected : String)) -> (List String, String, List String, String, String, String)
+  answer is plain-expression (env, rhs, body, globals, stamp, expected)
+  ty is expr-type answer
+  ref is expr-value answer
+  valid is usable (ref, block-check (block-name (env, name), ty, expected))
+  nil is Empty String
+  inner is env prepend ty prepend (key-for name) prepend ref prepend (key-for ("/local/" concat name)) prepend "//block"
+  valid
+    = "ok" then (inner, "ok", nil, expr-code answer, expr-data answer, expr-stamp answer)
+    = "discard" then (env, "ok", nil, expr-code answer, expr-data answer, expr-stamp answer)
+    otherwise (env, "bad", nil, "", "", "")
+
+block-typed is fn ((env : List String, line : List String, body : String, globals : String, stamp : String)) -> (List String, String, List String, String, String, String)
+  parts is cut-at (skip-two line, "is")
+  classifier is before-tokens parts
+  nil is Empty String
+  initial is ("output", env, "", nil, "", "", "", "", "")
+  final is classifier fold initial { state, x } state sig-step x
+  ty is signature-output final
+  valid is usable (ty, signature-ok final)
+  valid
+    = "done" then block-bind (env, hd line, after-tokens parts, body, globals, stamp, ty)
+    otherwise (env, "bad", nil, "", "", "")
+
+block-line is fn ((env : List String, line : List String, body : String, globals : String, stamp : String)) -> (List String, String, List String, String, String, String)
+  op is second line
+  op
+    = "is" then block-bind (env, hd line, skip-two line, body, globals, stamp, "")
+    = ":" then block-typed (env, line, body, globals, stamp)
+    otherwise block-bind (env, "", line, body, globals, stamp, "")
+
+block-step is fn ((env : List String, phase : String, pending : List String, body : String, globals : String, stamp : String), x : String) -> (List String, String, List String, String, String, String)
+  token is fold-check (phase, "ok", x)
+  token
+    = "/line" then block-line (env, ordered pending, body, globals, stamp)
+    otherwise (env, phase, pending prepend x, body, globals, stamp)
+
+block-end is fn ((env : List String, phase : String, pending : List String, body : String, globals : String, stamp : String), expected : String) -> (String, String, String, String, String)
+  phase
+    = "ok" then plain-expression (env, ordered pending, body, globals, stamp, expected)
+    otherwise ("bad", "", "", "", "")
+
+block-value is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  nil is Empty String
+  reversed is ordered (tl line)
+  tokens is ordered (tl reversed)
+  valid is fold-check (hd reversed, "}", "ok")
+  initial is (env, valid, nil, body, globals, stamp)
+  final is tokens fold initial { state, x } state block-step x
+  tokens
+    Empty then ("u", "@unit", body, globals, stamp)
+    Entry (one, rest) then final block-end expected
+
+expected-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  first is hd line
+  first
+    = "{" then block-value (env, line, body, globals, stamp, expected)
+    otherwise plain-expression (env, line, body, globals, stamp, expected)
 
 local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
@@ -2220,7 +2334,7 @@ block-operand is fn (xs : List String) -> List String
   valid is fold-check (second xs, "return", hd reversed)
   valid
     = "}" then skip-two (ordered (tl reversed))
-    otherwise Empty String
+    otherwise xs
 
 return-operand is fn (xs : List String) -> List String
   head is hd xs
@@ -2234,12 +2348,18 @@ action-operand is fn (xs : List String) -> List String
     = "return" then return-operand (tl xs)
     otherwise return-operand xs
 
+block-kind is fn (xs : List String) -> String
+  first is second xs
+  first
+    = "return" then "exited"
+    otherwise "returned"
+
 # A following statement is unreachable only if all actions returned.
 action-kind is fn (xs : List String) -> String
   head is hd xs
   head
     = "return" then "exited"
-    = "{" then "exited"
+    = "{" then block-kind xs
     otherwise "returned"
 
 next-arm is fn ((env : List String, xs : List String)) -> List String
@@ -2278,11 +2398,6 @@ return-line is fn ((pubs : List String, env : List String, mode : String, result
 # TOPAL-COMPILER-LEXICAL-RETURN-OPERATOR-001 and
 # TOPAL-COMPILER-LEXICAL-RETURN-CALL-001. Check the enclosing form
 # before lowering. Only the already evaluated part contributes code.
-cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
-  nil is Empty String
-  initial is (separator, nil, nil)
-  words fold initial { state, x } state split-tokens x
-
 keep-inner is fn (phase : String) -> String
   phase
     = "inner" then "inner"

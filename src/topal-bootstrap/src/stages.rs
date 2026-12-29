@@ -246,6 +246,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_blocks(compiler, application);
     exits::check(compiler, application);
     check_completed(compiler, application);
     reader::compare(compiler, application);
@@ -1079,6 +1080,60 @@ fn check_closed(compiler: &Path, application: &Path, source: &str, expected: &st
     let output = run(application, b"");
     assert!(output.status.success());
     assert_eq!(output.stdout, expected.as_bytes());
+}
+
+// TOPAL-EXEC-BLOCK-001 and TOPAL-COMPILER-BLOCK-001.
+fn check_blocks(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../examples/language/empty-block.t"),
+        "((), 42)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../examples/language/function-local-shadowing.t"),
+        "(42, 40)\n",
+    );
+    let source = r"use language (version is v0.1)
+read is fn (x : Int) -> (Int, Int)
+  y is {
+    x : Int is x + 1
+    ()
+    # Shadowing is visible in both the seed and the body.
+    xs : List Int is Empty
+    entries is xs prepend 1
+    _ is x
+    entries fold x { acc, item } acc + x + item
+  }
+  (x, y)
+read 20";
+    check_closed(compiler, application, source, "(20, 43)\n");
+    for (input, expected) in [
+        ("{}", "()\n"),
+        ("{ # Blank\n\n}", "()\n"),
+        ("{ text is \"abc\"\n text }", "\"abc\"\n"),
+        ("f is fn () -> Int\n  { x is 42\n    x }\nf ()", "42\n"),
+        ("f is fn () -> Int\n  return { 42 }\nf ()", "42\n"),
+        ("x : Optional Int is { None }\nx", "None\n"),
+    ] {
+        check_closed(compiler, application, &format!("{HEADER}{input}"), expected);
+    }
+    for bad in [
+        "{ x is x\n x }",
+        "{ x is 40\n x is 42\n x }",
+        "{ 40\n 42 }",
+        "{ x : Int is false\n x }",
+        "result is { hidden is 42\n hidden }\nhidden",
+        "{ nested is fn () -> Int\n 42 }",
+        "x : Int is {} \nx",
+        "{ x is missing\n 42 }",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-SYN-NUM-001, TOPAL-NUM-LITERAL-001 and TOPAL-TYPE-EQUALITY-001.

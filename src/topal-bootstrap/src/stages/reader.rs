@@ -29,6 +29,14 @@ pub(super) fn compare(compiler: &Path, application: &Path) {
         ("compiler", SOURCE),
         ("layout", include_str!("../../tests/fixtures/layout.t")),
         (
+            "block",
+            include_str!("../../../../examples/language/empty-block.t"),
+        ),
+        (
+            "fold",
+            "{\n  xs fold 0 {\n    sum,\n    item\n  } sum + item\n}",
+        ),
+        (
             "literals",
             include_str!("../../../../examples/language/string-construction.t"),
         ),
@@ -71,7 +79,7 @@ fn reference(input: &str) -> Vec<String> {
     assert!(result.diagnostics.is_empty());
     let mut tokens = Vec::new();
     let mut line = false;
-    let mut depth = 0;
+    let mut pairs = Vec::new();
     let mut indents = vec![0];
     let mut spaces = 0;
     let mut literal = None;
@@ -79,10 +87,15 @@ fn reference(input: &str) -> Vec<String> {
         let raw = source.slice(token.span);
         match token.kind {
             K::Newline => {
-                if depth == 0 && line {
+                if pairs.is_empty() && line {
                     emit_literal(&mut tokens, &mut literal);
                     tokens.push("\n".into());
                     line = false;
+                } else if pairs.last() == Some(&K::LeftBrace) {
+                    emit_literal(&mut tokens, &mut literal);
+                    if !matches!(tokens.last().map(String::as_str), Some("{" | "," | "/line")) {
+                        tokens.push("/line".into());
+                    }
                 }
                 spaces = 0;
             }
@@ -111,16 +124,22 @@ fn reference(input: &str) -> Vec<String> {
                     continue;
                 }
                 emit_literal(&mut tokens, &mut literal);
+                if matches!(token.kind, K::RightBrace | K::Comma)
+                    && tokens.last().is_some_and(|s| s == "/line")
+                {
+                    tokens.pop();
+                }
                 match token.kind {
-                    K::LeftParen | K::LeftBrace => depth += 1,
-                    K::RightParen | K::RightBrace => depth -= 1,
+                    K::LeftParen | K::LeftBrace => pairs.push(token.kind),
+                    K::RightParen => assert_eq!(pairs.pop(), Some(K::LeftParen)),
+                    K::RightBrace => assert_eq!(pairs.pop(), Some(K::LeftBrace)),
                     _ => {}
                 }
                 tokens.push(raw.to_owned());
             }
         }
     }
-    assert_eq!(depth, 0);
+    assert!(pairs.is_empty());
     if line {
         emit_literal(&mut tokens, &mut literal);
         tokens.push("\n".into());

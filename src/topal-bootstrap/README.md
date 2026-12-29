@@ -202,6 +202,12 @@ module as the decision example. A final line feed is optional.
   collection target or Map collision policy before entering the block.
   These paths only handle early exits. General collection values,
   nested argument exits and overloaded call exits remain unsupported.
+  A [lexical block](../../examples/language/empty-block.t) used as a
+  result or initializer produces Unit when empty. Otherwise it returns
+  its final expression. Bindings can shadow outer names after their
+  initializer finishes and remain local to the block. Earlier expressions
+  must bind a value, explicitly discard it or produce Unit. Nested
+  declarations and cleanup-bearing blocks remain unsupported.
   Functions can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose lists
