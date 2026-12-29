@@ -107,9 +107,8 @@ fn compiler_build_and_fresh_programs() {
         "use language (version is v0.1)\nfalse false\n",
         "use language (version is v0.1)\nnot not true\n",
         "use language (version is v0.1)\ntrue\nfalse\n",
-        "use language (version is v0.1)\ntrue\n\n",
         "use language (version is v0.1)\ntrüe\n",
-        SOURCE,
+        "use language (version is v0.1)\nsolve is fn (x : String) -> String\n  solve x\n",
     ] {
         let result = run(&compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
@@ -129,7 +128,7 @@ fn compiled_transform_consumes_fresh_data() {
     assert!(translation.status.success(), "{translation:?}");
     let ir = String::from_utf8(translation.stdout).unwrap();
     assert!(ir.starts_with(emit::TARGET));
-    assert_eq!(ir.matches("call void @copy(ptr %input)").count(), 2);
+    assert_eq!(ir.matches(", ptr %x.source)").count(), 2);
     publish(&ir, &application, Entry::Transform).unwrap();
     for data in ["", "Topal", "source concat \"a\"\n", "a\\b"] {
         let value = run(&application, data.as_bytes());
@@ -169,6 +168,51 @@ fn compiled_transform_consumes_fresh_data() {
         assert!(value.status.success());
         assert_eq!(value.stdout, data.as_bytes());
     }
+}
+
+fn translate(compiler: &Path, source: &str) -> String {
+    let result = run(compiler, source.as_bytes());
+    assert!(
+        result.status.success(),
+        "translation exited with {}: {}",
+        result.status,
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let ir = String::from_utf8(result.stdout).unwrap();
+    assert!(ir.starts_with(emit::TARGET));
+    ir
+}
+
+#[test]
+fn rebuild_the_compiler_to_a_fixed_point() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let application = work.0.join("application");
+    let first = emit::module(&check::check(SOURCE).unwrap());
+    publish(&first, &compiler, Entry::Compiler).unwrap();
+    let second = translate(&compiler, SOURCE);
+    let names = SOURCE
+        .lines()
+        .filter_map(|line| line.split_once(" is fn (").map(|(name, _)| name));
+    let emitted = second
+        .lines()
+        .filter_map(|line| line.strip_prefix("define internal ptr @f."))
+        .map(|line| line.split_once('(').unwrap().0);
+    assert!(names.eq(emitted), "function identities or order changed");
+    publish(&second, &compiler, Entry::Compiler).unwrap();
+    let stage_two = std::fs::read(&compiler).unwrap();
+    let third = translate(&compiler, SOURCE);
+    assert!(second == third, "stage 2 and stage 3 modules differ");
+    publish(&third, &compiler, Entry::Compiler).unwrap();
+    assert!(
+        stage_two == std::fs::read(&compiler).unwrap(),
+        "stage 2 and stage 3 binaries differ"
+    );
+    let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
+    publish(&ir, &application, Entry::Transform).unwrap();
+    let value = run(&application, b"fresh");
+    assert!(value.status.success());
+    assert_eq!(value.stdout, b"[fresh] fresh\\");
 }
 
 #[test]

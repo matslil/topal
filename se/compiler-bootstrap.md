@@ -42,9 +42,10 @@ old bootstrap revision for that source. Never silently reinterpret a
 released profile. Applications, libraries, other tools and the kernel
 must remain independent of profile membership and revision.
 
-The first profile is provisional. The full compiler and its minimum
-source closure have yet to be demonstrated. Track its coverage separately
-from the set of programs the resulting compiler can compile.
+The [second profile](../spec/compiler-bootstrap.md) builds a
+self-hosting compiler. The minimum subset for full language coverage
+remains provisional. Track it separately from the set of programs the
+resulting compiler can compile.
 
 | Construct used to build the compiler | Current user in the [compiler source](../src/compiler/compiler.t) |
 | --- | --- |
@@ -54,12 +55,21 @@ from the set of programs the resulting compiler can compile.
 | Local bindings | Share a generated instruction name between the line and its successor. |
 | Ordered comparisons and a fallback | Dispatch by token and reject unsupported input. |
 | Left fold over scalar characters | Traverse the input once in source order. |
+| List String, prepend, ordered fold and decomposition | Retain token streams and pending expressions across nested products and calls. |
+| Bound String comparison | Resolve function and local names and recognize closing literal tags. |
 
-This first compiler needs no numbers, recursion, general indexing,
+The self-hosted compiler source needs no numbers, recursion, general indexing,
 imports, user-defined type declarations, generics, effects or inline
-assembly in its Topal source. A source traversal using finite products
-can express this first parser. It does not yet demonstrate efficient
-recursive syntax trees, lexical scopes or general type checking.
+assembly in its Topal source. It constructs LLVM text for the target
+runtime. Only the bootstrap compiler uses Rust for frontend checks and
+lowering. The existing Rust reference tools remain during migration.
+
+The [fixed-point test](../src/topal-bootstrap/src/stages.rs) compares
+successive LLVM modules and static executables. It covers the actual
+compiler source, including String literals containing LLVM text.
+Further work includes full Unicode and source position support, general
+diagnostics, remaining type and effect rules, module resolution and
+the native publication and debug contracts.
 
 ## Route to a self-build
 

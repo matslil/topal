@@ -1,4 +1,4 @@
-# Building the first Topal compiler
+# Building the self-hosted Topal compiler
 
 The Rust builder accepts [bootstrap-compiler/2](../../spec/compiler-bootstrap.md)
 as a private build argument. It shares only the Rust source and syntax
@@ -31,37 +31,41 @@ modules, stay outside version control.
 rtk scripts/run_bounded.py --memory-limit 1455M -- cargo test --offline --locked -j1 -p topal-bootstrap -- --test-threads=1
 ```
 
-The [bootstrap tests](src/stages.rs) compile the same compiler, give it
-fixed fresh sources, verify the resulting LLVM modules with LLVM 22,
-generate and link separate executables, then compare their complete
-output. A failed stage stops that chain. The tests also exercise
-unsupported compiler constructs, input rejection, and preservation of
-an earlier output on failed verification.
+The [bootstrap tests](src/stages.rs) build stage 1 with Rust. Stage 1
+compiles the same Topal source to produce stage 2, which compiles it
+again to produce stage 3. Each build uses LLVM 22 verification, object
+generation and static linking. The fixed-point test checks source
+function identities, exact module text and executable bytes for stages
+2 and 3. The last compiler then compiles a separate program that runs
+on fresh input. A failed stage stops that chain. Other tests exercise
+unsupported constructs, input rejection, and preservation of an earlier
+output on failed verification.
 
 ## Current boundary
 
-The compiler being built accepts the canonical header
-`use language (version is v0.1)`, a line feed and one of two forms.
-Use single spaces between words and an optional final line feed.
+The Topal compiler accepts a single-line `use language (version is v0.1)`
+header followed by a closed Boolean expression or function declarations.
+Its reader recognizes blank lines, comments, ordinary and tagged multiline
+String literals, and two-space indentation for statements and four-space
+indentation for decision arms. A final line feed is optional.
 
 * An unindented Boolean expression uses literals, optional initial
   `not` and left-associated `and`, `or`, `xor` with literal right
   operands. The compiler emits Boolean operations, then converts
   the computed result to a display record. See [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application)
   and [application order](../../docs/syntax.md#expressions-and-application).
-* The [String fixture](tests/fixtures/transform.t) declares
-  `solve is fn (source : String) -> String` with a two-space indented
-  body on the following line. The body combines the parameter and
-  ordinary single-line literals with `concat`. Each use of `source`
-  observes the same input. A closing quote ends the literal. A
-  backslash is data and is encoded as a single byte in LLVM.
+* Functions are checked in dependency order. They can bind locals,
+  construct and unpack flat positional products, concatenate Strings,
+  compare against literals and bound Strings, decompose String lists
+  and fold over list elements or scalar characters. The final module
+  requires a unary String-to-String `solve` function. The
+  [String fixture](tests/fixtures/transform.t) uses one input twice.
   The bootstrap test adapter observes the returned bytes directly,
   including an empty result. It checks the full 1 MiB output capacity
   and failure without partial output when the result exceeds it.
 
-The compiler rejects its own source today. A successful bootstrap
-test demonstrates the first native compilation chain. A self-build,
-full compiler conformance and tool migration are [separate milestones](../../se/compiler-bootstrap.md).
+The fixed point covers this compiler source. Full language conformance
+and tool migration are [separate milestones](../../se/compiler-bootstrap.md).
 
 The builder checks ASCII literal contents. It accepts a compiler file
 up to 1 MiB with at most 64 nested delimiter pairs, 128 local or unpacked
