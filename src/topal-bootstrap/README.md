@@ -195,10 +195,13 @@ keeping abandoned operands and unreachable tails out of the module.
   A declaration with one [Function input](../../examples/language/function-value-boundary.t)
   can apply it to a fixed expression or
   [forward it](../../examples/language/function-results.t) as its
-  result. Each call specializes the body for the supplied declaration
-  or operator. The private `i32` parameter records identity and never
-  selects an operation. General higher-order bodies and mixed Function
-  and data parameters remain unsupported.
+  result. Each call specializes the body for the supplied declaration,
+  operator or bound anonymous function. When applying a capturing
+  anonymous input, both calls pass the same typed data after the
+  explicit operands. A forwarding result requires a noncapturing input.
+  The private `i32` parameter records identity and never selects an
+  operation. General higher-order bodies and mixed Function and data
+  parameters remain unsupported.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered

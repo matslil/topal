@@ -5,6 +5,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    capture_parameters(compiler, application);
     parameters(compiler, application);
     results(compiler, application);
     retained(compiler, application);
@@ -74,6 +75,49 @@ invert is { x } not x
         "f is { a } a + 1\nf ()",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001. Hidden inputs must
+// retain their types and order through the two direct private calls.
+fn capture_parameters(compiler: &Path, application: &Path) {
+    let source = "use language (version is v0.1)
+use-one is fn (operation : Function) -> Int
+  operation 1
+pass is fn (operation : Function) -> Function
+  operation
+calculate is fn (z : Int, a : Int) -> Int
+  callback is { n } n + z + a
+  use-one callback
+offset is 41
+f is { input } input + offset
+alias is f
+closed is { x } x + 1
+copy is pass closed
+answer is {
+  offset is 99
+  use-one alias
+}
+(calculate (20, 21), answer, copy 41, use-one copy)";
+    let ir = translate(compiler, source);
+    assert!(ir.contains("(i32 %operation, ptr %x.a, ptr %x.z) {"));
+    assert!(ir.contains("(ptr %x.n, ptr %x.a, ptr %x.z) {"));
+    assert_eq!(
+        ir.matches("call fastcc ptr @specialized.use-one.").count(),
+        3
+    );
+    assert_eq!(ir.matches("call fastcc ptr @anon.").count(), 4);
+    check_closed(compiler, application, source, "(42, 42, 42, 2)\n");
+    for bad in [
+        "operation is { a, b } a + b\nuse-one operation",
+        "operation is { a } true\nuse-one operation",
+        "y is 1\noperation is { x } y + x\ncopy is pass operation\ncopy 5",
+        "op is { x } x\noperation is { x } (op, x)\nuse-one operation",
+    ] {
+        let header = "use-one is fn (op : Function) -> Int\n  op 1\npass is fn (op : Function) -> Function\n  op\n";
+        let output = run(compiler, format!("{HEADER}{header}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

@@ -2509,14 +2509,14 @@ argument-identity is fn ((env : List String, x : String)) -> String
     = "f" then find-name (env, "/operation/" concat (function-reference (env, x)))
     otherwise symbolic-operation x
 
-forward-identity is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, tag : String, symbol : String)) -> (List String, List String, String, String, String, String, String)
+forward-identity is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, tag : String, symbol : String, display : String)) -> (List String, List String, String, String, String, String, String)
   code is body concat "%tag." concat stamp concat " = call fastcc i32 @" concat symbol concat "(i32 " concat tag concat ")
 "
   definition is "define internal fastcc i32 @" concat symbol concat "(i32 %operation) {
 ret i32 %operation
 }
 "
-  accept-value (env, more stack, "f", "@observed." concat tag, code, globals concat definition, increment stamp)
+  accept-value (env, more stack, "f", display, code, globals concat definition, increment stamp)
 
 parameter-result is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), expected : String) -> (String, String, String, String, String)
   valid is fold-check (kind, expected, usable (value, "ok"))
@@ -2529,29 +2529,61 @@ parameter-context is fn ((env : List String, context : String)) -> List String
     = "static" then env prepend context prepend (key-for "/context")
     otherwise env
 
-parameter-expression is fn ((caller : List String, outer : List String, tokens : List String, name : String, ty : String, globals : String, symbol : String)) -> (String, String, String, String, String)
+parameter-call is fn ((env : List String, name : String, anonymous : String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  nil is Empty String
+  anonymous
+    = "yes" then apply-anonymous (env, nil prepend name prepend "apply", kind, value, body, globals, stamp)
+    otherwise apply-retained (env, nil, kind, value, body, globals, stamp, name)
+
+parameter-expression is fn ((caller : List String, outer : List String, tokens : List String, name : String, ty : String, globals : String, symbol : String, anonymous : String)) -> (String, String, String, String, String)
   scope is outer prepend symbol prepend (key-for "/function")
   operand is simple-expr (scope, tokens, "", globals, "0")
   context is find-name (outer, "/context")
-  bindings is parameter-context (caller, context)
-  result is apply-retained (bindings, Empty String, expr-type operand, expr-value operand, expr-code operand, expr-data operand, expr-stamp operand, name)
+  bindings is (parameter-context (caller, context)) prepend symbol prepend (key-for "/function")
+  result is parameter-call (bindings, name, anonymous, expr-type operand, expr-value operand, expr-code operand, expr-data operand, expr-stamp operand)
   result parameter-result ty
 
-specialize-parameter is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, tag : String, symbol : String, name : String, ty : String, ref : String)) -> (List String, List String, String, String, String, String, String)
+specialize-parameter is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, tag : String, symbol : String, name : String, ty : String, ref : String, anonymous : String, hidden : String)) -> (List String, List String, String, String, String, String, String)
   info is anonymous-record (env, ref)
-  result is parameter-expression (env, after-tokens info, before-tokens info, name, ty, globals, symbol)
+  result is parameter-expression (env, after-tokens info, before-tokens info, name, ty, globals, symbol, anonymous)
   signature is (carrier ty) concat " @" concat symbol concat "(i32 "
-  definition is "define internal fastcc " concat signature concat "%operation) {
+  definition is "define internal fastcc " concat signature concat "%operation" concat hidden concat ") {
 " concat (expr-code result) concat "ret " concat (typed-operand (ty, expr-value result)) concat "
 }
 "
   tmp is "%r." concat stamp
-  code is body concat tmp concat " = call fastcc " concat signature concat tag concat ")
+  code is body concat tmp concat " = call fastcc " concat signature concat tag concat hidden concat ")
 "
   valid is expr-value result
   valid
     = "" then bad-expr env
     otherwise accept-value (env, more stack, ty, tmp, code, (expr-data result) concat definition, increment stamp)
+
+# TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001. Forward the same
+# typed hidden operands on both direct calls, without evaluating any
+# capture twice. A parameter cannot return a capturing body here.
+forward-closed is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, tag : String, symbol : String, name : String, hidden : String)) -> (List String, List String, String, String, String, String, String)
+  hidden
+    = "" then forward-identity (env, stack, kind, value, body, globals, stamp, tag, symbol, name)
+    otherwise bad-expr env
+
+anonymous-input is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, result : String, ref : String)) -> (List String, List String, String, String, String, String, String)
+  name is function-reference (env, value)
+  tag is find-name (env, "/identity/" concat name)
+  info is anonymous-record (env, name)
+  parts is cut-at (tl (before-tokens info), "}")
+  hidden is hidden-arguments (after-tokens info, before-tokens parts, after-tokens parts)
+  valid is fold-check (find-name (env, value), "f", usable (tag, checked-shape (hidden, result)))
+  valid
+    = "bad" then bad-expr env
+    = "unsupported" then bad-expr env
+    = "r" then forward-closed (env, stack, kind, value, body, globals, stamp, tag, symbol, name, hidden)
+    otherwise specialize-parameter (env, stack, kind, value, body, globals, stamp, tag, symbol, name, result, ref, "yes", hidden)
+
+parameter-target is fn ((name : String, tag : String, result : String)) -> String
+  name
+    = "" then usable (result, "anonymous")
+    otherwise usable (tag, result)
 
 apply-parameter is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   name is argument-identity (env, value)
@@ -2563,12 +2595,13 @@ apply-parameter is fn ((env : List String, stack : List String, kind : String, v
   origin is qualified-symbol (env, callee, "param.", context)
   ref is "@template." concat origin
   symbol is constant-name (env, "specialized." concat origin concat ".", stamp)
-  valid is usable (name, usable (tag, result))
+  valid is parameter-target (name, tag, result)
   valid
+    = "anonymous" then anonymous-input (env, stack, kind, value, body, globals, stamp, symbol, result, ref)
     = "bad" then bad-expr env
     = "" then bad-expr env
-    = "r" then forward-identity (env, stack, kind, value, body, globals, stamp, tag, symbol)
-    otherwise specialize-parameter (env, stack, kind, value, body, globals, stamp, tag, symbol, name, result, ref)
+    = "r" then forward-identity (env, stack, kind, value, body, globals, stamp, tag, symbol, "@observed." concat tag)
+    otherwise specialize-parameter (env, stack, kind, value, body, globals, stamp, tag, symbol, name, result, ref, "", "")
 
 finish-application is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   action is usable (value, hd stack)
@@ -3194,7 +3227,9 @@ bind-anonymous is fn ((pubs : List String, env : List String, mode : String, res
   tokens is tl line
   arity is anonymous-arity (env, tokens)
   definition is remember-body (env, "%x." concat name, tokens)
-  local is definition prepend "f" prepend (key-for name) prepend "yes" prepend (key-for "/callable")
+  tag is increment (find-name (env, "/tag"))
+  identity is definition prepend (decimal tag) prepend (key-for ("/identity/%x." concat name)) prepend tag prepend (key-for "/tag")
+  local is identity prepend "f" prepend (key-for name) prepend "yes" prepend (key-for "/callable")
   code is body concat "%x." concat name concat " = " concat (alias-value ("f", "@anonymous." concat arity)) concat "
 "
   valid is fold-check (vacant (env, name), "ok", arity)
@@ -3635,7 +3670,7 @@ skipped-result is fn ((pubs : List String, env : List String, mode : String, res
 # body with its static context, or the exact root declaration or symbol.
 publish-factory is fn ((scope : List String, body : String, globals : String, symbol : String, display : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   tag is increment (find-name (scope, "/tag"))
-  declarations is scope prepend tag prepend (key-for "/tag")
+  declarations is scope prepend tag prepend (key-for "/tag") prepend (decimal tag) prepend (key-for ("/identity/@returned." concat symbol))
   code is body concat "define internal fastcc i32 @f." concat symbol concat "() {
 ret i32 " concat (decimal tag) concat "
 }
