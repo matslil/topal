@@ -245,6 +245,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_completed(compiler, application);
     reader::compare(compiler, application);
     check_lists(compiler, application);
     check_optionals(compiler, application);
@@ -413,6 +414,53 @@ fn check_utf8(compiler: &Path, application: &Path) {
     assert_eq!(output.stdout, "1a2é3月4🦊1e2\u{301}".as_bytes());
     for bad in ["\u{feff}\u{feff}", "e\u{301}\"x\"e\u{301}", "é is 1\né"] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-EXEC-COMPLETED-001 and TOPAL-COMPILER-COMPLETED-001.
+// The call remains an ordering dependency even when display needs
+// only the singleton spelling. Check the carrier before LLVM lowering.
+fn check_completed(compiler: &Path, application: &Path) {
+    let example = include_str!("../../../examples/language/completed-evidence.t");
+    let ir = translate(compiler, example);
+    assert!(ir.contains("define internal i8 @f.finish-work("));
+    assert_eq!(ir.matches("call i8 @f.finish-work(").count(), 1);
+    assert!(ir.contains("ret i8 0\n"));
+    check_closed(compiler, application, example, "Completed\n");
+
+    let calls = "use language (version is v0.1)
+finish-work is fn () -> Completed
+  Completed
+carry is fn (done : Completed) -> Completed
+  return done
+choose is fn (flag : Boolean, done : Completed) -> Completed
+  flag
+    true then done
+    false then Completed
+observe is fn (done : Completed, flag : Boolean) -> Boolean
+  done = Completed
+a : Completed is finish-work ()
+b is carry a
+((true choose b) = a, b observe false, Completed != a)";
+    check_closed(compiler, application, calls, "(true, true, false)\n");
+    let fold = format!("{HEADER}xs is one 1\nxs fold Completed {{ done, x }} done");
+    check_closed(compiler, application, &fold, "Completed\n");
+    let discard = format!(
+        "{HEADER}f is fn (_ : Completed, _ : Completed) -> Completed\n  Completed\nCompleted f Completed"
+    );
+    check_closed(compiler, application, &discard, "Completed\n");
+    for bad in [
+        example.replace("  Completed\n", "  ()\n"),
+        example.replace("-> Completed", "-> Unit"),
+        calls.replace("a : Completed", "a : Unit"),
+        calls.replace("carry a", "carry ()"),
+        calls.replace("true choose b", "true choose ()"),
+        calls.replace("Completed != a", "Completed != ()"),
+        fold.replace("} done", "} ()"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

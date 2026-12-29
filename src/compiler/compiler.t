@@ -645,11 +645,17 @@ enum-input is fn ((phase : String, env : List String, first : String, names : Li
     = "" then reject-signature env
     otherwise add-field (phase, env, first, names, name, arg, right, out, pack, ty)
 
+completed-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  pack
+    = "" then add-field (phase, env, first, names, name, arg, right, out, pack, "d")
+    otherwise reject-signature env
+
 read-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
+    = "Completed" then completed-input (phase, env, first, names, name, arg, right, out, pack, x)
     = "Unit" then add-field (phase, env, first, names, name, arg, right, out, pack, "u")
     = "Optional" then ("opt", env, first, names, name, arg, right, out, pack)
     = "List" then ("element", env, first, names, name, arg, right, out, pack)
@@ -667,11 +673,17 @@ enum-output is fn ((phase : String, env : List String, first : String, names : L
     = "" then reject-signature env
     otherwise (pack, env, first, names, "", arg, right, out concat ty, pack)
 
+completed-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  pack
+    = "done" then (pack, env, first, names, "", arg, right, out concat "d", pack)
+    otherwise reject-signature env
+
 output-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then (pack, env, first, names, "", arg, right, out concat "s", pack)
     = "Boolean" then (pack, env, first, names, "", arg, right, out concat "b", pack)
     = "Int" then (pack, env, first, names, "", arg, right, out concat "i", pack)
+    = "Completed" then completed-output (phase, env, first, names, name, arg, right, out, pack, x)
     = "Unit" then (pack, env, first, names, "", arg, right, out concat "u", pack)
     = "Optional" then ("out-opt", env, first, names, "", arg, right, out, pack)
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
@@ -688,6 +700,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
   x
     = "String" then ("right-close", env prepend "s" prepend key, first, names, "", arg, right, out, pack)
     = "Int" then ("right-close", env prepend "i" prepend key, first, names, "", arg, right, out, pack)
+    = "Completed" then ("right-close", env prepend "d" prepend key, first, names, "", arg, right, out, pack)
     = "Unit" then ("right-close", env prepend "u" prepend key, first, names, "", arg, right, out, pack)
     = "Boolean" then ("right-close", env prepend "b" prepend key, first, names, "", arg, right, out, pack)
     = "Optional" then ("right-opt", env, first, names, "", arg, right, out, pack)
@@ -836,13 +849,28 @@ qualified-symbol is fn ((env : List String, name : String, inputs : String, mode
     = "static" then symbol concat ".static"
     otherwise symbol
 
+# TOPAL-EXEC-COMPLETED-001. A call returning completion evidence
+# keeps its actual SSA result, even though its only inhabitant is zero.
+carrier is fn (ty : String) -> String
+  ty
+    = "d" then "i8"
+    otherwise "ptr"
+
+typed-operand is fn ((ty : String, value : String)) -> String
+  (carrier ty) concat " " concat value
+
+alias-value is fn ((ty : String, value : String)) -> String
+  ty
+    = "d" then "or i8 " concat value concat ", 0"
+    otherwise "getelementptr i8, ptr " concat value concat ", i64 0"
+
 typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
   key is call-key (name, inputs)
   mode is select-mode (env, key)
   output is find-name (env, key concat "/" concat mode)
   symbol is qualified-symbol (env, name, inputs, mode)
   tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @f." concat symbol concat "(ptr " concat arguments concat ")
+  line is tmp concat " = call " concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
 "
   output
     = "" then bad-expr env
@@ -851,7 +879,7 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
 accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   inputs is (third stack) concat "." concat kind
   rest is more stack
-  arguments is (hd rest) concat ", ptr " concat value
+  arguments is (typed-operand (third stack, hd rest)) concat ", " concat (typed-operand (kind, value))
   typed-call (env, tl rest, body, globals, stamp, second stack, inputs, arguments)
 
 # A single two-field product can supply a binary function. Evaluate
@@ -871,12 +899,12 @@ project-call is fn ((env : List String, stack : List String, body : String, glob
   code is body concat left concat " = call ptr @left(ptr " concat value concat ")
 " concat right concat " = call ptr @right(ptr " concat value concat ")
 "
-  typed-call (env, stack, code, globals, stamp, name, inputs, left concat ", ptr " concat right)
+  typed-call (env, stack, code, globals, stamp, name, inputs, "ptr " concat left concat ", ptr " concat right)
 
 prefix-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, kind : String, value : String)) -> (List String, List String, String, String, String, String, String)
   inputs is find-name (env, prefix-key (env, name, kind))
   inputs
-    = "" then typed-call (env, stack, body, globals, stamp, name, kind concat ".", value)
+    = "" then typed-call (env, stack, body, globals, stamp, name, kind concat ".", typed-operand (kind, value))
     otherwise project-call (env, stack, body, globals, stamp, name, inputs, value)
 
 # TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
@@ -904,6 +932,7 @@ nominal-equality is fn ((env : List String, pending : List String, ty : String, 
 equality-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   pending is stack prepend value prepend kind prepend op
   kind
+    = "d" then (env, pending, "", "", body, globals, stamp)
     = "b" then (env, pending, "", "", body, globals, stamp)
     = "s" then (env, pending, "", "", body, globals, stamp)
     = "u" then (env, pending, "", "", body, globals, stamp)
@@ -927,6 +956,7 @@ container-test is fn ((kind : String, left : String, right : String)) -> String
 
 equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
+    = "d" then "icmp eq i8 " concat left concat ", " concat right
     = "b" then "icmp eq ptr " concat left concat ", " concat right
     otherwise container-test (kind, left, right)
 
@@ -1540,6 +1570,7 @@ entry-open is fn ((env : List String, stack : List String, kind : String, value 
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "_" then bad-expr env
+    = "Completed" then accept-value (env, stack, "d", "0", body, globals, stamp)
     = "Some" then (env, stack prepend x, "", "", body, globals, stamp)
     = "None" then (env, stack, "none", "", body, globals, stamp)
     = "-" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
@@ -1676,14 +1707,14 @@ loop-width is fn ((ty : String, mark : String)) -> String
 "
     otherwise ""
 
-loop-body is fn ((stream : String, ty : String, mark : String, initial : String)) -> String
+loop-body is fn ((stream : String, ty : String, mark : String, initial : String, state-type : String)) -> String
   entry is "br label %enter." concat mark concat "
 enter." concat mark concat ":
 " concat (loop-prefix (stream, ty, mark)) concat "br label %loop." concat mark concat "
 loop." concat mark concat ":
 "
   phis is "%cursor." concat mark concat " = phi " concat (loop-index (stream, ty, mark)) concat "], [%next." concat mark concat ", %each." concat mark concat "]
-%acc." concat mark concat " = phi ptr [" concat initial concat ", %enter." concat mark concat "], [%update." concat mark concat ", %each." concat mark concat "]
+%acc." concat mark concat " = phi " concat (carrier state-type) concat " [" concat initial concat ", %enter." concat mark concat "], [%update." concat mark concat ", %each." concat mark concat "]
 "
   guard is "%end." concat mark concat " = icmp eq " concat (loop-test (ty, mark)) concat "
 br i1 %end." concat mark concat ", label %done." concat mark concat ", label %each." concat mark concat "
@@ -1692,8 +1723,8 @@ each." concat mark concat ":
 "
   entry concat phis concat guard concat (loop-width (ty, mark))
 
-loop-end is fn ((ty : String, mark : String, updated : String)) -> String
-  "%update." concat mark concat " = getelementptr i8, ptr " concat updated concat ", i64 0
+loop-end is fn ((ty : String, mark : String, updated : String, state-type : String)) -> String
+  "%update." concat mark concat " = " concat (alias-value (state-type, updated)) concat "
 %next." concat mark concat " = " concat (loop-next (ty, mark)) concat "
 br label %loop." concat mark concat "
 done." concat mark concat ":
@@ -1713,10 +1744,10 @@ fold-action is fn ((env : List String, stream : String, ty : String, tokens : Li
   local is env prepend state-type prepend (key-for acc)
   c is fold-check (vacant (local, item), "ok", b)
   scope is local prepend (item-type ty) prepend (key-for item) prepend mark prepend "//loop"
-  prefix is code concat (loop-body (stream, ty, mark, initial))
+  prefix is code concat (loop-body (stream, ty, mark, initial, state-type))
   step is simple-expr (scope, tl rest, prefix, data, increment mark)
   valid is fold-check (expr-type step, state-type, c)
-  body is (expr-code step) concat (loop-end (ty, mark, expr-value step))
+  body is (expr-code step) concat (loop-end (ty, mark, expr-value step, state-type))
   valid
     = "ok" then (state-type, "%acc." concat mark, body, expr-data step, expr-stamp step)
     otherwise ("bad", "", "", "", "")
@@ -1941,12 +1972,24 @@ declare-name is fn ((pubs : List String, name : String, inputs : String)) -> Lis
     = "function" then pubs
     otherwise pubs prepend "function" prepend (key-for name) prepend inputs prepend (key-for (name concat "/first"))
 
+completion-param is fn (name : String) -> String
+  name
+    = "_" then ""
+    otherwise "%x." concat name concat " = or i8 %arg, 0
+"
+
+parameter-copy is fn ((arg : String, first : String, names : List String)) -> String
+  arg
+    = "d" then completion-param first
+    otherwise parameters (first, names)
+
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
-  prefix is parameters (first, names)
+  prefix is parameter-copy (arg, first, names)
+  start is "(" concat (typed-operand (arg, "%arg"))
   right
-    = "" then "(ptr %arg) {
+    = "" then start concat ") {
 " concat prefix
-    otherwise "(ptr %arg, ptr %x." concat right concat ") {
+    otherwise start concat ", " concat (typed-operand (find-name (env, parameter-slot right), "%x." concat right)) concat ") {
 " concat prefix
 
 bad-file is fn (line : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1954,7 +1997,7 @@ bad-file is fn (line : List String) -> (List String, List String, String, String
 
 normal-close is fn ((expected : String, ty : String, ref : String, code : String)) -> String
   ty
-    = expected then code concat "ret ptr " concat ref concat "
+    = expected then code concat "ret " concat (typed-operand (ty, ref)) concat "
 }
 "
     otherwise ""
@@ -2034,7 +2077,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (signature-env final, mode)) prepend symbol prepend (key-for "/function")
   checked is direct-scope (bindings, inputs, name, signature-first final)
-  head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
+  head-code is code concat "define internal " concat (carrier ty) concat " @f." concat symbol concat (function-head final)
   valid
     = "done" then (declared, checked, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
@@ -2102,7 +2145,7 @@ local-line is fn ((pubs : List String, env : List String, mode : String, result-
   answer is expected-expression (env, tl line, body, globals, stamp, subject-ty)
   ty is expr-type answer
   ref is expr-value answer
-  code is (expr-code answer) concat "%x." concat name concat " = getelementptr i8, ptr " concat ref concat ", i64 0
+  code is (expr-code answer) concat "%x." concat name concat " = " concat (alias-value (ty, ref)) concat "
 "
   check is binding-name (env, name)
   valid is usable (ref, binding-check (subject-ty, ty, check))
@@ -2184,7 +2227,7 @@ return-in is fn ((pubs : List String, env : List String, mode : String, result-t
   nil is Empty String
   answer is expected-expression (scope, action-operand line, body, globals, stamp, result-ty)
   ty is expr-type answer
-  code is (expr-code answer) concat "ret ptr " concat (expr-value answer) concat "
+  code is (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
 "
   ty
     = result-ty then (pubs, env, action-end (env, line), result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
@@ -2223,7 +2266,7 @@ yes." concat stamp concat ":
 "
   answer is expected-expression (scope, action-operand line, begin concat projection, globals, increment stamp, result-ty)
   ty is expr-type answer
-  code is (expr-code answer) concat "ret ptr " concat (expr-value answer) concat "
+  code is (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
 no." concat stamp concat ":
 "
   ty
@@ -2633,6 +2676,7 @@ file-step is fn ((pubs : List String, env : List String, mode : String, result-t
 runtime is fn (program : String) -> String
   definitions is llvm"@empty = private constant {i64, [0 x i8]} {i64 0, [0 x i8] c""}, align 8
 @unit = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c"()"}, align 8
+@completed = private constant {i64, [9 x i8]} {i64 9, [9 x i8] c"Completed"}, align 8
 @truth = private constant i8 1
 @true-text = private constant {i64, [4 x i8]} {i64 4, [4 x i8] c"true"}, align 8
 @false-text = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"false"}, align 8
@@ -3238,6 +3282,7 @@ closed-result is fn ((mode : String, ty : String, value : String, body : String,
     = "i" then text-result (value, body, globals)
     = "s" then text-result ("%display", body concat "%display = call ptr @f..display.render(ptr " concat value concat ")
 ", globals)
+    = "d" then text-result ("@completed", body, globals)
     = "u" then text-result (value, body, globals)
     = "bad" then ""
     otherwise aggregate-result (ty, value, body, globals)

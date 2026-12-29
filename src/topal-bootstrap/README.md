@@ -94,9 +94,16 @@ module as the decision example. A final line feed is optional.
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
   Int, String, a supported enum, Optional or List, or a flat product of these types.
+  A scalar result can also be `Completed`.
   Root and local bindings may carry explicit classifiers. An unclassified
   discard evaluates its expression without introducing a name.
   The display record includes a line feed.
+* [Completion evidence](../../examples/language/completed-evidence.t)
+  remains distinct from Unit. A scalar `Completed` value uses a private
+  `i8` with the sole value zero. Calls, bindings, returns, decisions and
+  fold accumulators preserve that type. The test checks that the call
+  returning completion evidence remains in the emitted module even when
+  the display text is known. Aggregates of `Completed` remain unsupported.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
