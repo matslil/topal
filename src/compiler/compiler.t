@@ -116,14 +116,14 @@ punctuate is fn ((pending : String, tokens : List String, symbol : String)) -> (
 ordinary is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
     = " " then ("code", "", "", "", word-end (pending, tokens))
+    = "[" then ("bad", "", "", "", tokens)
+    = "]" then ("bad", "", "", "", tokens)
     = "/" then ("bad", "", "", "", tokens)
     = "(" then punctuate (pending, tokens, symbol)
     = ")" then punctuate (pending, tokens, symbol)
     = "{" then punctuate (pending, tokens, symbol)
     = "}" then punctuate (pending, tokens, symbol)
     = "," then punctuate (pending, tokens, symbol)
-    = ":" then punctuate (pending, tokens, symbol)
-    = "=" then punctuate (pending, tokens, symbol)
     = q"""q then ("literal", "", pending, "", tokens)
     = "#" then ("hash", "", "", "", word-end (pending, tokens))
     = "
@@ -160,7 +160,7 @@ padding is fn ((spaces : String, tokens : List String, symbol : String)) -> (Str
     = "
 " then ("indent", "", "", "", tokens)
     = "#" then ("hash", "", "", "", tokens)
-    otherwise ordinary ("", word-end (spaces, tokens), symbol)
+    otherwise ordinary ("", tokens prepend "/indent" prepend spaces, symbol)
 
 comment is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
@@ -183,9 +183,107 @@ lex-step is fn ((mode : String, pending : String, tag : String, suffix : String,
     = "comment" then comment (tokens, symbol)
     otherwise ("bad", "", "", "", tokens)
 
+# TOPAL-SYN-INDENT-001. A line marker carries the exact count as a
+# run of spaces. Normalize the two supported block levels only after
+# checking that an indent grows and a dedent returns to a known width.
+width-step is fn ((spaces : String, expected : String, result : String), symbol : String) -> (String, String, String)
+  next is spaces concat symbol
+  spaces
+    = expected then (next, expected, "code")
+    otherwise (next, expected, result)
+
+width-result is fn ((spaces : String, expected : String, result : String)) -> String
+  result
+
+deeper is fn ((outer : String, inner : String)) -> String
+  initial is ("", outer, "bad")
+  final is (unicode-scalar-characters inner) fold initial { state, ch } state width-step ("" concat ch)
+  width-result final
+
+new-block is fn ((outer : String, spaces : String, stack : List String, out : List String)) -> (String, String, String, List String, List String)
+  valid is deeper (outer, spaces)
+  outer
+    = "" then ("code", spaces, "", stack, out prepend "  ")
+    otherwise (valid, outer, spaces, stack, out prepend "    ")
+
+check-width is fn ((outer : String, inner : String, stack : List String, out : List String, spaces : String)) -> (String, String, String, List String, List String)
+  inner
+    = "" then new-block (outer, spaces, stack, out)
+    otherwise ("bad", "", "", stack, out)
+
+width is fn ((outer : String, inner : String, stack : List String, out : List String, spaces : String)) -> (String, String, String, List String, List String)
+  spaces
+    = "" then ("code", "", "", stack, out)
+    = outer then ("code", outer, "", stack, out prepend "  ")
+    = inner then ("code", outer, inner, stack, out prepend "    ")
+    otherwise check-width (outer, inner, stack, out, spaces)
+
+line-break is fn ((outer : String, inner : String, stack : List String, out : List String, symbol : String)) -> (String, String, String, List String, List String)
+  prior is hd out
+  prior
+    = "" then ("code", outer, inner, stack, out)
+    = symbol then ("code", outer, inner, stack, out)
+    otherwise ("code", outer, inner, stack, out prepend symbol)
+
+outside-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+  x
+    = "/indent" then ("width", outer, inner, stack, out)
+    otherwise line-break (outer, inner, stack, out, x)
+
+inside-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+  x
+    = "/indent" then ("skip", outer, inner, stack, out)
+    otherwise ("code", outer, inner, stack, out)
+
+line-marker is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+  stack
+    Empty then outside-pair (outer, inner, stack, out, x)
+    Entry (one, rest) then inside-pair (outer, inner, stack, out, x)
+
+close-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+  expected is hd stack
+  x
+    = expected then ("code", outer, inner, tl stack, out prepend x)
+    otherwise ("bad", "", "", stack, out)
+
+layout-token is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+  x
+    = "(" then ("code", outer, inner, stack prepend ")", out prepend x)
+    = "{" then ("code", outer, inner, stack prepend "}", out prepend x)
+    = ")" then close-pair (outer, inner, stack, out, x)
+    = "}" then close-pair (outer, inner, stack, out, x)
+    = "/indent" then line-marker (outer, inner, stack, out, x)
+    = "
+" then line-marker (outer, inner, stack, out, x)
+    otherwise ("code", outer, inner, stack, out prepend x)
+
+layout-step is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String), x : String) -> (String, String, String, List String, List String)
+  mode
+    = "bad" then ("bad", "", "", stack, out)
+    = "skip" then ("code", outer, inner, stack, out)
+    = "width" then width (outer, inner, stack, out, x)
+    otherwise layout-token (outer, inner, stack, out, x)
+
+balanced is fn ((expected : String, out : List String)) -> List String
+  expected
+    = "" then ordered out
+    otherwise Empty String
+
+layout-end is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String)) -> List String
+  expected is hd stack
+  mode
+    = "bad" then Empty String
+    otherwise balanced (expected, out)
+
+layout is fn (tokens : List String) -> List String
+  nil is Empty String
+  initial is ("code", "", "", nil, nil)
+  final is tokens fold initial { state, x } state layout-step x
+  layout-end final
+
 lex-end is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> List String
   mode
-    = "indent" then ordered tokens
+    = "indent" then layout (ordered tokens)
     otherwise Empty String
 
 lex-source is fn (source : String) -> List String
@@ -227,6 +325,16 @@ id-extra is fn (status : String) -> String
     = "ok" then "ok"
     otherwise "bad"
 
+id-letter-v is fn (status : String) -> String
+  status
+    = "" then "initial-v"
+    otherwise "ok"
+
+id-hyphen is fn (status : String) -> String
+  status
+    = "" then "bad"
+    otherwise "ok"
+
 id-char is fn ((status : String, symbol : String)) -> String
   symbol
     = "a" then "ok"
@@ -250,12 +358,12 @@ id-char is fn ((status : String, symbol : String)) -> String
     = "s" then "ok"
     = "t" then "ok"
     = "u" then "ok"
-    = "v" then "ok"
+    = "v" then id-letter-v status
     = "w" then "ok"
     = "x" then "ok"
     = "y" then "ok"
     = "z" then "ok"
-    = "-" then id-extra status
+    = "-" then id-hyphen status
     = "0" then id-extra status
     = "1" then id-extra status
     = "2" then id-extra status
@@ -273,8 +381,14 @@ id-step is fn (status : String, symbol : String) -> String
     = "bad" then "bad"
     otherwise id-char (status, symbol)
 
-id-name is fn (word : String) -> String
+id-spelling is fn (word : String) -> String
   initial is ""
+  final is (unicode-scalar-characters word) fold initial { state, ch } state id-step ("" concat ch)
+  final
+    = "initial-v" then "ok"
+    otherwise final
+
+id-name is fn (word : String) -> String
   word
     = "is" then "bad"
     = "then" then "bad"
@@ -290,7 +404,7 @@ id-name is fn (word : String) -> String
     = "true" then "bad"
     = "false" then "bad"
     = "unicode-scalar-characters" then "bad"
-    otherwise (unicode-scalar-characters word) fold initial { state, ch } state id-step ("" concat ch)
+    otherwise id-spelling word
 
 vacant is fn ((env : List String, name : String)) -> String
   bound is find-name (env, name)

@@ -282,6 +282,10 @@ fn check_booleans(compiler: &Path, application: &Path) {
     assert_eq!(value.stdout, b"true\n");
 
     let ir = translate(compiler, decisions);
+    // TOPAL-SYN-LEX-001 and TOPAL-SYN-INDENT-001. Layout and comments
+    // must not change the checked expression or its lowering.
+    let layout = include_str!("../tests/fixtures/layout.t");
+    assert!(translate(compiler, layout) == ir, "layout changed lowering");
     publish(&ir, application, Entry::Transform).unwrap();
     for (input, expected) in [("yes", "enabled"), ("no", "disabled")] {
         let value = run(application, input.as_bytes());
@@ -299,6 +303,13 @@ fn check_booleans(compiler: &Path, application: &Path) {
         decisions.replace("true then false", ""),
         decisions.replace("true then false", "true then \"false\""),
         decisions.replace("choice, false", "choice, source"),
+        decisions.replace("source : String", "source:String"),
+        decisions.replace("choice", "v2"),
+        layout.replace("         true then", "      true then"),
+        layout.replace("    changed is", "   changed is"),
+        layout.replace(" false)", " false}"),
+        layout.replace("# Neither", "#Neither"),
+        layout.replace("first : Boolean,", "first : Boolean"),
     ] {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");

@@ -44,12 +44,14 @@ output on failed verification.
 
 ## Current boundary
 
-The Topal compiler accepts a single-line `use language (version is v0.1)`
+The Topal compiler accepts a `use language (version is v0.1)`
 header followed by function declarations, a closed Boolean program,
 or declarations followed by a closed Boolean program.
-Its reader recognizes blank lines, comments, ordinary and tagged multiline
-String literals, and two-space indentation for statements and four-space
-indentation for decision arms. A final line feed is optional.
+Its reader recognizes blank lines, comments and ordinary and tagged
+multiline String literals. It checks indentation at function-body and
+decision-arm depth, ignoring layout inside paired parentheses and braces.
+The [alternate layout](tests/fixtures/layout.t) must produce the same
+module as the decision example. A final line feed is optional.
 
 * [Boolean bindings](tests/fixtures/bindings.t) and
   [decision tables](tests/fixtures/decisions.t) exercise programs beyond
