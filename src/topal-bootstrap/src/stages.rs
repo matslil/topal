@@ -191,6 +191,13 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let first = emit::module(&check::check(SOURCE).unwrap());
     publish(&first, &compiler, Entry::Compiler).unwrap();
     let second = translate(&compiler, SOURCE);
+    // Prevent LLVM from inferring a stage-dependent source name from
+    // the temporary IR path and retaining it in the ELF file table.
+    assert!(
+        second
+            .lines()
+            .any(|line| line == r#"source_filename = "stdin.t""#)
+    );
     check_programs(&compiler, &application);
     let names = SOURCE
         .lines()

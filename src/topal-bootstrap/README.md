@@ -36,7 +36,9 @@ compiles the same Topal source to produce stage 2, which compiles it
 again to produce stage 3. Each build uses LLVM 22 verification, object
 generation and static linking. The fixed-point test checks source
 function identities, exact module text and executable bytes for stages
-2 and 3. The first and last compilers build the same independent programs
+2 and 3. The generated module identifies its input as `stdin.t` so the
+temporary LLVM filename cannot change the executable's file table.
+The first and last compilers build the same independent programs
 and reject invalid ones without emitting partial modules. The tests
 run the results on fresh inputs. A failed stage stops that chain. Other tests exercise
 unsupported constructs, input rejection, and preservation of an earlier
