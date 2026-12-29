@@ -499,7 +499,6 @@ id-name is fn (word : String) -> String
     = "byte-count" then "bad"
     = "fold" then "bad"
     = "prepend" then "bad"
-    = "negate" then "bad"
     = "absolute" then "bad"
     = "not" then "bad"
     = "and" then "bad"
@@ -2381,10 +2380,74 @@ apply-anonymous is fn ((env : List String, stack : List String, kind : String, v
     = "," then specialized-pair (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden)
     otherwise specialized-body (env, stack, kind, value, body, globals, stamp, symbol, params, args, tokens, scope)
 
+# TOPAL-COMPILER-SYMBOLIC-CALLABLE-VALUE-001. A retained symbol
+# selects the ordinary checked operator. Only its display is a value
+# in the generated program.
+symbolic-operation is fn (x : String) -> String
+  x
+    = "+" then x
+    = "-" then x
+    = "<=>" then x
+    = "*" then x
+    = "<" then x
+    = ">" then x
+    = "<=" then x
+    = ">=" then x
+    = "=" then x
+    = "!=" then x
+    otherwise ""
+
+symbolic-right is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), right : String) -> (List String, List String, String, String, String, String, String)
+  frame is hd stack
+  frame
+    = "integer" then accept-value (env, stack, "i", right, body, globals, stamp)
+    = "=" then accept-value (env, stack, second stack, right, body, globals, stamp)
+    = "!=" then accept-value (env, stack, second stack, right, body, globals, stamp)
+    otherwise bad-expr env
+
+apply-symbol-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  fields is (unicode-scalar-characters kind) fold (Empty String) { out, ch } out prepend ("" concat ch)
+  ty is hd fields
+  valid is fold-check (third fields, "", fold-check (second fields, ty, product-kind (env, ty)))
+  left is "%left." concat stamp
+  right is "%right." concat stamp
+  code is body concat (extract-pair (carrier kind, value, left, right))
+  prior is after-value (env, skip-two stack, ty, left, code, globals, stamp, op)
+  valid
+    = "ok" then prior symbolic-right right
+    otherwise bad-expr env
+
+apply-symbol is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  unary is fold-check (kind, "i", op)
+  unary
+    = "-" then call-arg (env, skip-two stack, kind, value, body, globals, stamp, "i", "i", ".int.opposite")
+    otherwise apply-symbol-pair (env, stack, kind, value, body, globals, stamp, op)
+
+# TOPAL-COMPILER-NAMED-FUNCTION-VALUE-001. The retained root name
+# selects the original declaration set, including static overloads.
+apply-declaration is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, name : String)) -> (List String, List String, String, String, String, String, String)
+  inputs is find-name (env, name concat "/first")
+  valid is fold-check (kind, "u", inputs)
+  valid
+    = "nullary." then prefix-call (env, skip-two stack, body, globals, stamp, name, "nullary", "@unit")
+    otherwise prefix-call (env, skip-two stack, body, globals, stamp, name, kind, value)
+
+apply-retained is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, name : String)) -> (List String, List String, String, String, String, String, String)
+  op is symbolic-operation name
+  op
+    = "" then apply-declaration (env, stack, kind, value, body, globals, stamp, name)
+    otherwise apply-symbol (env, stack, kind, value, body, globals, stamp, op)
+
+apply-function is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  name is find-name (env, "/operation/" concat (second stack))
+  name
+    = "" then apply-anonymous (env, stack, kind, value, body, globals, stamp)
+    otherwise apply-retained (env, stack, kind, value, body, globals, stamp, name)
+
 finish-application is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   action is usable (value, hd stack)
   action
-    = "apply" then apply-anonymous (env, stack, kind, value, body, globals, stamp)
+    = "apply" then apply-function (env, stack, kind, value, body, globals, stamp)
     otherwise (env, stack, kind, value, body, globals, stamp)
 
 scan-ordinary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String, x : String)) -> (List String, List String, String, String, String, String, String, String, List String, List String)
@@ -2981,11 +3044,57 @@ braced-local is fn ((pubs : List String, env : List String, mode : String, resul
     = "block" then ordinary-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bind-anonymous (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+callable-spelling is fn (name : String) -> String
+  op is symbolic-operation name
+  op
+    = "!=" then "/="
+    = "" then "<fn " concat name concat ">"
+    otherwise op
+
+retained-binding is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd line
+  operation is second line
+  ref is "%x." concat name
+  label is constant-name (env, "@callable.", stamp)
+  data is globals concat label concat " = " concat (encode (callable-spelling operation))
+  code is body concat ref concat " = " concat (alias-value ("f", label)) concat "
+"
+  scope is env prepend operation prepend (key-for ("/operation/" concat ref))
+  local is scope prepend "f" prepend (key-for name) prepend "yes" prepend (key-for "/callable")
+  check is binding-check (subject-ty, "f", vacant (env, name))
+  check
+    = "ok" then (pubs, local, mode, result-ty, "", "", code, data, increment stamp, Empty String)
+    otherwise bad-file line
+
+retained-name is fn ((env : List String, x : String)) -> String
+  op is symbolic-operation x
+  op
+    = "" then find-name (env, x)
+    otherwise "function"
+
+single-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  binding is retained-name (env, second line)
+  binding
+    = "function" then retained-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise ordinary-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+value-binding is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  extra is third line
+  extra
+    = "" then single-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise ordinary-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+classified-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  initial is second line
+  initial
+    = "{" then bind-anonymous (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise value-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   opening is fold-check (subject-ty, "", second line)
   opening
     = "{" then braced-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    otherwise ordinary-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise value-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 ordinary-classified is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
@@ -3003,7 +3112,7 @@ ordinary-classified is fn ((pubs : List String, env : List String, mode : String
 classified-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   ty is fold-check (hd (more line), "is", third line)
   ty
-    = "Function" then bind-anonymous (pubs, env, mode, result-ty, "", value, body, globals, stamp, (tl (more line)) prepend (hd line))
+    = "Function" then classified-function (pubs, env, mode, result-ty, "f", value, body, globals, stamp, (tl (more line)) prepend (hd line))
     otherwise ordinary-classified (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 value-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -3856,16 +3965,25 @@ read-line is fn ((pubs : List String, env : List String, mode : String, result-t
     = "" then (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise unindented (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
-read-token is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, x : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+# Keep the file state intact between tokens. Repacking the ten
+# fields just to dispatch every token consumes the scratch arena.
+token-action is fn (x : String) -> String
   x
     = "
-" then read-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, ordered line)
-    otherwise (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line prepend x)
+" then "line"
+    otherwise "token"
+
+file-action is fn (mode : String, x : String) -> String
+  mode
+    = "bad" then "bad"
+    otherwise token-action x
 
 file-step is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String), x : String) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  mode
+  action is mode file-action x
+  action
     = "bad" then bad-file line
-    otherwise read-token (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line, x)
+    = "line" then read-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, ordered line)
+    otherwise (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line prepend x)
 
 # Native private values. The code generator constructs these LLVM
 # definitions as ordinary text. No Topal function gets a raw address.

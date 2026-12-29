@@ -1,8 +1,11 @@
 //! TOPAL-COMPILER-ANONYMOUS-DIRECT-001 and TOPAL-COMPILER-ANONYMOUS-CAPTURE-001.
+//! TOPAL-COMPILER-NAMED-FUNCTION-VALUE-001, TOPAL-COMPILER-SYMBOLIC-CALLABLE-VALUE-001
+//! and TOPAL-COMPILER-SYMBOLIC-CALLABLE-EXPANDED-001.
 use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    retained(compiler, application);
     check_closed(
         compiler,
         application,
@@ -67,6 +70,75 @@ invert is { x } not x
         "f is { a } a + 1\nf false",
         "f is { a } a + 1\nf (1, 2)",
         "f is { a } a + 1\nf ()",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+fn retained(compiler: &Path, application: &Path) {
+    for (source, expected) in [
+        (
+            include_str!("../../../../examples/language/callable-values.t"),
+            "(42, -5, Less)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/named-function-values.t"),
+            "42\n",
+        ),
+        (
+            include_str!("../../../../examples/language/function-classifier.t"),
+            "42\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let source = r#"use language (version is v0.1)
+next is fn (x : Int) -> Int
+  x + 1
+next is fn (x : String) -> String
+  x concat "!"
+start is fn () -> Int
+  41
+begin : Function is start
+operation : Function is next
+again is operation
+retained : Function is again
+subtract is -
+minus : Function is subtract
+different is !=
+multiply is *
+less is <=
+increment is { x } x + 1
+inc : Function is increment
+answer is {
+  next is 0
+  retained (begin ())
+}
+(answer, again "yes", retained, minus (45, 3), minus 5, minus,
+ different ("a", "b"), different, multiply (6, 7), less (3, 3), inc 41)"#;
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("call ptr @f.next(").count(), 1);
+    assert_eq!(ir.matches("call ptr @f.next.over.").count(), 1);
+    assert!(!ir.contains("call ptr @f.again("));
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(42, \"yes!\", <fn next>, 42, -5, -, true, /=, 42, true, 42)\n",
+    );
+    for bad in [
+        "f is +\nf 1",
+        "f is -\nf false",
+        "f is +\nf (1, 2, 3)",
+        "f is +\nf (1, true)",
+        "f is *\nf (true, false)",
+        "f is =\nf (1, \"a\")",
+        "f : Int is +\nf (1, 2)",
+        "f : Function is 0\nf",
+        "f is fn (x : String) -> String\n  x\ng is f\ng 1",
+        "f is +\nxs is one 1\nxs fold 0 f",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

@@ -177,6 +177,15 @@ keeping abandoned operands and unreachable tails out of the module.
   Other input types can work at a call site, for example when returning
   one parameter unchanged. Calls through private Function parameters,
   escaping closures and destructuring patterns remain unsupported.
+* A [named Function binding](../../examples/language/named-function-values.t)
+  keeps the declared overload set across rebinding. A
+  [symbolic binding](../../examples/language/callable-values.t) supports
+  finite Int arithmetic with `+`, `-`, `*`, comparison and order
+  predicates, plus equality and inequality for supported pairs of
+  matching operands. Minus also takes a single Int. The explicit
+  [Function classifier](../../examples/language/function-classifier.t)
+  preserves identity. Calls use the retained declaration or operation
+  directly. The display value never selects a call.
   Nested Lists remain unsupported.
   For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered
