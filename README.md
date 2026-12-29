@@ -62,6 +62,61 @@ scripts/run_bounded.py -- target/debug/topal test tests/advent-of-code/2025
 Use `topal test --list`, `--exact`, or `--filter` to select individual Topal
 tests. These source tests are not aggregated into Cargo test cases.
 
+### Bounded commands and work directories
+
+Write repository helpers in Topal by default. A [Topal application](src/topal-interpreter/se-requirements.md#topal-intp-application-input-001--application-input-file)
+can read a UTF-8 input file through `solve` and return a result.
+The [bounded runner](scripts/run_bounded.py) stays in Python because
+it must launch the first build, lock the host budget and start a
+systemd user scope. The same command form works before and after the
+build.
+
+Topal can compute a memory budget or select the first unused number
+from supplied data. The launcher must check the actual host while
+holding a lock and claim a directory atomically. It also has to
+forward a command's arguments and exit status. Script input provides
+no such authority, and the [current C interface](spec/foreign-c.md#topal-c-abi-function-001--initial-function-subset)
+only admits functions without observable effects. Calling a locally
+built interpreter to set its own limits would also run that interpreter
+before the limits take effect.
+
+The runner takes the per-user lock, checks available memory and asks
+`systemctl --user` for loaded validation scopes. It picks the lowest
+free positive number, normally `topal-bounded-1.scope`. A previous
+scope can linger while systemd collects it. A failed lookup or launch
+stops the run. Scope names can recur, so keep each run's own report.
+
+For disposable output, choose an existing, trusted parent directory.
+The runner creates a private directory named `1`, `2`, and so on,
+taking the first available number. Existing files, directories and
+links are left alone. For example, run this twice from the root.
+
+```sh
+rtk proxy mkdir -p target/bounded-check
+rtk scripts/run_bounded.py --memory-limit 512M --scratch target/bounded-check -- /usr/bin/printf '%s\n' '{scratch}' '{scratch}/two words'
+```
+
+With `--scratch`, the command gets that directory as `TMPDIR`.
+The runner expands `{scratch}` alone or at the start of a
+`{scratch}/...` path argument after the executable. It preserves
+argument boundaries and does no shell evaluation. The runner removes
+the directory when the command returns, including on failure. Keep
+outputs you need elsewhere. Without this option, arguments and
+`TMPDIR` pass through unchanged.
+
+For inputs or outputs shared by **several steps**, reserve a directory
+before preparing the files.
+
+```sh
+rtk scripts/run_bounded.py --reserve-dir target/bounded-check
+```
+
+This prints the absolute path and runs no workload. Use that returned
+path for the reviewed inputs and later bounded commands. It remains
+reserved until you clean up your own files and remove the directory.
+An interrupted run can leave a slot occupied. Never assume a previous
+slot is yours or reuse its contents.
+
 ## Use
 
 The `topal` binary defaults to script execution from a file or standard input:

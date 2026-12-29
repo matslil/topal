@@ -37,6 +37,12 @@ description: Plan and implement a Topal language, library, toolchain or systems 
 
 ## Questions that change the plan
 
+- **Helper scripts** — Apply the [Topal default](../../../AGENTS.md#repository-helpers)
+  across the whole repository, including one-off helpers. Identify any
+  missing host operation or bootstrap dependency before choosing another
+  language. Keep data transformations and test scenarios in Topal where
+  possible.
+
 - **Core language** — Can existing first-class values, constraints, capabilities
   and composition express the change? Show how immutable source values, totality,
   explicit failure, effects and resource bounds are preserved.
