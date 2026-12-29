@@ -238,6 +238,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_integers(compiler, application);
     check_arithmetic(compiler, application);
     check_examples(compiler, application);
+    check_forward_calls(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -277,6 +278,37 @@ fn check_programs(compiler: &Path, application: &Path) {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-FUNCTION-FORWARD-DECLARATION-001, TOPAL-FUNCTION-ORDINARY-001
+// and TOPAL-FUNCTION-CALL-CHAIN-001.
+fn check_forward_calls(compiler: &Path, application: &Path) {
+    let forward = include_str!("../../../examples/language/forward-function-declarations.t");
+    let chain = include_str!("../../../examples/language/function-call-chains.t");
+    check_closed(compiler, application, forward, "\"[Topal]\"\n");
+    check_closed(compiler, application, chain, "42\n");
+    let longer = chain.replace(
+        "increment 41",
+        "twice 40\ntwice is fn (n : Int) -> Int\n  increment (increment n)",
+    );
+    check_closed(compiler, application, &longer, "42\n");
+    for bad in [
+        chain.replace("answer ()", "answer 41"),
+        chain.replace("answer ()", "answer (())"),
+        chain.replace("input + 1", "answer ()"),
+        chain.replace("increment 41", "increment false"),
+        chain
+            .replace("increment 41", "later")
+            .replace("answer ()", "later is 1\nanswer ()"),
+        chain.replace("answer ()", "answer"),
+        forward.replace("decorate text", "decorate true"),
+        forward.replace("decorate text", "render text"),
+        forward.replace("render \"Topal\"", "early is later\nlater is \"x\"\nearly"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
     }
 }
 

@@ -488,7 +488,9 @@ parameters is fn ((first : String, names : List String)) -> String
   nil is Empty String
   initial is (nil prepend first, "%arg", "")
   final is names fold initial { state, x } state unpack x
-  unpack-end final
+  first
+    = "" then ""
+    otherwise unpack-end final
 
 reject-signature is fn (env : List String) -> (String, List String, String, List String, String, String, String, String, String)
   ("bad", env, "", env, "", "", "", "", "")
@@ -507,6 +509,7 @@ add-field is fn ((phase : String, env : List String, first : String, names : Lis
 
 start-field is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
+    = ")" then ("arrow", env, first, names, "", "nullary", right, out, pack)
     = "(" then ("name", env, first, names, "", arg, right, out, "pack")
     otherwise field-name (phase, env, first, names, name, arg, right, out, pack, x)
 
@@ -563,6 +566,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "Int" then ("right-close", env prepend "i" prepend key, first, names, "", arg, right, out, pack)
     = "Unit" then ("right-close", env prepend "u" prepend key, first, names, "", arg, right, out, pack)
     = "Boolean" then ("right-close", env prepend "b" prepend key, first, names, "", arg, right, out, pack)
+    = "List" then ("right-element", env prepend "l" prepend key, first, names, "", arg, right, out, pack)
     otherwise reject-signature env
 
 first-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -604,6 +608,7 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "right" then right-name (phase, env, first, names, name, arg, right, out, pack, x)
     = "right-colon" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ":", "right-type")
     = "right-type" then right-type (env, first, names, arg, right, out, pack, x)
+    = "right-element" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "String", "right-close")
     = "right-close" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ")", "arrow")
     = "arrow" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "->", "output")
     = "output" then first-output (phase, env, first, names, name, arg, right, out, pack, x)
@@ -827,11 +832,26 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     otherwise infix-op (env, stack, kind, value, body, globals, stamp, x)
 
 # Local names are checked before they can become LLVM identifiers.
+invocation is fn (argument : String) -> String
+  argument
+    = "nullary" then "open-unit"
+    otherwise ""
+
+nullary-open is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "(" then (env, stack, "close-unit", "", body, globals, stamp)
+    otherwise bad-expr env
+
+nullary-close is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = ")" then accept-value (env, stack, "nullary", "@unit", body, globals, stamp)
+    otherwise bad-expr env
+
 pending-call is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   argument is find-name (env, x concat "/arg")
   output is find-name (env, x concat "/out")
   pending is stack prepend x prepend output prepend argument prepend "call"
-  (env, pending, "", "", body, globals, stamp)
+  (env, pending, invocation argument, "", body, globals, stamp)
 
 loop-reference is fn ((env : List String, name : String)) -> String
   mark is second env
@@ -987,6 +1007,8 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "empty" then empty-list (env, stack, kind, value, body, globals, stamp, x)
+    = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
+    = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
@@ -2111,11 +2133,118 @@ needs-integers is fn (needed : String, token : String) -> String
     = ">=" then "yes"
     otherwise needed
 
-compile-unit is fn ((tokens : List String, support : String)) -> String
+# TOPAL-FUNCTION-FORWARD-DECLARATION-001. A dependency-ordered unit
+# needs no extra work. For a forward call, collect only the leading
+# explicitly typed declarations. Keep the entire initializer tail intact.
+mark-start is fn ((out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "  " then ("body", "", out prepend x, names, root)
+    = "    " then ("body", "", out prepend x, names, root)
+    otherwise ("name", x, out, names, root)
+
+mark-name is fn ((name : String, out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "is" then ("kind", name, out, names, root)
+    otherwise ("root", "", out, names, root prepend name prepend x)
+
+mark-kind is fn ((name : String, out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "fn" then ("body", "", out prepend "/end" prepend name prepend "is" prepend "fn", names prepend name, root)
+    otherwise ("root", "", out, names, root prepend name prepend "is" prepend x)
+
+mark-body is fn ((out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "
+" then ("line", "", out prepend x, names, root)
+    otherwise ("body", "", out prepend x, names, root)
+
+mark-step is fn ((phase : String, name : String, out : List String, names : List String, root : List String), x : String) -> (String, String, List String, List String, List String)
+  phase
+    = "line" then mark-start (out, names, root, x)
+    = "name" then mark-name (name, out, names, root, x)
+    = "kind" then mark-kind (name, out, names, root, x)
+    = "root" then ("root", "", out, names, root prepend x)
+    otherwise mark-body (out, names, root, x)
+
+pending-name is fn ((key : String, found : String, name : String)) -> String
+  name
+    = key then "yes"
+    otherwise found
+
+mentions is fn ((names : List String, found : String, word : String)) -> String
+  found
+    = "yes" then found
+    otherwise names fold "no" { state, x } pending-name (word, state, x)
+
+depends is fn ((names : List String, tokens : List String)) -> String
+  tokens fold "no" { state, x } mentions (names, state, x)
+
+prepend-all is fn ((out : List String, tokens : List String)) -> List String
+  tokens fold out { state, x } state reverse-step x
+
+# Each pass emits all functions that depend only on earlier passes.
+# Unknown identifiers and bad signatures still fail in the type checker.
+place-block is fn ((names : List String, ready : List String, pending : List String, later : List String, block : List String)) -> (List String, List String, List String, List String, List String)
+  nil is Empty String
+  wait is depends (names, more block)
+  wait
+    = "yes" then (names, ready, (prepend-all (pending, block)) prepend "/end", later prepend (hd block), nil)
+    otherwise (names, prepend-all (ready, block), pending, later, nil)
+
+order-step is fn ((names : List String, ready : List String, pending : List String, later : List String, block : List String), x : String) -> (List String, List String, List String, List String, List String)
+  x
+    = "/end" then place-block (names, ready, pending, later, ordered block)
+    otherwise (names, ready, pending, later, block prepend x)
+
+order-end is fn ((names : List String, ready : List String, pending : List String, later : List String, block : List String), prior : List String) -> (List String, List String, List String)
+  nil is Empty String
+  # A pass with no ready declaration found a dependency cycle.
+  ready
+    Empty then (nil, nil, nil)
+    Entry (one, rest) then (later, prepend-all (prior, ordered ready), ordered pending)
+
+order-round is fn ((names : List String, ready : List String, tokens : List String)) -> (List String, List String, List String)
+  nil is Empty String
+  initial is (names, nil, nil, nil, nil)
+  final is tokens fold initial { state, x } state order-step x
+  final order-end ready
+
+order-pass is fn ((names : List String, ready : List String, tokens : List String), unused : String) -> (List String, List String, List String)
+  names
+    Empty then (names, ready, tokens)
+    Entry (one, rest) then order-round (names, ready, tokens)
+
+complete-order is fn ((names : List String, ready : List String, pending : List String)) -> List String
+  names
+    Empty then ready
+    Entry (one, rest) then Empty String
+
+order-functions is fn ((phase : String, name : String, out : List String, names : List String, root : List String)) -> List String
+  nil is Empty String
+  initial is (names, nil, ordered (out prepend "/end"))
+  final is names fold initial { state, x } state order-pass x
+  ready is complete-order final
+  ready
+    Empty then nil
+    Entry (one, rest) then ordered (prepend-all (ready, ordered root))
+
+declaration-order is fn (tokens : List String) -> List String
+  nil is Empty String
+  initial is ("line", "", nil, nil, nil)
+  final is tokens fold initial { state, x } state mark-step x
+  order-functions final
+
+lower-unit is fn ((tokens : List String, support : String)) -> String
   nil is Empty String
   start is (nil, nil, "initial", "", "", "", "", support, "", nil)
   final is tokens fold start { state, x } state file-step x
   file-end final
+
+compile-unit is fn ((tokens : List String, support : String)) -> String
+  module is lower-unit (tokens, support)
+  module
+    = "" then lower-unit (declaration-order tokens, support)
+    otherwise module
 
 with-integers is fn ((tokens : List String, support : String)) -> String
   support

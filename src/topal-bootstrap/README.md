@@ -101,7 +101,12 @@ module as the decision example. A final line feed is optional.
   `empty String` constructs an empty value. The private Topal display
   library chooses [noncolliding delimiters](../../examples/language/string-display-delimiters.t)
   from the actual returned contents.
-* Functions are checked in dependency order. They can bind locals,
+* Ordinary functions support empty argument lists and acyclic
+  [calls to later declarations](../../examples/language/forward-function-declarations.t).
+  The compiler first checks declarations in order. When that fails,
+  it can order the leading functions by their dependencies and recheck
+  them. It keeps root initializers in place and rejects unresolved cycles.
+  Functions can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists
   and fold over a named list or the scalar characters of a named String.
