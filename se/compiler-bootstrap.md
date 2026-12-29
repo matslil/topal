@@ -64,7 +64,8 @@ recursive syntax trees, lexical scopes or general type checking.
 ## Route to a self-build
 
 1. Use the [bootstrap checks](../src/topal-bootstrap/README.md) to
-   establish an independent working chain for closed expressions.
+   establish an independent working chain for closed expressions
+   and a String function applied to fresh input.
 2. Replace the first token scanner with a source reader that handles
    source normalization, spans, layout, comments and tagged literals.
    Compare the tokens of the entire compiler source with the shared

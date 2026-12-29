@@ -40,14 +40,24 @@ an earlier output on failed verification.
 
 ## Current boundary
 
-The compiler being built accepts exactly a single canonical header
-`use language (version is v0.1)`, a line feed, and one unindented
-expression with single spaces and an optional final line feed. It
-recognizes Boolean literals, optional initial `not` and left-associated
-`and`, `or`, `xor` with literal right operands. It emits Boolean
-operations, then converts the computed result to a display record.
-Source text never becomes raw IR. See [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application)
-and [application order](../../docs/syntax.md#expressions-and-application).
+The compiler being built accepts the canonical header
+`use language (version is v0.1)`, a line feed and one of two forms.
+Use single spaces between words and an optional final line feed.
+
+* An unindented Boolean expression uses literals, optional initial
+  `not` and left-associated `and`, `or`, `xor` with literal right
+  operands. The compiler emits Boolean operations, then converts
+  the computed result to a display record. See [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application)
+  and [application order](../../docs/syntax.md#expressions-and-application).
+* The [String fixture](tests/fixtures/transform.t) declares
+  `solve is fn (source : String) -> String` with a two-space indented
+  body on the following line. The body combines the parameter and
+  ordinary single-line literals with `concat`. Each use of `source`
+  observes the same input. A closing quote ends the literal. A
+  backslash is data and is encoded as a single byte in LLVM.
+  The bootstrap test adapter observes the returned bytes directly,
+  including an empty result. It checks the full 1 MiB output capacity
+  and failure without partial output when the result exceeds it.
 
 The compiler rejects its own source today. A successful bootstrap
 test demonstrates the first native compilation chain. A self-build,
@@ -61,7 +71,8 @@ hyphens. The implementation uses flat products of Strings for the
 declared state. The [Linux adapter](platform/linux-x86_64.s) handles
 short reads and writes, interrupted calls and I/O failure (status 74).
 It calls the typed Topal `solve` function. Compiler input is ASCII up
-to 1 MiB. Status 65 means invalid input or an empty result. Temporary
+to 1 MiB with LF line endings and no NUL. Status 65 means invalid
+input or an empty compiler module. Temporary
 immutable values occupy a bounded arena for the life of one process.
 A large input can exhaust the arena (status 71) before reaching the
 input limit. The current concatenation algorithm copies both arguments.

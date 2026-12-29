@@ -8,7 +8,7 @@ input:
 .global _start
 .type _start,@function
 _start:
-.ifdef COMPILER_INPUT
+.ifdef TEXT_INPUT
     leaq input+8(%rip), %r12
     xorl %r13d, %r13d
 .read:
@@ -30,6 +30,11 @@ _start:
 .validate:
     cmpb $0, (%rsi,%rcx)
     js .reject
+.ifndef RAW_RESULT
+    je .reject
+    cmpb $13, (%rsi,%rcx)
+    je .reject
+.endif
     incq %rcx
     cmpq %rax, %rcx
     jb .validate
@@ -42,7 +47,11 @@ _start:
     leaq 8(%rax), %rsi
     movq (%rax), %rdx
     testq %rdx, %rdx
+.ifdef RAW_RESULT
+    jz .success
+.else
     jz .reject
+.endif
 .write:
     movl $1, %eax
     movl $1, %edi
@@ -54,6 +63,7 @@ _start:
     addq %rax, %rsi
     subq %rax, %rdx
     jnz .write
+.success:
     xorl %edi, %edi
     jmp .exit
 .reject:

@@ -47,7 +47,8 @@ in that tool's directory.
 
 For the [first compiler bootstrap](src/topal-bootstrap/README.md), build
 only `topal-bootstrap`. The current Topal compiler translates a small
-Boolean subset. The commands below still exercise the reference tools.
+subset of Boolean expressions and String functions. The commands below
+still exercise the reference tools.
 
 Build and test the workspace with Rust 1.97 or newer:
 

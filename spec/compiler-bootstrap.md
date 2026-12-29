@@ -30,8 +30,8 @@ it builds may depend on this list. The compiled compiler's accepted
 source language is assessed independently.
 
 The initial implementation admits ASCII literals and ASCII compiler
-input, so each byte is exactly one Unicode scalar. Reject any other
-byte before traversal. The private compiler entry reads up to 1 MiB
+input, so each byte is exactly one Unicode scalar. Reject non-ASCII
+input, NUL and CR before traversing compiler input. The private compiler entry reads up to 1 MiB
 from standard input and writes the returned module to standard output.
 An empty module indicates rejection (exit 65). Exhausting the 128 MiB
 private arena terminates with status 71 before output. No compiler

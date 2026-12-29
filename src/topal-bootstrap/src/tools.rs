@@ -98,6 +98,8 @@ pub enum Entry {
     Compiler,
     #[cfg(test)]
     Closed,
+    #[cfg(test)]
+    Transform,
 }
 
 pub fn publish(module: &str, output: &Path, entry: Entry) -> Result<(), String> {
@@ -135,7 +137,11 @@ pub fn publish(module: &str, output: &Path, entry: Entry) -> Result<(), String> 
     let mut assemble = Command::new("as");
     match entry {
         Entry::Compiler => {
-            assemble.args(["--defsym", "COMPILER_INPUT=1"]);
+            assemble.args(["--defsym", "TEXT_INPUT=1"]);
+        }
+        #[cfg(test)]
+        Entry::Transform => {
+            assemble.args(["--defsym", "TEXT_INPUT=1", "--defsym", "RAW_RESULT=1"]);
         }
         #[cfg(test)]
         Entry::Closed => {}

@@ -118,6 +118,60 @@ fn compiler_build_and_fresh_programs() {
 }
 
 #[test]
+fn compiled_transform_consumes_fresh_data() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let module = emit::module(&check::check(SOURCE).unwrap());
+    publish(&module, &compiler, Entry::Compiler).unwrap();
+    let application = work.0.join("application");
+    let example = include_str!("../tests/fixtures/transform.t");
+    let translation = run(&compiler, example.as_bytes());
+    assert!(translation.status.success(), "{translation:?}");
+    let ir = String::from_utf8(translation.stdout).unwrap();
+    assert!(ir.starts_with(emit::TARGET));
+    assert_eq!(ir.matches("call void @copy(ptr %input)").count(), 2);
+    publish(&ir, &application, Entry::Transform).unwrap();
+    for data in ["", "Topal", "source concat \"a\"\n", "a\\b"] {
+        let value = run(&application, data.as_bytes());
+        assert!(value.status.success());
+        assert_eq!(value.stdout, format!("[{data}] {data}\\").as_bytes());
+    }
+    let full = run(&application, &vec![b'a'; 524_286]);
+    assert!(full.status.success());
+    assert_eq!(full.stdout.len(), 1_048_576);
+    let overflow = run(&application, &vec![b'a'; 524_287]);
+    assert_eq!(overflow.status.code(), Some(71));
+    assert!(overflow.stdout.is_empty());
+    let signature = format!("{HEADER}solve is fn (source : String) -> String\n  ");
+    for body in [
+        "unknown",
+        "source concat",
+        "source source",
+        "\"open",
+        "\"x\"junk",
+        "source\n  source",
+        "\"a\0b\"",
+    ] {
+        let result = run(&compiler, format!("{signature}{body}").as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{body}");
+        assert!(result.stdout.is_empty());
+    }
+    let identity = run(&compiler, format!("{signature}source").as_bytes());
+    assert!(identity.status.success());
+    publish(
+        &String::from_utf8(identity.stdout).unwrap(),
+        &application,
+        Entry::Transform,
+    )
+    .unwrap();
+    for data in ["", "example"] {
+        let value = run(&application, data.as_bytes());
+        assert!(value.status.success());
+        assert_eq!(value.stdout, data.as_bytes());
+    }
+}
+
+#[test]
 fn nested_calls_preserve_the_original_string_and_fold_scope() {
     let work = work();
     let compiler = work.0.join("compiler");
