@@ -682,17 +682,35 @@ string-op is fn ((env : List String, stack : List String, kind : String, value :
     = "s" then apply-op (env, skip-two stack, kind, value, body, globals, stamp, hd stack, second stack)
     otherwise bad-expr env
 
-accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  fn-name is second stack
-  right-name-slot is third stack
+# TOPAL-FUNCTION-OVERLOAD-001. Within this subset all classifiers are
+# exact and disjoint. The first header keeps the original symbol.
+# A candidate key contains only the input types and operand boundary.
+call-key is fn ((name : String, inputs : String)) -> String
+  name concat "/call/" concat inputs
+
+call-symbol is fn ((env : List String, name : String, inputs : String)) -> String
+  first is find-name (env, name concat "/first")
+  base is unit-name (env, name)
+  first
+    = "" then base
+    = inputs then base
+    otherwise base concat ".over." concat inputs
+
+typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
+  output is find-name (env, call-key (name, inputs))
+  symbol is call-symbol (env, name, inputs)
   tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat right-name-slot concat ", ptr " concat value concat ")
+  line is tmp concat " = call ptr @f." concat symbol concat "(ptr " concat arguments concat ")
 "
-  expected is find-name (env, fn-name concat "/right")
-  output is find-name (env, fn-name concat "/out")
-  kind
-    = expected then (env, more stack, output, tmp, body concat line, globals, increment stamp)
-    otherwise bad-expr env
+  output
+    = "" then bad-expr env
+    otherwise (env, stack, output, tmp, body concat line, globals, increment stamp)
+
+accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  inputs is (third stack) concat "." concat kind
+  rest is more stack
+  arguments is (hd rest) concat ", ptr " concat value
+  typed-call (env, tl rest, body, globals, stamp, second stack, inputs, arguments)
 
 # TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
 # pointer slots as other values. Only a Boolean-typed operand can be
@@ -748,6 +766,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "and" then boolean-op (env, stack, kind, value, body, globals, stamp)
     = "or" then boolean-op (env, stack, kind, value, body, globals, stamp)
     = "xor" then boolean-op (env, stack, kind, value, body, globals, stamp)
+    = "invoke" then typed-call (env, skip-two stack, body, globals, stamp, second stack, kind concat ".", value)
     = "binary" then accept-binary (env, stack, kind, value, body, globals, stamp)
     = "call" then call-arg (env, tl (more stack), kind, value, body, globals, stamp, second stack, third stack, hd (more stack))
     = "concat" then string-op (env, stack, kind, value, body, globals, stamp)
@@ -799,16 +818,10 @@ push-operator is fn ((env : List String, stack : List String, kind : String, val
     = expected then (env, stack prepend value prepend op, "", "", body, globals, stamp)
     otherwise bad-expr env
 
-binary-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  input-type is find-name (env, x concat "/arg")
-  kind
-    = input-type then (env, stack prepend value prepend x prepend "binary", "", "", body, globals, stamp)
-    otherwise bad-expr env
-
 infix-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   operator is find-name (env, x)
   operator
-    = "binary" then binary-name (env, stack, kind, value, body, globals, stamp, x)
+    = "function" then (env, stack prepend value prepend kind prepend x prepend "binary", "", "", body, globals, stamp)
     otherwise bad-expr env
 
 after-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -834,7 +847,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
 # Local names are checked before they can become LLVM identifiers.
 invocation is fn (argument : String) -> String
   argument
-    = "nullary" then "open-unit"
+    = "nullary." then "open-unit"
     otherwise ""
 
 nullary-open is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -848,9 +861,8 @@ nullary-close is fn ((env : List String, stack : List String, body : String, glo
     otherwise bad-expr env
 
 pending-call is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  argument is find-name (env, x concat "/arg")
-  output is find-name (env, x concat "/out")
-  pending is stack prepend x prepend output prepend argument prepend "call"
+  argument is find-name (env, x concat "/first")
+  pending is stack prepend x prepend "invoke"
   (env, pending, invocation argument, "", body, globals, stamp)
 
 loop-reference is fn ((env : List String, name : String)) -> String
@@ -961,7 +973,6 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
   ty
     = "" then integer-literal (env, stack, body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
-    = "binary" then bad-expr env
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
 
 unit-value is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -1181,18 +1192,29 @@ signature-input is fn ((phase : String, env : List String, first : String, names
 signature-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   out
 
-signature-kind is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
-  right
-    = "" then "function"
-    otherwise "binary"
-
 signature-right is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   find-name (env, right)
 
-save-right is fn ((pubs : List String, name : String, ty : String)) -> List String
-  ty
-    = "" then pubs
-    otherwise pubs prepend ty prepend (key-for (name concat "/right"))
+# A nullary header currently stands alone. Refuse an ambiguous empty
+# call rather than treating an arbitrary Unit expression as zero operands.
+unique-inputs is fn ((pubs : List String, name : String, inputs : String)) -> String
+  exists is find-name (pubs, call-key (name, inputs))
+  inputs
+    = "nullary." then "bad"
+    otherwise fold-check (exists, "", "ok")
+
+overload-key is fn ((pubs : List String, name : String, inputs : String)) -> String
+  first is find-name (pubs, name concat "/first")
+  first
+    = "" then "ok"
+    = "nullary." then "bad"
+    otherwise unique-inputs (pubs, name, inputs)
+
+declare-name is fn ((pubs : List String, name : String, inputs : String)) -> List String
+  prior is find-name (pubs, name)
+  prior
+    = "function" then pubs
+    otherwise pubs prepend "function" prepend (key-for name) prepend inputs prepend (key-for (name concat "/first"))
 
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   prefix is parameters (first, names)
@@ -1225,11 +1247,13 @@ declare is fn ((pubs : List String, name : String, tokens : List String, code : 
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
   final is tokens fold initial { state, x } state sig-step x
-  valid is signature-ok final
+  inputs is (signature-input final) concat "." concat (signature-right final)
+  unique is overload-key (pubs, name, inputs)
+  valid is fold-check (unique, "ok", signature-ok final)
+  scope is declare-name (pubs, name, inputs)
   ty is signature-output final
-  scope is save-right (pubs, name, signature-right final)
-  declared is scope prepend ty prepend (key-for (name concat "/out")) prepend (signature-input final) prepend (key-for (name concat "/arg")) prepend (signature-kind final) prepend (key-for name)
-  symbol is unit-name (pubs, name)
+  declared is scope prepend ty prepend (key-for (call-key (name, inputs)))
+  symbol is call-symbol (pubs, name, inputs)
   bindings is (signature-env final) prepend symbol prepend (key-for "/function")
   head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
   valid
@@ -1239,7 +1263,7 @@ declare is fn ((pubs : List String, name : String, tokens : List String, code : 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   prior is close-function (mode, result-ty, subject-ty, value, body)
   name is hd line
-  a is fold-check (second line, "is", vacant (pubs, name))
+  a is fold-check (second line, "is", id-name name)
   b is fold-check (third line, "fn", a)
   valid is usable (prior, b)
   valid
@@ -1745,12 +1769,11 @@ ok:
 
 function-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   code is close-function (mode, result-ty, subject-ty, value, body)
-  a is fold-check (find-name (pubs, "solve"), "function", "ok")
-  b is fold-check (find-name (pubs, "solve/arg"), "s", a)
-  c is fold-check (find-name (pubs, "solve/out"), "s", b)
-  valid is usable (code, c)
+  output is find-name (pubs, call-key ("solve", "s."))
+  entry is "@f." concat (call-symbol (pubs, "solve", "s."))
+  valid is usable (code, fold-check (output, "s", "ok"))
   valid
-    = "ok" then text-module (globals concat code, "@f.solve")
+    = "ok" then text-module (globals concat code, entry)
     otherwise ""
 
 boolean-result is fn ((value : String, body : String, globals : String)) -> String

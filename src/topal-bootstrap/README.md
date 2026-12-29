@@ -106,6 +106,10 @@ module as the decision example. A final line feed is optional.
   The compiler first checks declarations in order. When that fails,
   it can order the leading functions by their dependencies and recheck
   them. It keeps root initializers in place and rejects unresolved cycles.
+  [Ordinary overloads](../../examples/language/function-overloads.t)
+  are distinguished by complete, disjoint input types. Changing only a
+  parameter name or result type cannot introduce a new overload.
+  Nullary declarations currently stand alone.
   Functions can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists

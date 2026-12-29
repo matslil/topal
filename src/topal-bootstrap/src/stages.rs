@@ -239,6 +239,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_arithmetic(compiler, application);
     check_examples(compiler, application);
     check_forward_calls(compiler, application);
+    check_overloads(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -278,6 +279,32 @@ fn check_programs(compiler: &Path, application: &Path) {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-FUNCTION-OVERLOAD-001. Choose from the argument classifiers,
+// never parameter names or the requested result classifier.
+fn check_overloads(compiler: &Path, application: &Path) {
+    let unary = include_str!("../../../examples/language/function-overloads.t");
+    check_closed(compiler, application, unary, "(\"integer\", \"Topal\")\n");
+    let binary = format!(
+        "{HEADER}combine is fn (x : Int, y : Int) -> Int\n  x + y\ncombine is fn (x : Int, y : Boolean) -> Int\n  y\n    true then x\n    otherwise 0\n(2 combine 3, 42 combine true, 42 combine false)"
+    );
+    check_closed(compiler, application, &binary, "(5, 42, 0)\n");
+    for bad in [
+        unary.replace("describe 42", "describe true"),
+        unary
+            .replace("value : String", "value : Int")
+            .replace("  value\n", "  \"fallback\"\n"),
+        binary.replace("2 combine 3", "2 combine \"3\""),
+        format!("{HEADER}f is fn (x : Int) -> Boolean\n  true\nf is fn (y : Int) -> Int\n  y\nf 1"),
+        format!(
+            "{HEADER}f is fn (x : Int) -> Boolean\n  true\nf is fn (y : String) -> Int\n  1\n(f 1) + 2"
+        ),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
     }
 }
 
