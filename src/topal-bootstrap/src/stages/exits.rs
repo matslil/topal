@@ -103,7 +103,9 @@ fn construction_exits(compiler: &Path, application: &Path) {
         );
         let ir = translate(compiler, &source);
         let body = function(&ir, "answer");
-        assert_eq!(body.matches("call ptr").count(), 1);
+        assert_eq!(body.matches("call ptr @f..int.add(").count(), 1);
+        assert_eq!(body.matches("call ptr @flat(").count(), 1);
+        assert_eq!(body.matches("call ptr").count(), 2);
         assert!(!body.contains("%x.abandoned"));
     }
     for bad in [

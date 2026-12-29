@@ -152,6 +152,13 @@ keeping abandoned operands and unreachable tails out of the module.
   or extending a list preserves the original. For element types admitted
   in an Optional, `first` returns it without copying the tail. Nested lists,
   `rest` and `uncons` remain unsupported.
+  For `List Int`, [containment](../../examples/language/list-containment.t)
+  distinguishes a matching entry, a consecutive sequence and an ordered
+  subsequence with gaps. An empty pattern always matches.
+  [Removal](../../examples/language/list-removal.t) can skip just the
+  first matching entry or every match. Each operation evaluates the
+  List before the search operand. The compiler builds the search and
+  removal functions from private Topal source, separately from arithmetic.
 * [Payload-free enums](../../examples/language/enum-values.t) have
   nominal identity in signatures, overloads, products and equality.
   The compiler accepts capitalized ASCII names and distinct labels in

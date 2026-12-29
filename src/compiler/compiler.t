@@ -807,13 +807,22 @@ integer-frame is fn ((env : List String, stack : List String, kind : String, val
     = "i" then (env, pending, "", "", body, globals, stamp)
     otherwise bad-expr env
 
+# Normalize arithmetic results at the operation boundary. List searches
+# can then compare even computed integers without allocating in a loop.
+integer-result is fn ((env : List String, stack : List String, output : String, tmp : String, code : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ref is tmp concat ".digits"
+  output
+    = "i" then (env, stack, output, ref, code concat ref concat " = call ptr @flat(ptr " concat tmp concat ")
+", globals, increment stamp)
+    otherwise (env, stack, output, tmp, code, globals, increment stamp)
+
 integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   rest is more stack
   line is tmp concat " = call ptr @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
 "
   kind
-    = "i" then (env, tl rest, third stack, tmp, body concat line, globals, increment stamp)
+    = "i" then integer-result (env, tl rest, third stack, tmp, body concat line, globals, stamp)
     otherwise bad-expr env
 
 call-arg is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, expected : String, output : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
@@ -821,7 +830,7 @@ call-arg is fn ((env : List String, stack : List String, kind : String, value : 
   line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat value concat ")
 "
   kind
-    = expected then (env, stack, output, tmp, body concat line, globals, increment stamp)
+    = expected then integer-result (env, stack, output, tmp, body concat line, globals, stamp)
     otherwise bad-expr env
 
 make-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
@@ -1181,6 +1190,24 @@ present-value is fn ((env : List String, stack : List String, kind : String, val
     = "" then bad-expr env
     otherwise (env, tl stack, ty, tmp, code, globals, increment stamp)
 
+# TOPAL-COMPILER-LIST-INT-CONTAINMENT-001 and
+# TOPAL-COMPILER-LIST-INT-REMOVAL-001. Preserve the evaluated receiver
+# until the right operand is complete. Only exact Int Lists qualify.
+query-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, expected : String, result : String)) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "j" then (env, stack prepend value prepend result prepend expected prepend op prepend "query", "", "", body, globals, stamp)
+    otherwise bad-expr env
+
+query-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  expected is third stack
+  rest is more stack
+  tmp is "%r." concat stamp
+  line is tmp concat " = call ptr @f..list." concat (second stack) concat "(ptr " concat (second rest) concat ", ptr " concat value concat ")
+"
+  kind
+    = expected then (env, skip-two rest, hd rest, tmp, body concat line, globals, increment stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
@@ -1188,6 +1215,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
     = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
     = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
+    = "query" then query-value (env, stack, kind, value, body, globals, stamp)
     = "=" then equality-op (env, stack, kind, value, body, globals, stamp)
     = "!=" then equality-op (env, stack, kind, value, body, globals, stamp)
     = "and" then boolean-op (env, stack, kind, value, body, globals, stamp)
@@ -1331,6 +1359,11 @@ reverse-list is fn ((env : List String, stack : List String, kind : String, valu
 builtin-infix is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "append" then list-frame (env, stack, kind, value, body, globals, stamp, x)
+    = "contains-entry" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "b")
+    = "contains-sequence" then query-frame (env, stack, kind, value, body, globals, stamp, x, "j", "b")
+    = "contains-subsequence" then query-frame (env, stack, kind, value, body, globals, stamp, x, "j", "b")
+    = "remove-first" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "j")
+    = "remove-all" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "j")
     = "reverse" then reverse-list (env, stack, kind, value, body, globals, stamp)
     otherwise bad-expr env
 
@@ -4210,6 +4243,100 @@ compare is fn (left : String, right : String) -> String
     otherwise describe-order sign
 "arithmetic
 
+# A search cursor is a suffix of an input List. All calls are direct
+# and every fold state is one existing pointer, including the Boolean.
+search-source is fn (unused : String) -> String
+  search"contains-entry is fn (xs : List Int, sought : Int) -> Boolean
+  xs fold false { found, x } found or (x = sought)
+
+starts is fn (xs : List Int, x : Int) -> Boolean
+  xs
+    Empty then false
+    Entry (head, tail) then head = x
+
+advance is fn (xs : List Int) -> List Int
+  xs
+    Empty then xs
+    Entry (head, tail) then tail
+
+skip-match is fn (xs : List Int, matched : Boolean) -> List Int
+  matched
+    true then advance xs
+    false then xs
+
+contains-subsequence is fn (xs : List Int, pattern : List Int) -> Boolean
+  pending is xs fold pattern { cursor, x } cursor skip-match (cursor starts x)
+  empty? pending
+
+require-match is fn (xs : List Int, matched : Boolean) -> List Int
+  matched
+    true then advance xs
+    false then Empty Int
+
+# The cursor is empty on mismatch and on an exact match to the
+# end. Test equality to distinguish those cases.
+prefix-match is fn (xs : List Int, pattern : List Int) -> Boolean
+  pending is pattern fold xs { cursor, x } cursor require-match (cursor starts x)
+  (xs = pattern) or (not (empty? pending))
+
+# Empty marks success. On failure keep the last nonempty suffix
+# so exhaustion remains distinct from success.
+next-start is fn (xs : List Int, matched : Boolean) -> List Int
+  next is advance xs
+  matched
+    true then Empty Int
+    false then xs skip-match (not (empty? next))
+
+contains-sequence is fn (xs : List Int, pattern : List Int) -> Boolean
+  pending is xs fold xs { cursor, x } cursor next-start (cursor prefix-match pattern)
+  (empty? pattern) or ((not (empty? xs)) and (empty? pending))
+"search
+
+removal-source is fn (unused : String) -> String
+  removal"retain is fn ((xs : List Int, x : Int, equal : Boolean)) -> List Int
+  equal
+    true then xs
+    false then xs prepend x
+
+remove-all is fn (xs : List Int, sought : Int) -> List Int
+  back is xs reverse
+  back fold (Empty Int) { kept, x } retain (kept, x, x = sought)
+
+removed is fn ((done : Boolean, xs : List Int)) -> Boolean
+  done
+
+saved is fn ((done : Boolean, xs : List Int)) -> List Int
+  xs
+
+retain-after-first is fn ((done : Boolean, xs : List Int, x : Int, equal : Boolean)) -> (Boolean, List Int)
+  drop is (not done) and equal
+  drop
+    true then (true, xs)
+    false then (done, xs prepend x)
+
+restore is fn ((done : Boolean, xs : List Int), original : List Int) -> List Int
+  done
+    true then xs reverse
+    false then original
+
+remove-first is fn (xs : List Int, sought : Int) -> List Int
+  result is xs fold (false, Empty Int) { state, x } retain-after-first (removed state, saved state, x, x = sought)
+  result restore xs
+"removal
+
+needs-search is fn (needed : String, token : String) -> String
+  token
+    = "contains-entry" then "yes"
+    = "contains-sequence" then "yes"
+    = "contains-subsequence" then "yes"
+    otherwise needed
+
+needs-removal is fn (needed : String, token : String) -> String
+  token
+    = "remove-first" then "yes"
+    = "remove-all" then "yes"
+    otherwise needed
+
 needs-integers is fn (needed : String, token : String) -> String
   token
     = "+" then "yes"
@@ -4398,16 +4525,30 @@ compile-unit is fn ((tokens : List String, support : String, revision : String))
     = "direct" then ordered-unit (tokens, support, revision)
     otherwise intern-unit (tokens, support, revision)
 
-with-integers is fn ((tokens : List String, support : String, revision : String)) -> String
-  support
-    = "" then ""
-    otherwise compile-unit (tokens, support, revision)
+selected-library is fn (name : String) -> String
+  name
+    = "int" then private-library (integer-source "", ".int.")
+    = "search" then private-library (search-source "", ".list.")
+    = "removal" then private-library (removal-source "", ".list.")
+    otherwise ""
+
+required-library is fn ((needed : String, name : String)) -> String
+  needed
+    = "yes" then selected-library name
+    otherwise "
+"
+
+with-libraries is fn ((tokens : List String, revision : String, arithmetic : String, search : String, removal : String)) -> String
+  valid is usable (arithmetic, usable (search, usable (removal, "ok")))
+  valid
+    = "ok" then compile-unit (tokens, arithmetic concat search concat removal, revision)
+    otherwise ""
 
 program-source is fn ((tokens : List String, revision : String)) -> String
-  needed is tokens fold "no" { state, x } state needs-integers x
-  needed
-    = "yes" then with-integers (tokens, private-library (integer-source "", ".int."), revision)
-    otherwise compile-unit (tokens, "", revision)
+  numbers is tokens fold "no" { state, x } state needs-integers x
+  queries is tokens fold "no" { state, x } state needs-search x
+  changes is tokens fold "no" { state, x } state needs-removal x
+  with-libraries (tokens, revision, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))
 
 # TOPAL-SYN-CONTEXT-001. The private builder remains a v0.1 subset.
 # Application input may select either revision of the shared grammar.
