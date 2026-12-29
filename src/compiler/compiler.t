@@ -613,6 +613,24 @@ optional-name is fn (name : String) -> String
     = "Unit" then "U"
     otherwise ""
 
+# The classifier code is part of every overload key and product.
+# List String retains the code used by the compiler's own token lists.
+list-name is fn (name : String) -> String
+  name
+    = "String" then "l"
+    = "Int" then "j"
+    = "Boolean" then "k"
+    = "Unit" then "m"
+    otherwise ""
+
+element-of is fn (ty : String) -> String
+  ty
+    = "l" then "s"
+    = "j" then "i"
+    = "k" then "b"
+    = "m" then "u"
+    otherwise ""
+
 enum-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   ty is find-name (env, "/type/" concat x)
   ty
@@ -665,7 +683,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "Unit" then ("right-close", env prepend "u" prepend key, first, names, "", arg, right, out, pack)
     = "Boolean" then ("right-close", env prepend "b" prepend key, first, names, "", arg, right, out, pack)
     = "Optional" then ("right-opt", env, first, names, "", arg, right, out, pack)
-    = "List" then ("right-element", env prepend "l" prepend key, first, names, "", arg, right, out, pack)
+    = "List" then ("right-element", env, first, names, "", arg, right, out, pack)
     otherwise enum-right (env, first, names, arg, right, out, pack, x)
 
 first-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -678,16 +696,6 @@ expect-token is fn ((phase : String, env : List String, first : String, names : 
     = expected then (then-phase, env, first, names, name, arg, right, out, pack)
     otherwise reject-signature env
 
-list-element is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  x
-    = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "l")
-    otherwise reject-signature env
-
-out-list is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  x
-    = "String" then (pack, env, first, names, "", arg, right, out concat "l", pack)
-    otherwise reject-signature env
-
 out-field is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "," then ("out-type", env, first, names, "", arg, right, out, pack)
@@ -695,17 +703,26 @@ out-field is fn ((phase : String, env : List String, first : String, names : Lis
     otherwise reject-signature env
 
 # Use the same classifier at argument, result and binding boundaries.
-optional-slot is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
+container-slot is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
   phase
+    = "element" then add-field (phase, env, first, names, name, arg, right, out, pack, ty)
+    = "right-element" then ("right-close", env prepend ty prepend (key-for (parameter-slot right)), first, names, "", arg, right, out, pack)
     = "opt" then add-field (phase, env, first, names, name, arg, right, out, pack, ty)
     = "right-opt" then ("right-close", env prepend ty prepend (key-for (parameter-slot right)), first, names, "", arg, right, out, pack)
     otherwise (pack, env, first, names, "", arg, right, out concat ty, pack)
 
-optional-signature is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  ty is optional-name x
+container-name is fn ((phase : String, x : String)) -> String
+  phase
+    = "opt" then optional-name x
+    = "right-opt" then optional-name x
+    = "out-opt" then optional-name x
+    otherwise list-name x
+
+container-signature is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  ty is container-name (phase, x)
   ty
     = "" then reject-signature env
-    otherwise optional-slot (phase, env, first, names, name, arg, right, out, pack, ty)
+    otherwise container-slot (phase, env, first, names, name, arg, right, out, pack, ty)
 
 sig-step is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), x : String) -> (String, List String, String, List String, String, String, String, String, String)
   phase
@@ -714,22 +731,22 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "name" then field-name (phase, env, first, names, name, arg, right, out, pack, x)
     = "colon" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ":", "type")
     = "type" then read-type (phase, env, first, names, name, arg, right, out, pack, x)
-    = "element" then list-element (phase, env, first, names, name, arg, right, out, pack, x)
+    = "element" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "field" then after-field (phase, env, first, names, name, arg, right, out, pack, x)
     = "close" then ordinary-end (phase, env, first, names, name, arg, right, out, pack, x)
     = "right" then right-name (phase, env, first, names, name, arg, right, out, pack, x)
     = "right-colon" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ":", "right-type")
     = "right-type" then right-type (env, first, names, arg, right, out, pack, x)
-    = "right-element" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "String", "right-close")
+    = "right-element" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "right-close" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ")", "arrow")
     = "arrow" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "->", "output")
     = "output" then first-output (phase, env, first, names, name, arg, right, out, pack, x)
     = "out-type" then output-type (phase, env, first, names, name, arg, right, out, pack, x)
-    = "out-element" then out-list (phase, env, first, names, name, arg, right, out, pack, x)
+    = "out-element" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "out-field" then out-field (phase, env, first, names, name, arg, right, out, pack, x)
-    = "opt" then optional-signature (phase, env, first, names, name, arg, right, out, pack, x)
-    = "right-opt" then optional-signature (phase, env, first, names, name, arg, right, out, pack, x)
-    = "out-opt" then optional-signature (phase, env, first, names, name, arg, right, out, pack, x)
+    = "opt" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
+    = "right-opt" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
+    = "out-opt" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     otherwise reject-signature env
 
 # Expression checking and lowering. A stack frame contains either a
@@ -777,24 +794,10 @@ make-op is fn ((env : List String, stack : List String, kind : String, value : S
 "
   (env, stack, "s", tmp, body concat line, globals, increment stamp)
 
-apply-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @cons(ptr " concat value concat ", ptr " concat left concat ")
-"
-  op
-    = "concat" then make-op (env, stack, kind, value, body, globals, stamp, "join", left)
-    otherwise (env, stack, "l", tmp, body concat line, globals, increment stamp)
-
-character-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  op is hd stack
-  op
-    = "concat" then make-op (env, skip-two stack, kind, value, body, globals, stamp, "join", second stack)
-    otherwise bad-expr env
-
 string-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   kind
-    = "c" then character-op (env, stack, kind, value, body, globals, stamp)
-    = "s" then apply-op (env, skip-two stack, kind, value, body, globals, stamp, hd stack, second stack)
+    = "s" then make-op (env, skip-two stack, kind, value, body, globals, stamp, "join", second stack)
+    = "c" then make-op (env, skip-two stack, kind, value, body, globals, stamp, "join", second stack)
     otherwise bad-expr env
 
 # TOPAL-FUNCTION-OVERLOAD-001. Within this subset all classifiers are
@@ -929,6 +932,25 @@ equality-op is fn ((env : List String, stack : List String, kind : String, value
     = expected then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+# TOPAL-LIST-ENTRY-COUNT-001 and TOPAL-LIST-EMPTY-PREDICATE-001.
+observed-list is fn ((env : List String, stack : List String, op : String, tmp : String, body : String, globals : String, stamp : String, emptiness : String, count : String)) -> (List String, List String, String, String, String, String, String)
+  op
+    = "empty?" then (env, stack, "b", tmp, body concat emptiness, globals, increment stamp)
+    otherwise (env, stack, "i", tmp, body concat count, globals, increment stamp)
+
+list-observation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty is element-of kind
+  op is hd stack
+  tmp is "%r." concat stamp
+  emptiness is "%empty." concat stamp concat " = icmp eq ptr " concat value concat ", null
+" concat tmp concat " = select i1 %empty." concat stamp concat ", ptr @truth, ptr null
+"
+  count is tmp concat " = call ptr @entry.count(ptr " concat value concat ")
+"
+  ty
+    = "" then bad-expr env
+    otherwise observed-list (env, tl stack, op, tmp, body, globals, stamp, emptiness, count)
+
 # TOPAL-STRING-EMPTY-PREDICATE-001. A concatenation may be a tree.
 # Test the preserved length without copying or displaying the value.
 empty-predicate is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -939,6 +961,18 @@ empty-predicate is fn ((env : List String, stack : List String, kind : String, v
 "
   kind
     = "s" then (env, tl stack, "b", tmp, body concat line, globals, increment stamp)
+    otherwise list-observation (env, stack, kind, value, body, globals, stamp)
+
+# TOPAL-LIST-PREPEND-001. Both prepend and the Entry constructor
+# accept exactly one element of the List's original classifier.
+prepend-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty is second stack
+  item is element-of ty
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = call ptr @cons(ptr " concat value concat ", ptr " concat (third stack) concat ")
+"
+  kind
+    = item then (env, more stack, ty, tmp, code, globals, increment stamp)
     otherwise bad-expr env
 
 # A non-null cell marks presence even when its payload is false.
@@ -955,6 +989,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
   op is hd stack
   op
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
+    = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
     = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
     = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "=" then equality-op (env, stack, kind, value, body, globals, stamp)
@@ -966,7 +1001,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "binary" then accept-binary (env, stack, kind, value, body, globals, stamp)
     = "call" then call-arg (env, tl (more stack), kind, value, body, globals, stamp, second stack, third stack, hd (more stack))
     = "concat" then string-op (env, stack, kind, value, body, globals, stamp)
-    = "prepend" then string-op (env, stack, kind, value, body, globals, stamp)
+    = "prepend" then prepend-value (env, stack, kind, value, body, globals, stamp)
     otherwise (env, stack, kind, value, body, globals, stamp)
 
 # Only an explicitly packaged product can supply several fields.
@@ -993,6 +1028,9 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "u" then "ok"
     = "b" then "ok"
     = "l" then "ok"
+    = "j" then "ok"
+    = "k" then "ok"
+    = "m" then "ok"
     otherwise single-field (env, ty)
 
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
@@ -1013,9 +1051,35 @@ grouped is fn ((env : List String, stack : List String, kind : String, value : S
     = ")" then accept-value (env, tl stack, kind, value, body, globals, stamp)
     otherwise first-part (env, tl stack, kind, value, body, globals, stamp)
 
+fold-check is fn ((needle : String, test : String, before : String)) -> String
+  needle
+    = test then before
+    otherwise "bad"
+
+# TOPAL-TYPE-LIST-CONSTRUCT-001. Each pending Entry remembers its
+# classifier and evaluated head until the matching tail is complete.
+entry-separator is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
+  item is element-of (second stack)
+  valid is fold-check (action, ",", item)
+  valid
+    = kind then (env, (tl stack) prepend value prepend "entry-tail", "remainder", "", body, globals, stamp)
+    otherwise bad-expr env
+
+entry-close is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
+  ty is third stack
+  valid is fold-check (action, ")", ty)
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = call ptr @cons(ptr " concat (second stack) concat ", ptr " concat value concat ")
+"
+  valid
+    = kind then accept-value (env, more stack, ty, tmp, code, globals, increment stamp)
+    otherwise bad-expr env
+
 boundary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "entry-head" then entry-separator (env, stack, kind, value, body, globals, stamp, action)
+    = "entry-tail" then entry-close (env, stack, kind, value, body, globals, stamp, action)
     = "(" then grouped (env, stack, kind, value, body, globals, stamp, action)
     = "," then tuple-field (env, stack, kind, value, body, globals, stamp, action)
     otherwise bad-expr env
@@ -1046,6 +1110,12 @@ count-encoding is fn ((env : List String, stack : List String, body : String, gl
     = "Utf8" then (env, tl stack, "i", tmp, code, globals, increment stamp)
     otherwise bad-expr env
 
+prepend-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  item is element-of kind
+  item
+    = "" then bad-expr env
+    otherwise (env, stack prepend value prepend kind prepend "prepend", "", "", body, globals, stamp)
+
 after-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "byte-count" then count-operand (env, stack, kind, value, body, globals, stamp)
@@ -1065,7 +1135,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "or" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "xor" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "concat" then push-operator (env, stack, kind, value, body, globals, stamp, x, "s")
-    = "prepend" then push-operator (env, stack, kind, value, body, globals, stamp, x, "l")
+    = "prepend" then prepend-frame (env, stack, kind, value, body, globals, stamp)
     otherwise infix-op (env, stack, kind, value, body, globals, stamp, x)
 
 # Local names are checked before they can become LLVM identifiers.
@@ -1367,10 +1437,17 @@ enum-literal is fn ((env : List String, stack : List String, kind : String, valu
   global is constant-name (env, "@enum.", stamp)
   accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode x), increment stamp)
 
+builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
+    otherwise integer-literal (env, stack, body, globals, stamp, x)
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
-    = "" then integer-literal (env, stack, body, globals, stamp, x)
+    = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
     = "label" then enum-literal (env, stack, kind, value, body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
@@ -1379,6 +1456,17 @@ unit-value is fn ((env : List String, stack : List String, body : String, global
   opening is hd stack
   opening
     = "(" then accept-value (env, tl stack, "u", "@unit", body, globals, stamp)
+    otherwise bad-expr env
+
+nested-entry is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "Empty" then (env, stack, third stack, "null", body, globals, stamp)
+    = "Entry" then (env, stack prepend (third stack), "entry-open", "", body, globals, stamp)
+    otherwise bad-expr env
+
+entry-open is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "(" then (env, stack prepend "entry-head", "", "", body, globals, stamp)
     otherwise bad-expr env
 
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -1392,11 +1480,9 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "true" then accept-value (env, stack, "b", "@truth", body, globals, stamp)
     = "false" then accept-value (env, stack, "b", "null", body, globals, stamp)
     = "not" then (env, stack prepend "@truth" prepend "xor", "", "", body, globals, stamp)
-    = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
     = ")" then unit-value (env, stack, body, globals, stamp)
     = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
-    = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
     = "Empty" then (env, stack, "empty", "", body, globals, stamp)
     otherwise resolve-name (env, stack, kind, value, body, globals, stamp, x)
 
@@ -1406,13 +1492,14 @@ absent-value is fn ((env : List String, stack : List String, body : String, glob
     = "" then bad-expr env
     otherwise accept-value (env, stack, ty, "null", body, globals, stamp)
 
-empty-list is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  x
-    = "String" then accept-value (env, stack, "l", "null", body, globals, stamp)
-    otherwise bad-expr env
+typed-empty is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty
+    = "" then bad-expr env
+    otherwise accept-value (env, stack, ty, "null", body, globals, stamp)
 
 empty-string is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "List" then (env, stack, "empty", "", body, globals, stamp)
     = "String" then accept-value (env, stack, "s", "@empty", body, globals, stamp)
     otherwise bad-expr env
 
@@ -1426,10 +1513,12 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
   kind
     = "bad" then bad-expr env
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
+    = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
+    = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "none" then absent-value (env, stack, body, globals, stamp, x)
     = "encoding" then count-encoding (env, stack, body, globals, stamp, x)
-    = "empty" then empty-list (env, stack, kind, value, body, globals, stamp, x)
+    = "empty" then typed-empty (env, stack, list-name x, body, globals, stamp)
     = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
     = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
@@ -1465,11 +1554,6 @@ usable is fn ((ref : String, ok : String)) -> String
   ref
     = "" then "bad"
     otherwise ok
-
-fold-check is fn ((needle : String, test : String, before : String)) -> String
-  needle
-    = test then before
-    otherwise "bad"
 
 # Split at the first structural separator of a fold or matcher.
 # Quoted text is already a single encoded constant at this point.
@@ -1550,7 +1634,7 @@ done." concat mark concat ":
 item-type is fn (ty : String) -> String
   ty
     = "s" then "c"
-    otherwise "s"
+    otherwise element-of ty
 
 fold-action is fn ((env : List String, stream : String, ty : String, tokens : List String, state-type : String, initial : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
   acc is hd tokens
@@ -1580,6 +1664,13 @@ fold-code is fn ((env : List String, stream : String, ty : String, xs : List Str
     = "ok" then fold-action (env, stream, ty, after-tokens parts, expr-type seed, expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
     otherwise ("bad", "", "", "", "")
 
+list-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  ty is find-name (env, hd xs)
+  item is element-of ty
+  item
+    = "" then ("bad", "", "", "", "")
+    otherwise fold-code (env, hd xs, ty, skip-two xs, body, globals, stamp)
+
 text-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   rest is more xs
   a is fold-check (hd xs, "(", "ok")
@@ -1592,7 +1683,7 @@ text-fold is fn ((env : List String, xs : List String, body : String, globals : 
 expression is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   op is second xs
   op
-    = "fold" then fold-code (env, hd xs, "l", skip-two xs, body, globals, stamp)
+    = "fold" then list-fold (env, xs, body, globals, stamp)
     = "unicode-scalar-characters" then text-fold (env, xs, body, globals, stamp)
     otherwise simple-expr (env, xs, body, globals, stamp)
 
@@ -1909,17 +2000,33 @@ binding-check is fn ((expected : String, actual : String, check : String)) -> St
 
 # TOPAL-TYPE-OPTIONAL-CONTEXT-001. Only a classified binding or a
 # function result supplies the payload type for a bare None.
-absent-result is fn ((expected : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
-  inner is payload-of expected
+absent-result is fn ((expected : String, inner : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   inner
     = "" then ("bad", "", "", "", "")
     otherwise (expected, "null", body, globals, stamp)
 
-expected-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+expected-entry is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  item is element-of expected
+  nil is Empty String
+  initial is (env, nil prepend expected, "entry-open", "", body, globals, stamp)
+  tokens is tl line
+  final is tokens fold initial { state, x } state expression-step x
+  item
+    = "" then ("bad", "", "", "", "")
+    otherwise end-expr final
+
+contextual-value is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
   only is fold-check (second line, "", hd line)
   only
-    = "None" then absent-result (expected, body, globals, stamp)
+    = "None" then absent-result (expected, payload-of expected, body, globals, stamp)
+    = "Empty" then absent-result (expected, element-of expected, body, globals, stamp)
     otherwise expression (env, line, body, globals, stamp)
+
+expected-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  constructor is hd line
+  constructor
+    = "Entry" then expected-entry (env, line, body, globals, stamp, expected)
+    otherwise contextual-value (env, line, body, globals, stamp, expected)
 
 local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
@@ -2111,12 +2218,19 @@ text-case is fn ((pubs : List String, env : List String, mode : String, result-t
     = "otherwise" then default-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bad-file line
 
+# TOPAL-DECISION-LIST-001. Entry bindings belong exclusively to
+# the nonempty edge, in either source order.
 empty-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  check is fold-check (hd line, "Empty", "ok")
-  valid is fold-check (second line, "then", check)
-  test is "icmp eq ptr " concat value concat ", null"
+  valid is fold-check (second line, "then", mode)
   valid
-    = "ok" then branch (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, test, "entry")
+    = "value" then branch (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, "icmp eq ptr " concat value concat ", null", "entry")
+    = "empty-arm" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line)
+    otherwise bad-file line
+
+entry-arm is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, scope : List String, projection : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  mode
+    = "value" then branch-in (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line, "icmp ne ptr " concat value concat ", null", "empty-arm", scope, projection)
+    = "entry" then return-in (pubs, env, mode, result-ty, subject-ty, value, body concat projection, globals, stamp, line, scope)
     otherwise bad-file line
 
 entry-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -2129,14 +2243,27 @@ entry-case is fn ((pubs : List String, env : List String, mode : String, result-
   c is fold-check (hd tail, ",", b)
   d is fold-check (third tail, ")", c)
   e is fold-check (hd rest, "then", d)
-  scope is env prepend "s" prepend (key-for left)
+  scope is env prepend (element-of subject-ty) prepend (key-for left)
   valid is fold-check (vacant (scope, right), "ok", e)
-  code is body concat "%x." concat left concat " = call ptr @left(ptr " concat value concat ")
+  code is "%x." concat left concat " = call ptr @left(ptr " concat value concat ")
 %x." concat right concat " = call ptr @right(ptr " concat value concat ")
 "
   valid
-    = "ok" then return-line (pubs, scope prepend "l" prepend (key-for right), mode, result-ty, subject-ty, value, code, globals, stamp, tl rest)
+    = "ok" then entry-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl rest, scope prepend subject-ty prepend (key-for right), code)
     otherwise bad-file line
+
+list-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  pattern is hd line
+  pattern
+    = "Empty" then empty-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "Entry" then entry-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise bad-file line
+
+list-rest is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  pattern is hd line
+  pattern
+    = "otherwise" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
+    otherwise list-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 # TOPAL-DECISION-BOOLEAN-001. A rule action is evaluated only on
 # its selected edge. The second edge must cover the remaining value.
@@ -2360,13 +2487,18 @@ typed-case is fn ((pubs : List String, env : List String, mode : String, result-
     = "" then nominal-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise optional-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+container-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  item is element-of subject-ty
+  item
+    = "" then typed-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise list-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 initial-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   subject-ty
     = "b" then boolean-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "i" then integer-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "s" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    = "l" then empty-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    otherwise typed-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise container-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 decision-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
@@ -2375,7 +2507,8 @@ decision-line is fn ((pubs : List String, env : List String, mode : String, resu
     = "true" then remaining-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "false" then remaining-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "value" then initial-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    = "entry" then entry-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "empty-arm" then list-rest (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "entry" then list-rest (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "cases" then initial-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bad-file line
 
@@ -2558,9 +2691,32 @@ define internal i64 @size(ptr %s) {
 
 ; The descriptor length fits in i64. Its decimal spelling needs
 ; at most 20 bytes, including the single digit for an empty value.
+define internal ptr @entry.count(ptr %list) {
+entry:
+  br label %walk
+walk:
+  %current = phi ptr [%list, %entry], [%tail, %item]
+  %length = phi i64 [0, %entry], [%next, %item]
+  %empty = icmp eq ptr %current, null
+  br i1 %empty, label %done, label %item
+item:
+  %tail = call ptr @right(ptr %current)
+  %next = add i64 %length, 1
+  br label %walk
+done:
+  %count = call ptr @decimal(i64 %length)
+  ret ptr %count
+}
+
 define internal ptr @byte.count(ptr %text) {
 entry:
   %size = call i64 @size(ptr %text)
+  %count = call ptr @decimal(i64 %size)
+  ret ptr %count
+}
+
+define internal ptr @decimal(i64 %size) {
+entry:
   %digits = alloca [20 x i8], align 1
   br label %digit
 digit:

@@ -243,6 +243,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_lists(compiler, application);
     check_optionals(compiler, application);
     check_revisions(compiler, application);
     check_booleans(compiler, application);
@@ -409,6 +410,49 @@ fn check_utf8(compiler: &Path, application: &Path) {
     assert_eq!(output.stdout, "1a2é3月4🦊1e2\u{301}".as_bytes());
     for bad in ["\u{feff}\u{feff}", "e\u{301}\"x\"e\u{301}", "é is 1\né"] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-LIST-PREPEND-001,
+// TOPAL-COLLECTION-FOLD-001, TOPAL-LIST-ENTRY-COUNT-001,
+// TOPAL-LIST-EMPTY-PREDICATE-001 and TOPAL-DECISION-LIST-001.
+fn check_lists(compiler: &Path, application: &Path) {
+    let lists = include_str!("../tests/fixtures/typed-lists.t");
+    check_closed(
+        compiler,
+        application,
+        lists,
+        "(21, 0, 1, 2, true, false, false, 2, false)\n",
+    );
+    let actions =
+        include_str!("../../../examples/language/function-return-list-decision-actions.t");
+    check_closed(compiler, application, actions, "(43, 40)\n");
+    let fallback = actions.replace("Empty then", "otherwise");
+    check_closed(compiler, application, &fallback, "(43, 40)\n");
+    let unit = format!(
+        "{HEADER}singleton is fn (x : Unit) -> List Unit\n  Entry (x, Empty)\nentry-count (singleton ())"
+    );
+    check_closed(compiler, application, &unit, "1\n");
+    for bad in [
+        actions.replace("Entry (9, Empty)", "Entry (false, Empty)"),
+        actions.replace("Entry (9, Empty)", "9"),
+        actions.replace("Entry (9, Empty)", "Entry (9, Empty, Empty)"),
+        actions.replace("Entry (9, Empty)", "Entry (9)"),
+        actions.replace("return 40", "return first"),
+        actions.replace("return 40", "return entry-count rest"),
+        actions.replace("Entry (first, rest)", "Entry (first, first)"),
+        actions.replace("Empty then", "Entry (x, xs) then"),
+        lists.replace("empty prepend 9", "empty prepend false"),
+        lists.replace("select flags", "select items"),
+        lists.replace("total + n", "total + false"),
+        lists.replace("sum more", "entry-count 1"),
+        lists.replace("sum more", "empty? true"),
+        format!("{HEADER}x is Entry (1, Empty)\nentry-count x"),
+        format!("{HEADER}x is Empty\nentry-count x"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

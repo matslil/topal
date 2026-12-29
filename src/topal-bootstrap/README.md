@@ -105,6 +105,14 @@ module as the decision example. A final line feed is optional.
   binds its payload only in the selected `Some` action. A present cell
   distinguishes `Some false` from absence even when the Boolean uses a
   null pointer. Other payload types and nested Optionals remain unsupported.
+* [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit
+  and Boolean elements. A classified binding or a function result
+  supplies the element type for an `Entry` chain ending in `Empty`.
+  The compiler also checks explicit empty lists, immutable `prepend`,
+  `empty?`, `entry-count`, ordered folds and
+  [decisions](../../examples/language/function-return-list-decision-actions.t)
+  in either arm order. Only the selected `Entry` action sees its two
+  bindings. Local names take precedence over the `empty` constructor.
 * [Payload-free enums](../../examples/language/enum-values.t) have
   nominal identity in signatures, overloads, products and equality.
   The compiler accepts capitalized ASCII names and distinct labels in
@@ -160,7 +168,7 @@ module as the decision example. A final line feed is optional.
   General control transfers inside operands remain unsupported.
   Functions can bind locals,
   construct and unpack flat positional products, concatenate Strings,
-  compare against literals and bound Strings, decompose String lists
+  compare against literals and bound Strings, decompose lists
   and fold over a named list or the scalar characters of a named String.
   The seed and body are expressions. Both must have the same type.
   The [capture fixture](tests/fixtures/captures.t) reads an enclosing
