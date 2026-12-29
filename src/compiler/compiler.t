@@ -696,9 +696,25 @@ call-symbol is fn ((env : List String, name : String, inputs : String)) -> Strin
     = inputs then base
     otherwise base concat ".over." concat inputs
 
-typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
-  output is find-name (env, call-key (name, inputs))
+# Static contexts ignore ordinary candidates. For runtime calls the
+# first applicable header stays selected, regardless of its result type.
+select-mode is fn ((env : List String, key : String)) -> String
+  context is find-name (env, "/context")
+  context
+    = "static" then "static"
+    otherwise find-name (env, key)
+
+qualified-symbol is fn ((env : List String, name : String, inputs : String, mode : String)) -> String
   symbol is call-symbol (env, name, inputs)
+  mode
+    = "static" then symbol concat ".static"
+    otherwise symbol
+
+typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
+  key is call-key (name, inputs)
+  mode is select-mode (env, key)
+  output is find-name (env, key concat "/" concat mode)
+  symbol is qualified-symbol (env, name, inputs, mode)
   tmp is "%r." concat stamp
   line is tmp concat " = call ptr @f." concat symbol concat "(ptr " concat arguments concat ")
 "
@@ -1365,20 +1381,23 @@ signature-output is fn ((phase : String, env : List String, first : String, name
 signature-right is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   find-name (env, right)
 
-# A nullary header currently stands alone. Refuse an ambiguous empty
-# call rather than treating an arbitrary Unit expression as zero operands.
-unique-inputs is fn ((pubs : List String, name : String, inputs : String)) -> String
-  exists is find-name (pubs, call-key (name, inputs))
+# Keep zero-operand calls distinct from expressions producing Unit.
+unique-inputs is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
+  exists is find-name (pubs, (call-key (name, inputs)) concat "/" concat mode)
+  fold-check (exists, "", "ok")
+
+nonempty-overload is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
   inputs
     = "nullary." then "bad"
-    otherwise fold-check (exists, "", "ok")
+    otherwise unique-inputs (pubs, name, inputs, mode)
 
-overload-key is fn ((pubs : List String, name : String, inputs : String)) -> String
+overload-key is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
   first is find-name (pubs, name concat "/first")
   first
     = "" then "ok"
+    = inputs then unique-inputs (pubs, name, inputs, mode)
     = "nullary." then "bad"
-    otherwise unique-inputs (pubs, name, inputs)
+    otherwise nonempty-overload (pubs, name, inputs, mode)
 
 declare-name is fn ((pubs : List String, name : String, inputs : String)) -> List String
   prior is find-name (pubs, name)
@@ -1413,22 +1432,40 @@ close-function is fn ((mode : String, expected : String, ty : String, ref : Stri
 "
     otherwise ""
 
-declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+register-header is fn ((pubs : List String, key : String, mode : String, ty : String)) -> List String
+  prior is find-name (pubs, key)
+  typed is pubs prepend ty prepend (key-for (key concat "/" concat mode))
+  prior
+    = "" then typed prepend mode prepend (key-for key)
+    otherwise typed
+
+body-context is fn ((env : List String, mode : String)) -> List String
+  mode
+    = "static" then env prepend mode prepend (key-for "/context")
+    otherwise env
+
+typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
   final is tokens fold initial { state, x } state sig-step x
   inputs is (signature-input final) concat "." concat (signature-right final)
-  unique is overload-key (pubs, name, inputs)
+  unique is overload-key (pubs, name, inputs, mode)
   valid is fold-check (unique, "ok", signature-ok final)
   scope is declare-name (pubs, name, inputs)
   ty is signature-output final
-  declared is scope prepend ty prepend (key-for (call-key (name, inputs)))
-  symbol is call-symbol (pubs, name, inputs)
-  bindings is (signature-env final) prepend symbol prepend (key-for "/function")
+  declared is register-header (scope, call-key (name, inputs), mode, ty)
+  symbol is qualified-symbol (pubs, name, inputs, mode)
+  bindings is (body-context (signature-env final, mode)) prepend symbol prepend (key-for "/function")
   head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
   valid
     = "done" then (declared, bindings, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
+
+declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  prefix is hd tokens
+  prefix
+    = "static" then typed-declaration (pubs, name, tl tokens, code, data, "static")
+    otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary")
 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   prior is close-function (mode, result-ty, subject-ty, value, body)
@@ -1939,8 +1976,10 @@ ok:
 
 function-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   code is close-function (mode, result-ty, subject-ty, value, body)
-  output is find-name (pubs, call-key ("solve", "s."))
-  entry is "@f." concat (call-symbol (pubs, "solve", "s."))
+  key is call-key ("solve", "s.")
+  context is select-mode (pubs, key)
+  output is find-name (pubs, key concat "/" concat context)
+  entry is "@f." concat (qualified-symbol (pubs, "solve", "s.", context))
   valid is usable (code, fold-check (output, "s", "ok"))
   valid
     = "ok" then text-module (globals concat code, entry)
@@ -2379,7 +2418,7 @@ prepend-all is fn ((out : List String, tokens : List String)) -> List String
 # Unknown identifiers and bad signatures still fail in the type checker.
 place-block is fn ((names : List String, ready : List String, pending : List String, later : List String, block : List String)) -> (List String, List String, List String, List String, List String)
   nil is Empty String
-  wait is depends (names, more block)
+  wait is mentions (later, depends (names, more block), hd block)
   wait
     = "yes" then (names, ready, (prepend-all (pending, block)) prepend "/end", later prepend (hd block), nil)
     otherwise (names, prepend-all (ready, block), pending, later, nil)

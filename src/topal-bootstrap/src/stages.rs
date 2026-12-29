@@ -240,6 +240,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_examples(compiler, application);
     check_forward_calls(compiler, application);
     check_overloads(compiler, application);
+    check_static_calls(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -308,6 +309,39 @@ fn check_overloads(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-FUNCTION-STATIC-NULLARY-001, TOPAL-FUNCTION-STATIC-UNARY-001,
+// TOPAL-FUNCTION-STATIC-BINARY-001, TOPAL-FUNCTION-CALL-CHAIN-001
+// and TOPAL-FUNCTION-OVERLOAD-001.
+fn check_static_calls(compiler: &Path, application: &Path) {
+    let ordinary = "pick is fn (x : Int) -> Int\n  x\n";
+    let constant = "pick is fn static (x : Int) -> Int\n  20\n";
+    let caller = "fixed is fn static (n : Int) -> Int\n  pick n\n";
+    let calls = "(pick 7, fixed 7)";
+    for (first, second, result) in [
+        (ordinary, constant, "(7, 20)\n"),
+        (constant, ordinary, "(20, 20)\n"),
+    ] {
+        let source = format!("{HEADER}{first}{second}{caller}{calls}");
+        check_closed(compiler, application, &source, result);
+        let forward = format!("{HEADER}{caller}{first}{second}{calls}");
+        check_closed(compiler, application, &forward, result);
+    }
+    let nullary = format!(
+        "{HEADER}pick is fn () -> Int\n  7\npick is fn static () -> Int\n  20\nfixed is fn static () -> Int\n  pick ()\n(pick (), fixed ())"
+    );
+    check_closed(compiler, application, &nullary, "(7, 20)\n");
+    for bad in [
+        format!("{HEADER}{ordinary}{caller}{calls}"),
+        format!("{HEADER}{constant}{constant}{caller}{calls}"),
+        format!("{HEADER}{ordinary}{constant}{caller}fixed false"),
+        nullary.replace("pick is fn static", "pick is fn"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 // TOPAL-FUNCTION-FORWARD-DECLARATION-001, TOPAL-FUNCTION-ORDINARY-001
 // and TOPAL-FUNCTION-CALL-CHAIN-001.
 fn check_forward_calls(compiler: &Path, application: &Path) {
@@ -358,6 +392,14 @@ fn check_examples(compiler: &Path, application: &Path) {
         (
             include_str!("../../../examples/language/bindings-and-discard.t"),
             "((), 7)\n",
+        ),
+        (
+            include_str!("../../../examples/language/static-nullary-functions.t"),
+            "(42, 42)\n",
+        ),
+        (
+            include_str!("../../../examples/language/static-product-functions.t"),
+            "42\n",
         ),
         (
             include_str!("../../../examples/language/string-display-delimiters.t"),
