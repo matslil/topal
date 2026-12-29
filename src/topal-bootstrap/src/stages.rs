@@ -220,6 +220,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_booleans(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -255,6 +256,49 @@ fn check_programs(compiler: &Path, application: &Path) {
         captures.replace("fold \"\"", "fold"),
         captures.replace("acc, item", "acc item"),
         captures.replace("concat prefix", "concat unknown"),
+    ] {
+        let result = run(compiler, invalid.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{invalid}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-BOOLEAN-001, TOPAL-TYPE-BOOLEAN-LOGIC-001, TOPAL-DECISION-BOOLEAN-001.
+// The Topal compiler can compile these programs even though its private
+// source profile cannot express a Boolean classifier.
+fn check_booleans(compiler: &Path, application: &Path) {
+    let bindings = include_str!("../tests/fixtures/bindings.t");
+    let decisions = include_str!("../tests/fixtures/decisions.t");
+    for source in [bindings, decisions] {
+        assert!(check::check(source).is_err());
+    }
+    let ir = translate(compiler, bindings);
+    for op in ["and", "or", "xor"] {
+        assert!(ir.contains(&format!(" = {op} i1 ")));
+    }
+    publish(&ir, application, Entry::Closed).unwrap();
+    let value = run(application, b"");
+    assert!(value.status.success());
+    assert_eq!(value.stdout, b"true\n");
+
+    let ir = translate(compiler, decisions);
+    publish(&ir, application, Entry::Transform).unwrap();
+    for (input, expected) in [("yes", "enabled"), ("no", "disabled")] {
+        let value = run(application, input.as_bytes());
+        assert!(value.status.success());
+        assert_eq!(value.stdout, expected.as_bytes());
+    }
+
+    for invalid in [
+        bindings.replace("flip true", "flip \"true\""),
+        bindings.replace("a and true", "a and \"true\""),
+        bindings.replace("b xor", "b concat"),
+        bindings.replace("b is", "a is"),
+        bindings.replace("b xor (a and true)", ""),
+        decisions.replace("true then false", "false then false"),
+        decisions.replace("true then false", ""),
+        decisions.replace("true then false", "true then \"false\""),
+        decisions.replace("choice, false", "choice, source"),
     ] {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");

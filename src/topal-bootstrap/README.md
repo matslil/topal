@@ -45,16 +45,23 @@ output on failed verification.
 ## Current boundary
 
 The Topal compiler accepts a single-line `use language (version is v0.1)`
-header followed by a closed Boolean expression or function declarations.
+header followed by function declarations, a closed Boolean program,
+or declarations followed by a closed Boolean program.
 Its reader recognizes blank lines, comments, ordinary and tagged multiline
 String literals, and two-space indentation for statements and four-space
 indentation for decision arms. A final line feed is optional.
 
-* An unindented Boolean expression uses literals, optional initial
-  `not` and left-associated `and`, `or`, `xor` with literal right
-  operands. The compiler emits Boolean operations, then converts
-  the computed result to a display record. See [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application)
+* [Boolean bindings](tests/fixtures/bindings.t) and
+  [decision tables](tests/fixtures/decisions.t) exercise programs beyond
+  the private profile. Boolean values can appear in function signatures,
+  flat products, local bindings and root expressions. The compiler evaluates
+  both operands before emitting `and`, `or` or `xor`. A table tests its
+  subject once and evaluates the selected action. See
+  [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application),
+  [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
+  A closed program ends in an unindented Boolean result, optionally
+  preceded by root bindings. Its display record includes a line feed.
 * Functions are checked in dependency order. They can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists
@@ -63,7 +70,7 @@ indentation for decision arms. A final line feed is optional.
   The [capture fixture](tests/fixtures/captures.t) reads an enclosing
   binding and uses the same parameter names in two separate folds.
   The [lookup fixture](tests/fixtures/names.t) compares a list element
-  against a captured String. The final module
+  against a captured String. A source containing only function declarations
   requires a unary String-to-String `solve` function. The
   [String fixture](tests/fixtures/transform.t) uses one input twice.
   The bootstrap test adapter observes the returned bytes directly,

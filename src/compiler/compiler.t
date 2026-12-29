@@ -1,79 +1,13 @@
 use language (version is v0.1)
 
-# TOPAL-TYPE-BOOLEAN-LOGIC-001. Operands arrive in source order.
-# Only checked tokens select instructions. Functions and local
-# bindings use validated names in distinct LLVM namespaces.
-binary is fn ((operation : String, left : String, right : String, code : String)) -> (String, String, String, String)
-  next is left concat "v"
-  line is next concat " = " concat operation concat " i1 " concat left concat ", " concat right concat "
-"
-  ("operator", "", next, code concat line)
-
-operand is fn ((phase : String, left : String, right : String, code : String)) -> (String, String, String, String)
-  phase
-    = "first" then ("operator", "", "%v", code concat "%v = or i1 false, " concat right concat "
-")
-    = "not" then ("operator", "", "%v", code concat "%v = xor i1 true, " concat right concat "
-")
-    = "and" then binary ("and", left, right, code)
-    = "or" then binary ("or", left, right, code)
-    = "xor" then binary ("xor", left, right, code)
-    otherwise ("error", "", "", "")
-
-operation is fn ((phase : String, op : String, left : String, code : String)) -> (String, String, String, String)
-  phase
-    = "operator" then (op, "", left, code)
-    otherwise ("error", "", "", "")
-
-negation is fn (phase : String) -> (String, String, String, String)
-  phase
-    = "first" then ("not", "", "", "")
-    otherwise ("error", "", "", "")
-
-token is fn ((phase : String, word : String, left : String, code : String)) -> (String, String, String, String)
-  word
-    = "true" then operand (phase, left, "true", code)
-    = "false" then operand (phase, left, "false", code)
-    = "and" then operation (phase, "and", left, code)
-    = "or" then operation (phase, "or", left, code)
-    = "xor" then operation (phase, "xor", left, code)
-    = "not" then negation phase
-    otherwise ("error", "", "", "")
-
-finish is fn ((phase : String, word : String, left : String, code : String)) -> (String, String, String, String)
-  phase
-    = "operator" then ("done", "", left, code)
-    otherwise ("error", "", "", "")
-
-
-
-# The platform adapter prints the complete display record. Keep the
-# computed Boolean distinct from the representation at the boundary.
+# Functions and local bindings use validated names in distinct
+# LLVM namespaces. Only checked operators select instructions.
 target is fn (body : String) -> String
   preamble is ir"target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
 target triple = "x86_64-unknown-linux-gnu"
 "ir
   preamble concat body
 
-emit is fn ((value : String, code : String)) -> String
-  records is ir"@yes = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"true\0A"}, align 8
-@no = private constant {i64, [6 x i8]} {i64 6, [6 x i8] c"false\0A"}, align 8
-define i1 @answer() {
-"ir
-  ending is "
-}
-define ptr @solve(ptr %input) {
-%value = call i1 @answer()
-%record = select i1 %value, ptr @yes, ptr @no
-ret ptr %record
-}
-"
-  target (records concat code concat "ret i1 " concat value concat ending)
-
-complete is fn ((phase : String, word : String, left : String, code : String)) -> String
-  phase
-    = "done" then emit (left, code)
-    otherwise ""
 # Source reader. A line ends only outside a literal. The token sequence
 # keeps punctuation and layout separate from the contents of strings.
 hd is fn (xs : List String) -> String
@@ -349,6 +283,10 @@ id-name is fn (word : String) -> String
     = "concat" then "bad"
     = "fold" then "bad"
     = "prepend" then "bad"
+    = "not" then "bad"
+    = "and" then "bad"
+    = "or" then "bad"
+    = "xor" then "bad"
     = "true" then "bad"
     = "false" then "bad"
     = "unicode-scalar-characters" then "bad"
@@ -425,6 +363,7 @@ after-field is fn ((phase : String, env : List String, first : String, names : L
 read-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
+    = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "List" then ("element", env, first, names, name, arg, right, out, pack)
     otherwise reject-signature env
 
@@ -437,6 +376,7 @@ right-name is fn ((phase : String, env : List String, first : String, names : Li
 output-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then (pack, env, first, names, "", arg, right, out concat "s", pack)
+    = "Boolean" then (pack, env, first, names, "", arg, right, out concat "b", pack)
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
     otherwise reject-signature env
 
@@ -543,9 +483,26 @@ accept-binary is fn ((env : List String, stack : List String, kind : String, val
     = "s" then (env, more stack, output, tmp, body concat line, globals, stamp concat "v")
     otherwise bad-expr env
 
+# TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
+# pointer slots as other values. Only a Boolean-typed operand can be
+# tested this way. Evaluate both operands before emitting the i1 operation.
+boolean-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  line is "%lhs." concat stamp concat " = icmp ne ptr " concat (second stack) concat ", null
+%rhs." concat stamp concat " = icmp ne ptr " concat value concat ", null
+%bool." concat stamp concat " = " concat (hd stack) concat " i1 %lhs." concat stamp concat ", %rhs." concat stamp concat "
+" concat tmp concat " = select i1 %bool." concat stamp concat ", ptr @truth, ptr null
+"
+  kind
+    = "b" then (env, skip-two stack, "b", tmp, body concat line, globals, stamp concat "v")
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "and" then boolean-op (env, stack, kind, value, body, globals, stamp)
+    = "or" then boolean-op (env, stack, kind, value, body, globals, stamp)
+    = "xor" then boolean-op (env, stack, kind, value, body, globals, stamp)
     = "binary" then accept-binary (env, stack, kind, value, body, globals, stamp)
     = "call" then call-arg (env, tl (more stack), kind, value, body, globals, stamp, second stack, third stack, hd (more stack))
     = "concat" then string-op (env, stack, kind, value, body, globals, stamp)
@@ -565,12 +522,14 @@ tuple-field is fn ((env : List String, stack : List String, kind : String, value
   combined is make-pair (env, more stack, kind, value, body, globals, stamp, second stack, third stack)
   kind
     = "s" then combined continue-tuple action
+    = "b" then combined continue-tuple action
     = "l" then combined continue-tuple action
     otherwise bad-expr env
 
 first-part is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   kind
     = "s" then store-part (env, stack, kind, value, body, globals, stamp)
+    = "b" then store-part (env, stack, kind, value, body, globals, stamp)
     = "l" then store-part (env, stack, kind, value, body, globals, stamp)
     otherwise bad-expr env
 
@@ -607,6 +566,9 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
   x
     = ")" then boundary (env, stack, kind, value, body, globals, stamp, x)
     = "," then boundary (env, stack, kind, value, body, globals, stamp, x)
+    = "and" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
+    = "or" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
+    = "xor" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "concat" then push-operator (env, stack, kind, value, body, globals, stamp, x, "s")
     = "prepend" then push-operator (env, stack, kind, value, body, globals, stamp, x, "l")
     otherwise infix-op (env, stack, kind, value, body, globals, stamp, x)
@@ -644,6 +606,9 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
 
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "true" then accept-value (env, stack, "b", "@truth", body, globals, stamp)
+    = "false" then accept-value (env, stack, "b", "null", body, globals, stamp)
+    = "not" then (env, stack prepend "@truth" prepend "xor", "", "", body, globals, stamp)
     = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
     = "Empty" then (env, stack, "empty", "", body, globals, stamp)
@@ -1019,18 +984,65 @@ entry-case is fn ((pubs : List String, env : List String, mode : String, result-
     = "ok" then return-line (pubs, scope prepend "l" prepend (key-for right), mode, result-ty, subject-ty, value, code, globals, stamp, tl rest)
     otherwise bad-file line
 
+# TOPAL-DECISION-BOOLEAN-001. A rule action is evaluated only on
+# its selected edge. The second edge must cover the remaining value.
+boolean-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is hd line
+  tail is skip-two line
+  valid is fold-check (second line, "then", tag)
+  valid
+    = "true" then branch (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tail, "icmp ne ptr " concat value concat ", null", "false")
+    = "false" then branch (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tail, "icmp eq ptr " concat value concat ", null", "true")
+    otherwise bad-file line
+
+finish-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, valid : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  valid
+    = mode then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise bad-file line
+
+remaining-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is hd line
+  valid is fold-check (second line, "then", tag)
+  tag
+    = "otherwise" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
+    otherwise finish-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, valid)
+
 initial-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   subject-ty
+    = "b" then boolean-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "s" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "l" then empty-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bad-file line
 
 decision-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "true" then remaining-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "false" then remaining-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "value" then initial-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "entry" then entry-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "cases" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bad-file line
+
+# Root expressions use the same locals, calls and checked operators
+# as any function. Keep display formatting at the module boundary.
+root-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  prior is close-function (mode, result-ty, subject-ty, value, body)
+  code is prior concat "define i1 @answer() {
+"
+  prior
+    = "" then bad-file line
+    otherwise statement-line (pubs, pubs, "root", "root", "", "", code, globals, ".root.", line)
+
+top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  head is third line
+  head
+    = "fn" then new-function (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise root-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+unindented is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  mode
+    = "root" then statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise top-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 read-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   indent-word is hd line
@@ -1038,7 +1050,7 @@ read-line is fn ((pubs : List String, env : List String, mode : String, result-t
     = "  " then statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "    " then decision-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "" then (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    otherwise new-function (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise unindented (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 read-token is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, x : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   x
@@ -1054,7 +1066,8 @@ file-step is fn ((pubs : List String, env : List String, mode : String, result-t
 # Native private values. The code generator constructs these LLVM
 # definitions as ordinary text. No Topal function gets a raw address.
 runtime is fn (program : String) -> String
-  definitions is llvm"@arena = internal global [134217728 x i8] zeroinitializer, align 8
+  definitions is llvm"@truth = private constant i8 1
+@arena = internal global [134217728 x i8] zeroinitializer, align 8
 @used = internal global i64 0, align 8
 declare void @exhausted() noreturn
 
@@ -1255,7 +1268,11 @@ define internal ptr @right(ptr %p) {
   %y = load ptr, ptr %q, align 8
   ret ptr %y
 }
-define ptr @solve(ptr %input) {
+"llvm
+  target (definitions concat program)
+
+transform-module is fn (program : String) -> String
+  adapter is llvm"define ptr @solve(ptr %input) {
   %value = call ptr @f.solve(ptr %input)
   %bytes = call i64 @size(ptr %value)
   %fits = icmp ule i64 %bytes, 1048576
@@ -1268,42 +1285,46 @@ ok:
   ret ptr %result
 }
 "llvm
-  target (definitions concat program)
+  runtime (adapter concat program)
 
-file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
+function-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   code is close-function (mode, result-ty, subject-ty, value, body)
   a is fold-check (find-name (pubs, "solve"), "function", "ok")
   b is fold-check (find-name (pubs, "solve/arg"), "s", a)
   c is fold-check (find-name (pubs, "solve/out"), "s", b)
   valid is usable (code, c)
   valid
-    = "ok" then runtime (globals concat code)
+    = "ok" then transform-module (globals concat code)
     otherwise ""
 
-functions is fn (tokens : List String) -> String
+boolean-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
+  records is ir"@yes = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"true\0A"}, align 8
+@no = private constant {i64, [6 x i8]} {i64 6, [6 x i8] c"false\0A"}, align 8
+"ir
+  ending is "%answer = icmp ne ptr " concat value concat ", null
+ret i1 %answer
+}
+define ptr @solve(ptr %input) {
+%value = call i1 @answer()
+%record = select i1 %value, ptr @yes, ptr @no
+ret ptr %record
+}
+"
+  valid is fold-check (mode, "value", ty)
+  valid
+    = "b" then runtime (records concat globals concat body concat ending)
+    otherwise ""
+
+file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
+  result-ty
+    = "root" then boolean-result (mode, subject-ty, value, body, globals)
+    otherwise function-end (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+program-source is fn (tokens : List String) -> String
   nil is Empty String
   start is (nil, nil, "initial", "", "", "", "", "", "", nil)
   final is tokens fold start { state, x } state file-step x
   file-end final
-
-boolean-step is fn ((phase : String, word : String, left : String, code : String), x : String) -> (String, String, String, String)
-  x
-    = "
-" then finish (phase, word, left, code)
-    otherwise token (phase, x, left, code)
-
-booleans is fn (tokens : List String) -> String
-  start is ("first", "", "", "")
-  final is tokens fold start { state, x } state boolean-step x
-  complete final
-
-program-source is fn (tokens : List String) -> String
-  start is hd tokens
-  start
-    = "true" then booleans tokens
-    = "false" then booleans tokens
-    = "not" then booleans tokens
-    otherwise functions tokens
 
 checked-source is fn (tokens : List String) -> String
   part is more tokens
