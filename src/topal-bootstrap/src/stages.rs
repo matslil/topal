@@ -1,5 +1,5 @@
-//! TOPAL-BOOT-PROFILE-001 and TOPAL-BOOT-NATIVE-001.
-//! The only native compiler input here is the reviewed compiler source.
+//! TOPAL-BOOT-PROFILE-001, TOPAL-BOOT-PROFILE-002 and TOPAL-BOOT-NATIVE-001.
+//! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
     check, emit,
@@ -191,6 +191,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let first = emit::module(&check::check(SOURCE).unwrap());
     publish(&first, &compiler, Entry::Compiler).unwrap();
     let second = translate(&compiler, SOURCE);
+    check_programs(&compiler, &application);
     let names = SOURCE
         .lines()
         .filter_map(|line| line.split_once(" is fn (").map(|(name, _)| name));
@@ -208,11 +209,57 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         stage_two == std::fs::read(&compiler).unwrap(),
         "stage 2 and stage 3 binaries differ"
     );
+    check_programs(&compiler, &application);
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
     publish(&ir, &application, Entry::Transform).unwrap();
     let value = run(&application, b"fresh");
     assert!(value.status.success());
     assert_eq!(value.stdout, b"[fresh] fresh\\");
+}
+
+// Exercise the same source through the original and rebuilt translators.
+// TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
+fn check_programs(compiler: &Path, application: &Path) {
+    let names = include_str!("../tests/fixtures/names.t");
+    let fold = include_str!("../tests/fixtures/fold.t");
+    let captures = include_str!("../tests/fixtures/captures.t");
+    for (source, cases) in [
+        (names, [("a", "names:found"), ("c", "names:missing")]),
+        (fold, [("", ":"), ("axb", "axb:a!b")]),
+        (
+            captures,
+            [("", "\"#{\n}:"), ("ab", "\"#{\n}:\"#{\n}a\"#{\n}bab")],
+        ),
+    ] {
+        check::check(source).unwrap();
+        let ir = translate(compiler, source);
+        publish(&ir, application, Entry::Transform).unwrap();
+        for (input, expected) in cases {
+            let value = run(application, input.as_bytes());
+            assert!(value.status.success());
+            assert_eq!(value.stdout, expected.as_bytes());
+        }
+    }
+
+    for invalid in [
+        fold.replace("= \"x\" then", "= \"x\" then text\n    = q\"x\"q then"),
+        names.replace("= needle then", "= needle then previous\n    = needle then"),
+        names.replace("needle, prior, word", "words, prior, word"),
+        names.replace("prior, word }", "prior, prior }"),
+        names.replace("prior, word }", "needle, word }"),
+        names.replace("choose (needle, prior, word)", "words"),
+        names.replace("Empty then \"none\"", "Empty then remaining"),
+        names.replace("describe (source, names)", "lookup/arg"),
+        fold.replace("(\"\" concat character)", "character"),
+        fold.replace("concat mapped", "concat character"),
+        captures.replace("fold \"\"", "fold"),
+        captures.replace("acc, item", "acc item"),
+        captures.replace("concat prefix", "concat unknown"),
+    ] {
+        let result = run(compiler, invalid.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{invalid}");
+        assert!(result.stdout.is_empty());
+    }
 }
 
 #[test]

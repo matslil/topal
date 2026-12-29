@@ -36,8 +36,9 @@ compiles the same Topal source to produce stage 2, which compiles it
 again to produce stage 3. Each build uses LLVM 22 verification, object
 generation and static linking. The fixed-point test checks source
 function identities, exact module text and executable bytes for stages
-2 and 3. The last compiler then compiles a separate program that runs
-on fresh input. A failed stage stops that chain. Other tests exercise
+2 and 3. The first and last compilers build the same independent programs
+and reject invalid ones without emitting partial modules. The tests
+run the results on fresh inputs. A failed stage stops that chain. Other tests exercise
 unsupported constructs, input rejection, and preservation of an earlier
 output on failed verification.
 
@@ -57,7 +58,12 @@ indentation for decision arms. A final line feed is optional.
 * Functions are checked in dependency order. They can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists
-  and fold over list elements or scalar characters. The final module
+  and fold over a named list or the scalar characters of a named String.
+  The seed and body are expressions. Both must have the same type.
+  The [capture fixture](tests/fixtures/captures.t) reads an enclosing
+  binding and uses the same parameter names in two separate folds.
+  The [lookup fixture](tests/fixtures/names.t) compares a list element
+  against a captured String. The final module
   requires a unary String-to-String `solve` function. The
   [String fixture](tests/fixtures/transform.t) uses one input twice.
   The bootstrap test adapter observes the returned bytes directly,

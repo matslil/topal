@@ -182,6 +182,7 @@ punctuate is fn ((pending : String, tokens : List String, symbol : String)) -> (
 ordinary is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
     = " " then ("code", "", "", "", word-end (pending, tokens))
+    = "/" then ("bad", "", "", "", tokens)
     = "(" then punctuate (pending, tokens, symbol)
     = ")" then punctuate (pending, tokens, symbol)
     = "{" then punctuate (pending, tokens, symbol)
@@ -264,24 +265,28 @@ lex-source is fn (source : String) -> List String
 # Names and function signatures. s means String and l means List String.
 # Juxtaposed field codes describe a flat positional product. Function
 # entries have a separate input and result binding.
-table-choice is fn ((needle : String, saved : String, item : String)) -> (String, String, String)
+# Prefix every key to keep it disjoint from all stored values.
+# An unmatched lookup keeps the same two cells throughout the scan.
+# A hit leaves an empty state for one step, then a singleton result.
+key-for is fn (name : String) -> String
+  "/" concat name
+
+table-match is fn (state : List String, item : String) -> List String
+  needle is second state
   item
-    = needle then (needle, "take", saved)
-    otherwise (needle, "skip", saved)
+    = needle then Empty String
+    otherwise state
 
-table-step is fn ((needle : String, state : String, saved : String), item : String) -> (String, String, String)
+table-step is fn (state : List String, item : String) -> List String
   state
-    = "skip" then (needle, "", saved)
-    = "take" then (needle, "", item)
-    otherwise table-choice (needle, saved, item)
-
-table-result is fn ((needle : String, state : String, saved : String)) -> String
-  saved
+    Empty then state prepend item
+    Entry (front, remaining) then state table-match item
 
 find-name is fn ((env : List String, key : String)) -> String
-  initial is (key, "", "")
+  nil is Empty String
+  initial is nil prepend (key-for key) prepend ""
   final is env fold initial { state, x } state table-step x
-  table-result final
+  hd final
 
 id-extra is fn (status : String) -> String
   status
@@ -385,7 +390,7 @@ field-name is fn ((phase : String, env : List String, first : String, names : Li
     otherwise reject-signature env
 
 add-field is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  scope is env prepend ty prepend name
+  scope is env prepend ty prepend (key-for name)
   first
     = "" then ("field", scope, name, names, "", ty, right, out, pack)
     otherwise ("field", scope, first, names prepend name, "", arg concat ty, right, out, pack)
@@ -426,7 +431,7 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
 right-name is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   valid is vacant (env, x)
   valid
-    = "ok" then ("right-colon", env prepend "s" prepend x, first, names, "", arg, x, out, pack)
+    = "ok" then ("right-colon", env prepend "s" prepend (key-for x), first, names, "", arg, x, out, pack)
     otherwise reject-signature env
 
 output-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -515,8 +520,15 @@ apply-op is fn ((env : List String, stack : List String, kind : String, value : 
     = "concat" then make-op (env, stack, kind, value, body, globals, stamp, "join", left)
     otherwise (env, stack, "l", tmp, body concat line, globals, stamp concat "v")
 
+character-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  op is hd stack
+  op
+    = "concat" then make-op (env, skip-two stack, kind, value, body, globals, stamp, "join", second stack)
+    otherwise bad-expr env
+
 string-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   kind
+    = "c" then character-op (env, stack, kind, value, body, globals, stamp)
     = "s" then apply-op (env, skip-two stack, kind, value, body, globals, stamp, hd stack, second stack)
     otherwise bad-expr env
 
@@ -606,13 +618,29 @@ pending-call is fn ((env : List String, stack : List String, kind : String, valu
   pending is stack prepend x prepend output prepend argument prepend "call"
   (env, pending, "", "", body, globals, stamp)
 
+loop-reference is fn ((env : List String, name : String)) -> String
+  mark is second env
+  item is third env
+  acc is second (more env)
+  key is key-for name
+  key
+    = item then "%item." concat mark
+    = acc then "%acc." concat mark
+    otherwise "%x." concat name
+
+local-reference is fn ((env : List String, name : String)) -> String
+  first is hd env
+  first
+    = "//loop" then loop-reference (env, name)
+    otherwise "%x." concat name
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
     = "" then bad-expr env
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     = "binary" then bad-expr env
-    otherwise accept-value (env, stack, ty, "%x." concat x, body, globals, stamp)
+    otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
 
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
@@ -646,69 +674,132 @@ simple-expr is fn ((env : List String, tokens : List String, body : String, glob
   final is tokens fold initial { state, x } state expression-step x
   end-expr final
 
-# Validate the complete fold callback. Only an ordinary two-operand
-# function with the same input and output state can advance a fold.
+expr-type is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
+  ty
+
+expr-value is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
+  ref
+
+expr-code is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
+  code
+
+expr-data is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
+  data
+
+expr-stamp is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
+  mark
+
+usable is fn ((ref : String, ok : String)) -> String
+  ref
+    = "" then "bad"
+    otherwise ok
+
 fold-check is fn ((needle : String, test : String, before : String)) -> String
   needle
     = test then before
     otherwise "bad"
 
-list-tail is fn ((xs : List String, item : String)) -> String
-  only is tl xs
-  only
-    Empty then fold-check (hd xs, item, "ok")
-    Entry (one, others) then "bad"
+# The brace separates the initial expression from the two binders.
+# Quoted text is already a single encoded constant at this point.
+split-step is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  x
+    = "{" then ("callback", before, after)
+    otherwise (part, before prepend x, after)
 
-scalar-tail is fn ((xs : List String, item : String)) -> String
-  quote is q"""q
-  a is fold-check (hd xs, "(", "ok")
-  b is fold-check (second xs, quote, a)
-  c is fold-check (third xs, encode "", b)
-  rest is more xs
-  d is fold-check (hd rest, "concat", c)
-  e is fold-check (second rest, item, d)
-  fold-check (list-tail (skip-two rest, ")"), "ok", e)
+split-fold is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  part
+    = "seed" then (part, before, after) split-step x
+    otherwise (part, before, after prepend x)
 
-callback-tail is fn ((xs : List String, item : String, op : String)) -> String
-  op
-    = "fold-text" then scalar-tail (xs, item)
-    otherwise list-tail (xs, item)
+seed-tokens is fn ((part : String, before : List String, after : List String)) -> List String
+  ordered before
 
-callback-shape is fn ((xs : List String, op : String)) -> String
-  state-name is second xs
-  suffix is more xs
-  item-name is hd suffix
-  call is more suffix
-  a is fold-check (hd xs, "{", "ok")
-  b is fold-check (id-name state-name, "ok", a)
-  c is fold-check (third xs, ",", b)
-  d is fold-check (id-name item-name, "ok", c)
-  e is fold-check (second suffix, "}", d)
-  f is fold-check (third suffix, state-name, e)
-  g is callback-tail (tl call, item-name, op)
-  state-name
-    = item-name then "bad"
-    otherwise fold-check (g, "ok", f)
+callback-tokens is fn ((part : String, before : List String, after : List String)) -> List String
+  ordered after
 
-fold-source is fn ((env : List String, stream : String, op : String)) -> String
-  ty is find-name (env, stream)
-  op
-    = "fold-text" then fold-check (ty, "s", "ok")
-    otherwise fold-check (ty, "l", "ok")
-
-fold-code is fn ((env : List String, stream : String, op : String, seed : String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
-  callback is hd (more (more xs))
-  ty is find-name (env, seed)
-  a is callback-shape (xs, op)
-  b is fold-check (fold-source (env, stream, op), "ok", a)
-  c is fold-check (find-name (env, callback), "binary", b)
-  d is fold-check (find-name (env, callback concat "/arg"), ty, c)
-  valid is fold-check (find-name (env, callback concat "/out"), ty, d)
-  tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @" concat op concat "(ptr %x." concat stream concat ", ptr %x." concat seed concat ", ptr @f." concat callback concat ")
+# Each loop has a unique stem. The body only contains ordinary
+# expressions, so references to enclosing bindings dominate every use.
+loop-prefix is fn ((stream : String, ty : String, mark : String)) -> String
+  ty
+    = "s" then "%text." concat mark concat " = call ptr @flat(ptr %x." concat stream concat ")
+%size." concat mark concat " = load i64, ptr %text." concat mark concat ", align 8
 "
+    otherwise ""
+
+loop-index is fn ((stream : String, ty : String, mark : String)) -> String
+  ty
+    = "s" then "i64 [0, %enter." concat mark
+    otherwise "ptr [%x." concat stream concat ", %enter." concat mark
+
+loop-test is fn ((ty : String, mark : String)) -> String
+  ty
+    = "s" then "i64 %cursor." concat mark concat ", %size." concat mark
+    otherwise "ptr %cursor." concat mark concat ", null"
+
+loop-item is fn ((ty : String, mark : String)) -> String
+  ty
+    = "s" then "call ptr @character(ptr %text." concat mark concat ", i64 %cursor." concat mark concat ")"
+    otherwise "call ptr @left(ptr %cursor." concat mark concat ")"
+
+loop-next is fn ((ty : String, mark : String)) -> String
+  ty
+    = "s" then "add i64 %cursor." concat mark concat ", 1"
+    otherwise "call ptr @right(ptr %cursor." concat mark concat ")"
+
+loop-body is fn ((stream : String, ty : String, mark : String, initial : String)) -> String
+  entry is "br label %enter." concat mark concat "
+enter." concat mark concat ":
+" concat (loop-prefix (stream, ty, mark)) concat "br label %loop." concat mark concat "
+loop." concat mark concat ":
+"
+  phis is "%cursor." concat mark concat " = phi " concat (loop-index (stream, ty, mark)) concat "], [%next." concat mark concat ", %each." concat mark concat "]
+%acc." concat mark concat " = phi ptr [" concat initial concat ", %enter." concat mark concat "], [%update." concat mark concat ", %each." concat mark concat "]
+"
+  guard is "%end." concat mark concat " = icmp eq " concat (loop-test (ty, mark)) concat "
+br i1 %end." concat mark concat ", label %done." concat mark concat ", label %each." concat mark concat "
+each." concat mark concat ":
+%item." concat mark concat " = " concat (loop-item (ty, mark)) concat "
+"
+  entry concat phis concat guard
+
+loop-end is fn ((ty : String, mark : String, updated : String)) -> String
+  "%update." concat mark concat " = getelementptr i8, ptr " concat updated concat ", i64 0
+%next." concat mark concat " = " concat (loop-next (ty, mark)) concat "
+br label %loop." concat mark concat "
+done." concat mark concat ":
+"
+
+item-type is fn (ty : String) -> String
+  ty
+    = "s" then "c"
+    otherwise "s"
+
+fold-action is fn ((env : List String, stream : String, ty : String, tokens : List String, state-type : String, initial : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
+  acc is hd tokens
+  item is third tokens
+  rest is more tokens
+  a is fold-check (second tokens, ",", vacant (env, acc))
+  b is fold-check (hd rest, "}", a)
+  local is env prepend state-type prepend (key-for acc)
+  c is fold-check (vacant (local, item), "ok", b)
+  scope is local prepend (item-type ty) prepend (key-for item) prepend mark prepend "//loop"
+  prefix is code concat (loop-body (stream, ty, mark, initial))
+  step is simple-expr (scope, tl rest, prefix, data, mark concat "v")
+  valid is fold-check (expr-type step, state-type, c)
+  body is (expr-code step) concat (loop-end (ty, mark, expr-value step))
   valid
-    = "ok" then (ty, tmp, body concat line, globals, stamp concat "v")
+    = "ok" then (state-type, "%acc." concat mark, body, expr-data step, expr-stamp step)
+    otherwise ("bad", "", "", "", "")
+
+fold-code is fn ((env : List String, stream : String, ty : String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  nil is Empty String
+  initial is ("seed", nil, nil)
+  parts is xs fold initial { state, x } state split-fold x
+  seed is simple-expr (env, seed-tokens parts, body, globals, stamp)
+  check is fold-check (find-name (env, stream), ty, "ok")
+  valid is usable (expr-value seed, check)
+  valid
+    = "ok" then fold-action (env, stream, ty, callback-tokens parts, expr-type seed, expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
     otherwise ("bad", "", "", "", "")
 
 text-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
@@ -717,13 +808,13 @@ text-fold is fn ((env : List String, xs : List String, body : String, globals : 
   b is fold-check (hd rest, ")", a)
   valid is fold-check (second rest, "fold", b)
   valid
-    = "ok" then fold-code (env, third xs, "fold-text", third rest, more rest, body, globals, stamp)
+    = "ok" then fold-code (env, third xs, "s", skip-two rest, body, globals, stamp)
     otherwise ("bad", "", "", "", "")
 
 expression is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   op is second xs
   op
-    = "fold" then fold-code (env, hd xs, "fold-list", third xs, more xs, body, globals, stamp)
+    = "fold" then fold-code (env, hd xs, "l", skip-two xs, body, globals, stamp)
     = "unicode-scalar-characters" then text-fold (env, xs, body, globals, stamp)
     otherwise simple-expr (env, xs, body, globals, stamp)
 
@@ -754,21 +845,6 @@ function-head is fn ((phase : String, env : List String, first : String, names :
     otherwise "(ptr %arg, ptr %x." concat right concat ") {
 " concat prefix
 
-expr-type is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
-  ty
-
-expr-value is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
-  ref
-
-expr-code is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
-  code
-
-expr-data is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
-  data
-
-expr-stamp is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
-  mark
-
 bad-file is fn (line : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
   (line, line, "bad", "", "", "", "", "", "", line)
 
@@ -794,16 +870,11 @@ declare is fn ((pubs : List String, name : String, tokens : List String, code : 
   final is tokens fold initial { state, x } state sig-step x
   valid is signature-ok final
   ty is signature-output final
-  declared is pubs prepend ty prepend (name concat "/out") prepend (signature-input final) prepend (name concat "/arg") prepend (signature-kind final) prepend name
+  declared is pubs prepend ty prepend (key-for (name concat "/out")) prepend (signature-input final) prepend (key-for (name concat "/arg")) prepend (signature-kind final) prepend (key-for name)
   head-code is code concat "define internal ptr @f." concat name concat (function-head final)
   valid
     = "done" then (declared, signature-env final, "statements", ty, "", "", head-code, data, name concat ".", nil)
     otherwise bad-file nil
-
-usable is fn ((ref : String, ok : String)) -> String
-  ref
-    = "" then "bad"
-    otherwise ok
 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   prior is close-function (mode, result-ty, subject-ty, value, body)
@@ -825,7 +896,7 @@ local-line is fn ((pubs : List String, env : List String, mode : String, result-
 "
   valid is usable (ref, vacant (env, name))
   valid
-    = "ok" then (pubs, env prepend ty prepend name, mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    = "ok" then (pubs, env prepend ty prepend (key-for name), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
 value-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -888,12 +959,26 @@ bound-case is fn ((pubs : List String, env : List String, mode : String, result-
     = "s" then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, "%x." concat name)
     otherwise bad-file line
 
-comparison-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+case-key is fn (line : List String) -> String
+  which is second line
+  which
+    = q"""q then "/literal/" concat (third line)
+    otherwise "/bound/" concat which
+
+fresh-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   which is second line
   label is "@key." concat stamp
   which
     = q"""q then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals concat label concat " = " concat (third line), stamp, more line, label)
     otherwise bound-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+comparison-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  key is case-key line
+  seen is find-name (env, key)
+  scope is env prepend "seen" prepend (key-for key)
+  seen
+    = "seen" then bad-file line
+    otherwise fresh-case (pubs, scope, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 default-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
@@ -925,13 +1010,13 @@ entry-case is fn ((pubs : List String, env : List String, mode : String, result-
   c is fold-check (hd tail, ",", b)
   d is fold-check (third tail, ")", c)
   e is fold-check (hd rest, "then", d)
-  scope is env prepend "s" prepend left
+  scope is env prepend "s" prepend (key-for left)
   valid is fold-check (vacant (scope, right), "ok", e)
   code is body concat "%x." concat left concat " = call ptr @left(ptr " concat value concat ")
 %x." concat right concat " = call ptr @right(ptr " concat value concat ")
 "
   valid
-    = "ok" then return-line (pubs, scope prepend "l" prepend right, mode, result-ty, subject-ty, value, code, globals, stamp, tl rest)
+    = "ok" then return-line (pubs, scope prepend "l" prepend (key-for right), mode, result-ty, subject-ty, value, code, globals, stamp, tl rest)
     otherwise bad-file line
 
 initial-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1169,40 +1254,6 @@ define internal ptr @right(ptr %p) {
   %q = getelementptr ptr, ptr %p, i64 1
   %y = load ptr, ptr %q, align 8
   ret ptr %y
-}
-define internal ptr @fold-list(ptr %xs, ptr %seed, ptr %step) {
-entry:
-  br label %loop
-loop:
-  %current = phi ptr [%xs, %entry], [%rest, %body]
-  %state = phi ptr [%seed, %entry], [%next, %body]
-  %end = icmp eq ptr %current, null
-  br i1 %end, label %done, label %body
-body:
-  %item = call ptr @left(ptr %current)
-  %rest = call ptr @right(ptr %current)
-  %next = call ptr %step(ptr %state, ptr %item)
-  br label %loop
-done:
-  ret ptr %state
-}
-define internal ptr @fold-text(ptr %text, ptr %seed, ptr %step) {
-entry:
-  %input = call ptr @flat(ptr %text)
-  %length = load i64, ptr %input, align 8
-  br label %loop
-loop:
-  %index = phi i64 [0, %entry], [%inc, %body]
-  %state = phi ptr [%seed, %entry], [%next, %body]
-  %end = icmp eq i64 %index, %length
-  br i1 %end, label %done, label %body
-body:
-  %item = call ptr @character(ptr %input, i64 %index)
-  %next = call ptr %step(ptr %state, ptr %item)
-  %inc = add i64 %index, 1
-  br label %loop
-done:
-  ret ptr %state
 }
 define ptr @solve(ptr %input) {
   %value = call ptr @f.solve(ptr %input)
