@@ -86,7 +86,7 @@ module as the decision example. A final line feed is optional.
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
-  Int, String, a supported enum or a flat product of these types.
+  Int, String, a supported enum or Optional, or a flat product of these types.
   Root and local bindings may carry explicit classifiers. An unclassified
   discard evaluates its expression without introducing a name.
   The display record includes a line feed.
@@ -95,7 +95,16 @@ module as the decision example. A final line feed is optional.
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
   grouping, converts each magnitude exactly and canonicalizes negative zero. Equality
   and inequality require two values of the same supported scalar type
-  (Boolean, Int, String or a declared enum).
+  (Unit, Boolean, Int, String or a declared enum).
+* [Optional values](../../examples/language/optional-values.t) support
+  Int, String, Unit and [Boolean](../../examples/language/optional-boolean-values.t)
+  payloads. A classified binding or a function result can supply the type
+  for bare `None`. Equality checks both alternatives before comparing
+  payloads, including [exact String equality](../../examples/language/string-exact-equality.t).
+  A [decision](../../examples/language/function-return-optional-decision-actions.t)
+  binds its payload only in the selected `Some` action. A present cell
+  distinguishes `Some false` from absence even when the Boolean uses a
+  null pointer. Other payload types and nested Optionals remain unsupported.
 * [Payload-free enums](../../examples/language/enum-values.t) have
   nominal identity in signatures, overloads, products and equality.
   The compiler accepts capitalized ASCII names and distinct labels in
@@ -122,8 +131,10 @@ module as the decision example. A final line feed is optional.
 * Ordinary functions support empty argument lists and acyclic
   [calls to later declarations](../../examples/language/forward-function-declarations.t).
   The compiler first checks declarations in order. When that fails,
-  it can order the leading functions by their dependencies and recheck
-  them. It keeps root initializers in place and rejects unresolved cycles.
+  it can order functions by their dependencies and recheck them.
+  Bindings may precede or separate functions. Their initializers keep
+  their original order. Functions cannot capture these bindings yet.
+  Unresolved cycles fail.
   A unary Int function may also call itself in a two-arm decision over
   its parameter. The first arm must use an inclusive literal bound.
   In the fallback, [every call](../../examples/language/multiple-recursive-calls.t)

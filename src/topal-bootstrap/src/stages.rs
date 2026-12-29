@@ -181,8 +181,9 @@ fn translate(compiler: &Path, source: &str) -> String {
     let result = run(compiler, source.as_bytes());
     assert!(
         result.status.success(),
-        "translation exited with {}: {}",
+        "translation exited with {} for {:.300}: {}",
         result.status,
+        source,
         String::from_utf8_lossy(&result.stderr)
     );
     let ir = String::from_utf8(result.stdout).unwrap();
@@ -242,6 +243,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_optionals(compiler, application);
     check_revisions(compiler, application);
     check_booleans(compiler, application);
     check_integers(compiler, application);
@@ -407,6 +409,81 @@ fn check_utf8(compiler: &Path, application: &Path) {
     assert_eq!(output.stdout, "1a2é3月4🦊1e2\u{301}".as_bytes());
     for bad in ["\u{feff}\u{feff}", "e\u{301}\"x\"e\u{301}", "é is 1\né"] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-OPTIONAL-CONSTRUCT-001, TOPAL-TYPE-OPTIONAL-CONTEXT-001,
+// TOPAL-TYPE-OPTIONAL-BOUNDARY-001, TOPAL-TYPE-OPTIONAL-EQUALITY-001,
+// TOPAL-DECISION-OPTIONAL-001 and TOPAL-COMPILER-STRING-EQUALITY-001.
+fn check_optionals(compiler: &Path, application: &Path) {
+    let values = include_str!("../../../examples/language/optional-values.t");
+    for (source, expected) in [
+        (
+            values,
+            "(Some 42, Some \"present\", None, None, None, Some 7, None, None, \"present\", \"absent\", true, true, false, true)\n",
+        ),
+        (
+            include_str!("../../../examples/language/optional-boolean-values.t"),
+            "(Some true, Some false, None, \"enabled\", \"disabled\", \"unknown\", true, true, true, true, true, true)\n",
+        ),
+        (
+            include_str!("../../../examples/language/string-exact-equality.t"),
+            "(false, true, true, true, true, true, true, false)\n",
+        ),
+        (
+            include_str!("../../../examples/language/function-return-optional-decision-actions.t"),
+            "(43, 40, 44, 45)\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    for (expression, expected) in [
+        ("Some false", "Some false\n"),
+        (
+            "absence is fn () -> Optional Boolean\n  return None\nabsence ()",
+            "None\n",
+        ),
+        ("None String", "None\n"),
+        ("Some \"é\"", "Some \"é\"\n"),
+        (
+            "(Some (), None Unit, (Some ()) = (Some ()))",
+            "(Some (), None, true)\n",
+        ),
+        (
+            "choose is fn (x : Boolean, y : Optional Int) -> Optional Int\n  x\n    true then y\n    otherwise None\n(true choose (Some 4), false choose (Some 8))",
+            "(Some 4, None)\n",
+        ),
+        (
+            "f is fn (x : Optional Int) -> Optional Int\n  z : Optional Int is None\n  x\n    Some v then z\n    None then Some 3\n(f (Some 8), f (None Int))",
+            "(None, Some 3)\n",
+        ),
+    ] {
+        check_closed(
+            compiler,
+            application,
+            &format!("{HEADER}{expression}"),
+            expected,
+        );
+    }
+    let table = format!("{HEADER}read is fn (x : Optional Int) -> Int\n  x\n    ");
+    for bad in [
+        format!("{HEADER}None"),
+        format!("{HEADER}Some"),
+        format!("{HEADER}missing is None\nmissing"),
+        format!("{HEADER}x : Optional String is Some 2\nx"),
+        format!("{HEADER}(None Int) = (None String)"),
+        format!("{HEADER}(Some false) = false"),
+        values.replace("preserve (Some 7)", "preserve (None String)"),
+        format!("{table}Some v then v"),
+        format!("{table}Some v then v\n    None then v"),
+        format!("{table}Some v then v\n    otherwise v"),
+        format!("{table}None then 1\n    None then 2"),
+        format!("{table}Some n then n\n    Some k then k"),
+        format!("{table}Some x then x\n    None then 0"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }
@@ -682,7 +759,16 @@ fn check_forward_calls(compiler: &Path, application: &Path) {
         "twice 40\ntwice is fn (n : Int) -> Int\n  increment (increment n)",
     );
     check_closed(compiler, application, &longer, "42\n");
+    let interleaved = format!(
+        "{HEADER}first is 20\nsecond is first + 1\ndouble is fn (n : Int) -> Int\n  n + n\ndouble second"
+    );
+    check_closed(compiler, application, &interleaved, "42\n");
     for bad in [
+        interleaved.replace("first is 20", "first is second"),
+        interleaved
+            .replace("n + n", "n + later")
+            .replace("double second", "later is 1\ndouble second"),
+        interleaved.replace("second is first + 1", "second is first + 1\n  42"),
         chain.replace("answer ()", "answer 41"),
         chain.replace("answer ()", "answer (())"),
         chain.replace("input + 1", "answer ()"),
