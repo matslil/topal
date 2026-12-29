@@ -79,7 +79,7 @@ module as the decision example. A final line feed is optional.
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
-  Int or a flat product of these types. Root bindings may precede the
+  Int, String or a flat product of these types. Root bindings may precede the
   result. A discard evaluates its expression without introducing a name.
   The display record includes a line feed.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
@@ -97,6 +97,10 @@ module as the decision example. A final line feed is optional.
   [Comparison decisions](../../examples/language/comparison-decisions.t)
   evaluate an Int subject once and evaluate each matcher operand only
   when the program reaches its rule.
+* The reader combines adjacent String literals after resolving layout.
+  `empty String` constructs an empty value. The private Topal display
+  library chooses [noncolliding delimiters](../../examples/language/string-display-delimiters.t)
+  from the actual returned contents.
 * Functions are checked in dependency order. They can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists

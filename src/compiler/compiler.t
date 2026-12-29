@@ -140,7 +140,7 @@ ordinary is fn ((pending : String, tokens : List String, symbol : String)) -> (S
     otherwise ("code", pending concat symbol, "", "", tokens)
 
 closed-text is fn ((body : String, tokens : List String)) -> (String, String, String, String, List String)
-  ("code", "", "", "", tokens prepend q"""q prepend (encode body))
+  ("code", "", "", "", tokens prepend "/text" prepend body)
 
 maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (String, String, String, String, List String)
   tag
@@ -269,8 +269,38 @@ close-pair is fn ((outer : String, inner : String, stack : List String, out : Li
     = expected then ("code", outer, inner, tl stack, out prepend x)
     otherwise ("bad", "", "", stack, out)
 
+# TOPAL-STRING-LITERAL-COMPOSE-001. Distinguish tokens from raw
+# contents, including empty Strings and apparent layout markers.
+literal-token is fn ((out : List String, text : String)) -> List String
+  prior is hd out
+  prior
+    = "/text" then (skip-two out) prepend ((second out) concat text) prepend "/text"
+    otherwise out prepend text prepend "/text"
+
+literal-marker is fn ((out : List String, x : String)) -> (String, List String)
+  x
+    = "/text" then ("raw", out)
+    otherwise ("", out prepend x)
+
+encode-step is fn ((mode : String, out : List String), x : String) -> (String, List String)
+  mode
+    = "raw" then ("", out prepend (encode x) prepend q"""q)
+    otherwise literal-marker (out, x)
+
+encoded is fn ((mode : String, out : List String)) -> List String
+  mode
+    = "" then out
+    otherwise Empty String
+
+encode-tokens is fn (tokens : List String) -> List String
+  nil is Empty String
+  initial is ("", nil)
+  final is tokens fold initial { state, x } state encode-step x
+  encoded final
+
 layout-token is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
   x
+    = "/text" then ("raw", outer, inner, stack, out)
     = "(" then ("code", outer, inner, stack prepend ")", out prepend x)
     = "{" then ("code", outer, inner, stack prepend "}", out prepend x)
     = ")" then close-pair (outer, inner, stack, out, x)
@@ -283,13 +313,14 @@ layout-token is fn ((outer : String, inner : String, stack : List String, out : 
 layout-step is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String), x : String) -> (String, String, String, List String, List String)
   mode
     = "bad" then ("bad", "", "", stack, out)
+    = "raw" then ("code", outer, inner, stack, literal-token (out, x))
     = "skip" then ("code", outer, inner, stack, out)
     = "width" then width (outer, inner, stack, out, x)
     otherwise layout-token (outer, inner, stack, out, x)
 
 balanced is fn ((expected : String, out : List String)) -> List String
   expected
-    = "" then ordered out
+    = "" then encode-tokens out
     otherwise Empty String
 
 layout-end is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String)) -> List String
@@ -923,6 +954,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = ")" then unit-value (env, stack, body, globals, stamp)
     = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
+    = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
     = "Empty" then (env, stack, "empty", "", body, globals, stamp)
     otherwise resolve-name (env, stack, kind, value, body, globals, stamp, x)
 
@@ -931,11 +963,17 @@ empty-list is fn ((env : List String, stack : List String, kind : String, value 
     = "String" then accept-value (env, stack, "l", "null", body, globals, stamp)
     otherwise bad-expr env
 
+empty-string is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "String" then accept-value (env, stack, "s", "@empty", body, globals, stamp)
+    otherwise bad-expr env
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   global is "@str." concat stamp
   kind
     = "bad" then bad-expr env
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
+    = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "empty" then empty-list (env, stack, kind, value, body, globals, stamp, x)
     = "quote" then accept-value (env, stack, "s", global, body, globals concat global concat " = " concat x, stamp concat "v")
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
@@ -1440,7 +1478,8 @@ file-step is fn ((pubs : List String, env : List String, mode : String, result-t
 # Native private values. The code generator constructs these LLVM
 # definitions as ordinary text. No Topal function gets a raw address.
 runtime is fn (program : String) -> String
-  definitions is llvm"@unit = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c"()"}, align 8
+  definitions is llvm"@empty = private constant {i64, [0 x i8]} {i64 0, [0 x i8] c""}, align 8
+@unit = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c"()"}, align 8
 @truth = private constant i8 1
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 @used = internal global i64 0, align 8
@@ -1699,12 +1738,72 @@ ret ptr %record
 "
   text-module (globals concat prefix concat body concat ending, "@f..answer")
 
+# Keep each scope independent. The private definitions have neither
+# a solve entry nor visible names in the importing program.
+library-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
+  code is close-function (mode, result-ty, subject-ty, value, body)
+  code
+    = "" then ""
+    otherwise globals concat code
+
+private-library is fn ((source : String, namespace : String)) -> String
+  nil is Empty String
+  scope is nil prepend namespace prepend (key-for "/unit")
+  start is (scope, scope, "initial", "", "", "", "", "", "", nil)
+  tokens is lex-source source
+  final is tokens fold start { state, x } state file-step x
+  tokens
+    Empty then ""
+    Entry (one, rest) then library-end final
+
+# The smallest usable delimiter is empty unless the value contains
+# a quote. Grow the preferred tag only on an exact closing collision.
+display-source is fn (unused : String) -> String
+  show"open-tag is fn (tag : String) -> String
+  tag
+    = "" then "text"
+    otherwise tag
+
+extend is fn ((tag : String, candidate : String)) -> (String, String)
+  candidate
+    = tag then (tag concat "_", candidate)
+    otherwise (tag, candidate)
+
+scan is fn ((tag : String, prefix : String), symbol : String) -> (String, String)
+  symbol
+    = q"""q then (open-tag tag, "")
+    otherwise extend (tag, prefix concat symbol)
+
+delimiter is fn ((tag : String, prefix : String)) -> String
+  tag
+
+render is fn (value : String) -> String
+  initial is ("", ".")
+  final is (unicode-scalar-characters value) fold initial { state, ch } state scan ("" concat ch)
+  tag is delimiter final
+  tag concat q"""q concat value concat q"""q concat tag
+"show
+
+display-needed is fn (state : String, field : String) -> String
+  field
+    = "s" then "yes"
+    otherwise state
+
+display-library is fn (ty : String) -> String
+  required is (unicode-scalar-characters ty) fold "no" { state, ch } state display-needed ("" concat ch)
+  required
+    = "yes" then private-library (display-source "", ".display.")
+    otherwise "
+"
+
 # A flat product is stored as nested pairs. Render the fields from
 # right to left, holding the first field until no pair remains.
 field-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%show." concat mark
   ty
     = "i" then slot concat " = getelementptr i8, ptr " concat value concat ", i64 0
+"
+    = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
 "
     = "u" then slot concat " = getelementptr i8, ptr @unit, i64 0
 "
@@ -1759,14 +1858,22 @@ product-result is fn ((ty : String, value : String, body : String, globals : Str
     = "" then ""
     otherwise text-result ("%product", code, records concat globals)
 
-root-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
+closed-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
   valid is fold-check (mode, "value", ty)
   valid
     = "b" then boolean-result (value, body, globals)
     = "i" then text-result (value, body, globals)
+    = "s" then text-result ("%display", body concat "%display = call ptr @f..display.render(ptr " concat value concat ")
+", globals)
     = "u" then text-result (value, body, globals)
     = "bad" then ""
     otherwise product-result (ty, value, body, globals)
+
+root-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
+  support is display-library ty
+  support
+    = "" then ""
+    otherwise closed-result (mode, ty, value, body, globals concat support)
 
 file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   result-ty
@@ -1971,24 +2078,6 @@ at-least is fn (left : String, right : String) -> Boolean
   not (left less right)
 "arithmetic
 
-# Keep each scope independent. The private definitions have neither
-# a solve entry nor visible names in the importing program.
-library-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
-  code is close-function (mode, result-ty, subject-ty, value, body)
-  code
-    = "" then ""
-    otherwise globals concat code
-
-integer-library is fn (source : String) -> String
-  nil is Empty String
-  scope is nil prepend ".int." prepend (key-for "/unit")
-  start is (scope, scope, "initial", "", "", "", "", "", "", nil)
-  tokens is lex-source source
-  final is tokens fold start { state, x } state file-step x
-  tokens
-    Empty then ""
-    Entry (one, rest) then library-end final
-
 needs-integers is fn (needed : String, token : String) -> String
   token
     = "+" then "yes"
@@ -2016,7 +2105,7 @@ with-integers is fn ((tokens : List String, support : String)) -> String
 program-source is fn (tokens : List String) -> String
   needed is tokens fold "no" { state, x } state needs-integers x
   needed
-    = "yes" then with-integers (tokens, integer-library (integer-source ""))
+    = "yes" then with-integers (tokens, private-library (integer-source "", ".int."))
     otherwise compile-unit (tokens, "")
 
 checked-source is fn (tokens : List String) -> String

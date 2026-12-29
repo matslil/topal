@@ -291,6 +291,10 @@ fn check_examples(compiler: &Path, application: &Path) {
             "((), 7)\n",
         ),
         (
+            include_str!("../../../examples/language/string-display-delimiters.t"),
+            "(text\"He said \"hello\".\"text, text_\"This contains \"text delimiters\"text.\"text_)\n",
+        ),
+        (
             include_str!("../../../examples/language/arbitrary-integer-arithmetic.t"),
             concat!(
                 "(123456789012345678901234567890, -123456789012345678901234567890, ",
@@ -303,6 +307,20 @@ fn check_examples(compiler: &Path, application: &Path) {
     ] {
         check_closed(compiler, application, source, expected);
     }
+
+    // TOPAL-STRING-LITERAL-COMPOSE-001, TOPAL-STRING-EMPTY-001.
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}x is empty String\n(\"a\"\n \"b\", x, \"/text\", 1 + 1)"),
+        "(\"ab\", \"\", \"/text\", 2)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}q\"tag \"text_\"q concat \"!\""),
+        "text__\"tag \"text_!\"text__\n",
+    );
 
     // TOPAL-DECISION-COMPARISON-001 and TOPAL-DECISION-OPERAND-EXPRESSION-001.
     let rule = format!(
