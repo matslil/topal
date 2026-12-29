@@ -1618,6 +1618,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = ")" then unit-value (env, stack, body, globals, stamp)
     = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
+    = "/intern" then (env, stack, "intern", "", body, globals, stamp)
     = "Empty" then (env, stack, "empty", "", body, globals, stamp)
     otherwise resolve-name (env, stack, kind, value, body, globals, stamp, x)
 
@@ -1657,6 +1658,7 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
     = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
+    = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
 end-expr is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
@@ -2707,6 +2709,7 @@ case-key is fn (line : List String) -> String
   which is second line
   which
     = q"""q then "/literal/" concat (third line)
+    = "/intern" then "/literal/" concat (third line)
     otherwise "/bound/" concat which
 
 literal-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -2720,6 +2723,7 @@ fresh-case is fn ((pubs : List String, env : List String, mode : String, result-
   which is second line
   which
     = q"""q then literal-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "/intern" then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, more line, third line)
     otherwise bound-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 comparison-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -4169,11 +4173,55 @@ lower-unit is fn ((tokens : List String, support : String, revision : String)) -
   final is tokens fold start { state, x } state file-step x
   file-end final
 
-compile-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+ordered-unit is fn ((tokens : List String, support : String, revision : String)) -> String
   module is lower-unit (tokens, support, revision)
   module
     = "" then lower-unit (declaration-order tokens, support, revision)
     otherwise module
+
+# Share identical immutable String data across functions and matchers.
+# Only the lexer can produce a quotation marker. The internal marker
+# and its generated name are never derived from source identifiers.
+intern-text is fn ((seen : List String, out : List String, data : String, stamp : String, text : String)) -> (String, List String, List String, String, String)
+  existing is find-name (seen, text)
+  label is "@s." concat stamp
+  existing
+    = "" then ("", seen prepend label prepend (key-for text), out prepend label, data concat label concat " = " concat text, increment stamp)
+    otherwise ("", seen, out prepend existing, data, stamp)
+
+intern-token is fn ((seen : List String, out : List String, data : String, stamp : String, x : String)) -> (String, List String, List String, String, String)
+  x
+    = q"""q then ("quote", seen, out prepend "/intern", data, stamp)
+    otherwise ("", seen, out prepend x, data, stamp)
+
+intern-step is fn ((mode : String, seen : List String, out : List String, data : String, stamp : String), x : String) -> (String, List String, List String, String, String)
+  mode
+    = "quote" then intern-text (seen, out, data, stamp, x)
+    otherwise intern-token (seen, out, data, stamp, x)
+
+intern-end is fn ((mode : String, seen : List String, out : List String, data : String, stamp : String), revision : String) -> String
+  mode
+    = "" then ordered-unit (ordered out, data, revision)
+    otherwise ""
+
+intern-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+  nil is Empty String
+  initial is ("", nil prepend "@empty" prepend (key-for "/empty-string"), nil, support, "0")
+  final is tokens fold initial { state, x } state intern-step x
+  final intern-end revision
+
+# Returns can suppress arbitrary operands and their constants. Keep
+# emitting those units on demand until exit analysis precedes pooling.
+literal-mode is fn (mode : String, x : String) -> String
+  x
+    = "return" then "direct"
+    otherwise mode
+
+compile-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+  mode is tokens fold "share" { state, x } state literal-mode x
+  mode
+    = "direct" then ordered-unit (tokens, support, revision)
+    otherwise intern-unit (tokens, support, revision)
 
 with-integers is fn ((tokens : List String, support : String, revision : String)) -> String
   support

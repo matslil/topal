@@ -247,6 +247,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
     check_blocks(compiler, application);
+    check_literal_sharing(compiler, application);
     exits::check(compiler, application);
     check_completed(compiler, application);
     reader::compare(compiler, application);
@@ -1080,6 +1081,37 @@ fn check_closed(compiler: &Path, application: &Path, source: &str, expected: &st
     let output = run(application, b"");
     assert!(output.status.success());
     assert_eq!(output.stdout, expected.as_bytes());
+}
+
+// TOPAL-STRING-LITERAL-COMPOSE-001. A generated label must never be
+// interpreted as a name in source, even inside another literal.
+fn check_literal_sharing(compiler: &Path, application: &Path) {
+    let source = r#"use language (version is v0.1)
+choose is fn (x : String) -> String
+  x
+    = tag"ä月"tag then "ä" "月"
+    otherwise "@s.0"
+other is fn () -> String
+  "ä月"
+(choose (other ()), choose "/intern", "/empty-string")"#;
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("c\"ä月\"").count(), 1);
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(\"ä月\", \"@s.0\", \"/empty-string\")\n",
+    );
+    let forged = format!("{HEADER}/intern @s.0");
+    let invalid = run(compiler, forged.as_bytes());
+    assert_eq!(invalid.status.code(), Some(65));
+    assert!(invalid.stdout.is_empty());
+
+    let returning =
+        format!("{HEADER}f is fn () -> String\n  return \"done\"\n  \"never emitted\"\nf ()");
+    let ir = translate(compiler, &returning);
+    assert!(!ir.contains("never emitted"));
+    check_closed(compiler, application, &returning, "\"done\"\n");
 }
 
 // TOPAL-EXEC-BLOCK-001 and TOPAL-COMPILER-BLOCK-001.

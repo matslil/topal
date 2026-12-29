@@ -79,9 +79,14 @@ closed program. The private builder still requires `v0.1` compiler source.
 Its reader accepts UTF-8 in String literals and comments. Identifiers
 and tags remain ASCII. It recognizes blank lines and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
-decision-arm depth, ignoring layout inside paired parentheses and braces.
+decision-arm depth, continuing expressions inside parentheses and
+preserving statement boundaries inside braces.
 The [alternate layout](tests/fixtures/layout.t) must produce the same
 module as the decision example. A final line feed is optional.
+In units without explicit returns, identical String literals and
+decision keys share one private constant per value. In units with
+explicit returns the compiler emits literals as it reaches them,
+keeping abandoned operands and unreachable tails out of the module.
 
 * [Boolean bindings](tests/fixtures/bindings.t) and
   [decision tables](tests/fixtures/decisions.t) exercise programs beyond
