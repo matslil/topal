@@ -1,5 +1,12 @@
 # Traceability
 
+[TOPAL-BOOT-001](compiler-bootstrap.md) connects `TOPAL-GOAL-TOOLCHAIN-001`,
+`TOPAL-REQ-COMPILER-001` and `TOPAL-REQ-LLVM-001` to
+[TOPAL-BOOT-COMP-001 and TOPAL-BOOT-NATIVE-001](../src/topal-bootstrap/se-requirements.md),
+[TOPAL-BOOT-PROFILE-001](../spec/compiler-bootstrap.md), the
+[bootstrap compiler](../src/topal-bootstrap/src/main.rs) and its
+[cross-stage checks](../src/topal-bootstrap/src/stages.rs).
+
 [TK-DEC-399 and 400](../linux-kernel/design/immutable-file-description.md#tk-vfs-read-count-001)
 connect `TOPAL-REQ-SYSTEMS-ARTIFACT-001` and `TOPAL-COMP-SYSTEMS-ARTIFACT-001`
 to [TOPAL-SYSTEMS-NUMERIC-RUNTIME-001](../spec/systems-profile.md#topal-systems-numeric-runtime-001--owned-temporary-numeric-runtime).
