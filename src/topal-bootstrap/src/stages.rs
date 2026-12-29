@@ -241,6 +241,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_forward_calls(compiler, application);
     check_overloads(compiler, application);
     check_static_calls(compiler, application);
+    check_returns(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -342,6 +343,43 @@ fn check_static_calls(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-FUNCTION-BLOCK-001 and TOPAL-FUNCTION-RETURN-001.
+fn check_returns(compiler: &Path, application: &Path) {
+    for source in [
+        include_str!("../../../examples/language/ordinary-functions.t"),
+        include_str!("../../../examples/language/function-return.t"),
+        include_str!("../../../examples/language/function-return-from-block.t"),
+        include_str!("../../../examples/language/function-return-block-operand.t"),
+    ] {
+        check_closed(compiler, application, source, "42\n");
+    }
+    let boolean =
+        include_str!("../../../examples/language/function-return-boolean-decision-actions.t");
+    let ordered = include_str!(
+        "../../../examples/language/function-return-ordered-comparison-decision-actions.t"
+    );
+    check_closed(compiler, application, boolean, "(40, 41)\n");
+    check_closed(compiler, application, ordered, "(40, 41, 42)\n");
+    let source = format!(
+        "{HEADER}later is fn (x : Int) -> Int\n  x\nf is fn (x : Int) -> Int\n  return x\n  later 7\nf 1"
+    );
+    let ir = translate(compiler, &source);
+    assert!(!ir.contains("call ptr @f.later("));
+    for bad in [
+        format!("{HEADER}return 1"),
+        source.replace("return x", "return"),
+        source.replace("return x", "return false"),
+        source.replace("later 7", "later false"),
+        boolean.replace("return 40", "return true"),
+        boolean.replace("{ return 40 }", "40"),
+        ordered.replace("return 42", "return missing"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 // TOPAL-FUNCTION-FORWARD-DECLARATION-001, TOPAL-FUNCTION-ORDINARY-001
 // and TOPAL-FUNCTION-CALL-CHAIN-001.
 fn check_forward_calls(compiler: &Path, application: &Path) {
@@ -388,6 +426,14 @@ fn check_examples(compiler: &Path, application: &Path) {
         (
             include_str!("../../../examples/language/comparison-decisions.t"),
             "(42, 50)\n",
+        ),
+        (
+            include_str!("../../../examples/language/decision-operand-expressions.t"),
+            "(true, false)\n",
+        ),
+        (
+            include_str!("../../../examples/language/exhaustive-boolean-decisions.t"),
+            "(\"enabled\", \"disabled\")\n",
         ),
         (
             include_str!("../../../examples/language/bindings-and-discard.t"),

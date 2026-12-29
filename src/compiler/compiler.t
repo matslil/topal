@@ -449,6 +449,7 @@ id-name is fn (word : String) -> String
     = "is" then "bad"
     = "then" then "bad"
     = "otherwise" then "bad"
+    = "return" then "bad"
     = "fn" then "bad"
     = "concat" then "bad"
     = "fold" then "bad"
@@ -1428,6 +1429,8 @@ close-function is fn ((mode : String, expected : String, ty : String, ref : Stri
     = "initial" then "
 "
     = "value" then normal-close (expected, ty, ref, code)
+    = "exited" then code concat "}
+"
     = "returned" then code concat "}
 "
     otherwise ""
@@ -1511,36 +1514,92 @@ statement-line is fn ((pubs : List String, env : List String, mode : String, res
     = "is" then local-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise value-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  mode
-    = "statements" then statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
-    otherwise bad-file line
+# TOPAL-FUNCTION-RETURN-001. A single-statement block can exit
+# the surrounding function. Its braces are not part of the operand.
+block-operand is fn (xs : List String) -> List String
+  reversed is ordered xs
+  valid is fold-check (second xs, "return", hd reversed)
+  valid
+    = "}" then skip-two (ordered (tl reversed))
+    otherwise Empty String
 
-# Lower delayed actions in their own blocks. An empty list never
-# reaches the entry block, so projections require a live list cell.
+return-operand is fn (xs : List String) -> List String
+  head is hd xs
+  head
+    = "{" then block-operand xs
+    otherwise xs
+
+action-operand is fn (xs : List String) -> List String
+  head is hd xs
+  head
+    = "return" then return-operand (tl xs)
+    otherwise return-operand xs
+
+# A following statement is unreachable only if all actions returned.
+action-kind is fn (xs : List String) -> String
+  head is hd xs
+  head
+    = "return" then "exited"
+    = "{" then "exited"
+    otherwise "returned"
+
+next-arm is fn ((env : List String, xs : List String)) -> List String
+  kind is action-kind xs
+  kind
+    = "exited" then env
+    otherwise env prepend "returned" prepend (key-for "/implicit")
+
+action-end is fn ((env : List String, xs : List String)) -> String
+  prior is find-name (env, "/implicit")
+  prior
+    = "returned" then prior
+    otherwise action-kind xs
+
 return-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
-  answer is expression (env, line, body, globals, stamp)
+  answer is expression (env, action-operand line, body, globals, stamp)
   ty is expr-type answer
   code is (expr-code answer) concat "ret ptr " concat (expr-value answer) concat "
 "
   ty
-    = result-ty then (pubs, env, "returned", result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    = result-ty then (pubs, env, action-end (env, line), result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
+function-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  kind is action-kind line
+  kind
+    = "exited" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+# Check a trailing result but never emit code after a terminator.
+skipped-result is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  checked is expression (env, line, "", "", stamp)
+  ty is expr-type checked
+  ty
+    = result-ty then (pubs, env, "returned", result-ty, "", "", body, globals, stamp, Empty String)
+    otherwise bad-file line
+
+statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  mode
+    = "statements" then function-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
+    = "exited" then skipped-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
+    otherwise bad-file line
+
+# Lower delayed actions in their own blocks. An empty list never
+# reaches the entry block, so projections require a live list cell.
 branch is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, test : String, next-mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   begin is body concat "%test." concat stamp concat " = " concat test concat "
 br i1 %test." concat stamp concat ", label %yes." concat stamp concat ", label %no." concat stamp concat "
 yes." concat stamp concat ":
 "
-  answer is expression (env, line, begin, globals, increment stamp)
+  answer is expression (env, action-operand line, begin, globals, increment stamp)
   ty is expr-type answer
   code is (expr-code answer) concat "ret ptr " concat (expr-value answer) concat "
 no." concat stamp concat ":
 "
   ty
-    = result-ty then (pubs, env, next-mode, result-ty, subject-ty, value, code, expr-data answer, expr-stamp answer, nil)
+    = result-ty then (pubs, next-arm (env, line), next-mode, result-ty, subject-ty, value, code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
 string-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, operand-name : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)

@@ -115,6 +115,11 @@ module as the decision example. A final line feed is optional.
   [nullary and unary](../../examples/language/static-nullary-functions.t)
   and [binary](../../examples/language/static-product-functions.t) examples.
   Nullary and non-nullary overloads cannot yet share one name.
+  An [explicit return](../../examples/language/function-return.t) may
+  appear directly or in a single-statement block. If every
+  [decision action](../../examples/language/function-return-ordered-comparison-decision-actions.t)
+  returns, the compiler checks a trailing result without emitting it.
+  General control transfers inside operands remain unsupported.
   Functions can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists
