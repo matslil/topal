@@ -1,0 +1,162 @@
+//! Lower checked bootstrap functions to LLVM. Source names never become IR.
+use crate::check::{Expr, Program};
+use std::collections::BTreeMap;
+use std::fmt::Write;
+
+pub const TARGET: &str = r#"target datalayout = "e-m:e-p270:32:32-p271:32:32-p272:64:64-i64:64-i128:128-f80:128-n8:16:32:64-S128"
+target triple = "x86_64-unknown-linux-gnu"
+"#;
+
+pub fn module(program: &Program) -> String {
+    let mut emitter = Emitter::default();
+    let mut functions = String::new();
+    for (index, function) in program.functions.iter().enumerate() {
+        emitter.locals.clear();
+        let mut args = Vec::new();
+        for i in 0..function.parameters {
+            args.push(format!("ptr %a{i}"));
+            emitter.locals.insert(i, format!("%a{i}"));
+        }
+        emitter.label("start");
+        let value = emitter.lower(&function.body);
+        writeln!(
+            functions,
+            "define internal ptr @f{index}({}) {{\n{}  ret ptr {value}\n}}",
+            args.join(", "),
+            emitter.code
+        )
+        .unwrap();
+        emitter.code.clear();
+    }
+    format!(
+        "{TARGET}{}\n{}\n{functions}\ndefine ptr @solve(ptr %input) {{\n  %result = call ptr @f{}(ptr %input)\n  ret ptr %result\n}}\n",
+        emitter.constants,
+        crate::runtime::SUPPORT,
+        program.entry
+    )
+}
+
+#[derive(Default)]
+struct Emitter {
+    constants: String,
+    code: String,
+    block: String,
+    locals: BTreeMap<usize, String>,
+    count: usize,
+}
+
+impl Emitter {
+    fn fresh(&mut self) -> usize {
+        self.count += 1;
+        self.count
+    }
+
+    fn label(&mut self, label: &str) {
+        label.clone_into(&mut self.block);
+        writeln!(self.code, "{label}:").unwrap();
+    }
+
+    fn instruction(&mut self, operation: &str) -> String {
+        let reg = format!("%v{}", self.fresh());
+        writeln!(self.code, "  {reg} = {operation}").unwrap();
+        reg
+    }
+
+    fn literal(&mut self, text: &str) -> String {
+        let name = format!("@s{}", self.fresh());
+        let n = text.len();
+        write!(
+            self.constants,
+            "{name} = private constant {{ i64, [{n} x i8] }} {{ i64 {n}, [{n} x i8] c\""
+        )
+        .unwrap();
+        for b in text.bytes() {
+            write!(self.constants, "\\{b:02X}").unwrap();
+        }
+        self.constants.push_str("\" }, align 8\n");
+        name
+    }
+
+    fn lower(&mut self, expr: &Expr) -> String {
+        match expr {
+            Expr::Text(text) => self.literal(text),
+            Expr::Value(index) => self.locals[index].clone(),
+            Expr::Bind(index, value, body) => {
+                let v = self.lower(value);
+                self.locals.insert(*index, v);
+                self.lower(body)
+            }
+            Expr::Field(value, index) => {
+                let product = self.lower(value);
+                let address =
+                    self.instruction(&format!("getelementptr ptr, ptr {product}, i64 {index}"));
+                self.instruction(&format!("load ptr, ptr {address}, align 8"))
+            }
+            Expr::Product(fields) => {
+                let product =
+                    self.instruction(&format!("call ptr @reserve(i64 {})", fields.len() * 8));
+                for (i, field) in fields.iter().enumerate() {
+                    let v = self.lower(field);
+                    let address =
+                        self.instruction(&format!("getelementptr ptr, ptr {product}, i64 {i}"));
+                    writeln!(self.code, "  store ptr {v}, ptr {address}, align 8").unwrap();
+                }
+                product
+            }
+            Expr::Concat(a, b) => {
+                let left = self.lower(a);
+                let right = self.lower(b);
+                self.instruction(&format!("call ptr @join(ptr {left}, ptr {right})"))
+            }
+            Expr::Call(index, args) => {
+                let args: Vec<_> = args
+                    .iter()
+                    .map(|arg| format!("ptr {}", self.lower(arg)))
+                    .collect();
+                self.instruction(&format!("call ptr @f{index}({})", args.join(", ")))
+            }
+            Expr::Match(subject, arms, fallback) => {
+                let value = self.lower(subject);
+                let end = format!("done{}", self.fresh());
+                let mut incoming = Vec::new();
+                for (text, arm) in arms {
+                    let k = self.fresh();
+                    let key = self.literal(text);
+                    let test = self.instruction(&format!("call i1 @equal(ptr {value}, ptr {key})"));
+                    writeln!(self.code, "  br i1 {test}, label %yes{k}, label %no{k}").unwrap();
+                    self.label(&format!("yes{k}"));
+                    let result = self.lower(arm);
+                    incoming.push(format!("[{result}, %{}]", self.block));
+                    writeln!(self.code, "  br label %{end}").unwrap();
+                    self.label(&format!("no{k}"));
+                }
+                let result = self.lower(fallback);
+                incoming.push(format!("[{result}, %{}]", self.block));
+                writeln!(self.code, "  br label %{end}").unwrap();
+                self.label(&end);
+                self.instruction(&format!("phi ptr {}", incoming.join(", ")))
+            }
+            Expr::Fold(text, initial, state, item, step) => {
+                let input = self.lower(text);
+                let start = self.lower(initial);
+                let size = self.instruction(&format!("load i64, ptr {input}, align 8"));
+                let k = self.fresh();
+                let before = self.block.clone();
+                writeln!(self.code, "  br label %loop{k}").unwrap();
+                self.label(&format!("loop{k}"));
+                writeln!(self.code, "  %i{k} = phi i64 [0, %{before}], [%next{k}, %back{k}]\n  %state{k} = phi ptr [{start}, %{before}], [%step{k}, %back{k}]\n  %more{k} = icmp ult i64 %i{k}, {size}\n  br i1 %more{k}, label %body{k}, label %end{k}").unwrap();
+                self.label(&format!("body{k}"));
+                let scalar =
+                    self.instruction(&format!("call ptr @character(ptr {input}, i64 %i{k})"));
+                self.locals.insert(*item, scalar);
+                self.locals.insert(*state, format!("%state{k}"));
+                let result = self.lower(step);
+                writeln!(self.code, "  br label %back{k}").unwrap();
+                self.label(&format!("back{k}"));
+                writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %next{k} = add i64 %i{k}, 1\n  br label %loop{k}").unwrap();
+                self.label(&format!("end{k}"));
+                format!("%state{k}")
+            }
+        }
+    }
+}

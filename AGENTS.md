@@ -122,12 +122,19 @@ leaves the safety pause in force.
 
 ## Repository helpers
 
-Use Topal by default for all helper scripts, including temporary tools,
-generators, checks and test drivers anywhere in this repository. Prefer
-a Topal application that takes data through [application input](src/topal-interpreter/se-requirements.md#topal-intp-application-input-001--application-input-file).
-Use another language only where a required operation is unavailable
-in Topal or the helper must work before Topal is built. Explain that
-dependency and keep the host-specific part small.
+Follow the [compiler bootstrap order](se/compiler-bootstrap.md). Use Topal
+for the full compiler, other tools, libraries and all post-bootstrap
+helpers, including temporary scripts, generators, checks and test drivers.
+Keep Rust confined to the bootstrap compiler. Use Python only when
+necessary to bootstrap it. Isolate indispensable machine operations
+in target assembly behind typed Topal functions. Do not introduce
+another language as a shortcut for missing Topal functionality.
+
+The versioned bootstrap profile is private to building the compiler.
+Do not make tools or applications target it. During migration retain
+the existing checks and host limits until equivalent Topal replacements
+have passed. Do not extend legacy implementations in place of their
+Topal successors.
 
 Use [reusable numbered paths](README.md#bounded-commands-and-work-directories)
 for temporary work. Keep the executable, inputs and relevant flags

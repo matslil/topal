@@ -20,8 +20,9 @@ of one coherent model. Its goals include:
 - language semantics precise enough to support independent, interoperable
   tools.
 
-Topal remains an experimental language project with no compiler or stable
-public release. Its `v0.1` (`design-0`) core is supported as the repository's
+Topal remains experimental, with a Rust reference toolchain and a
+[compiler written in Topal under development](se/compiler-bootstrap.md).
+Its `v0.1` (`design-0`) core is supported as the repository's
 standard-library development and interoperability baseline; see the
 [bootstrap contract](se/standard-library-bootstrap.md).
 
@@ -43,6 +44,11 @@ tool will carry its tool-specific requirements in an `se-requirements.md` file
 in that tool's directory.
 
 ## Build
+
+For the [first compiler bootstrap](src/topal-bootstrap/README.md), build
+only `topal-bootstrap`. The current Topal compiler translates a small
+subset of Boolean expressions and String functions. The commands below
+still exercise the reference tools.
 
 Build and test the workspace with Rust 1.97 or newer:
 

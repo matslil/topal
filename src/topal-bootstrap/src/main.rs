@@ -1,0 +1,55 @@
+//! Build a native compiler from a single private-profile Topal source.
+mod check;
+mod emit;
+mod runtime;
+#[cfg(test)]
+mod stages;
+mod tools;
+
+use std::env;
+use std::fs;
+use std::io::Read;
+use std::os::unix::fs::MetadataExt;
+use std::path::Path;
+use std::process::ExitCode;
+
+const PROFILE: &str = "bootstrap-compiler/1";
+
+fn build() -> Result<(), String> {
+    let args: Vec<_> = env::args_os().skip(1).collect();
+    let [profile, source, output] = &args[..] else {
+        return Err(format!(
+            "usage: topal-bootstrap {PROFILE} COMPILER.t OUTPUT"
+        ));
+    };
+    if profile != PROFILE {
+        return Err(format!("unsupported compiler profile, expected {PROFILE}"));
+    }
+    let file = fs::File::open(source).map_err(|e| format!("cannot open compiler source: {e}"))?;
+    let input = file.metadata().map_err(|e| e.to_string())?;
+    if let Ok(existing) = fs::metadata(output)
+        && (input.dev(), input.ino()) == (existing.dev(), existing.ino())
+    {
+        return Err("output would replace compiler source".into());
+    }
+    let mut text = String::new();
+    file.take(1_048_577)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("cannot read compiler source: {e}"))?;
+    if text.len() > 1_048_576 {
+        return Err("compiler source exceeds 1 MiB".into());
+    }
+    let program = check::check(&text)?;
+    let module = emit::module(&program);
+    tools::publish(&module, Path::new(output), tools::Entry::Compiler)
+}
+
+fn main() -> ExitCode {
+    match build() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(message) => {
+            eprintln!("topal-bootstrap: {message}");
+            ExitCode::FAILURE
+        }
+    }
+}

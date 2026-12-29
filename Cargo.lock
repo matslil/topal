@@ -584,6 +584,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "topal-bootstrap"
+version = "0.1.0"
+dependencies = [
+ "topal-source",
+ "topal-syntax",
+]
+
+[[package]]
 name = "topal-build"
 version = "0.1.0"
 dependencies = [
