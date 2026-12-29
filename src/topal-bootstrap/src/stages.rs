@@ -247,6 +247,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_enums(compiler, application);
     check_classified_bindings(compiler, application);
     check_direct_recursion(compiler, application);
+    check_string_size(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -330,6 +331,34 @@ fn check_revisions(compiler: &Path, application: &Path) {
         format!("{}1", HEADER.replace("v0.1", "v0.2, features is (debug)")),
     ] {
         let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-STRING-EMPTY-PREDICATE-001 and TOPAL-STRING-UTF8-BYTE-COUNT-001.
+fn check_string_size(compiler: &Path, application: &Path) {
+    let prefix = format!("{HEADER}length is fn (value : String) -> Int\n  value byte-count Utf8\n");
+    let source = format!(
+        "{prefix}left is \"{}\"\ntext is left concat \"ab\"\n(length \"\", length left, length text, empty? \"\", empty? text, (length text) + 1)",
+        "x".repeat(98)
+    );
+    check_closed(
+        compiler,
+        application,
+        &source,
+        "(0, 98, 100, true, false, 101)\n",
+    );
+    for bad in [
+        "empty? 0",
+        "empty?",
+        "true byte-count Utf8",
+        "\"a\" byte-count",
+        "\"a\" byte-count Utf16",
+        "byte-count Utf8",
+        "\"a\" byte-count \"Utf8\"",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

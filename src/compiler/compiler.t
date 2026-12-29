@@ -452,6 +452,7 @@ id-name is fn (word : String) -> String
     = "return" then "bad"
     = "fn" then "bad"
     = "concat" then "bad"
+    = "byte-count" then "bad"
     = "fold" then "bad"
     = "prepend" then "bad"
     = "negate" then "bad"
@@ -852,9 +853,22 @@ equality-op is fn ((env : List String, stack : List String, kind : String, value
     = expected then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+# TOPAL-STRING-EMPTY-PREDICATE-001. A concatenation may be a tree.
+# Test the preserved length without copying or displaying the value.
+empty-predicate is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  line is "%len." concat stamp concat " = call i64 @size(ptr " concat value concat ")
+%empty." concat stamp concat " = icmp eq i64 %len." concat stamp concat ", 0
+" concat tmp concat " = select i1 %empty." concat stamp concat ", ptr @truth, ptr null
+"
+  kind
+    = "s" then (env, tl stack, "b", tmp, body concat line, globals, increment stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
     = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "=" then equality-op (env, stack, kind, value, body, globals, stamp)
     = "!=" then equality-op (env, stack, kind, value, body, globals, stamp)
@@ -930,8 +944,24 @@ infix-op is fn ((env : List String, stack : List String, kind : String, value : 
     = "function" then (env, stack prepend value prepend kind prepend x prepend "binary", "", "", body, globals, stamp)
     otherwise bad-expr env
 
+# TOPAL-STRING-UTF8-BYTE-COUNT-001. Keep the operand until the
+# encoding has been checked. An unfinished operation has no result.
+count-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "s" then (env, stack prepend value, "encoding", "", body, globals, stamp)
+    otherwise bad-expr env
+
+count-encoding is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = call ptr @byte.count(ptr " concat (hd stack) concat ")
+"
+  x
+    = "Utf8" then (env, tl stack, "i", tmp, code, globals, increment stamp)
+    otherwise bad-expr env
+
 after-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "byte-count" then count-operand (env, stack, kind, value, body, globals, stamp)
     = ")" then boundary (env, stack, kind, value, body, globals, stamp, x)
     = "," then boundary (env, stack, kind, value, body, globals, stamp, x)
     = "+" then integer-frame (env, stack, kind, value, body, globals, stamp, "add", "i")
@@ -1273,6 +1303,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "true" then accept-value (env, stack, "b", "@truth", body, globals, stamp)
     = "false" then accept-value (env, stack, "b", "null", body, globals, stamp)
     = "not" then (env, stack prepend "@truth" prepend "xor", "", "", body, globals, stamp)
+    = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
     = ")" then unit-value (env, stack, body, globals, stamp)
     = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
@@ -1301,6 +1332,7 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "bad" then bad-expr env
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
+    = "encoding" then count-encoding (env, stack, body, globals, stamp, x)
     = "empty" then empty-list (env, stack, kind, value, body, globals, stamp, x)
     = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
     = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
@@ -2314,6 +2346,45 @@ define internal i64 @size(ptr %s) {
   %node = icmp slt i64 %raw, 0
   %length = select i1 %node, i64 %neg, i64 %raw
   ret i64 %length
+}
+
+; The descriptor length fits in i64. Its decimal spelling needs
+; at most 20 bytes, including the single digit for an empty value.
+define internal ptr @byte.count(ptr %text) {
+entry:
+  %size = call i64 @size(ptr %text)
+  %digits = alloca [20 x i8], align 1
+  br label %digit
+digit:
+  %n = phi i64 [%size, %entry], [%quotient, %digit]
+  %end = phi i64 [20, %entry], [%index, %digit]
+  %index = sub i64 %end, 1
+  %remainder = urem i64 %n, 10
+  %low = trunc i64 %remainder to i8
+  %ascii = add i8 %low, 48
+  %pos = getelementptr i8, ptr %digits, i64 %index
+  store i8 %ascii, ptr %pos
+  %quotient = udiv i64 %n, 10
+  %done = icmp eq i64 %quotient, 0
+  br i1 %done, label %finish, label %digit
+finish:
+  %length = sub i64 20, %index
+  %bytes = add i64 %length, 8
+  %out = call ptr @reserve(i64 %bytes)
+  store i64 %length, ptr %out, align 8
+  br label %move
+move:
+  %i = phi i64 [0, %finish], [%next, %move]
+  %from = getelementptr i8, ptr %pos, i64 %i
+  %value = load i8, ptr %from
+  %offset = add i64 %i, 8
+  %to = getelementptr i8, ptr %out, i64 %offset
+  store i8 %value, ptr %to
+  %next = add i64 %i, 1
+  %last = icmp eq i64 %next, %length
+  br i1 %last, label %return, label %move
+return:
+  ret ptr %out
 }
 
 define internal ptr @join(ptr %a, ptr %b) {

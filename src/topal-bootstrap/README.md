@@ -113,7 +113,9 @@ module as the decision example. A final line feed is optional.
   evaluate an Int subject once and evaluate each matcher operand only
   when the program reaches its rule.
 * The reader combines adjacent String literals after resolving layout.
-  `empty String` constructs an empty value. The private Topal display
+  `empty String` constructs an empty value. Both `empty?` and
+  [`byte-count Utf8`](../../spec/strings.md#topal-string-utf8-byte-count-001--prospective-utf-8-byte-count)
+  observe the stored length, including for a concatenation. The private Topal display
   library chooses [noncolliding delimiters](../../examples/language/string-display-delimiters.t)
   from the actual returned contents.
 * Ordinary functions support empty argument lists and acyclic
