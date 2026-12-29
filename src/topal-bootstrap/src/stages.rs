@@ -246,6 +246,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_returns(compiler, application);
     check_enums(compiler, application);
     check_classified_bindings(compiler, application);
+    check_direct_recursion(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -527,6 +528,64 @@ fn check_classified_bindings(compiler: &Path, application: &Path) {
         source.replace("Boolean, String", "String, Boolean"),
         source.replace("words :", "_ :"),
         source.replace("skip pair", "skip (true, false)"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-RECURSION-INT-001 and its increasing dual.
+// TOPAL-FUNCTION-RECURSION-INT-POSITIVE-STEP-001,
+// TOPAL-FUNCTION-RECURSION-ALL-CALLS-001.
+fn check_direct_recursion(compiler: &Path, application: &Path) {
+    let down = include_str!("../../../examples/language/decreasing-int-recursion.t");
+    let up = include_str!("../../../examples/language/increasing-int-recursion.t");
+    let multiple = include_str!("../../../examples/language/multiple-recursive-calls.t");
+    for (source, expected) in [
+        (down, "15\n"),
+        (up, "5\n"),
+        (multiple, "5\n"),
+        (
+            include_str!("../../../examples/language/positive-recursion-steps.t"),
+            "(3, 3)\n",
+        ),
+        (
+            include_str!("../../../examples/language/overload-recursion-identity.t"),
+            "\"integer:Topal\"\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let module = translate(compiler, multiple);
+    assert_eq!(
+        module
+            .matches("define internal ptr @f.branch-count(")
+            .count(),
+        1
+    );
+    assert_eq!(module.matches("call ptr @f.branch-count(").count(), 3);
+    assert!(!module.contains("norecurse"));
+    // A caller with a constant argument cannot excuse an unproven edge.
+    // Check rejection before verification or linking.
+    for bad in [
+        down.replace("value - 1", "value - 0"),
+        down.replace("value - 1", "value - -1"),
+        down.replace("value - 1", "value - 0x0"),
+        down.replace("value - 1", "value - value"),
+        down.replace("value - 1", "value + 1"),
+        down.replace("value - 1", "value - 1 + 1"),
+        down.replace("<= 0", "< 0"),
+        down.replace("<= 0", "<= value"),
+        down.replace("then 0", "then sum-down (value - 1)"),
+        down.replace("  value\n", "  value + 1\n"),
+        down.replace("  value\n", "  _ is 0\n  value\n"),
+        down.replace("    otherwise", "    = 1 then 1\n    otherwise"),
+        down.replace("sum-down 5", "sum-down 0")
+            .replace("value - 1", "value"),
+        up.replace("value + 1", "value - 1"),
+        multiple.replace("value - 2", "value - 0"),
+        multiple.replace("value - 1", "value + 1"),
     ] {
         let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

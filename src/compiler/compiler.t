@@ -1613,6 +1613,9 @@ signature-env is fn ((phase : String, env : List String, first : String, names :
 signature-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   arg
 
+signature-first is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
+  first
+
 signature-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   out
 
@@ -1706,6 +1709,20 @@ body-context is fn ((env : List String, mode : String)) -> List String
     = "static" then env prepend mode prepend (key-for "/context")
     otherwise env
 
+# Remember a possible direct edge without making the function visible.
+# The binding is introduced only after checking the entire fallback.
+direct-candidate is fn ((env : List String, name : String, param : String)) -> List String
+  prior is find-name (env, name)
+  valid is fold-check (prior, "", id-name param)
+  valid
+    = "ok" then env prepend param prepend (key-for "/parameter") prepend name prepend (key-for "/direct")
+    otherwise env
+
+direct-scope is fn ((env : List String, inputs : String, name : String, param : String)) -> List String
+  inputs
+    = "i." then direct-candidate (env, name, param)
+    otherwise env
+
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
@@ -1721,9 +1738,10 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   declared is register-header (calls, call-key (name, inputs), mode, ty)
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (signature-env final, mode)) prepend symbol prepend (key-for "/function")
+  checked is direct-scope (bindings, inputs, name, signature-first final)
   head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
   valid
-    = "done" then (declared, bindings, "statements", ty, "", "", head-code, data, "0", nil)
+    = "done" then (declared, checked, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
 
 declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1764,7 +1782,7 @@ local-line is fn ((pubs : List String, env : List String, mode : String, result-
   check is binding-name (env, name)
   valid is usable (ref, binding-check (subject-ty, ty, check))
   valid
-    = "discard" then (pubs, env, mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
+    = "discard" then (pubs, env prepend "yes" prepend (key-for "/statement"), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
     = "ok" then (pubs, env prepend ty prepend (key-for name), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
@@ -2014,6 +2032,77 @@ test-integer is fn ((op : String, left : String, ty : String, right : String, co
     = "/=" then end-expr (equality-op (nil, equality, ty, right, code, globals, stamp))
     otherwise checked-order (fn-name, order, ty, right, code, globals, stamp)
 
+# TOPAL-FUNCTION-RECURSION-INT-001 and its increasing dual. Only
+# the first rule over the original Int parameter can prove a bound.
+progress-op is fn (op : String) -> String
+  op
+    = "<=" then "-"
+    = ">=" then "+"
+    otherwise "bad"
+
+direct-rule is fn ((env : List String, mode : String, value : String, line : List String)) -> String
+  param is find-name (env, "/parameter")
+  first is fold-check (hd env, "//direct", progress-op (hd line))
+  subject is fold-check (value, "%x." concat param, first)
+  bound is usable (integer-value (second line), subject)
+  literal is fold-check (third line, "then", bound)
+  fold-check (mode, "value", literal)
+
+# Recognize the whole argument (parameter +/- positive-literal) at
+# every occurrence. The base action never sees the recursive binding.
+unsigned-step is fn (state : String, digit : String) -> String
+  fold-check (decimal-digit digit, "ok", state)
+
+positive-step is fn (token : String) -> String
+  literal is integer-value token
+  literal
+    = "" then "bad"
+    = "0" then "bad"
+    otherwise (unicode-scalar-characters literal) fold "close" { state, ch } state unsigned-step ("" concat ch)
+
+step-start is fn ((name : String, token : String)) -> String
+  token
+    = name then "open"
+    = "{" then "bad"
+    = "return" then "bad"
+    otherwise "scan"
+
+proof-step is fn ((name : String, param : String, op : String, phase : String), token : String) -> (String, String, String, String)
+  phase
+    = "scan" then (name, param, op, step-start (name, token))
+    = "open" then (name, param, op, fold-check (token, "(", "parameter"))
+    = "parameter" then (name, param, op, fold-check (token, param, "operation"))
+    = "operation" then (name, param, op, fold-check (token, op, "literal"))
+    = "literal" then (name, param, op, positive-step token)
+    = "close" then (name, param, op, fold-check (token, ")", "scan"))
+    otherwise (name, param, op, "bad")
+
+proof-end is fn ((name : String, param : String, op : String, phase : String)) -> String
+  phase
+
+recursive-mode is fn (env : List String) -> String
+  context is find-name (env, "/context")
+  context
+    = "static" then "static"
+    otherwise "ordinary"
+
+check-edges is fn ((env : List String, ty : String, line : List String, op : String)) -> List String
+  name is find-name (env, "/direct")
+  param is find-name (env, "/parameter")
+  initial is (name, param, op, "scan")
+  final is line fold initial { state, x } state proof-step x
+  valid is proof-end final
+  valid
+    = "scan" then register-header (declare-name (env, name, "i."), call-key (name, "i."), recursive-mode env, ty)
+    otherwise env
+
+fallback-scope is fn ((env : List String, ty : String, line : List String)) -> List String
+  op is find-name (env, "/step")
+  op
+    = "-" then check-edges (env, ty, line, op)
+    = "+" then check-edges (env, ty, line, op)
+    otherwise env
+
 integer-matcher is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("then", nil, nil)
@@ -2021,16 +2110,17 @@ integer-matcher is fn ((pubs : List String, env : List String, mode : String, re
   parts is rest fold initial { state, x } state split-tokens x
   operand is expression (env, before-tokens parts, body, globals, stamp)
   matched is test-integer (hd line, value, expr-type operand, expr-value operand, expr-code operand, expr-data operand, expr-stamp operand)
+  next is env prepend (direct-rule (env, mode, value, line)) prepend (key-for "/step")
   ty is expr-type matched
   test is "icmp ne ptr " concat (expr-value matched) concat ", null"
   ty
-    = "b" then branch (pubs, env, mode, result-ty, subject-ty, value, expr-code matched, expr-data matched, expr-stamp matched, after-tokens parts, test, "cases")
+    = "b" then branch (pubs, next, mode, result-ty, subject-ty, value, expr-code matched, expr-data matched, expr-stamp matched, after-tokens parts, test, "cases")
     otherwise bad-file line
 
 integer-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   matcher is hd line
   matcher
-    = "otherwise" then default-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "otherwise" then default-case (pubs, fallback-scope (env, result-ty, line), mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise integer-matcher (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 enum-arm is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)

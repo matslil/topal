@@ -121,6 +121,13 @@ module as the decision example. A final line feed is optional.
   The compiler first checks declarations in order. When that fails,
   it can order the leading functions by their dependencies and recheck
   them. It keeps root initializers in place and rejects unresolved cycles.
+  A unary Int function may also call itself in a two-arm decision over
+  its parameter. The first arm must use an inclusive literal bound.
+  In the fallback, [every call](../../examples/language/multiple-recursive-calls.t)
+  must add or subtract a [positive literal](../../examples/language/positive-recursion-steps.t)
+  toward that bound. The compiler checks all edges before exposing the
+  recursive binding. Mutual recursion and general measures remain
+  unsupported. Termination does not guarantee enough stack or arena space.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter
   name or result type cannot introduce a new overload. A runtime call
