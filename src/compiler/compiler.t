@@ -639,6 +639,8 @@ optional-name is fn (name : String) -> String
 # List String retains the code used by the compiler's own token lists.
 list-name is fn (name : String) -> String
   name
+    = "Effect" then "h"
+    = "Completed" then "g"
     = "String" then "l"
     = "Int" then "j"
     = "Boolean" then "k"
@@ -647,6 +649,8 @@ list-name is fn (name : String) -> String
 
 element-of is fn (ty : String) -> String
   ty
+    = "h" then "e"
+    = "g" then "d"
     = "l" then "s"
     = "j" then "i"
     = "k" then "b"
@@ -655,6 +659,8 @@ element-of is fn (ty : String) -> String
 
 list-of is fn (item : String) -> String
   item
+    = "e" then "h"
+    = "d" then "g"
     = "s" then "l"
     = "i" then "j"
     = "b" then "k"
@@ -667,9 +673,9 @@ enum-input is fn ((phase : String, env : List String, first : String, names : Li
     = "" then reject-signature env
     otherwise add-field (phase, env, first, names, name, arg, right, out, pack, ty)
 
-completed-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+singleton-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
   pack
-    = "" then add-field (phase, env, first, names, name, arg, right, out, pack, "d")
+    = "" then add-field (phase, env, first, names, name, arg, right, out, pack, ty)
     otherwise reject-signature env
 
 read-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -677,7 +683,8 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
-    = "Completed" then completed-input (phase, env, first, names, name, arg, right, out, pack, x)
+    = "Completed" then singleton-input (phase, env, first, names, name, arg, right, out, pack, "d")
+    = "Effect" then singleton-input (phase, env, first, names, name, arg, right, out, pack, "e")
     = "Unit" then add-field (phase, env, first, names, name, arg, right, out, pack, "u")
     = "Optional" then ("opt", env, first, names, name, arg, right, out, pack)
     = "List" then ("element", env, first, names, name, arg, right, out, pack)
@@ -695,9 +702,9 @@ enum-output is fn ((phase : String, env : List String, first : String, names : L
     = "" then reject-signature env
     otherwise (pack, env, first, names, "", arg, right, out concat ty, pack)
 
-completed-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+singleton-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
   pack
-    = "done" then (pack, env, first, names, "", arg, right, out concat "d", pack)
+    = "done" then (pack, env, first, names, "", arg, right, out concat ty, pack)
     otherwise reject-signature env
 
 output-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -705,7 +712,8 @@ output-type is fn ((phase : String, env : List String, first : String, names : L
     = "String" then (pack, env, first, names, "", arg, right, out concat "s", pack)
     = "Boolean" then (pack, env, first, names, "", arg, right, out concat "b", pack)
     = "Int" then (pack, env, first, names, "", arg, right, out concat "i", pack)
-    = "Completed" then completed-output (phase, env, first, names, name, arg, right, out, pack, x)
+    = "Completed" then singleton-output (phase, env, first, names, name, arg, right, out, pack, "d")
+    = "Effect" then singleton-output (phase, env, first, names, name, arg, right, out, pack, "e")
     = "Unit" then (pack, env, first, names, "", arg, right, out concat "u", pack)
     = "Optional" then ("out-opt", env, first, names, "", arg, right, out, pack)
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
@@ -723,6 +731,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "String" then ("right-close", env prepend "s" prepend key, first, names, "", arg, right, out, pack)
     = "Int" then ("right-close", env prepend "i" prepend key, first, names, "", arg, right, out, pack)
     = "Completed" then ("right-close", env prepend "d" prepend key, first, names, "", arg, right, out, pack)
+    = "Effect" then ("right-close", env prepend "e" prepend key, first, names, "", arg, right, out, pack)
     = "Unit" then ("right-close", env prepend "u" prepend key, first, names, "", arg, right, out, pack)
     = "Boolean" then ("right-close", env prepend "b" prepend key, first, names, "", arg, right, out, pack)
     = "Optional" then ("right-opt", env, first, names, "", arg, right, out, pack)
@@ -871,19 +880,22 @@ qualified-symbol is fn ((env : List String, name : String, inputs : String, mode
     = "static" then symbol concat ".static"
     otherwise symbol
 
-# TOPAL-EXEC-COMPLETED-001. A call returning completion evidence
-# keeps its actual SSA result, even though its only inhabitant is zero.
+# TOPAL-EXEC-COMPLETED-001 and TOPAL-COMPILER-EFFECT-EMPTY-001.
+# Completion evidence and the inert empty row share a machine carrier.
+# Their classifier codes remain distinct, including in overload keys.
 carrier is fn (ty : String) -> String
   ty
     = "d" then "i8"
+    = "e" then "i8"
     otherwise "ptr"
 
 typed-operand is fn ((ty : String, value : String)) -> String
   (carrier ty) concat " " concat value
 
 alias-value is fn ((ty : String, value : String)) -> String
-  ty
-    = "d" then "or i8 " concat value concat ", 0"
+  machine is carrier ty
+  machine
+    = "i8" then "or i8 " concat value concat ", 0"
     otherwise "getelementptr i8, ptr " concat value concat ", i64 0"
 
 typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
@@ -955,6 +967,7 @@ equality-frame is fn ((env : List String, stack : List String, kind : String, va
   pending is stack prepend value prepend kind prepend op
   kind
     = "d" then (env, pending, "", "", body, globals, stamp)
+    = "e" then (env, pending, "", "", body, globals, stamp)
     = "b" then (env, pending, "", "", body, globals, stamp)
     = "s" then (env, pending, "", "", body, globals, stamp)
     = "u" then (env, pending, "", "", body, globals, stamp)
@@ -967,6 +980,8 @@ cell-test is fn ((operation : String, inner : String, left : String, right : Str
   prefix is "call i1 @" concat operation concat ".equal(ptr " concat left concat ", ptr " concat right
   inner
     = "" then "call i1 @equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "d" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
+    = "e" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
     = "b" then prefix concat ", i1 true)"
     otherwise prefix concat ", i1 false)"
 
@@ -979,6 +994,7 @@ container-test is fn ((kind : String, left : String, right : String)) -> String
 equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
     = "d" then "icmp eq i8 " concat left concat ", " concat right
+    = "e" then "icmp eq i8 " concat left concat ", " concat right
     = "b" then "icmp eq ptr " concat left concat ", " concat right
     otherwise container-test (kind, left, right)
 
@@ -1037,20 +1053,41 @@ first-value is fn ((env : List String, stack : List String, kind : String, value
     = "" then bad-expr env
     otherwise (env, tl stack, ty, value, body, globals, stamp)
 
+# TOPAL-COMPILER-LIST-EFFECT-CORE-001 and
+# TOPAL-COMPILER-LIST-COMPLETED-CORE-001. A List cell reserves one
+# aligned slot for the head even when the value occupies one byte.
+cons-call is fn ((item : String, value : String, tail : String)) -> String
+  machine is carrier item
+  machine
+    = "i8" then "@singleton.cons(i8 " concat value concat ", ptr " concat tail concat ")"
+    otherwise "@cons(ptr " concat value concat ", ptr " concat tail concat ")"
+
+append-call is fn ((item : String, left : String, right : String)) -> String
+  machine is carrier item
+  machine
+    = "i8" then "@singleton.append(ptr " concat left concat ", i8 " concat right concat ")"
+    otherwise "@list.append(ptr " concat left concat ", ptr " concat right concat ")"
+
+head-load is fn ((ty : String, ref : String)) -> String
+  machine is carrier (element-of ty)
+  machine
+    = "i8" then "load i8, ptr " concat ref concat ", align 8"
+    otherwise "call ptr @left(ptr " concat ref concat ")"
+
 one-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is list-of kind
   tmp is "%r." concat stamp
-  code is body concat tmp concat " = call ptr @cons(ptr " concat value concat ", ptr null)
+  code is body concat tmp concat " = call ptr " concat (cons-call (kind, value, "null")) concat "
 "
   ty
     = "" then bad-expr env
     otherwise (env, tl stack, ty, tmp, code, globals, increment stamp)
 
 # TOPAL-LIST-PREPEND-001, TOPAL-LIST-APPEND-001 and TOPAL-LIST-CONCAT-001.
-list-call is fn ((op : String, left : String, right : String)) -> String
+list-call is fn ((op : String, item : String, left : String, right : String)) -> String
   op
-    = "prepend" then "@cons(ptr " concat right concat ", ptr " concat left concat ")"
-    = "append" then "@list.append(ptr " concat left concat ", ptr " concat right concat ")"
+    = "prepend" then cons-call (item, right, left)
+    = "append" then append-call (item, left, right)
     otherwise "@list.concat(ptr " concat left concat ", ptr " concat right concat ")"
 
 list-operand is fn ((op : String, ty : String)) -> String
@@ -1063,7 +1100,7 @@ list-value is fn ((env : List String, stack : List String, kind : String, value 
   op is hd stack
   expected is list-operand (op, ty)
   tmp is "%r." concat stamp
-  code is body concat tmp concat " = call ptr " concat (list-call (op, third stack, value)) concat "
+  code is body concat tmp concat " = call ptr " concat (list-call (op, expected, third stack, value)) concat "
 "
   kind
     = expected then (env, more stack, ty, tmp, code, globals, increment stamp)
@@ -1129,6 +1166,8 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "j" then "ok"
     = "k" then "ok"
     = "m" then "ok"
+    = "g" then "ok"
+    = "h" then "ok"
     otherwise single-field (env, ty)
 
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
@@ -1167,7 +1206,7 @@ entry-close is fn ((env : List String, stack : List String, kind : String, value
   ty is third stack
   valid is fold-check (action, ")", ty)
   tmp is "%r." concat stamp
-  code is body concat tmp concat " = call ptr @cons(ptr " concat (second stack) concat ", ptr " concat value concat ")
+  code is body concat tmp concat " = call ptr " concat (cons-call (element-of ty, second stack, value)) concat "
 "
   valid
     = kind then accept-value (env, more stack, ty, tmp, code, globals, increment stamp)
@@ -1607,6 +1646,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
   x
     = "_" then bad-expr env
     = "Completed" then accept-value (env, stack, "d", "0", body, globals, stamp)
+    = "Effects" then (env, stack, "open-row", "", body, globals, stamp)
     = "Some" then (env, stack prepend x, "", "", body, globals, stamp)
     = "None" then (env, stack, "none", "", body, globals, stamp)
     = "-" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
@@ -1645,6 +1685,15 @@ quoted-value is fn ((env : List String, stack : List String, body : String, glob
     = "/empty-string" then accept-value (env, stack, "s", "@empty", body, globals, stamp)
     otherwise accept-value (env, stack, "s", global, body, globals concat global concat " = " concat x, increment stamp)
 
+# Only the literal empty row is a value here. It does not evaluate an
+# arbitrary expression of type Unit, infer a contract or perform work.
+empty-row is fn ((env : List String, stack : List String, kind : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  pair is kind concat x
+  pair
+    = "open-row(" then (env, stack, "close-row", "", body, globals, stamp)
+    = "close-row)" then accept-value (env, stack, "e", "0", body, globals, stamp)
+    otherwise bad-expr env
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
     = "bad" then bad-expr env
@@ -1656,6 +1705,8 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "encoding" then count-encoding (env, stack, body, globals, stamp, x)
     = "empty" then typed-empty (env, stack, list-name x, body, globals, stamp)
     = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
+    = "open-row" then empty-row (env, stack, kind, body, globals, stamp, x)
+    = "close-row" then empty-row (env, stack, kind, body, globals, stamp, x)
     = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
     = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
@@ -1740,7 +1791,7 @@ loop-test is fn ((ty : String, mark : String)) -> String
 loop-item is fn ((ty : String, mark : String)) -> String
   ty
     = "s" then "call ptr @character(ptr %text." concat mark concat ", i64 %cursor." concat mark concat ")"
-    otherwise "call ptr @left(ptr %cursor." concat mark concat ")"
+    otherwise head-load (ty, "%cursor." concat mark)
 
 loop-next is fn ((ty : String, mark : String)) -> String
   ty
@@ -1893,6 +1944,7 @@ enum-name is fn (name : String) -> String
     = "Some" then "bad"
     = "Result" then "bad"
     = "Effect" then "bad"
+    = "Effects" then "bad"
     = "Completed" then "bad"
     otherwise spelling
 
@@ -2027,6 +2079,7 @@ completion-param is fn (name : String) -> String
 parameter-copy is fn ((arg : String, first : String, names : List String)) -> String
   arg
     = "d" then completion-param first
+    = "e" then completion-param first
     otherwise parameters (first, names)
 
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
@@ -2115,11 +2168,13 @@ flat-shape is fn ((env : List String, right : String)) -> String
   right
     = "" then "unary"
     = "d" then "binary"
+    = "e" then "binary"
     otherwise fold-check (product-kind (env, right), "ok", "binary")
 
 completion-shape is fn ((env : List String, left : String, right : String)) -> String
   left
     = "d" then flat-shape (env, right)
+    = "e" then flat-shape (env, right)
     otherwise "indirect"
 
 flat-arity is fn ((env : List String, left : String, right : String)) -> String
@@ -2773,7 +2828,7 @@ entry-case is fn ((pubs : List String, env : List String, mode : String, result-
   e is fold-check (hd rest, "then", d)
   scope is env prepend (element-of subject-ty) prepend (key-for left)
   valid is fold-check (vacant (scope, right), "ok", e)
-  code is "%x." concat left concat " = call ptr @left(ptr " concat value concat ")
+  code is "%x." concat left concat " = " concat (head-load (subject-ty, value)) concat "
 %x." concat right concat " = call ptr @right(ptr " concat value concat ")
 "
   valid
@@ -3181,6 +3236,7 @@ runtime is fn (program : String) -> String
   definitions is llvm"@empty = private constant {i64, [0 x i8]} {i64 0, [0 x i8] c""}, align 8
 @unit = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c"()"}, align 8
 @completed = private constant {i64, [9 x i8]} {i64 9, [9 x i8] c"Completed"}, align 8
+@effect = private constant {i64, [10 x i8]} {i64 10, [10 x i8] c"Effects ()"}, align 8
 @truth = private constant i8 1
 @true-text = private constant {i64, [4 x i8]} {i64 4, [4 x i8] c"true"}, align 8
 @false-text = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"false"}, align 8
@@ -3340,6 +3396,37 @@ define internal ptr @list.append(ptr %xs, ptr %x) {
   ret ptr %result
 }
 
+define internal ptr @singleton.cons(i8 %value, ptr %tail) {
+  %node = call ptr @cons(ptr null, ptr %tail)
+  store i8 %value, ptr %node, align 8
+  ret ptr %node
+}
+
+define internal ptr @singleton.append(ptr %xs, i8 %value) {
+  %last = call ptr @singleton.cons(i8 %value, ptr null)
+  %result = call ptr @list.concat(ptr %xs, ptr %last)
+  ret ptr %result
+}
+
+define internal i1 @same.length(ptr %left, ptr %right) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%left, %entry], [%next.x, %item]
+  %ys = phi ptr [%right, %entry], [%next.y, %item]
+  %a = icmp eq ptr %xs, null
+  %b = icmp eq ptr %ys, null
+  %end = or i1 %a, %b
+  br i1 %end, label %done, label %item
+item:
+  %next.x = call ptr @right(ptr %xs)
+  %next.y = call ptr @right(ptr %ys)
+  br label %walk
+done:
+  %equal = icmp eq i1 %a, %b
+  ret i1 %equal
+}
+
 define internal i1 @list.equal(ptr %left, ptr %right, i1 %flag) {
 entry:
   br label %walk
@@ -3360,6 +3447,14 @@ done:
 
 define internal ptr @identity.text(ptr %x) {
   ret ptr %x
+}
+
+define internal ptr @completed.text(ptr %x) {
+  ret ptr @completed
+}
+
+define internal ptr @effect.text(ptr %x) {
+  ret ptr @effect
 }
 
 define internal ptr @boolean.text(ptr %x) {
@@ -3713,6 +3808,8 @@ shown." concat mark concat ":
 
 list-renderer is fn (item : String) -> String
   item
+    = "e" then "@effect.text"
+    = "d" then "@completed.text"
     = "s" then "@f..display.render"
     = "b" then "@boolean.text"
     otherwise "@identity.text"
@@ -3787,6 +3884,7 @@ closed-result is fn ((mode : String, ty : String, value : String, body : String,
     = "s" then text-result ("%display", body concat "%display = call ptr @f..display.render(ptr " concat value concat ")
 ", globals)
     = "d" then text-result ("@completed", body, globals)
+    = "e" then text-result ("@effect", body, globals)
     = "u" then text-result (value, body, globals)
     = "bad" then ""
     otherwise aggregate-result (ty, value, body, globals)

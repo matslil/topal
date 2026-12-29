@@ -108,7 +108,15 @@ keeping abandoned operands and unreachable tails out of the module.
   `i8` with the sole value zero. Calls, bindings, returns, decisions and
   fold accumulators preserve that type. The test checks that the call
   returning completion evidence remains in the emitted module even when
-  the display text is known. Aggregates of `Completed` remain unsupported.
+  the display text is known.
+* The empty [Effect row](../../examples/language/effect-function-boundary.t)
+  has its own checked identity. `Effects ()` creates an inert value.
+  The compiler rejects nonempty rows, implicit conversions to or from
+  completion evidence and Unit, and effect annotations on functions.
+  [Lists of Effect](../../examples/language/effect-list.t) and Lists
+  of Completed use private nodes with a one-byte head. Their only
+  admitted payloads are singletons, so equality compares lengths.
+  Decisions and folds load the head only from a present entry.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
