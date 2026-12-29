@@ -172,17 +172,56 @@ fn compiled_transform_consumes_fresh_data() {
 }
 
 #[test]
+fn profile_two_adds_immutable_lists_and_bound_matches() {
+    let source = include_str!("../tests/fixtures/names.t");
+    assert!(check::for_revision(source, check::Revision::One).is_err());
+    let work = work();
+    let compiler = work.0.join("compiler");
+    publish(
+        &emit::module(&check::check(source).unwrap()),
+        &compiler,
+        Entry::Compiler,
+    )
+    .unwrap();
+    for (input, expected) in [
+        ("a", "names:found"),
+        ("b", "names:found"),
+        ("names", "names:missing"),
+        ("", "names:missing"),
+    ] {
+        let output = run(&compiler, input.as_bytes());
+        assert!(output.status.success());
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+    for invalid in [
+        source.replace("= needle", "= absent"),
+        source.replace("prepend \"a\"", "prepend initial"),
+        source.replace("Empty then \"none\"", "Empty then remaining"),
+        source.replace("Empty then \"none\"", "Empty then words"),
+    ] {
+        assert!(check::check(&invalid).is_err());
+    }
+}
+
+#[test]
 fn nested_calls_preserve_the_original_string_and_fold_scope() {
     let work = work();
     let compiler = work.0.join("compiler");
     let source = include_str!("../tests/fixtures/fold.t");
-    let module = emit::module(&check::check(source).unwrap());
+    let module = emit::module(&check::for_revision(source, check::Revision::One).unwrap());
     publish(&module, &compiler, Entry::Compiler).unwrap();
     for (input, expected) in [("", ":"), ("axb", "axb:a!b"), ("xx", "xx:!!")] {
         let output = run(&compiler, input.as_bytes());
         assert!(output.status.success());
         assert_eq!(output.stdout, expected.as_bytes());
     }
+    let data = "ax".repeat(12_000);
+    let output = run(&compiler, data.as_bytes());
+    assert!(output.status.success());
+    assert_eq!(
+        output.stdout,
+        format!("{data}:{}", data.replace('x', "!")).as_bytes()
+    );
 }
 
 #[test]

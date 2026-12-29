@@ -1,6 +1,6 @@
 # Building the first Topal compiler
 
-The Rust builder accepts [bootstrap-compiler/1](../../spec/compiler-bootstrap.md)
+The Rust builder accepts [bootstrap-compiler/2](../../spec/compiler-bootstrap.md)
 as a private build argument. It shares only the Rust source and syntax
 crates with the existing tools. Its input is the [compiler written in
 Topal](../compiler/compiler.t). Its output is a native compiler that reads
@@ -18,7 +18,7 @@ use a new numbered directory under the ignored Cargo output directory.
 rtk proxy mkdir -p target/bootstrap &&
 work=$(rtk scripts/run_bounded.py --reserve-dir target/bootstrap) &&
 rtk scripts/run_bounded.py --memory-limit 1455M -- cargo build --offline --locked -j1 -p topal-bootstrap --target-dir "$work/build" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/1 src/compiler/compiler.t "$work/topalc" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/2 src/compiler/compiler.t "$work/topalc" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- "$work/topalc" < src/topal-bootstrap/tests/fixtures/xor.t
 ```
 
@@ -67,14 +67,16 @@ The builder checks ASCII literal contents. It accepts a compiler file
 up to 1 MiB with at most 64 nested delimiter pairs, 128 local or unpacked
 bindings per function and 257 items per application. Names begin with
 a lowercase ASCII letter and contain lowercase letters, digits and
-hyphens. The implementation uses flat products of Strings for the
-declared state. The [Linux adapter](platform/linux-x86_64.s) handles
+hyphens. Revision 1 supports flat products of Strings. Revision 2 adds
+String lists for tokens and scope entries, and comparison against bound
+String values. The [Linux adapter](platform/linux-x86_64.s) handles
 short reads and writes, interrupted calls and I/O failure (status 74).
 It calls the typed Topal `solve` function. Compiler input is ASCII up
 to 1 MiB with LF line endings and no NUL. Status 65 means invalid
 input or an empty compiler module. Temporary
 immutable values occupy a bounded arena for the life of one process.
 A large input can exhaust the arena (status 71) before reaching the
-input limit. The current concatenation algorithm copies both arguments.
+input limit. Long concatenations share immutable subtrees. Byte traversal
+and output flatten the tree with an explicit stack inside the same arena.
 The compiler does not yet have source spans, general error reporting,
 optimized output, DWARF or production artifact metadata.

@@ -13,7 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-const PROFILE: &str = "bootstrap-compiler/1";
+const PROFILE: &str = "bootstrap-compiler/2";
 
 fn build() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -22,9 +22,11 @@ fn build() -> Result<(), String> {
             "usage: topal-bootstrap {PROFILE} COMPILER.t OUTPUT"
         ));
     };
-    if profile != PROFILE {
-        return Err(format!("unsupported compiler profile, expected {PROFILE}"));
-    }
+    let revision = match profile.to_str() {
+        Some("bootstrap-compiler/1") => check::Revision::One,
+        Some(PROFILE) => check::Revision::Two,
+        _ => return Err(format!("unsupported compiler profile, expected {PROFILE}")),
+    };
     let file = fs::File::open(source).map_err(|e| format!("cannot open compiler source: {e}"))?;
     let input = file.metadata().map_err(|e| e.to_string())?;
     if let Ok(existing) = fs::metadata(output)
@@ -39,7 +41,7 @@ fn build() -> Result<(), String> {
     if text.len() > 1_048_576 {
         return Err("compiler source exceeds 1 MiB".into());
     }
-    let program = check::check(&text)?;
+    let program = check::for_revision(&text, revision)?;
     let module = emit::module(&program);
     tools::publish(&module, Path::new(output), tools::Entry::Compiler)
 }

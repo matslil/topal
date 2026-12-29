@@ -1,5 +1,5 @@
 //! Lower checked bootstrap functions to LLVM. Source names never become IR.
-use crate::check::{Expr, Program};
+use crate::check::{Expr, Key, Program};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -29,7 +29,7 @@ pub fn module(program: &Program) -> String {
         emitter.code.clear();
     }
     format!(
-        "{TARGET}{}\n{}\n{functions}\ndefine ptr @solve(ptr %input) {{\n  %result = call ptr @f{}(ptr %input)\n  ret ptr %result\n}}\n",
+        "{TARGET}{}\n{}\n{functions}\ndefine ptr @solve(ptr %input) {{\n  %result = call ptr @f{}(ptr %input)\n  %text = call ptr @flat(ptr %result)\n  ret ptr %text\n}}\n",
         emitter.constants,
         crate::runtime::SUPPORT,
         program.entry
@@ -79,6 +79,7 @@ impl Emitter {
 
     fn lower(&mut self, expr: &Expr) -> String {
         match expr {
+            Expr::Empty => "null".into(),
             Expr::Text(text) => self.literal(text),
             Expr::Value(index) => self.locals[index].clone(),
             Expr::Bind(index, value, body) => {
@@ -121,8 +122,7 @@ impl Emitter {
                 let mut incoming = Vec::new();
                 for (text, arm) in arms {
                     let k = self.fresh();
-                    let key = self.literal(text);
-                    let test = self.instruction(&format!("call i1 @equal(ptr {value}, ptr {key})"));
+                    let test = self.test(&value, text);
                     writeln!(self.code, "  br i1 {test}, label %yes{k}, label %no{k}").unwrap();
                     self.label(&format!("yes{k}"));
                     let result = self.lower(arm);
@@ -138,6 +138,7 @@ impl Emitter {
             }
             Expr::Fold(text, initial, state, item, step) => {
                 let input = self.lower(text);
+                let input = self.instruction(&format!("call ptr @flat(ptr {input})"));
                 let start = self.lower(initial);
                 let size = self.instruction(&format!("load i64, ptr {input}, align 8"));
                 let k = self.fresh();
@@ -157,6 +158,34 @@ impl Emitter {
                 self.label(&format!("end{k}"));
                 format!("%state{k}")
             }
+            Expr::ListFold(list, initial, state, item, step) => {
+                let input = self.lower(list);
+                let start = self.lower(initial);
+                let k = self.fresh();
+                let before = self.block.clone();
+                writeln!(self.code, "  br label %loop{k}").unwrap();
+                self.label(&format!("loop{k}"));
+                writeln!(self.code, "  %cell{k} = phi ptr [{input}, %{before}], [%next{k}, %back{k}]\n  %state{k} = phi ptr [{start}, %{before}], [%step{k}, %back{k}]\n  %more{k} = icmp ne ptr %cell{k}, null\n  br i1 %more{k}, label %body{k}, label %end{k}").unwrap();
+                self.label(&format!("body{k}"));
+                let head = self.instruction(&format!("load ptr, ptr %cell{k}, align 8"));
+                self.locals.insert(*item, head);
+                self.locals.insert(*state, format!("%state{k}"));
+                let result = self.lower(step);
+                writeln!(self.code, "  br label %back{k}").unwrap();
+                self.label(&format!("back{k}"));
+                writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %tail{k} = getelementptr ptr, ptr %cell{k}, i64 1\n  %next{k} = load ptr, ptr %tail{k}, align 8\n  br label %loop{k}").unwrap();
+                self.label(&format!("end{k}"));
+                format!("%state{k}")
+            }
         }
+    }
+
+    fn test(&mut self, value: &str, key: &Key) -> String {
+        let word = match key {
+            Key::Text(s) => self.literal(s),
+            Key::Bound(index) => self.locals[index].clone(),
+            Key::Empty => return self.instruction(&format!("icmp eq ptr {value}, null")),
+        };
+        self.instruction(&format!("call i1 @equal(ptr {value}, ptr {word})"))
     }
 }

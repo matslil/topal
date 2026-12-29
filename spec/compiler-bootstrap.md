@@ -36,3 +36,14 @@ from standard input and writes the returned module to standard output.
 An empty module indicates rejection (exit 65). Exhausting the 128 MiB
 private arena terminates with status 71 before output. No compiler
 process interface is exposed inside Topal.
+
+## TOPAL-BOOT-PROFILE-002 — bootstrap-compiler/2 (provisional)
+
+Revision 2 extends the first private builder with `List String`.
+Use an empty list (`Empty String`), prepend, exhaustive `Empty` and
+`Entry` decisions, and the same ordered fold over list elements.
+A field of a positional product can hold a list. A String decision
+can compare against a bound String. These operations support token
+stacks, scopes and lookup of names whose spelling is known only at
+run time. Revision 1 continues to reject these additional forms.
+Both use ordinary v0.1 semantics. No application profile changes.

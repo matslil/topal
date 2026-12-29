@@ -34,14 +34,19 @@ define internal ptr @character(ptr %input, i64 %index) {
   ret ptr %out
 }
 
-define internal i1 @equal(ptr %a, ptr %b) {
+define internal i1 @equal(ptr %x0, ptr %y0) {
 entry:
+  %nx = call i64 @size(ptr %x0)
+  %ny = call i64 @size(ptr %y0)
+  %match = icmp eq i64 %nx, %ny
+  br i1 %match, label %compare, label %no
+compare:
+  %a = call ptr @flat(ptr %x0)
+  %b = call ptr @flat(ptr %y0)
   %n = load i64, ptr %a, align 8
-  %m = load i64, ptr %b, align 8
-  %same = icmp eq i64 %n, %m
-  br i1 %same, label %loop, label %no
+  br label %loop
 loop:
-  %i = phi i64 [0, %entry], [%next, %body]
+  %i = phi i64 [0, %compare], [%next, %body]
   %more = icmp ult i64 %i, %n
   br i1 %more, label %body, label %yes
 body:
@@ -78,16 +83,107 @@ done:
   ret void
 }
 
+; Negative lengths identify immutable concatenation nodes. Every child
+; is older than its parent. Keep small tokens contiguous.
+define internal i64 @size(ptr %s) {
+  %raw = load i64, ptr %s, align 8
+  %neg = sub i64 0, %raw
+  %node = icmp slt i64 %raw, 0
+  %length = select i1 %node, i64 %neg, i64 %raw
+  ret i64 %length
+}
+
 define internal ptr @join(ptr %a, ptr %b) {
-  %n = load i64, ptr %a, align 8
-  %m = load i64, ptr %b, align 8
+  %n = call i64 @size(ptr %a)
+  %m = call i64 @size(ptr %b)
+  %left = icmp eq i64 %n, 0
+  br i1 %left, label %second, label %check
+second:
+  ret ptr %b
+check:
+  %right = icmp eq i64 %m, 0
+  br i1 %right, label %first, label %both
+first:
+  ret ptr %a
+both:
   %size = add i64 %n, %m
+  %fits = icmp ule i64 %size, 134217720
+  br i1 %fits, label %bounded, label %fail
+fail:
+  call void @exhausted()
+  unreachable
+bounded:
+  %small = icmp ule i64 %size, 64
+  br i1 %small, label %copy, label %share
+share:
+  %node = call ptr @reserve(i64 24)
+  %tag = sub i64 0, %size
+  store i64 %tag, ptr %node, align 8
+  %p = getelementptr ptr, ptr %node, i64 1
+  %q = getelementptr ptr, ptr %node, i64 2
+  store ptr %a, ptr %p, align 8
+  store ptr %b, ptr %q, align 8
+  ret ptr %node
+copy:
   %bytes = add i64 %size, 8
   %result = call ptr @reserve(i64 %bytes)
   store i64 %size, ptr %result, align 8
   call void @copy(ptr %result, ptr %a, i64 %n)
   %tail = getelementptr i8, ptr %result, i64 %n
   call void @copy(ptr %tail, ptr %b, i64 %m)
+  ret ptr %result
+}
+
+; Flatten without recursion. The unused part of the arena is a
+; temporary traversal stack. No allocation occurs in the loop.
+define internal ptr @flat(ptr %s) {
+entry:
+  %raw = load i64, ptr %s, align 8
+  %leaf = icmp sge i64 %raw, 0
+  br i1 %leaf, label %same, label %begin
+same:
+  ret ptr %s
+begin:
+  %length = sub i64 0, %raw
+  %bytes = add i64 %length, 8
+  %result = call ptr @reserve(i64 %bytes)
+  store i64 %length, ptr %result, align 8
+  %base = load i64, ptr @used, align 8
+  br label %walk
+walk:
+  %current = phi ptr [%s, %begin], [%a, %push], [%b, %pop]
+  %top = phi i64 [%base, %begin], [%higher, %push], [%lower, %pop]
+  %offset = phi i64 [0, %begin], [%offset, %push], [%next, %pop]
+  %n = load i64, ptr %current, align 8
+  %node = icmp slt i64 %n, 0
+  br i1 %node, label %check, label %copy
+check:
+  %room = icmp ule i64 %top, 134217720
+  br i1 %room, label %push, label %fail
+fail:
+  call void @exhausted()
+  unreachable
+push:
+  %p = getelementptr ptr, ptr %current, i64 1
+  %q = getelementptr ptr, ptr %current, i64 2
+  %a = load ptr, ptr %p, align 8
+  %right = load ptr, ptr %q, align 8
+  %slot = getelementptr i8, ptr @arena, i64 %top
+  store ptr %right, ptr %slot, align 8
+  %higher = add i64 %top, 8
+  br label %walk
+copy:
+  %dest = getelementptr i8, ptr %result, i64 %offset
+  call void @copy(ptr %dest, ptr %current, i64 %n)
+  %next = add i64 %offset, %n
+  %done = icmp eq i64 %top, %base
+  br i1 %done, label %end, label %pop
+pop:
+  %lower = sub i64 %top, 8
+  %ptr = getelementptr i8, ptr @arena, i64 %lower
+  %b = load ptr, ptr %ptr, align 8
+  br label %walk
+end:
   ret ptr %result
 }
 ";
