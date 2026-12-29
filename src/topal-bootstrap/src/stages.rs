@@ -9,6 +9,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+mod reader;
+
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
 const PROFILE: check::Revision = check::Revision::Three;
@@ -243,6 +245,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    reader::compare(compiler, application);
     check_lists(compiler, application);
     check_optionals(compiler, application);
     check_revisions(compiler, application);

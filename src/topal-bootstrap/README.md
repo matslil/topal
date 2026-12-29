@@ -54,7 +54,14 @@ function identities, exact module text and executable bytes for stages
 temporary LLVM filename cannot change the executable's file table.
 The first and last compilers build the same independent programs
 and reject invalid ones without emitting partial modules. The tests
-run the results on fresh inputs. A failed stage stops that chain. Other tests exercise
+run the results on fresh inputs. The [reader comparison](src/stages/reader.rs)
+compiles the same Topal reader declarations at both stages and compares
+each logical token of the complete compiler source with the shared
+lexer after layout and literal composition. It also checks variable
+indentation, BOM removal, CRLF conversion and tagged
+String contents. The test records token byte lengths, which keeps
+multiline contents distinct from layout markers.
+A failed stage stops that chain. Other tests exercise
 unsupported constructs, input rejection, and preservation of an earlier
 output on failed verification.
 

@@ -1,0 +1,147 @@
+//! TOPAL-BOOT-001, TOPAL-SYN-LEX-001, TOPAL-SYN-INDENT-001 and
+//! TOPAL-SYN-STRING-001. Compare the entire compiler input before
+//! parsing, independently of the fixed point and emitted program.
+use super::{COMPILER, SOURCE, publish, run, translate};
+use std::path::Path;
+use topal_source::SourceText;
+use topal_syntax::{TokenKind as K, lex};
+
+// Compile the actual reader declarations with a test-only result
+// function. Frame by byte length so even multiline tokens, quotes
+// and strings that look like layout markers compare unambiguously.
+const RESULT: &str = r#"
+frame is fn (prefix : String, token : String) -> String
+  size is (unicode-scalar-characters token) fold "" { digits, ch } advance-width (digits, "" concat ch)
+  prefix concat (decimal size) concat ":" concat token
+
+solve is fn (source : String) -> String
+  words is lex-source source
+  words fold "" { out, word } out frame word
+"#;
+
+pub(super) fn compare(compiler: &Path, application: &Path) {
+    let (reader, _) = SOURCE
+        .split_once("\nkey-for is fn ")
+        .expect("review the compiler's reader declaration boundary");
+    let module = translate(compiler, &format!("{reader}{RESULT}"));
+    publish(&module, application, COMPILER).unwrap();
+    for (name, input) in [
+        ("compiler", SOURCE),
+        ("layout", include_str!("../../tests/fixtures/layout.t")),
+        (
+            "literals",
+            include_str!("../../../../examples/language/string-construction.t"),
+        ),
+        (
+            "normalized",
+            "\u{feff}use language (version is v0.1)\r\n# 月\r\n(\"/text\", \"  \", \"🦊\r\né\", \"\")",
+        ),
+    ] {
+        let output = run(application, input.as_bytes());
+        assert!(
+            output.status.success(),
+            "{name} reader exited with {}",
+            output.status
+        );
+        let mut bytes = std::str::from_utf8(&output.stdout).unwrap();
+        for (index, expected) in reference(input).iter().enumerate() {
+            let (digits, rest) = bytes.split_once(':').expect("missing token length");
+            let (actual, tail) = rest.split_at(digits.parse().unwrap());
+            assert!(
+                actual == expected,
+                "{name} token {index} differs ({} bytes, expected {})",
+                actual.len(),
+                expected.len()
+            );
+            bytes = tail;
+        }
+        assert!(
+            bytes.is_empty(),
+            "{name} has unexpected trailing reader tokens"
+        );
+    }
+}
+
+// Project the shared lexer's slices onto the reader's logical lines.
+// Normalize the two indentation depths, drop trivia and group adjacent
+// literal primaries before comparing their encoded contents.
+fn reference(input: &str) -> Vec<String> {
+    let source = SourceText::new(input).unwrap();
+    let result = lex(&source);
+    assert!(result.diagnostics.is_empty());
+    let mut tokens = Vec::new();
+    let mut line = false;
+    let mut depth = 0;
+    let mut indents = vec![0];
+    let mut spaces = 0;
+    let mut literal = None;
+    for token in result.tokens {
+        let raw = source.slice(token.span);
+        match token.kind {
+            K::Newline => {
+                if depth == 0 && line {
+                    emit_literal(&mut tokens, &mut literal);
+                    tokens.push("\n".into());
+                    line = false;
+                }
+                spaces = 0;
+            }
+            K::Whitespace if !line => spaces += raw.len(),
+            kind if kind.is_trivia() => {}
+            _ => {
+                if !line {
+                    if indents.last().unwrap() < &spaces {
+                        indents.push(spaces);
+                    } else {
+                        while indents.last().unwrap() > &spaces {
+                            indents.pop();
+                        }
+                        assert_eq!(indents.last(), Some(&spaces), "invalid reference dedent");
+                    }
+                    if indents.len() > 1 {
+                        tokens.push("  ".repeat(indents.len() - 1));
+                    }
+                    line = true;
+                }
+                if token.kind == K::String {
+                    let width = raw.find('"').unwrap() + 1;
+                    literal
+                        .get_or_insert_with(String::new)
+                        .push_str(&raw[width..raw.len() - width]);
+                    continue;
+                }
+                emit_literal(&mut tokens, &mut literal);
+                match token.kind {
+                    K::LeftParen | K::LeftBrace => depth += 1,
+                    K::RightParen | K::RightBrace => depth -= 1,
+                    _ => {}
+                }
+                tokens.push(raw.to_owned());
+            }
+        }
+    }
+    assert_eq!(depth, 0);
+    if line {
+        emit_literal(&mut tokens, &mut literal);
+        tokens.push("\n".into());
+    }
+    tokens
+}
+
+fn emit_literal(tokens: &mut Vec<String>, literal: &mut Option<String>) {
+    if let Some(text) = literal.take() {
+        tokens.push("\"".into());
+        if text.is_empty() {
+            tokens.push("/empty-string".into());
+            return;
+        }
+        let n = text.len();
+        let data = text
+            .replace('\\', "\\5C")
+            .replace('"', "\\22")
+            .replace('\n', "\\0A");
+        tokens.push(format!(
+            "private constant {{i64, [{n} x i8]}} {{i64 {n}, [{n} x i8] c\"{data}\"}}, align 8\n"
+        ));
+    }
+}
