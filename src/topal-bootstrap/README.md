@@ -61,8 +61,8 @@ output on failed verification.
 ## Current boundary
 
 The Topal compiler accepts a `use language (version is v0.1)`
-header followed by function declarations, a closed Boolean program,
-or declarations followed by a closed Boolean program.
+header followed by function declarations, a closed program,
+or declarations followed by a closed program.
 Its reader recognizes blank lines, comments and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
 decision-arm depth, ignoring layout inside paired parentheses and braces.
@@ -78,8 +78,13 @@ module as the decision example. A final line feed is optional.
   [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application),
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
-  A closed program ends in an unindented Boolean result, optionally
+  A closed program ends in an unindented Boolean or Int result, optionally
   preceded by root bindings. Its display record includes a line feed.
+* [Finite Int values](tests/fixtures/integers.t) retain all decimal
+  digits through bindings, products, calls and return values. The reader
+  validates decimal grouping and canonicalizes negative zero. Equality
+  and inequality require two values of the same supported scalar type
+  (Boolean, Int or String).
 * Functions are checked in dependency order. They can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists

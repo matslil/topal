@@ -224,6 +224,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
     check_booleans(compiler, application);
+    check_integers(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -264,6 +265,53 @@ fn check_programs(compiler: &Path, application: &Path) {
         assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
     }
+}
+
+fn check_closed(compiler: &Path, application: &Path, source: &str, expected: &str) {
+    let ir = translate(compiler, source);
+    publish(&ir, application, Entry::Closed).unwrap();
+    let output = run(application, b"");
+    assert!(output.status.success());
+    assert_eq!(output.stdout, expected.as_bytes());
+}
+
+// TOPAL-SYN-NUM-001, TOPAL-NUM-LITERAL-001 and TOPAL-TYPE-EQUALITY-001.
+fn check_integers(compiler: &Path, application: &Path) {
+    let source = include_str!("../tests/fixtures/integers.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "-123456789012345678901234567890\n",
+    );
+    check_closed(compiler, application, &format!("{HEADER}-0"), "0\n");
+    for invalid in [
+        "00",
+        "-01",
+        "_1",
+        "1234_567",
+        "12_34",
+        "0_123",
+        "1__000",
+        "1_000_",
+        "1_0000",
+        "1x",
+        "--2",
+        "1 = \"1\"",
+        "true != 1",
+        "1 concat \"x\"",
+    ] {
+        let output = run(compiler, format!("{HEADER}{invalid}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{invalid}");
+        assert!(output.stdout.is_empty());
+    }
+    let wrong = source.replace(
+        "0 pick -123_456_789_012_345_678_901_234_567_890",
+        "0 pick false",
+    );
+    let output = run(compiler, wrong.as_bytes());
+    assert_eq!(output.status.code(), Some(65));
+    assert!(output.stdout.is_empty());
 }
 
 // TOPAL-TYPE-BOOLEAN-001, TOPAL-TYPE-BOOLEAN-LOGIC-001, TOPAL-DECISION-BOOLEAN-001.
