@@ -61,7 +61,7 @@ output on failed verification.
 ## Current boundary
 
 The Topal compiler accepts a `use language (version is v0.1)`
-header followed by function declarations, a closed program,
+header (optionally preceded by a hashbang and comments) followed by function declarations, a closed program,
 or declarations followed by a closed program.
 Its reader recognizes blank lines, comments and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
@@ -78,8 +78,10 @@ module as the decision example. A final line feed is optional.
   [Boolean semantics](../../spec/type-system.md#topal-type-boolean-logic-001--eager-logical-application),
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
-  A closed program ends in an unindented Boolean or Int result, optionally
-  preceded by root bindings. Its display record includes a line feed.
+  A closed program ends in an unindented result of type Unit, Boolean,
+  Int or a flat product of these types. Root bindings may precede the
+  result. A discard evaluates its expression without introducing a name.
+  The display record includes a line feed.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal grouping and canonicalizes negative zero. Equality
@@ -92,6 +94,9 @@ module as the decision example. A final line feed is optional.
   When needed it compiles those functions through the same frontend
   in an isolated scope. The library uses decimal digits and immutable
   folds. Arena exhaustion fails the run without rounding or wrapping.
+  [Comparison decisions](../../examples/language/comparison-decisions.t)
+  evaluate an Int subject once and evaluate each matcher operand only
+  when the program reaches its rule.
 * Functions are checked in dependency order. They can bind locals,
   construct and unpack flat positional products, concatenate Strings,
   compare against literals and bound Strings, decompose String lists

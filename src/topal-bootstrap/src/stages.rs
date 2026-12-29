@@ -227,6 +227,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_booleans(compiler, application);
     check_integers(compiler, application);
     check_arithmetic(compiler, application);
+    check_examples(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -266,6 +267,70 @@ fn check_programs(compiler: &Path, application: &Path) {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
+    }
+}
+
+// Shared, unchanged examples. TOPAL-SYN-CONTEXT-001, TOPAL-SYN-BIND-001,
+// TOPAL-TYPE-BOOLEAN-LOGIC-001, TOPAL-NUM-INT-001 and TOPAL-DECISION-BOOLEAN-001.
+fn check_examples(compiler: &Path, application: &Path) {
+    for (source, expected) in [
+        (
+            include_str!("../../../examples/language/boolean-logic.t"),
+            "(false, true, true, false, false, false, true, true, true, false, false, true, true, false)\n",
+        ),
+        (
+            include_str!("../../../examples/language/boolean-decisions.t"),
+            "(42, 0)\n",
+        ),
+        (
+            include_str!("../../../examples/language/comparison-decisions.t"),
+            "(42, 50)\n",
+        ),
+        (
+            include_str!("../../../examples/language/bindings-and-discard.t"),
+            "((), 7)\n",
+        ),
+        (
+            include_str!("../../../examples/language/arbitrary-integer-arithmetic.t"),
+            concat!(
+                "(123456789012345678901234567890, -123456789012345678901234567890, ",
+                "864197532086419753208641975320, 1111111110111111111011111111100, ",
+                "-864197532086419753208641975320, 0, ",
+                "121932631137021795226185032733622923332237463801111263526900, ",
+                "-121932631137021795226185032733622923332237463801111263526900, true, true, true, true)\n"
+            ),
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+
+    // TOPAL-DECISION-COMPARISON-001 and TOPAL-DECISION-OPERAND-EXPRESSION-001.
+    let rule = format!(
+        "{HEADER}range is fn (x : Int) -> Int\n  x\n    < 4 - 1 then 0\n    = 3 then 1\n    otherwise 2\n(range 2, range 3, range 4)"
+    );
+    check_closed(compiler, application, &rule, "(0, 1, 2)\n");
+    for bad in [
+        "< 4 - 1",
+        "< true then 0",
+        "< 4 then",
+        "+ 1 then 0",
+        "< then 0",
+    ] {
+        let output = run(compiler, rule.replace("< 4 - 1 then 0", bad).as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+
+    for expr in [
+        "_ is 1\n_",
+        "_ is missing\ntrue",
+        "() and true",
+        "true\n#! late",
+        "(1, )",
+    ] {
+        let output = run(compiler, format!("{HEADER}{expr}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{expr}");
+        assert!(output.stdout.is_empty());
     }
 }
 
