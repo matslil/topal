@@ -673,18 +673,13 @@ enum-input is fn ((phase : String, env : List String, first : String, names : Li
     = "" then reject-signature env
     otherwise add-field (phase, env, first, names, name, arg, right, out, pack, ty)
 
-singleton-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  pack
-    = "" then add-field (phase, env, first, names, name, arg, right, out, pack, ty)
-    otherwise reject-signature env
-
 read-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
-    = "Completed" then singleton-input (phase, env, first, names, name, arg, right, out, pack, "d")
-    = "Effect" then singleton-input (phase, env, first, names, name, arg, right, out, pack, "e")
+    = "Completed" then add-field (phase, env, first, names, name, arg, right, out, pack, "d")
+    = "Effect" then add-field (phase, env, first, names, name, arg, right, out, pack, "e")
     = "Unit" then add-field (phase, env, first, names, name, arg, right, out, pack, "u")
     = "Optional" then ("opt", env, first, names, name, arg, right, out, pack)
     = "List" then ("element", env, first, names, name, arg, right, out, pack)
@@ -702,18 +697,13 @@ enum-output is fn ((phase : String, env : List String, first : String, names : L
     = "" then reject-signature env
     otherwise (pack, env, first, names, "", arg, right, out concat ty, pack)
 
-singleton-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  pack
-    = "done" then (pack, env, first, names, "", arg, right, out concat ty, pack)
-    otherwise reject-signature env
-
 output-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then (pack, env, first, names, "", arg, right, out concat "s", pack)
     = "Boolean" then (pack, env, first, names, "", arg, right, out concat "b", pack)
     = "Int" then (pack, env, first, names, "", arg, right, out concat "i", pack)
-    = "Completed" then singleton-output (phase, env, first, names, name, arg, right, out, pack, "d")
-    = "Effect" then singleton-output (phase, env, first, names, name, arg, right, out, pack, "e")
+    = "Completed" then (pack, env, first, names, "", arg, right, out concat "d", pack)
+    = "Effect" then (pack, env, first, names, "", arg, right, out concat "e", pack)
     = "Unit" then (pack, env, first, names, "", arg, right, out concat "u", pack)
     = "Optional" then ("out-opt", env, first, names, "", arg, right, out, pack)
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
@@ -834,12 +824,6 @@ call-arg is fn ((env : List String, stack : List String, kind : String, value : 
     = expected then (env, stack, output, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
-make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
-  line is tmp concat " = call ptr @cons(ptr " concat left concat ", ptr " concat value concat ")
-"
-  (env, stack, left-type concat kind, tmp, body concat line, globals, increment stamp)
-
 make-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   line is tmp concat " = call ptr @" concat op concat "(ptr " concat left concat ", ptr " concat value concat ")
@@ -880,6 +864,52 @@ qualified-symbol is fn ((env : List String, name : String, inputs : String, mode
     = "static" then symbol concat ".static"
     otherwise symbol
 
+# TOPAL-COMPILER-TUPLE-RESULT-001. A pair with a one-byte field
+# crosses a private boundary as an unpacked LLVM struct. Never feed an
+# i8 operand to the pointer-only product helpers. An enum contributes
+# exactly one pointer, even when its spelling contains d or e.
+byte-field is fn (shape : String) -> String
+  shape
+    = "" then "i8"
+    = "i8" then "{i8,i8}"
+    = "ptr" then "{ptr,i8}"
+    otherwise "bad"
+
+pointer-field is fn (shape : String) -> String
+  shape
+    = "" then "ptr"
+    = "ptr" then "many"
+    = "many" then "many"
+    = "i8" then "{i8,ptr}"
+    otherwise "bad"
+
+machine-field is fn ((shape : String, ch : String)) -> (String, String)
+  ch
+    = "d" then (byte-field shape, "")
+    = "e" then (byte-field shape, "")
+    = "E" then (pointer-field shape, "enum")
+    otherwise (pointer-field shape, "")
+
+machine-enum is fn ((shape : String, ch : String)) -> (String, String)
+  ch
+    = "_" then (shape, "")
+    otherwise (shape, "enum")
+
+machine-step is fn ((shape : String, mode : String), ch : String) -> (String, String)
+  mode
+    = "" then machine-field (shape, ch)
+    otherwise machine-enum (shape, ch)
+
+machine-end is fn ((shape : String, mode : String)) -> String
+  shape
+    = "many" then "ptr"
+    otherwise shape
+
+product-machine is fn (ty : String) -> String
+  initial is ("", "")
+  final is (unicode-scalar-characters ty) fold initial { state, ch } state machine-step ("" concat ch)
+  machine-end final
+
 # TOPAL-EXEC-COMPLETED-001 and TOPAL-COMPILER-EFFECT-EMPTY-001.
 # Completion evidence and the inert empty row share a machine carrier.
 # Their classifier codes remain distinct, including in overload keys.
@@ -887,7 +917,10 @@ carrier is fn (ty : String) -> String
   ty
     = "d" then "i8"
     = "e" then "i8"
-    otherwise "ptr"
+    = "s" then "ptr"
+    = "l" then "ptr"
+    = "" then "ptr"
+    otherwise product-machine ty
 
 typed-operand is fn ((ty : String, value : String)) -> String
   (carrier ty) concat " " concat value
@@ -896,7 +929,41 @@ alias-value is fn ((ty : String, value : String)) -> String
   machine is carrier ty
   machine
     = "i8" then "or i8 " concat value concat ", 0"
-    otherwise "getelementptr i8, ptr " concat value concat ", i64 0"
+    = "ptr" then "getelementptr i8, ptr " concat value concat ", i64 0"
+    otherwise "freeze " concat machine concat " " concat value
+
+pair-code is fn ((machine : String, tmp : String, left : String, right : String, a : String, b : String)) -> String
+  first is tmp concat ".first"
+  machine
+    = "ptr" then tmp concat " = call ptr @cons(ptr " concat left concat ", ptr " concat right concat ")
+"
+    otherwise first concat " = insertvalue " concat machine concat " poison, " concat (typed-operand (a, left)) concat ", 0
+" concat tmp concat " = insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
+"
+
+make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  ty is left-type concat kind
+  machine is carrier ty
+  machine
+    = "bad" then bad-expr env
+    otherwise (env, stack, ty, tmp, body concat (pair-code (machine, tmp, left, value, left-type, kind)), globals, increment stamp)
+
+extract-pair is fn ((machine : String, source : String, left : String, right : String)) -> String
+  machine
+    = "ptr" then left concat " = call ptr @left(ptr " concat source concat ")
+" concat right concat " = call ptr @right(ptr " concat source concat ")
+"
+    otherwise left concat " = extractvalue " concat machine concat " " concat source concat ", 0
+" concat right concat " = extractvalue " concat machine concat " " concat source concat ", 1
+"
+
+project-args is fn ((machine : String, left : String, right : String)) -> String
+  machine
+    = "{i8,i8}" then "i8 " concat left concat ", i8 " concat right
+    = "{ptr,i8}" then "ptr " concat left concat ", i8 " concat right
+    = "{i8,ptr}" then "i8 " concat left concat ", ptr " concat right
+    otherwise "ptr " concat left concat ", ptr " concat right
 
 typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
   key is call-key (name, inputs)
@@ -927,19 +994,17 @@ prefix-key is fn ((env : List String, name : String, ty : String)) -> String
     = "static" then pair-key (name, ty, "/static")
     otherwise pair-key (name, ty, "")
 
-project-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, value : String)) -> (List String, List String, String, String, String, String, String)
+project-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, value : String, machine : String)) -> (List String, List String, String, String, String, String, String)
   left is "%first." concat stamp
   right is "%last." concat stamp
-  code is body concat left concat " = call ptr @left(ptr " concat value concat ")
-" concat right concat " = call ptr @right(ptr " concat value concat ")
-"
-  typed-call (env, stack, code, globals, stamp, name, inputs, "ptr " concat left concat ", ptr " concat right)
+  code is body concat (extract-pair (machine, value, left, right))
+  typed-call (env, stack, code, globals, stamp, name, inputs, project-args (machine, left, right))
 
 prefix-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, kind : String, value : String)) -> (List String, List String, String, String, String, String, String)
   inputs is find-name (env, prefix-key (env, name, kind))
   inputs
     = "" then typed-call (env, stack, body, globals, stamp, name, kind concat ".", typed-operand (kind, value))
-    otherwise project-call (env, stack, body, globals, stamp, name, inputs, value)
+    otherwise project-call (env, stack, body, globals, stamp, name, inputs, value, carrier kind)
 
 # TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
 # pointer slots as other values. Only a Boolean-typed operand can be
@@ -1158,6 +1223,8 @@ single-field is fn ((env : List String, ty : String)) -> String
 
 product-kind is fn ((env : List String, ty : String)) -> String
   ty
+    = "d" then "ok"
+    = "e" then "ok"
     = "s" then "ok"
     = "i" then "ok"
     = "u" then "ok"
@@ -2028,8 +2095,17 @@ enum-declaration is fn ((env : List String, tokens : List String)) -> List Strin
 
 # A function can see its predecessors. Its own signature enters the
 # next scope only when its body has returned on every path.
+checked-output is fn ((output : String, phase : String)) -> String
+  output
+    = "bad" then "bad"
+    otherwise phase
+
 signature-ok is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
-  phase
+  input is carrier arg
+  output is carrier out
+  input
+    = "bad" then "bad"
+    otherwise checked-output (output, phase)
 
 signature-env is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> List String
   env
@@ -2076,11 +2152,18 @@ completion-param is fn (name : String) -> String
     otherwise "%x." concat name concat " = or i8 %arg, 0
 "
 
+extract-parameter is fn ((machine : String, name : String, index : String)) -> String
+  name
+    = "_" then ""
+    otherwise "%x." concat name concat " = extractvalue " concat machine concat " %arg, " concat index concat "
+"
+
 parameter-copy is fn ((arg : String, first : String, names : List String)) -> String
-  arg
-    = "d" then completion-param first
-    = "e" then completion-param first
-    otherwise parameters (first, names)
+  machine is carrier arg
+  machine
+    = "i8" then completion-param first
+    = "ptr" then parameters (first, names)
+    otherwise (extract-parameter (machine, first, "0")) concat (extract-parameter (machine, hd names, "1"))
 
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   prefix is parameter-copy (arg, first, names)
@@ -2167,21 +2250,13 @@ direct-scope is fn ((env : List String, inputs : String, name : String, param : 
 flat-shape is fn ((env : List String, right : String)) -> String
   right
     = "" then "unary"
-    = "d" then "binary"
-    = "e" then "binary"
     otherwise fold-check (product-kind (env, right), "ok", "binary")
-
-completion-shape is fn ((env : List String, left : String, right : String)) -> String
-  left
-    = "d" then flat-shape (env, right)
-    = "e" then flat-shape (env, right)
-    otherwise "indirect"
 
 flat-arity is fn ((env : List String, left : String, right : String)) -> String
   shape is product-kind (env, left)
   shape
     = "ok" then flat-shape (env, right)
-    otherwise completion-shape (env, left, right)
+    otherwise "indirect"
 
 exit-arity is fn ((env : List String, name : String, left : String, right : String)) -> String
   prior is find-name (env, name)
@@ -3778,6 +3853,10 @@ display-library is fn (ty : String) -> String
 scalar-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%show." concat mark
   ty
+    = "d" then slot concat " = getelementptr i8, ptr @completed, i64 0
+"
+    = "e" then slot concat " = getelementptr i8, ptr @effect, i64 0
+"
     = "i" then slot concat " = getelementptr i8, ptr " concat value concat ", i64 0
 "
     = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
@@ -3830,9 +3909,7 @@ field-display is fn ((ty : String, value : String, mark : String)) -> String
 render-field is fn ((ty : String, path : String, suffix : String, code : String, mark : String, next : String)) -> (String, String, String, String, String)
   item is "%item." concat mark
   parent is "%rest." concat mark
-  project is item concat " = call ptr @right(ptr " concat path concat ")
-" concat parent concat " = call ptr @left(ptr " concat path concat ")
-"
+  project is extract-pair (carrier (next concat ty), path, parent, item)
   show is field-display (ty, item, mark)
   joined is "%joined." concat mark
   more-text is "%tail." concat mark

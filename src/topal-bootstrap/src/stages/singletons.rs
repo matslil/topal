@@ -27,6 +27,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     }
 
     check_lists(compiler, application);
+    check_pairs(compiler, application);
     for bad in [
         "Effects",
         "Effects () = Completed",
@@ -40,6 +41,78 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "rows : List Completed is Empty\nrows prepend (Effects ())",
         "(Empty Effect) = (Empty Completed)",
         "Effects is Enum (Left, Right)\nRight",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-TUPLE-RESULT-001. A singleton has an i8 field even
+// when the other member uses a pointer. Check both operand orders.
+fn check_pairs(compiler: &Path, application: &Path) {
+    let completion = include_str!("../../../../examples/language/completion-effect-value.t");
+    let ir = translate(compiler, completion);
+    let body = ir
+        .split_once("define internal {i8,i8} @f.finish(")
+        .unwrap()
+        .1;
+    let (definition, calls) = body.split_once("\n}").unwrap();
+    assert_eq!(definition.matches("insertvalue").count(), 2);
+    assert!(!definition.contains("call "));
+    assert_eq!(calls.matches("call {i8,i8} @f.finish(").count(), 1);
+    for (source, expected) in [
+        (completion, "(Completed, Effects ())\n"),
+        (
+            include_str!("../../../../examples/language/unit-effect-value.t"),
+            "((), Effects ())\n",
+        ),
+        (
+            include_str!("../../../../examples/language/effect-products.t"),
+            "(Effects (), Effects ())\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+
+    let pass = "package is fn ((row : Effect, n : Int)) -> (Int, Effect)
+  (n, row)
+swap is fn (n : Int, row : Effect) -> (Effect, Int)
+  (row, n)
+value : (Int, Effect) is package (Effects (), 42)
+swap value";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{pass}"),
+        "(Effects (), 42)\n",
+    );
+    let discard = "keep is fn ((_ : Completed, row : Effect)) -> Effect
+  row
+keep (Completed, Effects ())";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{discard}"),
+        "Effects ()\n",
+    );
+    let nominal = "Shade is Enum (Red, Blue)
+choose is fn (c : Shade) -> (Shade, Completed)
+  (c, Completed)
+choose Blue";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{nominal}"),
+        "(Blue, Completed)\n",
+    );
+    for bad in [
+        pass.replace("(n, row)", "(n, Completed)"),
+        pass.replace("swap value", "swap (42, Completed)"),
+        pass.replace("Effect, n", "Completed, n"),
+        "(1, 2, Effects ())".to_owned(),
+        "(Completed, 2, 3)".to_owned(),
+        "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  a\n42".to_owned(),
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

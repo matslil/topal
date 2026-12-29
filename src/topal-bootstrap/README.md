@@ -117,6 +117,12 @@ keeping abandoned operands and unreachable tails out of the module.
   of Completed use private nodes with a one-byte head. Their only
   admitted payloads are singletons, so equality compares lengths.
   Decisions and folds load the head only from a present entry.
+  A [pair containing completion evidence or an empty Effect](../../examples/language/completion-effect-value.t)
+  uses a private, unpacked LLVM struct. Construction, parameter
+  decomposition, calls and results preserve both field types without
+  allocating a pair. Larger products containing either singleton
+  directly remain unsupported. Products of pointer fields still
+  use the private bootstrap representation.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
@@ -132,8 +138,8 @@ keeping abandoned operands and unreachable tails out of the module.
   binds its payload only in the selected `Some` action. A present cell
   distinguishes `Some false` from absence even when the Boolean uses a
   null pointer. Other payload types and nested Optionals remain unsupported.
-* [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit
-  and Boolean elements. A classified binding or a function result
+* [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit,
+  Boolean, Completed and empty Effect elements. A classified binding or a function result
   supplies the element type for an `Entry` chain ending in `Empty`.
   The compiler also checks [list operations](tests/fixtures/list-values.t)
   including `empty List T`, `one`, `prepend`, `append`, `concat`,
@@ -143,8 +149,8 @@ keeping abandoned operands and unreachable tails out of the module.
   in either arm order. Only the selected `Entry` action sees its two
   bindings. Local names take precedence over the `empty` constructor.
   Display and equality traverse immutable nodes iteratively. Reversing
-  or extending a list preserves the original, and `first` returns the
-  corresponding Optional without copying the tail. Nested lists,
+  or extending a list preserves the original. For element types admitted
+  in an Optional, `first` returns it without copying the tail. Nested lists,
   `rest` and `uncons` remain unsupported.
 * [Payload-free enums](../../examples/language/enum-values.t) have
   nominal identity in signatures, overloads, products and equality.
