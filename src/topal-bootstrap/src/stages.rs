@@ -242,6 +242,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_overloads(compiler, application);
     check_static_calls(compiler, application);
     check_returns(compiler, application);
+    check_enums(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -373,6 +374,73 @@ fn check_returns(compiler: &Path, application: &Path) {
         boolean.replace("return 40", "return true"),
         boolean.replace("{ return 40 }", "40"),
         ordered.replace("return 42", "return missing"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-ENUM-001, TOPAL-DECISION-ENUM-001,
+// TOPAL-NUM-THREE-WAY-COMPARE-001.
+fn check_enums(compiler: &Path, application: &Path) {
+    let decide = include_str!("../../../examples/language/enum-decisions.t");
+    let identity = include_str!("../../../examples/language/enum-functions.t");
+    let order = include_str!(
+        "../../../examples/language/function-return-comparison-value-decision-actions.t"
+    );
+    for (source, expected) in [
+        (decide, "(\"red\", \"green\")\n"),
+        (identity, "(Red, Green)\n"),
+        (order, "(40, 41, 42)\n"),
+        (
+            include_str!("../../../examples/language/enum-values.t"),
+            "(Red, Green, true, false)\n",
+        ),
+        (
+            include_str!(
+                "../../../examples/language/function-return-exhaustive-enum-decision-actions.t"
+            ),
+            "(43, 44, 45)\n",
+        ),
+        (
+            include_str!(
+                "../../../examples/language/function-return-enum-fallback-decision-actions.t"
+            ),
+            "(40, 41, 42)\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let colors = format!("{HEADER}Color is Enum (Red, Green)\nSignal is Enum (Stop, Go)\n");
+    let overloads =
+        "pass is fn (x : Color) -> Color\n  x\npass is fn (x : Signal) -> Signal\n  x\n";
+    check_closed(
+        compiler,
+        application,
+        &format!("{colors}{overloads}(pass Go, pass Red, Stop != Go, \"ok\")"),
+        "(Go, Red, true, \"ok\")\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}((-999999999999999999999 <=> 0), 0 <=> -0, 3 <=> 2, (0 <=> 1) = Less)"),
+        "(Less, Equal, Greater, true)\n",
+    );
+    for bad in [
+        decide.replace("Green then", "Red then"),
+        decide.replace("Green then", "Equal then"),
+        decide.replace("    Green then \"green\"\n", ""),
+        decide.replace("Red, Green", "Red, Red"),
+        identity.replace("identity Red", "identity Greater"),
+        identity.replace("-> Color", "-> Comparison"),
+        order.replace("Greater then", "Less then"),
+        order.replace("1 <=> 2", "true <=> 2"),
+        format!("{colors}Red = Stop"),
+        format!("{colors}Red = \"Red\""),
+        format!("{colors}Color is Enum (Third)\nThird"),
+        format!("{colors}Other is Enum (Red, Blue)\nRed"),
+        format!("{colors}Other is Enum ()\nRed"),
     ] {
         let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

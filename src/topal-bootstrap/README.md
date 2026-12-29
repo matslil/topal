@@ -79,7 +79,7 @@ module as the decision example. A final line feed is optional.
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
-  Int, String or a flat product of these types. Root bindings may precede the
+  Int, String, a supported enum or a flat product of these types. Root bindings may precede the
   result. A discard evaluates its expression without introducing a name.
   The display record includes a line feed.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
@@ -87,7 +87,14 @@ module as the decision example. A final line feed is optional.
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
   grouping, converts each magnitude exactly and canonicalizes negative zero. Equality
   and inequality require two values of the same supported scalar type
-  (Boolean, Int or String).
+  (Boolean, Int, String or a declared enum).
+* [Payload-free enums](../../examples/language/enum-values.t) have
+  nominal identity in signatures, overloads, products and equality.
+  The compiler accepts capitalized ASCII names and distinct labels in
+  the declaration scope. A [decision](../../examples/language/enum-decisions.t)
+  covers each alternative once or ends with a fallback. The built-in
+  `Comparison` follows the same rules. On two finite Int operands
+  `<=>` selects `Less`, `Equal` or `Greater` from their exact difference.
 * [Exact arithmetic](tests/fixtures/arithmetic.t) supports addition,
   subtraction, multiplication, unary minus, `negate`, `absolute` and
   the four ordering predicates on finite Int values. The compiler

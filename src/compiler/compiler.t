@@ -471,6 +471,11 @@ vacant is fn ((env : List String, name : String)) -> String
     = "" then id-name name
     otherwise "bad"
 
+# TOPAL-TYPE-ENUM-001. The type code is delimited so a sequence
+# of product fields retains the identity of every nominal type.
+enum-size is fn ((env : List String, ty : String)) -> String
+  find-name (env, "/size/" concat ty)
+
 # Unpack the last field of each left-nested product first.
 unpack is fn ((scope : List String, path : String, body : String), name : String) -> (List String, String, String)
   local is "%x." concat name
@@ -536,6 +541,12 @@ after-field is fn ((phase : String, env : List String, first : String, names : L
     = "pack" then package-end (phase, env, first, names, name, arg, right, out, pack, x)
     otherwise ordinary-end (phase, env, first, names, name, arg, right, out, pack, x)
 
+enum-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  ty is find-name (env, "/type/" concat x)
+  ty
+    = "" then reject-signature env
+    otherwise add-field (phase, env, first, names, name, arg, right, out, pack, ty)
+
 read-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
@@ -543,13 +554,19 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
     = "Unit" then add-field (phase, env, first, names, name, arg, right, out, pack, "u")
     = "List" then ("element", env, first, names, name, arg, right, out, pack)
-    otherwise reject-signature env
+    otherwise enum-input (phase, env, first, names, name, arg, right, out, pack, x)
 
 right-name is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   valid is vacant (env, x)
   valid
     = "ok" then ("right-colon", env, first, names, "", arg, x, out, pack)
     otherwise reject-signature env
+
+enum-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  ty is find-name (env, "/type/" concat x)
+  ty
+    = "" then reject-signature env
+    otherwise (pack, env, first, names, "", arg, right, out concat ty, pack)
 
 output-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
@@ -558,7 +575,13 @@ output-type is fn ((phase : String, env : List String, first : String, names : L
     = "Int" then (pack, env, first, names, "", arg, right, out concat "i", pack)
     = "Unit" then (pack, env, first, names, "", arg, right, out concat "u", pack)
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
-    otherwise reject-signature env
+    otherwise enum-output (phase, env, first, names, name, arg, right, out, pack, x)
+
+enum-right is fn ((env : List String, first : String, names : List String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  ty is find-name (env, "/type/" concat x)
+  ty
+    = "" then reject-signature env
+    otherwise ("right-close", env prepend ty prepend (key-for right), first, names, "", arg, right, out, pack)
 
 right-type is fn ((env : List String, first : String, names : List String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   key is key-for right
@@ -568,7 +591,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "Unit" then ("right-close", env prepend "u" prepend key, first, names, "", arg, right, out, pack)
     = "Boolean" then ("right-close", env prepend "b" prepend key, first, names, "", arg, right, out, pack)
     = "List" then ("right-element", env prepend "l" prepend key, first, names, "", arg, right, out, pack)
-    otherwise reject-signature env
+    otherwise enum-right (env, first, names, arg, right, out, pack, x)
 
 first-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
@@ -745,13 +768,19 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
 
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
+enum-equality is fn ((env : List String, pending : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  count is enum-size (env, ty)
+  count
+    = "" then bad-expr env
+    otherwise (env, pending, "", "", body, globals, stamp)
+
 equality-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   pending is stack prepend value prepend kind prepend op
   kind
     = "b" then (env, pending, "", "", body, globals, stamp)
     = "s" then (env, pending, "", "", body, globals, stamp)
     = "i" then (env, pending, "", "", body, globals, stamp)
-    otherwise bad-expr env
+    otherwise enum-equality (env, pending, kind, body, globals, stamp)
 
 equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
@@ -799,23 +828,34 @@ continue-tuple is fn ((env : List String, stack : List String, kind : String, va
     = "," then store-part (env, stack, kind, value, body, globals, stamp)
     otherwise accept-value (env, stack, kind, value, body, globals, stamp)
 
+# A nominal type can contribute exactly one field, regardless of
+# the length of its name. A nested product remains unsupported here.
+single-field is fn ((env : List String, ty : String)) -> String
+  size is enum-size (env, ty)
+  size
+    = "" then "bad"
+    otherwise "ok"
+
+product-kind is fn ((env : List String, ty : String)) -> String
+  ty
+    = "s" then "ok"
+    = "i" then "ok"
+    = "u" then "ok"
+    = "b" then "ok"
+    = "l" then "ok"
+    otherwise single-field (env, ty)
+
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   combined is make-pair (env, more stack, kind, value, body, globals, stamp, second stack, third stack)
-  kind
-    = "s" then combined continue-tuple action
-    = "i" then combined continue-tuple action
-    = "u" then combined continue-tuple action
-    = "b" then combined continue-tuple action
-    = "l" then combined continue-tuple action
+  valid is product-kind (env, kind)
+  valid
+    = "ok" then combined continue-tuple action
     otherwise bad-expr env
 
 first-part is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  kind
-    = "s" then store-part (env, stack, kind, value, body, globals, stamp)
-    = "i" then store-part (env, stack, kind, value, body, globals, stamp)
-    = "u" then store-part (env, stack, kind, value, body, globals, stamp)
-    = "b" then store-part (env, stack, kind, value, body, globals, stamp)
-    = "l" then store-part (env, stack, kind, value, body, globals, stamp)
+  valid is product-kind (env, kind)
+  valid
+    = "ok" then store-part (env, stack, kind, value, body, globals, stamp)
     otherwise bad-expr env
 
 grouped is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
@@ -848,6 +888,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "+" then integer-frame (env, stack, kind, value, body, globals, stamp, "add", "i")
     = "-" then integer-frame (env, stack, kind, value, body, globals, stamp, "subtract", "i")
     = "*" then integer-frame (env, stack, kind, value, body, globals, stamp, "multiply", "i")
+    = "<=>" then integer-frame (env, stack, kind, value, body, globals, stamp, "compare", "EComparison_")
     = "<" then integer-frame (env, stack, kind, value, body, globals, stamp, "less", "b")
     = ">" then integer-frame (env, stack, kind, value, body, globals, stamp, "greater", "b")
     = "<=" then integer-frame (env, stack, kind, value, body, globals, stamp, "at-most", "b")
@@ -1155,10 +1196,16 @@ integer-literal is fn ((env : List String, stack : List String, body : String, g
     = "" then bad-expr env
     otherwise accept-value (env, stack, "i", global, body, globals concat global concat " = " concat (encode digits), increment stamp)
 
+enum-literal is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ty is find-name (env, "/label/" concat x)
+  global is constant-name (env, "@enum.", stamp)
+  accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode x), increment stamp)
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
     = "" then integer-literal (env, stack, body, globals, stamp, x)
+    = "label" then enum-literal (env, stack, kind, value, body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
 
@@ -1364,6 +1411,116 @@ expression is fn ((env : List String, xs : List String, body : String, globals :
     = "fold" then fold-code (env, hd xs, "l", skip-two xs, body, globals, stamp)
     = "unicode-scalar-characters" then text-fold (env, xs, body, globals, stamp)
     otherwise simple-expr (env, xs, body, globals, stamp)
+
+capital is fn (symbol : String) -> String
+  symbol
+    = "A" then "ok"
+    = "B" then "ok"
+    = "C" then "ok"
+    = "D" then "ok"
+    = "E" then "ok"
+    = "F" then "ok"
+    = "G" then "ok"
+    = "H" then "ok"
+    = "I" then "ok"
+    = "J" then "ok"
+    = "K" then "ok"
+    = "L" then "ok"
+    = "M" then "ok"
+    = "N" then "ok"
+    = "O" then "ok"
+    = "P" then "ok"
+    = "Q" then "ok"
+    = "R" then "ok"
+    = "S" then "ok"
+    = "T" then "ok"
+    = "U" then "ok"
+    = "V" then "ok"
+    = "W" then "ok"
+    = "X" then "ok"
+    = "Y" then "ok"
+    = "Z" then "ok"
+    otherwise "bad"
+
+enum-char is fn (state : String, ch : String) -> String
+  lower is id-char (state, ch)
+  lower
+    = "bad" then capital ch
+    otherwise lower
+
+enum-letter is fn (state : String, ch : String) -> String
+  state
+    = "" then capital ch
+    = "ok" then state enum-char ch
+    otherwise "bad"
+
+enum-name is fn (name : String) -> String
+  spelling is (unicode-scalar-characters name) fold "" { state, ch } state enum-letter ("" concat ch)
+  name
+    = "Boolean" then "bad"
+    = "String" then "bad"
+    = "Int" then "bad"
+    = "Unit" then "bad"
+    = "List" then "bad"
+    = "Enum" then "bad"
+    = "Empty" then "bad"
+    = "Entry" then "bad"
+    = "Rational" then "bad"
+    = "Character" then "bad"
+    = "Nat" then "bad"
+    = "Optional" then "bad"
+    = "Result" then "bad"
+    = "Effect" then "bad"
+    = "Completed" then "bad"
+    otherwise spelling
+
+available-label is fn ((env : List String, name : String)) -> String
+  a is fold-check (find-name (env, "/type/" concat name), "", enum-name name)
+  fold-check (find-name (env, name), "", a)
+
+with-label is fn ((env : List String, name : String, ty : String)) -> List String
+  label is env prepend "label" prepend (key-for name)
+  label prepend ty prepend (key-for ("/label/" concat name))
+
+comparison-scope is fn (nil : List String) -> List String
+  ty is "EComparison_"
+  first is nil prepend ty prepend (key-for "/type/Comparison") prepend "xxx" prepend (key-for ("/size/" concat ty))
+  a is with-label (first, "Less", ty)
+  b is with-label (a, "Equal", ty)
+  with-label (b, "Greater", ty)
+
+add-label is fn ((env : List String, ty : String, count : String, name : String)) -> (List String, String, String, String)
+  valid is available-label (env, name)
+  valid
+    = "ok" then (with-label (env, name, ty), ty, count concat "x", "separator")
+    otherwise (env, ty, count, "bad")
+
+enum-separator is fn ((env : List String, ty : String, count : String, x : String)) -> (List String, String, String, String)
+  x
+    = "," then (env, ty, count, "label")
+    = ")" then (env, ty, count, "closed")
+    otherwise (env, ty, count, "bad")
+
+enum-step is fn ((env : List String, ty : String, count : String, phase : String), x : String) -> (List String, String, String, String)
+  phase
+    = "open" then (env, ty, count, fold-check (x, "(", "label"))
+    = "label" then add-label (env, ty, count, x)
+    = "separator" then enum-separator (env, ty, count, x)
+    otherwise (env, ty, count, "bad")
+
+enum-finish is fn ((env : List String, ty : String, count : String, phase : String)) -> List String
+  phase
+    = "closed" then env prepend count prepend (key-for ("/size/" concat ty))
+    otherwise Empty String
+
+enum-declaration is fn ((env : List String, tokens : List String)) -> List String
+  name is hd tokens
+  ty is "E" concat name concat "_"
+  scope is env prepend ty prepend (key-for ("/type/" concat name))
+  valid is fold-check (available-label (env, name), "ok", fold-check (second tokens, "is", "open"))
+  rest is more tokens
+  final is rest fold (scope, ty, "", valid) { state, x } state enum-step x
+  enum-finish final
 
 # A function can see its predecessors. Its own signature enters the
 # next scope only when its body has returned on every path.
@@ -1751,13 +1908,44 @@ integer-case is fn ((pubs : List String, env : List String, mode : String, resul
     = "otherwise" then default-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise integer-matcher (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+enum-arm is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is hd line
+  seen is (find-name (env, "/matched")) concat "x"
+  size is enum-size (env, subject-ty)
+  labeled is env prepend "yes" prepend (key-for ("/matched/" concat tag))
+  scope is labeled prepend seen prepend (key-for "/matched")
+  label is constant-name (env, "@case.", stamp)
+  data is globals concat label concat " = " concat (encode tag)
+  test is "call i1 @equal(ptr " concat value concat ", ptr " concat label concat ")"
+  seen
+    = size then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line)
+    otherwise branch (pubs, scope, mode, result-ty, subject-ty, value, body, data, stamp, skip-two line, test, "cases")
+
+# TOPAL-DECISION-ENUM-001. Count only distinct alternatives of the
+# subject's declared enum. The final untested label completes the table.
+enum-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is hd line
+  already is find-name (env, "/matched/" concat tag)
+  classifier is find-name (env, "/label/" concat tag)
+  distinct is fold-check (already, "", fold-check (classifier, subject-ty, "ok"))
+  valid is fold-check (second line, "then", distinct)
+  valid
+    = "ok" then enum-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise bad-file line
+
+nominal-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  token is hd line
+  token
+    = "otherwise" then default-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise enum-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 initial-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   subject-ty
     = "b" then boolean-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "i" then integer-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "s" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "l" then empty-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    otherwise bad-file line
+    otherwise nominal-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 decision-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
@@ -1777,9 +1965,18 @@ root-line is fn ((pubs : List String, env : List String, mode : String, result-t
     = "" then bad-file line
     otherwise statement-line (pubs, bindings, "root", "root", "", "", "", globals concat prior, "0", line)
 
+enum-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  next is enum-declaration (pubs, line)
+  prior is close-function (mode, result-ty, subject-ty, value, body)
+  valid is usable (prior, usable (hd next, "ok"))
+  valid
+    = "ok" then (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
+    otherwise bad-file line
+
 top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   head is third line
   head
+    = "Enum" then enum-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "fn" then new-function (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise root-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
@@ -2202,11 +2399,33 @@ closed-result is fn ((mode : String, ty : String, value : String, body : String,
     = "bad" then ""
     otherwise product-result (ty, value, body, globals)
 
+# Erase nominal identity only after type checking. Labels and finite
+# integers already carry their display bytes, including in products.
+skip-type is fn ((out : String, ch : String)) -> (String, String)
+  ch
+    = "_" then (out, "")
+    otherwise (out, "enum")
+
+start-type is fn ((out : String, ch : String)) -> (String, String)
+  ch
+    = "E" then (out concat "i", "enum")
+    otherwise (out concat ch, "")
+
+display-type is fn ((out : String, state : String), ch : String) -> (String, String)
+  state
+    = "enum" then skip-type (out, ch)
+    otherwise start-type (out, ch)
+
+display-types is fn ((out : String, state : String)) -> String
+  out
+
 root-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
-  support is display-library ty
+  result is (unicode-scalar-characters ty) fold ("", "") { state, ch } state display-type ("" concat ch)
+  types is display-types result
+  support is display-library types
   support
     = "" then ""
-    otherwise closed-result (mode, ty, value, body, globals concat support)
+    otherwise closed-result (mode, types, value, body, globals concat support)
 
 file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   result-ty
@@ -2409,6 +2628,19 @@ at-most is fn (left : String, right : String) -> Boolean
 
 at-least is fn (left : String, right : String) -> Boolean
   not (left less right)
+
+describe-order is fn (sign : String) -> String
+  sign
+    = "-" then "Less"
+    otherwise "Greater"
+
+# TOPAL-NUM-THREE-WAY-COMPARE-001. Decide from the exact difference.
+compare is fn (left : String, right : String) -> String
+  delta is left subtract right
+  sign is polarity delta
+  delta
+    = "0" then "Equal"
+    otherwise describe-order sign
 "arithmetic
 
 needs-integers is fn (needed : String, token : String) -> String
@@ -2418,6 +2650,7 @@ needs-integers is fn (needed : String, token : String) -> String
     = "*" then "yes"
     = "negate" then "yes"
     = "absolute" then "yes"
+    = "<=>" then "yes"
     = "<" then "yes"
     = ">" then "yes"
     = "<=" then "yes"
@@ -2527,7 +2760,8 @@ declaration-order is fn (tokens : List String) -> List String
 
 lower-unit is fn ((tokens : List String, support : String)) -> String
   nil is Empty String
-  start is (nil, nil, "initial", "", "", "", "", support, "", nil)
+  scope is comparison-scope nil
+  start is (scope, scope, "initial", "", "", "", "", support, "", nil)
   final is tokens fold start { state, x } state file-step x
   file-end final
 
