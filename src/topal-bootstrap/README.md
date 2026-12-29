@@ -84,7 +84,8 @@ module as the decision example. A final line feed is optional.
   The display record includes a line feed.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
-  validates decimal grouping and canonicalizes negative zero. Equality
+  validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
+  grouping, converts each magnitude exactly and canonicalizes negative zero. Equality
   and inequality require two values of the same supported scalar type
   (Boolean, Int or String).
 * [Exact arithmetic](tests/fixtures/arithmetic.t) supports addition,

@@ -474,6 +474,12 @@ fn check_closed(compiler: &Path, application: &Path, source: &str, expected: &st
 
 // TOPAL-SYN-NUM-001, TOPAL-NUM-LITERAL-001 and TOPAL-TYPE-EQUALITY-001.
 fn check_integers(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../tests/fixtures/radix.t"),
+        "(2755, 493, 3405691582, 0, -255, 18446744073709551616, 18446744073709551615, true)\n",
+    );
     let source = include_str!("../tests/fixtures/integers.t");
     check_closed(
         compiler,
@@ -484,6 +490,17 @@ fn check_integers(compiler: &Path, application: &Path) {
     check_closed(compiler, application, &format!("{HEADER}-0"), "0\n");
     for invalid in [
         "00",
+        "0x",
+        "0b102",
+        "0o78",
+        "-0xG",
+        "0XFF",
+        "0b10_10",
+        "0xCA_FEBABE",
+        "0x_1234",
+        "0o12345_1234",
+        "0x1__0000",
+        "0x1_0000_",
         "-01",
         "_1",
         "1234_567",

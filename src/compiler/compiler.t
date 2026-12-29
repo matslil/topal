@@ -961,8 +961,178 @@ decimal-value is fn (word : String) -> String
 constant-name is fn ((env : List String, kind : String, stamp : String)) -> String
   kind concat (find-name (env, "/function")) concat "." concat stamp
 
-integer-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+# TOPAL-SYN-NUM-001. Validate the entire based lexeme before
+# conversion. Accumulate bits from most significant to least significant.
+octal-bits is fn (digit : String) -> String
+  digit
+    = "0" then "000"
+    = "1" then "001"
+    = "2" then "010"
+    = "3" then "011"
+    = "4" then "100"
+    = "5" then "101"
+    = "6" then "110"
+    = "7" then "111"
+    otherwise ""
+
+low-hex is fn (bits : String) -> String
+  bits
+    = "" then ""
+    otherwise "0" concat bits
+
+hex-bits is fn (digit : String) -> String
+  digit
+    = "8" then "1000"
+    = "9" then "1001"
+    = "a" then "1010"
+    = "A" then "1010"
+    = "b" then "1011"
+    = "B" then "1011"
+    = "c" then "1100"
+    = "C" then "1100"
+    = "d" then "1101"
+    = "D" then "1101"
+    = "e" then "1110"
+    = "E" then "1110"
+    = "f" then "1111"
+    = "F" then "1111"
+    otherwise low-hex (octal-bits digit)
+
+binary-digit is fn (digit : String) -> String
+  digit
+    = "0" then digit
+    = "1" then digit
+    otherwise ""
+
+radix-bits is fn ((base : String, digit : String)) -> String
+  base
+    = "b" then binary-digit digit
+    = "o" then octal-bits digit
+    = "x" then hex-bits digit
+    otherwise ""
+
+group-four is fn (phase : String) -> String
+  phase
+    = "one" then "group"
+    = "two" then "group"
+    = "three" then "group"
+    = "four" then "group"
+    = "complete" then "group"
+    otherwise "bad"
+
+based-digit is fn (phase : String) -> String
+  phase
+    = "digits" then "one"
+    = "one" then "two"
+    = "two" then "three"
+    = "three" then "four"
+    = "four" then "many"
+    = "many" then "many"
+    = "group" then "first"
+    = "first" then "second"
+    = "second" then "third"
+    = "third" then "complete"
+    otherwise "bad"
+
+based-append is fn ((phase : String, sign : String, base : String, bits : String, more-bits : String)) -> (String, String, String, String)
+  more-bits
+    = "" then ("bad", "", "", "")
+    otherwise (based-digit phase, sign, base, bits concat more-bits)
+
+based-symbol is fn ((phase : String, sign : String, base : String, bits : String, symbol : String)) -> (String, String, String, String)
+  symbol
+    = "_" then (group-four phase, sign, base, bits)
+    otherwise based-append (phase, sign, base, bits, radix-bits (base, symbol))
+
+based-start is fn (symbol : String) -> (String, String, String, String)
+  symbol
+    = "-" then ("sign", "-", "", "")
+    = "0" then ("prefix", "", "", "")
+    otherwise ("bad", "", "", "")
+
+based-sign is fn (symbol : String) -> (String, String, String, String)
+  symbol
+    = "0" then ("prefix", "-", "", "")
+    otherwise ("bad", "", "", "")
+
+based-step is fn ((phase : String, sign : String, base : String, bits : String), symbol : String) -> (String, String, String, String)
+  phase
+    = "start" then based-start symbol
+    = "sign" then based-sign symbol
+    = "prefix" then ("digits", sign, symbol, "")
+    = "bad" then ("bad", "", "", "")
+    otherwise based-symbol (phase, sign, base, bits, symbol)
+
+# The running magnitude is a reversed decimal String. A single bit
+# doubles it and contributes an initial carry of zero or one.
+double-low is fn (digit : String) -> String
+  digit
+    = "0" then "0"
+    = "1" then "2"
+    = "2" then "4"
+    = "3" then "6"
+    = "4" then "8"
+    = "5" then "0"
+    = "6" then "2"
+    = "7" then "4"
+    = "8" then "6"
+    otherwise "8"
+
+double-high is fn (digit : String) -> String
+  digit
+    = "0" then "0"
+    = "1" then "0"
+    = "2" then "0"
+    = "3" then "0"
+    = "4" then "0"
+    otherwise "1"
+
+double-step is fn ((out : String, carry : String), digit : String) -> (String, String)
+  low is double-low digit
+  high is double-high digit
+  carry
+    = "1" then (out concat (next-digit low), high)
+    otherwise (out concat low, high)
+
+double-end is fn ((digits : String, carry : String)) -> String
+  carry
+    = "1" then digits concat "1"
+    otherwise digits
+
+append-bit is fn (digits : String, bit : String) -> String
+  initial is ("", bit)
+  final is (unicode-scalar-characters digits) fold initial { state, ch } state double-step ("" concat ch)
+  double-end final
+
+from-bits is fn ((sign : String, bits : String)) -> String
+  digits is (unicode-scalar-characters bits) fold "0" { state, ch } state append-bit ("" concat ch)
+  digits
+    = "0" then digits
+    otherwise sign concat (reverse-text digits)
+
+based-end is fn ((phase : String, sign : String, base : String, bits : String)) -> String
+  phase
+    = "one" then from-bits (sign, bits)
+    = "two" then from-bits (sign, bits)
+    = "three" then from-bits (sign, bits)
+    = "four" then from-bits (sign, bits)
+    = "many" then from-bits (sign, bits)
+    = "complete" then from-bits (sign, bits)
+    otherwise ""
+
+based-value is fn (x : String) -> String
+  initial is ("start", "", "", "")
+  final is (unicode-scalar-characters x) fold initial { state, ch } state based-step ("" concat ch)
+  based-end final
+
+integer-value is fn (x : String) -> String
   digits is decimal-value x
+  digits
+    = "" then based-value x
+    otherwise digits
+
+integer-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  digits is integer-value x
   global is constant-name (env, "@int.", stamp)
   digits
     = "" then bad-expr env
