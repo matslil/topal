@@ -1,0 +1,142 @@
+//! TOPAL-BOOT-PROFILE-001 and TOPAL-BOOT-NATIVE-001.
+//! The only native compiler input here is the reviewed compiler source.
+//! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
+use crate::{
+    check, emit,
+    tools::{Entry, Work, publish},
+};
+use std::io::Write;
+use std::path::Path;
+use std::process::{Command, Output, Stdio};
+
+const SOURCE: &str = include_str!("../../compiler/compiler.t");
+const HEADER: &str = "use language (version is v0.1)\n";
+
+fn work() -> Work {
+    let parent = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target");
+    std::fs::create_dir_all(&parent).unwrap();
+    Work::reserve(&parent).unwrap()
+}
+
+fn run(exe: &Path, input: &[u8]) -> Output {
+    let mut child = Command::new(exe)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(input).unwrap();
+    child.wait_with_output().unwrap()
+}
+
+#[test]
+fn rejects_beyond_profile_even_if_unreachable() {
+    let identity = "solve is fn (source : String) -> String\n  source\n";
+    for invalid in [
+        "use library std (version is v0.1)\n",
+        "f is fn (a : Int) -> Int\n  a\n",
+        "f is fn (a : String) -> String\n  f a\n",
+        "f is fn (a : String) -> String\n  mystery\n",
+        "f is fn (a : String) -> String\n  a\n    = \"\" then a\n",
+        "f is fn (a : String) -> String\n  a\n    = \"\" then a\n    otherwise (a, a)\n",
+        "f is fn (a : String) -> String\n  (unicode-scalar-characters a) fold a { x, y } (x, x)\n",
+        "f is fn (a : String) -> String\n  a is \"text\"\n  a\n",
+        "f is fn (a : String) -> String\n  \"é\"\n",
+        "f is fn (a : String) -> String\n  \"unterminated\n",
+        "f is fn (a : String) -> String\n  a\nf is fn (b : String) -> String\n  b\n",
+        "f is fn (a : String) -> String\n  a\ng is fn (b : String) -> String\n  f (b, b)\n",
+    ] {
+        assert!(
+            check::check(&format!("{HEADER}{invalid}{identity}")).is_err(),
+            "{invalid}"
+        );
+    }
+    for source in [
+        identity.to_owned(),
+        HEADER.to_owned(),
+        format!("use language (version is v0.2)\n{identity}"),
+        format!("{HEADER}{identity}{identity}"),
+        format!("{HEADER}{identity}true\n"),
+    ] {
+        assert!(check::check(&source).is_err(), "{source}");
+    }
+}
+
+#[test]
+fn compiler_build_and_fresh_programs() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let module = emit::module(&check::check(SOURCE).unwrap());
+    publish(&module, &compiler, Entry::Compiler).unwrap();
+    let first = std::fs::read(&compiler).unwrap();
+    let rebuilt = emit::module(&check::check(SOURCE).unwrap());
+    publish(&rebuilt, &compiler, Entry::Compiler).unwrap();
+    assert_eq!(module, rebuilt);
+    assert!(
+        first == std::fs::read(&compiler).unwrap(),
+        "stage 1 changed on rebuild"
+    );
+    let application = work.0.join("application");
+    for (source, expected) in [
+        (include_str!("../tests/fixtures/order.t"), "false\n"),
+        (include_str!("../tests/fixtures/xor.t"), "true\n"),
+        ("use language (version is v0.1)\nnot true", "false\n"),
+        ("use language (version is v0.1)\ntrue and true\n", "true\n"),
+    ] {
+        let translated = run(&compiler, source.as_bytes());
+        assert!(translated.status.success(), "{translated:?}");
+        let ir = String::from_utf8(translated.stdout).unwrap();
+        assert!(ir.starts_with(emit::TARGET));
+        assert!(ir.contains("define i1 @answer()"));
+        let repeated = run(&compiler, source.as_bytes());
+        assert!(repeated.status.success());
+        assert_eq!(repeated.stdout, ir.as_bytes());
+        publish(&ir, &application, Entry::Closed).unwrap();
+        let value = run(&application, b"");
+        assert!(value.status.success());
+        assert_eq!(value.stdout, expected.as_bytes());
+    }
+
+    for invalid in [
+        "",
+        "true",
+        "use language (version is v0.2)\nfalse\n",
+        "use language (version is v0.1)\n",
+        "use language (version is v0.1)\ntrue and\n",
+        "use language (version is v0.1)\nfalse or 1\n",
+        "use language (version is v0.1)\nfalse false\n",
+        "use language (version is v0.1)\nnot not true\n",
+        "use language (version is v0.1)\ntrue\nfalse\n",
+        "use language (version is v0.1)\ntrue\n\n",
+        "use language (version is v0.1)\ntrüe\n",
+        SOURCE,
+    ] {
+        let result = run(&compiler, invalid.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{invalid}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+#[test]
+fn nested_calls_preserve_the_original_string_and_fold_scope() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let source = include_str!("../tests/fixtures/fold.t");
+    let module = emit::module(&check::check(source).unwrap());
+    publish(&module, &compiler, Entry::Compiler).unwrap();
+    for (input, expected) in [("", ":"), ("axb", "axb:a!b"), ("xx", "xx:!!")] {
+        let output = run(&compiler, input.as_bytes());
+        assert!(output.status.success());
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+}
+
+#[test]
+fn verify_before_replacing_a_known_output() {
+    let work = work();
+    let destination = work.0.join("compiler");
+    std::fs::write(&destination, "previous").unwrap();
+    let error = publish("invalid module", &destination, Entry::Compiler).unwrap_err();
+    assert!(error.contains("llvm-as"), "{error}");
+    assert_eq!(std::fs::read_to_string(destination).unwrap(), "previous");
+}

@@ -2,6 +2,8 @@
 mod check;
 mod emit;
 mod runtime;
+#[cfg(test)]
+mod stages;
 mod tools;
 
 use std::env;
