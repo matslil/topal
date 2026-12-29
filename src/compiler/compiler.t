@@ -1000,13 +1000,29 @@ pair-code is fn ((machine : String, tmp : String, left : String, right : String,
 " concat tmp concat " = insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
 "
 
+# TOPAL-COMPILER-TUPLE-PARAMETER-001. A private argument and its
+# projections are immutable. Reuse an incoming product prefix only
+# when the containing function and BOTH evaluated SSA operands match.
+# A specialized closure gets its own symbol even if the names match.
+projection-key is fn ((symbol : String, left : String, right : String)) -> String
+  "/prefix/" concat symbol concat "/" concat left concat "/" concat right
+
+prior-pair is fn ((machine : String, env : List String, key : String)) -> String
+  machine
+    = "bad" then "bad"
+    = "ptr" then find-name (env, key)
+    otherwise ""
+
 make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   ty is left-type concat kind
   machine is carrier ty
-  machine
+  symbol is find-name (env, "/function")
+  prior is prior-pair (machine, env, projection-key (symbol, left, value))
+  prior
     = "bad" then bad-expr env
-    otherwise (env, stack, ty, tmp, body concat (pair-code (machine, tmp, left, value, left-type, kind)), globals, increment stamp)
+    = "" then (env, stack, ty, tmp, body concat (pair-code (machine, tmp, left, value, left-type, kind)), globals, increment stamp)
+    otherwise (env, stack, ty, prior, body, globals, stamp)
 
 extract-pair is fn ((machine : String, source : String, left : String, right : String)) -> String
   machine
@@ -2678,8 +2694,32 @@ signature-ok is fn ((phase : String, env : List String, first : String, names : 
     = "bad" then "bad"
     otherwise checked-output (output, phase)
 
-signature-env is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> List String
+# Mirror unpack, which peels the rightmost field first. Only the
+# innermost left operand is referenced by its source parameter name.
+prefix-left is fn ((rest : List String, first : String, path : String)) -> String
+  rest
+    Empty then "%x." concat first
+    Entry (one, others) then path
+
+prefix-step is fn ((env : List String, rest : List String, symbol : String, first : String, path : String), name : String) -> (List String, List String, String, String, String)
+  next is path concat "p"
+  left is prefix-left (rest, first, next)
+  key is projection-key (symbol, left, "%x." concat name)
+  (env prepend path prepend (key-for key), tl rest, symbol, first, next)
+
+prefix-env is fn ((env : List String, rest : List String, symbol : String, first : String, path : String)) -> List String
   env
+
+parameter-prefixes is fn ((env : List String, first : String, names : List String, symbol : String)) -> List String
+  initial is (env, tl names, symbol, first, "%arg")
+  final is names fold initial { state, x } state prefix-step x
+  prefix-env final
+
+signature-env is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), symbol : String) -> List String
+  machine is carrier arg
+  machine
+    = "ptr" then parameter-prefixes (env, first, names, symbol)
+    otherwise env
 
 signature-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   arg
@@ -2856,7 +2896,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   calls is register-call (scope, name, left, right, inputs, mode)
   declared is register-header (calls, call-key (name, inputs), mode, ty)
   symbol is qualified-symbol (pubs, name, inputs, mode)
-  bindings is (body-context (signature-env final, mode)) prepend symbol prepend (key-for "/function")
+  bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
   checked is direct-scope (bindings, inputs, name, signature-first final)
   head-code is code concat "define internal " concat (carrier ty) concat " @f." concat symbol concat (function-head final)
   valid

@@ -247,9 +247,42 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     assert_eq!(value.stdout, b"[fresh] fresh\\");
 }
 
+// TOPAL-COMPILER-TUPLE-PARAMETER-001. Reusing an immutable operand
+// must preserve field order, evaluation and private function boundaries.
+fn check_product_reuse(compiler: &Path, application: &Path) {
+    let source = "use language (version is v0.1)
+next is fn (x : Int) -> Int
+  x + 1
+unchanged is fn ((x : Int, y : Int, z : Int)) -> (Int, Int, Int)
+  (x, y, z)
+change is fn ((x : Int, y : Int, z : Int)) -> (Int, Int, Int)
+  (x, y, (next z))
+change (unchanged (10, 20, 41))";
+    let ir = translate(compiler, source);
+    let definition = |name| ir.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
+    let same = definition("define internal ptr @f.unchanged(");
+    assert!(same.contains("ret ptr %arg\n") || same.ends_with("ret ptr %arg"));
+    assert!(!same.contains("call ptr @cons("));
+    let change = definition("define internal ptr @f.change(");
+    assert_eq!(change.matches("call ptr @f.next(").count(), 1);
+    assert_eq!(change.matches("call ptr @cons(ptr %argp,").count(), 1);
+    check_closed(compiler, application, source, "(10, 20, 42)\n");
+    check_closed(
+        compiler,
+        application,
+        "use language (version is v0.1)
+swap is fn ((x : Int, y : Int)) -> (Int, Int)
+  pair is { x, y } (x, y)
+  pair (y, x)
+swap (20, 22)",
+        "(22, 20)\n",
+    );
+}
+
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_product_reuse(compiler, application);
     callables::check(compiler, application);
     traversals::check(compiler, application);
     list_queries::check(compiler, application);
