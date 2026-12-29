@@ -85,8 +85,9 @@ module as the decision example. A final line feed is optional.
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
-  Int, String, a supported enum or a flat product of these types. Root bindings may precede the
-  result. A discard evaluates its expression without introducing a name.
+  Int, String, a supported enum or a flat product of these types.
+  Root and local bindings may carry explicit classifiers. An unclassified
+  discard evaluates its expression without introducing a name.
   The display record includes a line feed.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
@@ -128,6 +129,9 @@ module as the decision example. A final line feed is optional.
   [nullary and unary](../../examples/language/static-nullary-functions.t)
   and [binary](../../examples/language/static-product-functions.t) examples.
   Nullary and non-nullary overloads cannot yet share one name.
+  A two-field positional argument can supply a binary function. The
+  compiler evaluates the argument once and checks both fields, including
+  [discarded parameters](../../examples/language/discard-function-pattern.t).
   An [explicit return](../../examples/language/function-return.t) may
   appear directly or in a single-statement block. If every
   [decision action](../../examples/language/function-return-ordered-comparison-decision-actions.t)

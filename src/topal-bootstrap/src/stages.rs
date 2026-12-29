@@ -245,6 +245,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_static_calls(compiler, application);
     check_returns(compiler, application);
     check_enums(compiler, application);
+    check_classified_bindings(compiler, application);
     let names = include_str!("../tests/fixtures/names.t");
     let fold = include_str!("../tests/fixtures/fold.t");
     let captures = include_str!("../tests/fixtures/captures.t");
@@ -489,6 +490,43 @@ fn check_enums(compiler: &Path, application: &Path) {
         format!("{colors}Color is Enum (Third)\nThird"),
         format!("{colors}Other is Enum (Red, Blue)\nRed"),
         format!("{colors}Other is Enum ()\nRed"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-SYN-BIND-001 and TOPAL-FUNCTION-OVERLOAD-001.
+fn check_classified_bindings(compiler: &Path, application: &Path) {
+    let discard = include_str!("../../../examples/language/discard-function-pattern.t");
+    check_closed(compiler, application, discard, "42\n");
+    let source = format!(
+        "{HEADER}Color is Enum (Red, Green)\n\
+         skip is fn (_ : Boolean, _ : String) -> Int\n  local : Int is 42\n  local\n\
+         last is fn ((_ : Int, _ : Int, z : Color)) -> Color\n  z\n\
+         pair : (Boolean, String) is (true, \"unused\")\n\
+         color : Color is Green\n\
+         words : List String is Empty String\n\
+         (skip pair, false skip \"x\", last (1, 2, color))"
+    );
+    check_closed(compiler, application, &source, "(42, 42, Green)\n");
+    let binary = "pick is fn (n : Int, flag : Boolean) -> Int\n  n\n";
+    let packed = "pick is fn ((n : Int, flag : Boolean)) -> Int\n  2\n";
+    for (first, second, result) in [(binary, packed, "(1, 1)\n"), (packed, binary, "(2, 1)\n")] {
+        let both = format!("{HEADER}{first}{second}(pick (1, true), 1 pick true)");
+        check_closed(compiler, application, &both, result);
+    }
+    for bad in [
+        discard.replace("0, 42", "false, 42"),
+        discard.replace("0, 42", "42"),
+        discard.replace("  value\n", "  _\n"),
+        source.replace("local : Int", "local : Boolean"),
+        source.replace("color : Color", "color : Comparison"),
+        source.replace("words : List String", "words : String"),
+        source.replace("Boolean, String", "String, Boolean"),
+        source.replace("words :", "_ :"),
+        source.replace("skip pair", "skip (true, false)"),
     ] {
         let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

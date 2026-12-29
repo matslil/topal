@@ -477,16 +477,23 @@ enum-size is fn ((env : List String, ty : String)) -> String
   find-name (env, "/size/" concat ty)
 
 # Unpack the last field of each left-nested product first.
+project-field is fn ((name : String, path : String)) -> String
+  name
+    = "_" then ""
+    otherwise "%x." concat name concat " = call ptr @right(ptr " concat path concat ")
+"
+
 unpack is fn ((scope : List String, path : String, body : String), name : String) -> (List String, String, String)
-  local is "%x." concat name
   next is path concat "p"
-  code is body concat local concat " = call ptr @right(ptr " concat path concat ")
-" concat next concat " = call ptr @left(ptr " concat path concat ")
+  code is body concat (project-field (name, path)) concat next concat " = call ptr @left(ptr " concat path concat ")
 "
   (scope, next, code)
 
 unpack-end is fn ((scope : List String, path : String, body : String)) -> String
-  body concat "%x." concat (hd scope) concat " = getelementptr i8, ptr " concat path concat ", i64 0
+  name is hd scope
+  name
+    = "_" then body
+    otherwise body concat "%x." concat name concat " = getelementptr i8, ptr " concat path concat ", i64 0
 "
 
 # Save the first argument separately so no list length or indexing is needed.
@@ -501,14 +508,31 @@ parameters is fn ((first : String, names : List String)) -> String
 reject-signature is fn (env : List String) -> (String, List String, String, List String, String, String, String, String, String)
   ("bad", env, "", env, "", "", "", "", "")
 
+# A discard consumes a typed position but never introduces a name.
+parameter-name is fn ((env : List String, x : String)) -> String
+  x
+    = "_" then "ok"
+    otherwise vacant (env, x)
+
+field-scope is fn ((env : List String, name : String, ty : String)) -> List String
+  name
+    = "_" then env
+    otherwise env prepend ty prepend (key-for name)
+
+# Retain a discarded right operand's classifier only for the header.
+parameter-slot is fn (name : String) -> String
+  name
+    = "_" then "/discard"
+    otherwise name
+
 field-name is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  valid is vacant (env, x)
+  valid is parameter-name (env, x)
   valid
     = "ok" then ("colon", env, first, names, x, arg, right, out, pack)
     otherwise reject-signature env
 
 add-field is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  scope is env prepend ty prepend (key-for name)
+  scope is field-scope (env, name, ty)
   first
     = "" then ("field", scope, name, names, "", ty, right, out, pack)
     otherwise ("field", scope, first, names prepend name, "", arg concat ty, right, out, pack)
@@ -557,7 +581,7 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     otherwise enum-input (phase, env, first, names, name, arg, right, out, pack, x)
 
 right-name is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  valid is vacant (env, x)
+  valid is parameter-name (env, x)
   valid
     = "ok" then ("right-colon", env, first, names, "", arg, x, out, pack)
     otherwise reject-signature env
@@ -581,10 +605,10 @@ enum-right is fn ((env : List String, first : String, names : List String, arg :
   ty is find-name (env, "/type/" concat x)
   ty
     = "" then reject-signature env
-    otherwise ("right-close", env prepend ty prepend (key-for right), first, names, "", arg, right, out, pack)
+    otherwise ("right-close", env prepend ty prepend (key-for (parameter-slot right)), first, names, "", arg, right, out, pack)
 
 right-type is fn ((env : List String, first : String, names : List String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  key is key-for right
+  key is key-for (parameter-slot right)
   x
     = "String" then ("right-close", env prepend "s" prepend key, first, names, "", arg, right, out, pack)
     = "Int" then ("right-close", env prepend "i" prepend key, first, names, "", arg, right, out, pack)
@@ -752,6 +776,31 @@ accept-binary is fn ((env : List String, stack : List String, kind : String, val
   arguments is (hd rest) concat ", ptr " concat value
   typed-call (env, tl rest, body, globals, stamp, second stack, inputs, arguments)
 
+# A single two-field product can supply a binary function. Evaluate
+# the argument once before projecting either of its already typed fields.
+pair-key is fn ((name : String, ty : String, suffix : String)) -> String
+  name concat "/pair/" concat ty concat suffix
+
+prefix-key is fn ((env : List String, name : String, ty : String)) -> String
+  context is find-name (env, "/context")
+  context
+    = "static" then pair-key (name, ty, "/static")
+    otherwise pair-key (name, ty, "")
+
+project-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, value : String)) -> (List String, List String, String, String, String, String, String)
+  left is "%first." concat stamp
+  right is "%last." concat stamp
+  code is body concat left concat " = call ptr @left(ptr " concat value concat ")
+" concat right concat " = call ptr @right(ptr " concat value concat ")
+"
+  typed-call (env, stack, code, globals, stamp, name, inputs, left concat ", ptr " concat right)
+
+prefix-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, kind : String, value : String)) -> (List String, List String, String, String, String, String, String)
+  inputs is find-name (env, prefix-key (env, name, kind))
+  inputs
+    = "" then typed-call (env, stack, body, globals, stamp, name, kind concat ".", value)
+    otherwise project-call (env, stack, body, globals, stamp, name, inputs, value)
+
 # TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
 # pointer slots as other values. Only a Boolean-typed operand can be
 # tested this way. Evaluate both operands before emitting the i1 operation.
@@ -812,7 +861,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "and" then boolean-op (env, stack, kind, value, body, globals, stamp)
     = "or" then boolean-op (env, stack, kind, value, body, globals, stamp)
     = "xor" then boolean-op (env, stack, kind, value, body, globals, stamp)
-    = "invoke" then typed-call (env, skip-two stack, body, globals, stamp, second stack, kind concat ".", value)
+    = "invoke" then prefix-call (env, skip-two stack, body, globals, stamp, second stack, kind, value)
     = "binary" then accept-binary (env, stack, kind, value, body, globals, stamp)
     = "call" then call-arg (env, tl (more stack), kind, value, body, globals, stamp, second stack, third stack, hd (more stack))
     = "concat" then string-op (env, stack, kind, value, body, globals, stamp)
@@ -1217,6 +1266,7 @@ unit-value is fn ((env : List String, stack : List String, body : String, global
 
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "_" then bad-expr env
     = "-" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
     = "negate" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
     = "absolute" then (env, stack prepend ".int.magnitude" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
@@ -1567,7 +1617,7 @@ signature-output is fn ((phase : String, env : List String, first : String, name
   out
 
 signature-right is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
-  find-name (env, right)
+  find-name (env, parameter-slot right)
 
 # Keep zero-operand calls distinct from expressions producing Unit.
 unique-inputs is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
@@ -1629,6 +1679,28 @@ register-header is fn ((pubs : List String, key : String, mode : String, ty : St
     = "" then typed prepend mode prepend (key-for key)
     otherwise typed
 
+# Keep a prefix projection only when no earlier single-product
+# declaration applies in that context. Infix calls still use two inputs.
+pair-alias is fn ((env : List String, name : String, ty : String, inputs : String, suffix : String)) -> List String
+  unary is (call-key (name, ty concat ".")) concat suffix
+  prior is find-name (env, unary)
+  prior
+    = "" then env prepend inputs prepend (key-for (pair-key (name, ty, suffix)))
+    otherwise env
+
+pair-header is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  both is left concat right
+  shared is pair-alias (env, name, both, inputs, "")
+  mode
+    = "static" then pair-alias (shared, name, both, inputs, "/static")
+    otherwise shared
+
+register-call is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  valid is usable (right, product-kind (env, left))
+  valid
+    = "ok" then pair-header (env, name, left, right, inputs, mode)
+    otherwise env
+
 body-context is fn ((env : List String, mode : String)) -> List String
   mode
     = "static" then env prepend mode prepend (key-for "/context")
@@ -1638,12 +1710,15 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
   final is tokens fold initial { state, x } state sig-step x
-  inputs is (signature-input final) concat "." concat (signature-right final)
+  left is signature-input final
+  right is signature-right final
+  inputs is left concat "." concat right
   unique is overload-key (pubs, name, inputs, mode)
   valid is fold-check (unique, "ok", signature-ok final)
   scope is declare-name (pubs, name, inputs)
   ty is signature-output final
-  declared is register-header (scope, call-key (name, inputs), mode, ty)
+  calls is register-call (scope, name, left, right, inputs, mode)
+  declared is register-header (calls, call-key (name, inputs), mode, ty)
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (signature-env final, mode)) prepend symbol prepend (key-for "/function")
   head-code is code concat "define internal ptr @f." concat symbol concat (function-head final)
@@ -1672,19 +1747,38 @@ binding-name is fn ((env : List String, name : String)) -> String
     = "_" then "discard"
     otherwise vacant (env, name)
 
+binding-check is fn ((expected : String, actual : String, check : String)) -> String
+  expected
+    = "" then check
+    = actual then fold-check (check, "ok", "ok")
+    otherwise "bad"
+
 local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   name is hd line
-  answer is expression (env, skip-two line, body, globals, stamp)
+  answer is expression (env, tl line, body, globals, stamp)
   ty is expr-type answer
   ref is expr-value answer
   code is (expr-code answer) concat "%x." concat name concat " = getelementptr i8, ptr " concat ref concat ", i64 0
 "
   check is binding-name (env, name)
-  valid is usable (ref, check)
+  valid is usable (ref, binding-check (subject-ty, ty, check))
   valid
     = "discard" then (pubs, env, mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
     = "ok" then (pubs, env prepend ty prepend (key-for name), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    otherwise bad-file line
+
+classified-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  nil is Empty String
+  rest is skip-two line
+  tokens is rest fold ("is", nil, nil) { state, x } state split-tokens x
+  classifier is before-tokens tokens
+  initial is ("output", env, "", nil, "", "", "", "", "")
+  final is classifier fold initial { state, x } state sig-step x
+  ty is signature-output final
+  valid is usable (ty, signature-ok final)
+  valid
+    = "done" then local-line (pubs, env, mode, result-ty, ty, value, body, globals, stamp, (after-tokens tokens) prepend (hd line))
     otherwise bad-file line
 
 value-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -1698,7 +1792,8 @@ value-line is fn ((pubs : List String, env : List String, mode : String, result-
 statement-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   binding is second line
   binding
-    = "is" then local-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "is" then local-line (pubs, env, mode, result-ty, "", value, body, globals, stamp, (skip-two line) prepend (hd line))
+    = ":" then classified-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise value-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 # TOPAL-FUNCTION-RETURN-001. A single-statement block can exit
