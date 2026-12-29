@@ -13,6 +13,7 @@ mod callables;
 mod exits;
 mod list_queries;
 mod reader;
+mod roots;
 mod singletons;
 mod traversals;
 
@@ -282,6 +283,7 @@ swap (20, 22)",
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    roots::check(compiler, application);
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
     traversals::check(compiler, application);

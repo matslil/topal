@@ -1012,7 +1012,7 @@ pair-code is fn ((machine : String, tmp : String, left : String, right : String,
 
 # TOPAL-COMPILER-TUPLE-PARAMETER-001. A private argument and its
 # projections are immutable. Reuse an incoming product prefix only
-# when the containing function and BOTH evaluated SSA operands match.
+# when the containing function and both evaluated SSA operands match.
 # A specialized closure gets its own symbol even if the names match.
 projection-key is fn ((symbol : String, left : String, right : String)) -> String
   "/prefix/" concat symbol concat "/" concat left concat "/" concat right
@@ -1058,6 +1058,80 @@ returned-call is fn ((env : List String, stack : List String, body : String, glo
 "
   (env, stack, "f", "@returned." concat symbol, body concat call, globals, increment stamp)
 
+# Split at the first structural separator of the current production.
+# Quoted text is already a single encoded constant at this point.
+split-step is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  x
+    = part then ("", before, after)
+    otherwise (part, before prepend x, after)
+
+split-tokens is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  part
+    = "" then (part, before, after prepend x)
+    otherwise (part, before, after) split-step x
+
+before-tokens is fn ((part : String, before : List String, after : List String)) -> List String
+  ordered before
+
+split-remaining is fn ((part : String, before : List String, after : List String)) -> String
+  part
+
+after-tokens is fn ((part : String, before : List String, after : List String)) -> List String
+  ordered after
+
+cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
+  nil is Empty String
+  initial is (separator, nil, nil)
+  words fold initial { state, x } state split-tokens x
+
+# TOPAL-COMPILER-FUNCTION-ROOT-DATA-001. A qualified root name
+# never resolves through an unqualified local binding. Only the entry
+# frame reads initialized root SSA values. Every other frame consumes
+# its exact hidden parameters.
+live-key is fn ((owner : String, member : String)) -> String
+  "/live/" concat owner concat "/" concat member
+
+live-ref is fn ((owner : String, member : String)) -> String
+  owner
+    = ".root" then "%x." concat member
+    otherwise "%root." concat member
+
+live-argument is fn ((env : List String, caller : String, args : String, status : String), member : String) -> (List String, String, String, String)
+  ty is find-name (env, live-key (caller, member))
+  operand is typed-operand (ty, live-ref (caller, member))
+  ty
+    = "" then (env, caller, args, "bad")
+    otherwise (env, caller, args concat ", " concat operand, status)
+
+live-arguments is fn ((env : List String, caller : String, args : String, status : String)) -> String
+  status
+    = "bad" then ""
+    otherwise args
+
+live-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String, output : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
+  rest is after-tokens (cut-at (env, "//members/" concat symbol))
+  members is before-tokens (cut-at (rest, "//end-members"))
+  initial is (env, find-name (env, "/function"), "", "ok")
+  final is members fold initial { state, x } state live-argument x
+  suffix is live-arguments final
+  tmp is "%r." concat stamp
+  line is tmp concat " = call fastcc " concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat suffix concat ")
+"
+  suffix
+    = "" then bad-expr env
+    otherwise (env, stack, output, tmp, body concat line, globals, increment stamp)
+
+checked-call is fn (ty : String) -> String
+  ty
+    = "" then ""
+    otherwise "live"
+
+call-form is fn ((env : List String, symbol : String, ty : String)) -> String
+  suffix is find-name (env, "/hidden/" concat symbol)
+  suffix
+    = "" then ty
+    otherwise checked-call ty
+
 typed-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
   key is call-key (name, inputs)
   mode is select-mode (env, key)
@@ -1066,8 +1140,10 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
   tmp is "%r." concat stamp
   line is tmp concat " = call " concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
 "
-  output
+  form is call-form (env, symbol, output)
+  form
     = "" then bad-expr env
+    = "live" then live-call (env, stack, body, globals, stamp, symbol, output, arguments)
     = "r" then returned-call (env, stack, body, globals, stamp, symbol)
     otherwise (env, stack, output, tmp, body concat line, globals, increment stamp)
 
@@ -1838,6 +1914,7 @@ enum-literal is fn ((env : List String, stack : List String, kind : String, valu
 
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "root" then (env, stack, "qualified-root", "", body, globals, stamp)
     = "first" then (env, stack prepend x, "", "", body, globals, stamp)
     = "rest" then (env, stack prepend x, "", "", body, globals, stamp)
     = "uncons" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -1948,12 +2025,20 @@ function-operand is fn ((env : List String, stack : List String, kind : String, 
     = ")" then boundary (env, stack, kind, value, body, globals, stamp, x)
     otherwise primary (env, stack prepend value prepend "apply", "", "", body, globals, stamp, x)
 
+live-member is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, member : String)) -> (List String, List String, String, String, String, String, String)
+  owner is find-name (env, "/function")
+  ty is find-name (env, live-key (owner, member))
+  ty
+    = "" then bad-expr env
+    otherwise accept-value (env, stack, ty, live-ref (owner, member), body, globals, stamp)
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
     = "bad" then bad-expr env
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
     = "f" then function-operand (env, stack, kind, value, body, globals, stamp, x)
     = "function-input" then (env, stack prepend "parameter", "argument", x, body, globals, stamp)
+    = "qualified-root" then live-member (env, stack, body, globals, stamp, x)
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
@@ -1999,32 +2084,6 @@ usable is fn ((ref : String, ok : String)) -> String
   ref
     = "" then "bad"
     otherwise ok
-
-# Split at the first structural separator of a fold or matcher.
-# Quoted text is already a single encoded constant at this point.
-split-step is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
-  x
-    = part then ("", before, after)
-    otherwise (part, before prepend x, after)
-
-split-tokens is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
-  part
-    = "" then (part, before, after prepend x)
-    otherwise (part, before, after) split-step x
-
-before-tokens is fn ((part : String, before : List String, after : List String)) -> List String
-  ordered before
-
-split-remaining is fn ((part : String, before : List String, after : List String)) -> String
-  part
-
-after-tokens is fn ((part : String, before : List String, after : List String)) -> List String
-  ordered after
-
-cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
-  nil is Empty String
-  initial is (separator, nil, nil)
-  words fold initial { state, x } state split-tokens x
 
 # Each loop has a unique stem. The body only contains ordinary
 # expressions, so references to enclosing bindings dominate every use.
@@ -2894,13 +2953,13 @@ parameter-copy is fn ((arg : String, first : String, names : List String)) -> St
     = "ptr" then parameters (first, names)
     otherwise (extract-parameter (machine, first, "0")) concat (extract-parameter (machine, hd names, "1"))
 
-function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
+function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), suffix : String) -> String
   prefix is parameter-copy (arg, first, names)
   start is "(" concat (typed-operand (arg, "%arg"))
   right
-    = "" then start concat ") {
+    = "" then start concat suffix concat ") {
 " concat prefix
-    otherwise start concat ", " concat (typed-operand (find-name (env, parameter-slot right), "%x." concat right)) concat ") {
+    otherwise start concat ", " concat (typed-operand (find-name (env, parameter-slot right), "%x." concat right)) concat suffix concat ") {
 " concat prefix
 
 bad-file is fn (line : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -3004,6 +3063,11 @@ declaration-kind is fn ((valid : String, ty : String, inputs : String)) -> Strin
     = "param." then fold-check (valid, "done", "template")
     otherwise result-kind (valid, ty)
 
+definition-start is fn (suffix : String) -> String
+  suffix
+    = "" then "define internal "
+    otherwise "define internal fastcc "
+
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
@@ -3021,7 +3085,8 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
   checked is direct-scope (bindings, inputs, name, signature-first final)
-  head-code is code concat "define internal " concat (carrier ty) concat " @f." concat symbol concat (function-head final)
+  suffix is find-name (pubs, "/hidden/" concat symbol)
+  head-code is code concat (definition-start suffix) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
     = "template" then (declared, checked, "template", ty, "", signature-first final, code, data, "0", nil)
     = "factory" then (declared, checked, "factory", ty, "", "", code, data, "0", nil)
@@ -3158,11 +3223,16 @@ expected-expression is fn ((env : List String, line : List String, body : String
     = "{" then block-value (env, line, body, globals, stamp, expected)
     otherwise plain-expression (env, line, body, globals, stamp, expected)
 
-local-binding is fn ((env : List String, name : String, ty : String, ref : String)) -> List String
+initialized-binding is fn ((local : List String, mode : String, name : String, ty : String)) -> List String
+  mode
+    = "root" then local prepend ty prepend (key-for (live-key (".root", name)))
+    otherwise local
+
+local-binding is fn ((env : List String, name : String, ty : String, ref : String, mode : String)) -> List String
   local is env prepend ty prepend (key-for name)
   ty
     = "f" then local prepend ref prepend (key-for ("/source/%x." concat name)) prepend "yes" prepend (key-for "/callable")
-    otherwise local
+    otherwise initialized-binding (local, mode, name, ty)
 
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
@@ -3176,7 +3246,7 @@ ordinary-local is fn ((pubs : List String, env : List String, mode : String, res
   valid is usable (ref, binding-check (subject-ty, ty, check))
   valid
     = "discard" then (pubs, env prepend "yes" prepend (key-for "/statement"), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
-    = "ok" then (pubs, local-binding (env, name, ty, ref), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    = "ok" then (pubs, local-binding (env, name, ty, ref, mode), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
 # Check a retained body before accepting its declaration, even when
@@ -5306,50 +5376,50 @@ needs-integers is fn (needed : String, token : String) -> String
 # needs no extra work. Collect explicitly typed functions even when
 # interleaved with bindings. Keep all initializers in their original
 # order and never attach an indented continuation to a prior function.
-mark-start is fn ((out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+mark-start is fn ((out : List String, names : List String, entry-tokens : List String, x : String)) -> (String, String, List String, List String, List String)
   x
-    = "  " then ("body", "", out prepend x, names, root)
-    = "    " then ("body", "", out prepend x, names, root)
-    otherwise ("name", x, out, names, root)
+    = "  " then ("body", "", out prepend x, names, entry-tokens)
+    = "    " then ("body", "", out prepend x, names, entry-tokens)
+    otherwise ("name", x, out, names, entry-tokens)
 
-mark-name is fn ((name : String, out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+mark-name is fn ((name : String, out : List String, names : List String, entry-tokens : List String, x : String)) -> (String, String, List String, List String, List String)
   x
-    = "is" then ("kind", name, out, names, root)
-    = ":" then ("binding", "", out, names, root prepend name prepend x)
-    otherwise ("root", "", out, names, root prepend name prepend x)
+    = "is" then ("kind", name, out, names, entry-tokens)
+    = ":" then ("binding", "", out, names, entry-tokens prepend name prepend x)
+    otherwise ("root", "", out, names, entry-tokens prepend name prepend x)
 
-mark-binding is fn ((out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
-  x
-    = "
-" then ("next", "", out, names, root prepend x)
-    otherwise ("binding", "", out, names, root prepend x)
-
-after-binding is fn ((out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
-  x
-    = "  " then ("root", "", out, names, root prepend x)
-    = "    " then ("root", "", out, names, root prepend x)
-    otherwise ("name", x, out, names, root)
-
-mark-kind is fn ((name : String, out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
-  x
-    = "fn" then ("body", "", out prepend "/end" prepend name prepend "is" prepend "fn", names prepend name, root)
-    otherwise mark-binding (out, names, root prepend name prepend "is", x)
-
-mark-body is fn ((out : List String, names : List String, root : List String, x : String)) -> (String, String, List String, List String, List String)
+mark-binding is fn ((out : List String, names : List String, entry-tokens : List String, x : String)) -> (String, String, List String, List String, List String)
   x
     = "
-" then ("line", "", out prepend x, names, root)
-    otherwise ("body", "", out prepend x, names, root)
+" then ("next", "", out, names, entry-tokens prepend x)
+    otherwise ("binding", "", out, names, entry-tokens prepend x)
 
-mark-step is fn ((phase : String, name : String, out : List String, names : List String, root : List String), x : String) -> (String, String, List String, List String, List String)
+after-binding is fn ((out : List String, names : List String, entry-tokens : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "  " then ("root", "", out, names, entry-tokens prepend x)
+    = "    " then ("root", "", out, names, entry-tokens prepend x)
+    otherwise ("name", x, out, names, entry-tokens)
+
+mark-kind is fn ((name : String, out : List String, names : List String, entry-tokens : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "fn" then ("body", "", out prepend "/end" prepend name prepend "is" prepend "fn", names prepend name, entry-tokens)
+    otherwise mark-binding (out, names, entry-tokens prepend name prepend "is", x)
+
+mark-body is fn ((out : List String, names : List String, entry-tokens : List String, x : String)) -> (String, String, List String, List String, List String)
+  x
+    = "
+" then ("line", "", out prepend x, names, entry-tokens)
+    otherwise ("body", "", out prepend x, names, entry-tokens)
+
+mark-step is fn ((phase : String, name : String, out : List String, names : List String, entry-tokens : List String), x : String) -> (String, String, List String, List String, List String)
   phase
-    = "line" then mark-start (out, names, root, x)
-    = "name" then mark-name (name, out, names, root, x)
-    = "kind" then mark-kind (name, out, names, root, x)
-    = "binding" then mark-binding (out, names, root, x)
-    = "next" then after-binding (out, names, root, x)
-    = "root" then ("root", "", out, names, root prepend x)
-    otherwise mark-body (out, names, root, x)
+    = "line" then mark-start (out, names, entry-tokens, x)
+    = "name" then mark-name (name, out, names, entry-tokens, x)
+    = "kind" then mark-kind (name, out, names, entry-tokens, x)
+    = "binding" then mark-binding (out, names, entry-tokens, x)
+    = "next" then after-binding (out, names, entry-tokens, x)
+    = "root" then ("root", "", out, names, entry-tokens prepend x)
+    otherwise mark-body (out, names, entry-tokens, x)
 
 pending-name is fn ((key : String, found : String, name : String)) -> String
   name
@@ -5404,14 +5474,14 @@ complete-order is fn ((names : List String, ready : List String, pending : List 
     Empty then ready
     Entry (one, rest) then Empty String
 
-order-functions is fn ((phase : String, name : String, out : List String, names : List String, root : List String)) -> List String
+order-functions is fn ((phase : String, name : String, out : List String, names : List String, entry-tokens : List String)) -> List String
   nil is Empty String
   initial is (names, nil, ordered (out prepend "/end"))
   final is names fold initial { state, x } state order-pass x
   ready is complete-order final
   ready
     Empty then nil
-    Entry (one, rest) then ordered (prepend-all (ready, ordered root))
+    Entry (one, rest) then ordered (prepend-all (ready, ordered entry-tokens))
 
 declaration-order is fn (tokens : List String) -> List String
   nil is Empty String
@@ -5419,12 +5489,149 @@ declaration-order is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state mark-step x
   order-functions final
 
+# TOPAL-COMPILER-FUNCTION-ROOT-DATA-FORWARD-001. Check the headers
+# and infer the entry bindings in order before emitting any callable
+# definitions. No generated instructions from this pass are published.
+header-table is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> List String
+  mode
+    = "statements" then pubs
+    otherwise Empty String
+
+header-block is fn ((pubs : List String, block : List String)) -> List String
+  header is before-tokens (cut-at (block, "
+"))
+  name is hd header
+  valid is fold-check (find-name (pubs, name), "", hd (more header))
+  valid
+    = "static" then Empty String
+    = "(" then header-table (declare (pubs, name, more header, "", ""))
+    otherwise Empty String
+
+header-step is fn ((pubs : List String, pending : List String), x : String) -> (List String, List String)
+  nil is Empty String
+  word is usable (hd pubs, x)
+  word
+    = "/end" then (header-block (pubs, ordered pending), nil)
+    otherwise (pubs, pending prepend x)
+
+entry-table is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> List String
+  mode
+    = "value" then env
+    otherwise Empty String
+
+entry-types is fn ((pubs : List String, pending : List String), entries : List String) -> List String
+  initial is (pubs, pubs, "initial", "", "", "", "", "", "", pending)
+  final is entries fold initial { state, x } state file-step x
+  pubs
+    Empty then Empty String
+    Entry (one, rest) then entry-table final
+
+member-state is fn (state : String) -> String
+  state
+    = "start" then "name"
+    otherwise "rest"
+
+order-member is fn ((names : List String, prior : String, state : String)) -> (List String, String, String)
+  state
+    = "name" then (names prepend prior, "", "rest")
+    otherwise (names, "", "rest")
+
+member-order is fn ((names : List String, prior : String, state : String), x : String) -> (List String, String, String)
+  x
+    = "
+" then (names, "", "start")
+    = "is" then order-member (names, prior, state)
+    = ":" then order-member (names, prior, state)
+    otherwise (names, x, member-state state)
+
+ordered-members is fn ((names : List String, prior : String, state : String)) -> List String
+  ordered names
+
+# The function order is the same acyclic order used for direct calls.
+# At each use include the requirements of every already checked callee.
+transmitted is fn ((ty : String, needed : String)) -> String
+  ty
+    = "" then needed
+    otherwise "yes"
+
+root-use is fn ((scope : List String, member : String, prior : String, needed : String), x : String) -> (List String, String, String, String)
+  direct is fold-check (prior, "root", fold-check (x, member, "yes"))
+  inherited is find-name (scope, live-key (x, member))
+  direct
+    = "yes" then (scope, member, x, "yes")
+    otherwise (scope, member, x, transmitted (inherited, needed))
+
+root-needed is fn ((scope : List String, member : String, prior : String, needed : String)) -> String
+  needed
+
+root-dependency is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String), member : String) -> (List String, List String, String, List String, List String, String)
+  initial is (scope, member, "", "")
+  final is tokens fold initial { state, x } state root-use x
+  needed is root-needed final
+  ty is find-name (types, live-key (".root", member))
+  next is scope prepend ty prepend (key-for (live-key (owner, member)))
+  param is typed-operand (ty, "%root." concat member)
+  include is usable (ty, needed)
+  include
+    = "yes" then (next, types, owner, tokens, names prepend member, suffix concat ", " concat param)
+    otherwise (scope, types, owner, tokens, names, suffix)
+
+root-parameters is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String)) -> List String
+  members is names fold (scope prepend "//end-members") { state, x } state prepend x
+  suffix
+    = "" then scope
+    otherwise members prepend ("//members/" concat owner) prepend suffix prepend (key-for ("/hidden/" concat owner))
+
+plan-function is fn ((scope : List String, types : List String, names : List String, block : List String)) -> List String
+  tokens is after-tokens (cut-at (block, "
+"))
+  initial is (scope, types, hd block, tokens, Empty String, "")
+  final is names fold initial { state, x } state root-dependency x
+  root-parameters final
+
+dependency-step is fn ((scope : List String, types : List String, names : List String, pending : List String), x : String) -> (List String, List String, List String, List String)
+  x
+    = "/end" then (plan-function (scope, types, names, ordered pending), types, names, Empty String)
+    otherwise (scope, types, names, pending prepend x)
+
+dependencies is fn ((scope : List String, types : List String, names : List String, pending : List String)) -> List String
+  types
+    Empty then Empty String
+    Entry (one, rest) then scope
+
+live-scope is fn ((phase : String, name : String, out : List String, functions : List String, entries : List String), scope : List String) -> List String
+  nil is Empty String
+  blocks is tl (ordered (out prepend "/end"))
+  headers is blocks fold (scope, nil) { state, x } state header-step x
+  program is ordered entries
+  types is headers entry-types program
+  root-order is program fold (nil, "", "start") { state, x } state member-order x
+  names is ordered-members root-order
+  initial is (scope, types, names, nil)
+  final is blocks fold initial { state, x } state dependency-step x
+  dependencies final
+
+live-file is fn ((scope : List String, support : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  nil is Empty String
+  initial is ("line", "", nil, nil, nil)
+  marked is tokens fold initial { state, x } state mark-step x
+  planned is marked live-scope scope
+  planned
+    Empty then bad-file nil
+    Entry (one, rest) then (planned, planned, "initial", "", "", "", "", support, "", nil)
+
 # Give source identities private observation tags independently of
 # which specialized calls are later needed. Only sources mentioning
 # Function need this table. It grants no visibility to declarations.
+tag-mode is fn (mode : String) -> String
+  mode
+    = "live" then mode
+    otherwise "yes"
+
 tag-required is fn (mode : String, x : String) -> String
   x
-    = "Function" then "yes"
+    = "root" then "live"
+    = "Function" then tag-mode mode
     otherwise mode
 
 declaration-token is fn ((names : List String, prior : String, last : String), x : String) -> (List String, String, String)
@@ -5461,6 +5668,7 @@ observation-table is fn ((env : List String, support : String, tokens : List Str
 initial-file is fn ((scope : List String, support : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode is tokens fold "" { state, x } state tag-required x
   mode
+    = "live" then live-file (scope, support, tokens)
     = "yes" then observation-table (scope, support, tokens)
     otherwise (scope, scope, "initial", "", "", "", "", support, "", Empty String)
 

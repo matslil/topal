@@ -167,6 +167,7 @@ keeping abandoned operands and unreachable tails out of the module.
   A fold seed sees the caller's bindings. The compiler checks the
   body before accepting a definition and checks its result against
   each operation. Its display includes the arity.
+  Nested Lists remain unsupported.
 * [Direct anonymous calls](../../examples/language/anonymous-function-application.t)
   accept one binding or two bindings supplied in a positional pair.
   Each call infers the argument types, emits one private `fastcc`
@@ -202,8 +203,16 @@ keeping abandoned operands and unreachable tails out of the module.
   The private `i32` parameter records identity and never selects an
   operation. General higher-order bodies and mixed Function and data
   parameters remain unsupported.
-  Nested Lists remain unsupported.
-  For `List Int`, [containment](../../examples/language/list-containment.t)
+* [Root data](../../examples/language/function-root-data.t) selections
+  pass already initialized values to ordinary root functions in
+  declaration order. The compiler checks the root bindings before
+  emitting the functions, then checks availability again at each call.
+  Intermediate functions [forward the required values](../../examples/language/function-root-data-forwarding.t)
+  even when a parameter shadows the root name. This analysis covers
+  distinct ordinary declarations with direct, acyclic calls. Overloads,
+  static declarations and general namespace selection in those units
+  are outside this implementation.
+* For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered
   subsequence with gaps. An empty pattern always matches.
   [Removal](../../examples/language/list-removal.t) can skip just the
