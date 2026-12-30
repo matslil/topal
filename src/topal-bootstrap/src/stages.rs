@@ -243,7 +243,11 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let names = program.functions.iter().map(|f| f.name.as_str());
     let emitted = second
         .lines()
-        .filter_map(|line| line.strip_prefix("define internal ptr @f."))
+        .filter_map(|line| {
+            line.strip_prefix("define internal ptr @f.")
+                .or_else(|| line.strip_prefix("define internal fastcc ptr @f."))
+                .or_else(|| line.strip_prefix("define internal fastcc {ptr,ptr} @f."))
+        })
         .map(|line| line.split_once('(').unwrap().0);
     assert!(names.eq(emitted), "function identities or order changed");
     assert_eq!(
@@ -303,9 +307,46 @@ swap (20, 22)",
     );
 }
 
+// TOPAL-COMPILER-TUPLE-RESULT-001, TOPAL-COMPILER-TUPLE-PARAMETER-001
+// and TOPAL-COMPILER-TUPLE-EQUALITY-001. Both calls must complete before
+// the first comparison. The pair itself requires no runtime allocation.
+fn check_pair_equality(compiler: &Path, application: &Path) {
+    let source = include_str!("../tests/fixtures/pair-equality.t");
+    let ir = translate(compiler, source);
+    let definition = |name| ir.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
+    let make = definition("define internal fastcc {ptr,ptr} @f.make(");
+    assert_eq!(make.matches("insertvalue {ptr,ptr}").count(), 2);
+    assert!(!make.contains("@cons("));
+    let same = definition("define internal fastcc ptr @f.same-fields({ptr,ptr} %arg)");
+    assert!(same.contains("extractvalue {ptr,ptr} %arg, 0"));
+    assert!(same.contains("extractvalue {ptr,ptr} %arg, 1"));
+    let check = definition("define internal ptr @f.check(");
+    let (before, after) = check.split_once("extractvalue").unwrap();
+    assert_eq!(before.matches("call fastcc {ptr,ptr} @f.make(").count(), 2);
+    assert_eq!(after.matches("call i1 @equal(").count(), 2);
+    assert!(!check.contains("@cons("));
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(true, true, true, false, true, true, false, false)\n",
+    );
+    for bad in [
+        "(1, 2) = (1, true)",
+        "(1, 2) != (1, 2, 3)",
+        "(Some 1, 2) = (None String, 2)",
+        "operation : Function is +\n(operation, 0) = (operation, 0)",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_pair_equality(compiler, application);
     unions::check(compiler, application);
     roots::check(compiler, application);
     check_product_reuse(compiler, application);

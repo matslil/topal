@@ -101,8 +101,9 @@ keeping abandoned operands and unreachable tails out of the module.
   [decisions](../../spec/decisions.md#topal-decision-boolean-001--complete-boolean-decision-table)
   and [application order](../../docs/syntax.md#expressions-and-application).
   A closed program ends in an unindented result of type Unit, Boolean,
-  Int, String, a supported enum, Optional or List, or a flat product of these types.
-  A scalar result can also be `Completed`.
+  Int, String, a supported enum, Union, Variant, Optional or List, or a
+  flat product of these types. A scalar result can also be `Completed`
+  or an empty Effect.
   Root and local bindings may carry explicit classifiers. An unclassified
   discard evaluates its expression without introducing a name.
   The display record includes a line feed.
@@ -124,8 +125,16 @@ keeping abandoned operands and unreachable tails out of the module.
   uses a private, unpacked LLVM struct. Construction, parameter
   decomposition, calls and results preserve both field types without
   allocating a pair. Larger products containing either singleton
-  directly remain unsupported. Products of pointer fields still
-  use the private bootstrap representation.
+  directly remain unsupported.
+* [Two-field products](tests/fixtures/pair-equality.t) of Int, String,
+  Boolean, Unit, enum, Optional Int or Optional String fields use
+  unpacked LLVM structs. The compiler constructs and unpacks both
+  fields directly. Pair equality evaluates both operands before
+  comparing corresponding fields. It also handles Completed and
+  supported nominal sums, including a different active tag on either
+  side. A Function field has no such comparison. Longer products
+  of pointer fields still use private bootstrap cells. General nested
+  product types and equality on longer products remain open.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)

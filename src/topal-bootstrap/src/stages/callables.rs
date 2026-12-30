@@ -37,12 +37,12 @@ answer is {
     let ir = translate(compiler, source);
     let definitions: Vec<_> = ir
         .lines()
-        .filter(|line| line.starts_with("define internal fastcc "))
+        .filter(|line| line.starts_with("define internal fastcc ptr @anon."))
         .collect();
     assert_eq!(definitions.len(), 5);
     assert!(definitions.iter().any(|line| line.ends_with("(ptr %x.x, ptr %x.a, ptr %x.ab, ptr %x.delta, ptr %x.z) {")));
     assert_eq!(ir.matches("call fastcc ptr @anon.").count(), 5);
-    assert_eq!(ir.matches("call ptr @f.pair(").count(), 1);
+    assert_eq!(ir.matches("call fastcc {ptr,ptr} @f.pair(").count(), 1);
     check_closed(
         compiler,
         application,

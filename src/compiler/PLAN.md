@@ -121,3 +121,13 @@ then migrate helpers and retire the superseded code as specified by
   tokens. Reuse single-digit counters and keep comparing every token.
   Next address nested positional products, including payloads, exact
   private struct boundaries and recursive equality.
+* **Step 2, two-field products.** The
+  [pair fixture](../topal-bootstrap/tests/fixtures/pair-equality.t)
+  covers the scalar pair cases of `TOPAL-COMPILER-TUPLE-RESULT-001`,
+  `TOPAL-COMPILER-TUPLE-PARAMETER-001` and
+  `TOPAL-COMPILER-TUPLE-EQUALITY-001`. Check that both operand calls
+  precede projection and that neither construction nor comparison
+  allocates a pair cell. The compiler now exercises this representation
+  on its own String pairs. The shared example count is unchanged.
+  Nested and wider products still need a structural classifier and
+  exact field paths across construction, calls, matching and display.

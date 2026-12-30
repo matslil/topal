@@ -965,22 +965,40 @@ byte-field is fn (shape : String) -> String
     = "" then "i8"
     = "i8" then "{i8,i8}"
     = "ptr" then "{ptr,i8}"
+    = "data" then "{ptr,i8}"
     otherwise "bad"
 
 pointer-field is fn (shape : String) -> String
   shape
     = "" then "ptr"
     = "ptr" then "many"
+    = "data" then "many"
+    = "{ptr,ptr}" then "many"
     = "many" then "many"
     = "i8" then "{i8,ptr}"
     otherwise "bad"
+
+# TOPAL-COMPILER-TUPLE-RESULT-001. A complete pair of scalar data
+# fields needs no cell. A longer product still uses its prefix chain.
+data-field is fn (shape : String) -> String
+  shape
+    = "" then "data"
+    = "data" then "{ptr,ptr}"
+    otherwise pointer-field shape
 
 machine-field is fn ((shape : String, ch : String)) -> (String, String)
   ch
     = "N" then ("sum", "sum")
     = "d" then (byte-field shape, "")
     = "e" then (byte-field shape, "")
-    = "E" then (pointer-field shape, "enum")
+    = "E" then (data-field shape, "enum")
+    = "f" then (data-field shape, "")
+    = "i" then (data-field shape, "")
+    = "b" then (data-field shape, "")
+    = "s" then (data-field shape, "")
+    = "u" then (data-field shape, "")
+    = "I" then (data-field shape, "")
+    = "S" then (data-field shape, "")
     otherwise (pointer-field shape, "")
 
 machine-enum is fn ((shape : String, ch : String)) -> (String, String)
@@ -996,6 +1014,7 @@ machine-step is fn ((shape : String, mode : String), ch : String) -> (String, St
 
 machine-end is fn ((shape : String, mode : String)) -> String
   shape
+    = "data" then "ptr"
     = "many" then "ptr"
     otherwise shape
 
@@ -1077,11 +1096,35 @@ product-machine is fn (ty : String) -> String
     = "sum" then fields-machine (reversed-fields ty)
     otherwise shape
 
-signature-convention is fn ((inputs : String, output : String)) -> String
-  shape is product-shape (inputs concat output)
+aggregate-flag is fn (ty : String) -> String
+  shape is product-shape ty
   shape
-    = "sum" then "fastcc "
+    = "sum" then "x"
+    = "{ptr,ptr}" then "x"
     otherwise ""
+
+# Resolve once per declaration. Overloads can have distinct private
+# conventions even when their source name and result type agree.
+signature-convention is fn ((left : String, right : String, output : String)) -> String
+  flags is (aggregate-flag left) concat (aggregate-flag right) concat (aggregate-flag output)
+  flags
+    = "" then ""
+    otherwise "fastcc "
+
+register-convention is fn ((env : List String, symbol : String, convention : String)) -> List String
+  convention
+    = "" then env
+    otherwise env prepend convention prepend (key-for ("/convention/" concat symbol))
+
+prefix-machine is fn (machine : String) -> String
+  machine
+    = "{ptr,ptr}" then "ptr"
+    otherwise machine
+
+pair-prefix is fn ((machine : String, action : String)) -> String
+  action
+    = "," then prefix-machine machine
+    otherwise machine
 
 # TOPAL-EXEC-COMPLETED-001 and TOPAL-COMPILER-EFFECT-EMPTY-001.
 # Completion evidence and the inert empty row share a machine carrier.
@@ -1109,7 +1152,7 @@ pair-code is fn ((machine : String, tmp : String, left : String, right : String,
   machine
     = "ptr" then tmp concat " = call ptr @cons(ptr " concat left concat ", ptr " concat right concat ")
 "
-    otherwise first concat " = insertvalue " concat machine concat " poison, " concat (typed-operand (a, left)) concat ", 0
+    otherwise first concat " = insertvalue " concat machine concat " poison, " concat (prefix-machine (carrier a)) concat " " concat left concat ", 0
 " concat tmp concat " = insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
 "
 
@@ -1126,10 +1169,10 @@ prior-pair is fn ((machine : String, env : List String, key : String)) -> String
     = "ptr" then find-name (env, key)
     otherwise ""
 
-make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String)) -> (List String, List String, String, String, String, String, String)
+make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String, action : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   ty is left-type concat kind
-  machine is carrier ty
+  machine is pair-prefix (carrier ty, action)
   symbol is find-name (env, "/function")
   prior is prior-pair (machine, env, projection-key (symbol, left, value))
   prior
@@ -1241,7 +1284,8 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
   output is find-name (env, key concat "/" concat mode)
   symbol is qualified-symbol (env, name, inputs, mode)
   tmp is "%r." concat stamp
-  line is tmp concat " = call " concat (signature-convention (inputs, output)) concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
+  convention is find-name (env, "/convention/" concat symbol)
+  line is tmp concat " = call " concat convention concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
 "
   form is call-form (env, symbol, output)
   form
@@ -1296,10 +1340,37 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
     = "b" then (env, skip-two stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-TUPLE-EQUALITY-001. Admit only complete two-field
+# aggregates with a canonical comparison for each typed field.
+comparable-member is fn ((env : List String, ty : String)) -> String
+  nominal is (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
+  ty
+    = "i" then "x"
+    = "s" then "x"
+    = "u" then "x"
+    = "b" then "x"
+    = "d" then "x"
+    = "I" then "x"
+    = "S" then "x"
+    otherwise nominal
+
+comparable-right is fn ((env : List String, fields : List String)) -> String
+  extra is third fields
+  extra
+    = "" then comparable-member (env, hd fields)
+    otherwise ""
+
+comparable-pair is fn ((env : List String, ty : String)) -> String
+  fields is reversed-fields ty
+  left is comparable-member (env, second fields)
+  left
+    = "" then ""
+    otherwise comparable-right (env, fields)
+
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
 nominal-equality is fn ((env : List String, pending : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  count is (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
+  count is (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty)) concat (comparable-pair (env, ty))
   count
     = "" then bad-expr env
     otherwise (env, pending, "", "", body, globals, stamp)
@@ -1409,9 +1480,28 @@ compare-value is fn ((env : List String, stamp : String, kind : String, left : S
     = "sum" then compare-sum (env, stamp, kind, left, right)
     otherwise "%same." concat stamp concat " = " concat (equality-test (kind, left, right))
 
+compare-pair is fn ((env : List String, stamp : String, kind : String, left : String, right : String, fields : List String)) -> String
+  machine is carrier kind
+  a is stamp concat ".a"
+  b is stamp concat ".b"
+  x is extract-pair (machine, left, "%left." concat a, "%left." concat b)
+  y is extract-pair (machine, right, "%right." concat a, "%right." concat b)
+  first is compare-value (env, a, second fields, "%left." concat a, "%right." concat a)
+  last is compare-value (env, b, hd fields, "%left." concat b, "%right." concat b)
+  x concat y concat first concat "
+" concat last concat "
+%same." concat stamp concat " = and i1 %same." concat a concat ", %same." concat b
+
+compare-operands is fn ((env : List String, stamp : String, kind : String, left : String, right : String)) -> String
+  fields is reversed-fields kind
+  second-type is second fields
+  second-type
+    = "" then compare-value (env, stamp, kind, left, right)
+    otherwise compare-pair (env, stamp, kind, left, right, fields)
+
 equality-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
-  test is compare-value (env, stamp, kind, third stack, value)
+  test is compare-operands (env, stamp, kind, third stack, value)
   expected is second stack
   line is test concat "
 " concat tmp concat " = select i1 %same." concat stamp concat (equality-result (hd stack)) concat "
@@ -1658,7 +1748,7 @@ product-kind is fn ((env : List String, ty : String)) -> String
     otherwise single-field (env, ty)
 
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
-  combined is make-pair (env, more stack, kind, value, body, globals, stamp, second stack, third stack)
+  combined is make-pair (env, more stack, kind, value, body, globals, stamp, second stack, third stack, action)
   valid is product-kind (env, kind)
   valid
     = "ok" then combined continue-tuple action
@@ -3322,12 +3412,13 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   scope is (declare-name (pubs, name, inputs)) prepend arity prepend (key-for ("/arity/" concat name))
   ty is signature-output final
   calls is register-call (scope, name, left, right, inputs, mode)
-  declared is register-header (calls, call-key (name, inputs), mode, ty)
+  header is register-header (calls, call-key (name, inputs), mode, ty)
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
   checked is direct-scope (bindings, inputs, name, signature-first final)
   suffix is find-name (pubs, "/hidden/" concat symbol)
-  convention is signature-convention (inputs, ty)
+  convention is signature-convention (left, right, ty)
+  declared is register-convention (header, symbol, convention)
   head-code is code concat (definition-start (suffix concat convention)) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
     = "template" then (declared, checked, "template", ty, "", signature-first final, code, data, "0", nil)
@@ -5443,10 +5534,16 @@ field-display is fn ((ty : String, value : String, mark : String)) -> String
 "
     otherwise ordinary-display (ty, value, mark)
 
+display-machine is fn ((fields : List String, mark : String)) -> String
+  direct is fold-check (third fields, "", mark)
+  direct
+    = "v" then carrier ((second fields) concat (hd fields))
+    otherwise fields-machine fields
+
 render-field is fn ((fields : List String, path : String, suffix : String, code : String, mark : String, ty : String)) -> (List String, String, String, String, String)
   item is "%item." concat mark
   parent is "%rest." concat mark
-  project is extract-pair (fields-machine fields, path, parent, item)
+  project is extract-pair (display-machine (fields, mark), path, parent, item)
   show is field-display (ty, item, mark)
   joined is "%joined." concat mark
   more-text is "%tail." concat mark
