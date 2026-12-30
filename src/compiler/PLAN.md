@@ -1,0 +1,96 @@
+# Finishing the Topal compiler
+
+This is the implementation checklist for [TOPAL-SELF-COMP-001](se-requirements.md).
+Use the [bootstrap order](../../se/compiler-bootstrap.md), the five
+[parity gates](../../se/compiler-parity-plan.md), the detailed
+[roadmap](../../se/compiler-conformance.md) and the
+[coverage ledger](../../se/core-language-coverage.md). A completed Rust
+compiler row identifies behavior to reproduce. It supplies no evidence
+about [compiler.t](compiler.t).
+
+## Starting evidence
+
+At `e2a60ccdc830` the private revision 3 builder constructs a Linux x86-64
+compiler from Topal. Repeated builds agree on the LLVM and executable
+bytes. The [stage tests](../topal-bootstrap/src/stages.rs) exercise 76
+distinct shared language examples. Of the 306 in the parity plan's
+original inventory, 75 have this evidence. The checkout has 322, leaving
+246 without this evidence. An untested program may already work.
+Count paths once across the stage tests and their submodules. Compare
+them with tracked paths in [language](../../examples/language), including
+additions since the parity plan. Review new sources before executing them.
+
+Keep the two [diagnostic inputs](../../examples/language-diagnostics),
+three [transfer programs](../../examples/data-transfer), 23
+[application tests](../../tests/advent-of-code) and 25
+[library tests](../../tests/standard-library) separate. Track the exact
+file, revision, expected result or rejection, actual stage, and any
+authority or target limitation. Synthetic tests and rejected programs
+never increase the count of successful shared programs.
+
+## Work in dependency order
+
+1. **Keep the self-build reproducible as it grows.** Measure compiler
+   source and emitted module size, avoid retaining temporary comparisons
+   and redundant LLVM values, and test the resource boundaries in
+   [TOPAL-BOOT-PROFILE-003](../../spec/compiler-bootstrap.md). Rebuild
+   twice after stage one and compare both outputs. Before exceeding a
+   private limit, assess a smaller encoding or separate compilation.
+   Record a concrete need and compatibility tests for any profile change.
+2. **Finish the checked front end and runtime (gate 1).** Start with
+   nominal Union construction and exhaustive decisions
+   (`TOPAL-COMPILER-SUM-001`), then Variant, equality, records, nested
+   products and Result/Error. Use one representation description for
+   constructors, signatures, projections and display. Add source spans,
+   revision and feature selection, lossless Unicode syntax and structured
+   diagnostics shared by later passes. Separate checked names, types,
+   constraints, effects and control flow from emission. Complete exact
+   numerics, recursion and termination, higher-order calls, patterns,
+   generic specialization, ranges, containers and generators. Close each
+   row against the [specification](../../spec/compiler.md), including
+   unused bodies, negative inputs and interactions between features.
+3. **Compile programs across files (gate 2).** Resolve explicit roots,
+   imports and published names, preserve per-file context, specialize
+   reachable library code, and report dependency and cycle errors. Emit
+   and consume public interfaces, GEIR and separate compilation metadata.
+   Compare standalone, library and application builds, including stale
+   and incompatible inputs. Run the transfer, library and application
+   inventories with reviewed inputs.
+4. **Implement effects and targets (gate 3).** Check authority, resource
+   lifetimes and typed boundaries before lowering. Cover tasks, streams,
+   scheduling, time, layouts, locations, platform adapters and the
+   systems profile. Compare deterministic observations and failure paths.
+   Trace each target restriction to its rule and keep unqualified targets
+   explicit. Keep machine operations behind typed Topal functions.
+5. **Complete assurance (gate 4).** Carry contracts, evidence, contexts,
+   information flow, introspection and serialization through checking,
+   specialization, execution and artifact interchange. Compare success,
+   failure, provenance and external bytes against the corresponding
+   library and transfer cases.
+6. **Qualify the full compiler (gate 5).** Audit every applicable
+   [compiler requirement](../topal-compiler/se-requirements.md) and
+   rule against executable evidence. Verify CLI behavior, diagnostics
+   with locations and no partial publication, LLVM verification, O0
+   static PIE, dependency freedom, DWARF and debugger observations,
+   artifact metadata and each optimization level's disposition under
+   the [target contract](../../se/compiler-architecture.md). Compare
+   the entire current inventory with the reference tools. Record compiler
+   build, compilation and execution resource results separately. Repeat
+   from clean sources without an installed Topal. Any unexplained gap
+   leaves this gate open.
+
+## Evidence for each commit
+
+Use the [bounded build and test commands](../topal-bootstrap/README.md).
+Add explicit positive and negative inputs to the bootstrap conformance
+tests. Compare the first and final compilers with independently derived
+answers, inspect the affected IR, verify it before native execution and
+stop a dependent chain at its first failure. Record the scope and the
+next open case below. Preserve previously passing cases and review
+the whole change against the owning stable IDs.
+
+Keep the implementation in Topal. Rust is confined to the bootstrap
+compiler. A comparison oracle must never be needed to run the new
+compiler. Once the compiler is qualified, use it for the other tools,
+then migrate helpers and retire the superseded code as specified by
+`TOPAL-BOOT-001`. Kernel work stays paused through that migration.

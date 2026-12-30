@@ -7,6 +7,9 @@ Topal](../compiler/compiler.t). Its output is a native compiler that reads
 new source from standard input and writes LLVM IR. It never evaluates
 that input as commands.
 
+The [implementation plan](../compiler/PLAN.md) tracks the work from
+this self-build to full compiler conformance.
+
 ## Reproduce the bootstrap
 
 Use Linux x86-64, Rust 1.97 with the LLVM 22 tools component and GNU
