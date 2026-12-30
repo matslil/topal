@@ -42,7 +42,9 @@ pub enum Key {
 pub struct Function {
     #[cfg(test)]
     pub name: String,
-    pub parameters: usize,
+    /// Binding slots per operand, in declaration order. A destructured
+    /// operand supplies one slot for each immediate field.
+    pub parameters: Vec<Vec<usize>>,
     pub body: Expr,
 }
 
@@ -245,6 +247,8 @@ impl Checker<'_> {
         let mut names = Names::new();
         let mut bindings = Vec::new();
         let mut types = Vec::new();
+        let mut slots = Vec::new();
+        let mut unpacked = 0;
         for (index, parameter) in parameters.iter().enumerate() {
             let ty = self.parameter(parameter)?;
             if parameter.fields.is_empty() {
@@ -252,18 +256,21 @@ impl Checker<'_> {
                 if names.insert(key.clone(), (ty.clone(), index)).is_some() {
                     return Err(format!("duplicate parameter {key}"));
                 }
+                slots.push(vec![index]);
             } else {
-                for (field, part) in parameter.fields.iter().enumerate() {
-                    let slot = self.bind(&mut names, part.name, self.parameter(part)?)?;
-                    bindings.push((slot, Expr::Field(Box::new(Expr::Value(index)), field)));
+                let mut fields = Vec::new();
+                for part in &parameter.fields {
+                    fields.push(self.bind(&mut names, part.name, self.parameter(part)?)?);
                 }
+                unpacked += fields.len();
+                slots.push(fields);
             }
             types.push(ty);
         }
         let Some((S::Expression(last), locals)) = body.split_last() else {
             return Err(format!("missing result in {name}"));
         };
-        if locals.len() + bindings.len() > 128 {
+        if locals.len() + unpacked > 128 {
             return Err(format!("bootstrap binding limit exceeded in {name}"));
         }
         for local in locals {
@@ -292,7 +299,7 @@ impl Checker<'_> {
         let function = Function {
             #[cfg(test)]
             name: name.clone(),
-            parameters: parameters.len(),
+            parameters: slots,
             body,
         };
         self.functions

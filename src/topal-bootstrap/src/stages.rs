@@ -301,6 +301,57 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     assert_eq!(value.stdout, b"[fresh] fresh\\");
 }
 
+// TOPAL-BOOT-COMP-001. A pair of wide packages per iteration used
+// to require 144 MiB for argument arrays alone on a 1 MiB input.
+#[test]
+fn unpacked_bootstrap_operands_keep_list_nodes_and_evaluate_once() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let source = r#"use language (version is v0.1)
+last is fn ((a : String, b : String, c : String, d : String, e : String, f : String, g : String, h : String, i : String)) -> String
+  i
+step is fn (prior : String, x : String) -> String
+  y is last (prior, "", "", "", "", "", "", "", x)
+  last ("", "", "", "", "", "", "", "", y)
+solve is fn (source : String) -> String
+  (unicode-scalar-characters source) fold "" { state, ch } state step ("" concat ch)
+"#;
+    let ir = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    let step = ir
+        .split_once("define internal ptr @f1(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert_eq!(step.matches("call ptr @f0(").count(), 2);
+    assert!(!step.contains("@reserve("));
+    publish(&ir, &compiler, COMPILER).unwrap();
+    let mut bytes = vec![b'a'; 1 << 20];
+    *bytes.last_mut().unwrap() = b'z';
+    let result = run(&compiler, &bytes);
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"z");
+
+    let source = r#"use language (version is v0.1)
+values is fn (x : String) -> (String, List String)
+  (x, (Empty String) prepend "!")
+join is fn ((prefix : String, items : List String), suffix : String) -> String
+  items
+    Empty then prefix
+    Entry (head, rest) then prefix concat head concat suffix
+solve is fn (source : String) -> String
+  before is (values source) join "?"
+  (before, (Empty String) prepend "x") join "y"
+"#;
+    let ir = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    assert_eq!(ir.matches("call ptr @f0(").count(), 1);
+    publish(&ir, &compiler, COMPILER).unwrap();
+    let result = run(&compiler, b"a");
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"a!?xy");
+}
+
 // TOPAL-COMPILER-TUPLE-PARAMETER-001. Reusing an immutable operand
 // must preserve field order, evaluation and private function boundaries.
 fn check_product_reuse(compiler: &Path, application: &Path) {

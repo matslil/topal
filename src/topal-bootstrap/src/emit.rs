@@ -1,5 +1,5 @@
 //! Lower checked bootstrap functions to LLVM. Source names never become IR.
-use crate::check::{Expr, Key, Program};
+use crate::check::{Expr, Function, Key, Program};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
@@ -8,12 +8,15 @@ target triple = "x86_64-unknown-linux-gnu"
 "#;
 
 pub fn module(program: &Program) -> String {
-    let mut emitter = Emitter::default();
+    let mut emitter = Emitter {
+        functions: &program.functions,
+        ..Emitter::default()
+    };
     let mut functions = String::new();
     for (index, function) in program.functions.iter().enumerate() {
         emitter.locals.clear();
         let mut args = Vec::new();
-        for i in 0..function.parameters {
+        for &i in function.parameters.iter().flatten() {
             args.push(format!("ptr %a{i}"));
             emitter.locals.insert(i, format!("%a{i}"));
         }
@@ -85,7 +88,8 @@ ok:
 }
 
 #[derive(Default)]
-struct Emitter {
+struct Emitter<'a> {
+    functions: &'a [Function],
     constants: String,
     code: String,
     block: String,
@@ -93,7 +97,7 @@ struct Emitter {
     count: usize,
 }
 
-impl Emitter {
+impl Emitter<'_> {
     fn fresh(&mut self) -> usize {
         self.count += 1;
         self.count
@@ -125,6 +129,36 @@ impl Emitter {
         name
     }
 
+    fn field(&mut self, product: &str, index: usize) -> String {
+        let address = self.instruction(&format!("getelementptr ptr, ptr {product}, i64 {index}"));
+        self.instruction(&format!("load ptr, ptr {address}, align 8"))
+    }
+
+    // TOPAL-BOOT-COMP-001. Flatten only parameters the checker
+    // destructures. A List node also uses Product internally but
+    // supplies one intact value. Evaluate computed products once.
+    fn call(&mut self, index: usize, operands: &[Expr]) -> String {
+        let mut args = Vec::new();
+        let parameters = &self.functions[index].parameters;
+        assert_eq!(parameters.len(), operands.len());
+        for (slots, operand) in parameters.iter().zip(operands) {
+            if slots.len() == 1 {
+                args.push(format!("ptr {}", self.lower(operand)));
+            } else if let Expr::Product(fields) = operand {
+                assert_eq!(slots.len(), fields.len());
+                for field in fields {
+                    args.push(format!("ptr {}", self.lower(field)));
+                }
+            } else {
+                let value = self.lower(operand);
+                for i in 0..slots.len() {
+                    args.push(format!("ptr {}", self.field(&value, i)));
+                }
+            }
+        }
+        self.instruction(&format!("call ptr @f{index}({})", args.join(", ")))
+    }
+
     fn lower(&mut self, expr: &Expr) -> String {
         match expr {
             Expr::Empty => "null".into(),
@@ -137,9 +171,7 @@ impl Emitter {
             }
             Expr::Field(value, index) => {
                 let product = self.lower(value);
-                let address =
-                    self.instruction(&format!("getelementptr ptr, ptr {product}, i64 {index}"));
-                self.instruction(&format!("load ptr, ptr {address}, align 8"))
+                self.field(&product, *index)
             }
             Expr::Product(fields) => {
                 let product =
@@ -157,13 +189,7 @@ impl Emitter {
                 let right = self.lower(b);
                 self.instruction(&format!("call ptr @join(ptr {left}, ptr {right})"))
             }
-            Expr::Call(index, args) => {
-                let args: Vec<_> = args
-                    .iter()
-                    .map(|arg| format!("ptr {}", self.lower(arg)))
-                    .collect();
-                self.instruction(&format!("call ptr @f{index}({})", args.join(", ")))
-            }
+            Expr::Call(index, args) => self.call(*index, args),
             Expr::Match(subject, arms, fallback) => self.decision(subject, arms, fallback),
             Expr::Fold(text, initial, state, item, step) => {
                 let input = self.lower(text);

@@ -373,3 +373,11 @@ then migrate helpers and retire the superseded code as specified by
   executable. The shared List programs still need order-preserving
   Record parameters and results under `TOPAL-COMPILER-RECORD-BOUNDARY-001`,
   packaged operands and matching anonymous patterns.
+* **Step 1, bootstrap argument storage.** Under `TOPAL-BOOT-COMP-001`,
+  pass destructured parameters as individual binding slots in the
+  private Rust emitter. The [stage regression](../topal-bootstrap/src/stages.rs)
+  exercises a 1 MiB fold whose literal argument arrays alone previously
+  required 144 MiB. Verify single evaluation of a computed product and
+  preservation of List nodes alongside ordinary operands. The rebuilt
+  438,592-byte Topal compiler is byte-identical to the preceding build.
+  The profile and 128 MiB arena are unchanged.

@@ -469,6 +469,12 @@ for the life of one process. Scalar traversal shares one immutable
 value per ASCII byte in the single-threaded runtime. A
 [repeated traversal](tests/fixtures/scalar-space.t) checks nine passes
 over an entire 1 MiB input in both generated runtimes.
+The Rust bootstrap emitter passes the immediate fields of destructured
+parameters directly. Literal fields evaluate in order without a temporary
+argument array. A computed product is evaluated once before projection.
+Whole products and List nodes keep their original representation. The
+[operand test](src/stages.rs) exercises two nine-field calls per byte
+across the entire input limit.
 String comparisons release their private flattened copies as soon as
 the result is known. The [space test](tests/fixtures/comparison-space.t)
 exercises both equal and unequal concatenations in both code generators.
