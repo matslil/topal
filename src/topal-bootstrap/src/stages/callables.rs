@@ -6,6 +6,7 @@ use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     captured_results(compiler, application);
+    ordered_captures(compiler, application);
     capture_parameters(compiler, application);
     parameters(compiler, application);
     results(compiler, application);
@@ -299,6 +300,71 @@ fn captured_results(compiler: &Path, application: &Path) {
         "f is build 1\n(f, 2) = (f, 2)",
     ] {
         let output = run(compiler, format!("{HEADER}{factory}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNCTION-CAPTURE-RESULT-001
+fn ordered_captures(compiler: &Path, application: &Path) {
+    let shared = include_str!("../../../../examples/language/capturing-function-results.t");
+    check_closed(
+        compiler,
+        application,
+        shared,
+        "(42, (7, \"seven\"), 42, 42)\n",
+    );
+    let ir = translate(compiler, shared);
+    assert_eq!(
+        ir.matches("call fastcc {i32,ptr,ptr} @f.make-scalars(")
+            .count(),
+        2
+    );
+    assert_eq!(
+        ir.matches("call fastcc {i32,ptr,ptr} @forward.make-forwarded.return-operation(")
+            .count(),
+        1
+    );
+    assert_eq!(ir.matches(".next = extractvalue {i32,ptr,ptr}").count(), 3);
+    assert!(!ir.contains("switch i32 %tag."));
+
+    let source = include_str!("../../tests/fixtures/capture-order.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(\"-abcdef\", \"012\", \"+abcdef\", (42, Completed))\n",
+    );
+    let ir = translate(compiler, source);
+    assert!(ir.contains("@f.make-text(ptr %x.z, ptr %x.a)"));
+    assert!(ir.contains("@forward.make-text.retain(i32 %operation, ptr %x.a, ptr %x.z)"));
+    assert!(ir.contains("insertvalue {i32,ptr,ptr} poison, i32 %operation, 0"));
+    assert!(ir.contains("{i32,i8,ptr} @f.make-pair(ptr %x.z, i8 %x.a)"));
+    assert!(ir.contains("insertvalue {i32,i8,ptr} %tagged, i8 %x.a, 1"));
+    assert!(ir.contains("insertvalue {i32,i8,ptr} %first, ptr %x.z, 2"));
+
+    let prefix = format!(
+        "{HEADER}retain is fn (op : Function) -> Function\n  op\napply is fn (op : Function) -> Int\n  op 1\nbuild is fn (a : Int, b : Int) -> Function\n  "
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{prefix}operation : Function is {{ x }} x + a + b\n  retain operation\nbuild (1, 2) 39"
+        ),
+        "42\n",
+    );
+    for bad in [
+        "operation : Function is { x } x + a + b",
+        "operation : Function is { x } x + a + b\n  retain unknown",
+        "operation : Function is { x } x + a + b\n  retain operation 0",
+        "operation : Function is { x } x + a + b\n  apply operation",
+        "operation : Function is { x } x + a + b\n  missing operation",
+        "operation : Function is { x } x + a + b\n  retain operation\noperation",
+        "a : Function is { x } x + a + b\n  retain a",
+        "{ x } x + a + b\nbuild (1, true)",
+    ] {
+        let output = run(compiler, format!("{prefix}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

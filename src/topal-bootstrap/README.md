@@ -236,15 +236,19 @@ keeping abandoned operands and unreachable tails out of the module.
   [Immediate calls](../../examples/language/function-result-chains.t)
   and calls after aliasing pass this value directly, including to a
   [nested pattern](../../examples/language/nested-anonymous-patterns.t).
-  Multiple returned captures and forwarding captured results through
-  Function parameters remain open.
+  A [two-input factory](../../examples/language/capturing-function-results.t)
+  can capture both named data parameters. It accepts them in declaration
+  order and returns them in [lexical name order](tests/fixtures/capture-order.t).
+  Either factory can bind the literal locally with an explicit Function
+  classifier and return it through one private identity template.
   A declaration with one [Function input](../../examples/language/function-value-boundary.t)
   can apply it to a fixed expression or
   [forward it](../../examples/language/function-results.t) as its
   result. Each call specializes the body for the supplied declaration,
   operator or bound anonymous function. When applying a capturing
   anonymous input, both calls pass the same typed data after the
-  explicit operands. A forwarding result requires a noncapturing input.
+  explicit operands. Outside the factory form above, a forwarding
+  result requires a noncapturing input.
   The private `i32` parameter records identity and never selects an
   operation. General higher-order bodies and mixed Function and data
   parameters remain unsupported.

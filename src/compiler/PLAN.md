@@ -193,3 +193,14 @@ then migrate helpers and retire the superseded code as specified by
   returned captures, Records and Result/Error. Recheck module size
   and the full reader for each increment. Neither the executable size
   nor the module size alone measures compiler working memory.
+* **Step 2, two captures and forwarding.** The
+  [shared example](../../examples/language/capturing-function-results.t)
+  brings the total to 87 of 322, including 83 of the original 306.
+  The [order fixture](../topal-bootstrap/tests/fixtures/capture-order.t)
+  exercises `TOPAL-COMPILER-FUNCTION-CAPTURE-RESULT-001` with declaration
+  order opposite to capture order. Check distinct invocations, a mixed
+  Completed and Int result, and one direct identity call with both
+  captures. Reject missing or mismatched forwarding and local name
+  escape. General transitive forwarding, captures from local expressions
+  and debugger frames remain open. The self-build emits 1,028,892 bytes
+  of LLVM, leaving 19,684 bytes for growth.
