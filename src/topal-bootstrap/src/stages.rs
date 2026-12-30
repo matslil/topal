@@ -288,13 +288,15 @@ change (unchanged (10, 20, 41))";
     let ir = translate(compiler, source);
     let definition = |name| ir.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
     let same = definition("define internal ptr @f.unchanged(");
-    assert!(same.contains("%x.x = call ptr @left(ptr %argp)"));
+    assert!(same.contains("%p = load ptr,ptr %arg\n"));
+    assert!(same.contains("%x.x = load ptr,ptr %p\n"));
+    assert!(!same.contains("call ptr @left("));
     assert!(!same.contains("getelementptr"));
     assert!(same.contains("ret ptr %arg\n") || same.ends_with("ret ptr %arg"));
     assert!(!same.contains("call ptr @cons("));
     let change = definition("define internal ptr @f.change(");
     assert_eq!(change.matches("call ptr @f.next(").count(), 1);
-    assert_eq!(change.matches("call ptr @cons(ptr %argp,").count(), 1);
+    assert_eq!(change.matches("call ptr @cons(ptr %p,").count(), 1);
     check_closed(compiler, application, source, "(10, 20, 42)\n");
     check_closed(
         compiler,

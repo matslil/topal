@@ -204,3 +204,11 @@ then migrate helpers and retire the superseded code as specified by
   escape. General transitive forwarding, captures from local expressions
   and debugger frames remain open. The self-build emits 1,028,892 bytes
   of LLVM, leaving 19,684 bytes for growth.
+* **Step 1, wide internal products.** Read the first pointer in an
+  existing private product cell directly. Use one naming rule for
+  unpacking and reusing a prefix. The [product check](../topal-bootstrap/src/stages.rs)
+  verifies both projections and reconstruction with one changed field.
+  The self-build fell to 990,751 LLVM bytes and 367,816 executable
+  bytes from 1,028,892 and 378,736 respectively. This still leaves
+  wider native Tuple boundaries under `TOPAL-COMPILER-TUPLE-PARAMETER-001`
+  open. They require non-packed structs in place of product cells.

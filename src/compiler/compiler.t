@@ -534,12 +534,21 @@ vacant is fn ((env : List String, name : String)) -> String
 enum-size is fn ((env : List String, ty : String)) -> String
   find-name (env, "/size/" concat ty)
 
-# Unpack the last field of each left-nested product first.
+# Unpack the last field of each left-nested product first. A private
+# product cell starts with an aligned pointer to its prefix. Read it
+# directly at the cell address. Struct parameters use extractvalue.
 project-field is fn ((name : String, path : String)) -> String
   name
     = "_" then ""
     otherwise "%x." concat name concat " = call ptr @right(ptr " concat path concat ")
 "
+
+# Reserve %p, %pp, ... for the successive prefixes of the first
+# argument. Both unpacking and product reuse derive the same names.
+prefix-path is fn (path : String) -> String
+  path
+    = "%arg" then "%p"
+    otherwise path concat "p"
 
 # Name the innermost left projection directly. Prefix reuse below must
 # refer to the same operand, including inside a later product expression.
@@ -550,8 +559,8 @@ prefix-left is fn ((rest : List String, first : String, path : String)) -> Strin
 
 unpack is fn ((scope : List String, first : String, path : String, body : String), name : String) -> (List String, String, String, String)
   rest is tl scope
-  next is prefix-left (rest, first, path concat "p")
-  code is body concat (project-field (name, path)) concat next concat " = call ptr @left(ptr " concat path concat ")
+  next is prefix-left (rest, first, prefix-path path)
+  code is body concat (project-field (name, path)) concat next concat " = load ptr,ptr " concat path concat "
 "
   (rest, first, next, code)
 
@@ -3617,7 +3626,7 @@ signature-ok is fn ((phase : String, env : List String, first : String, names : 
     otherwise checked-output (output, checked-input (arg, names, phase))
 
 prefix-step is fn ((env : List String, rest : List String, symbol : String, first : String, path : String), name : String) -> (List String, List String, String, String, String)
-  next is path concat "p"
+  next is prefix-path path
   left is prefix-left (rest, first, next)
   key is projection-key (symbol, left, "%x." concat name)
   (env prepend path prepend (key-for key), tl rest, symbol, first, next)
