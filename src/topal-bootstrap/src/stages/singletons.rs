@@ -106,12 +106,27 @@ choose Blue";
         &format!("{HEADER}{nominal}"),
         "(Blue, Completed)\n",
     );
+    for (program, expected) in [
+        ("(1, 2, Effects ())", "(1, 2, Effects ())\n"),
+        ("(Completed, 2, 3)", "(Completed, 2, 3)\n"),
+        (
+            "f is fn () -> (Int, Completed, Effect)\n  (7, Completed, Effects ())\nf ()",
+            "(7, Completed, Effects ())\n",
+        ),
+    ] {
+        check_closed(
+            compiler,
+            application,
+            &format!("{HEADER}{program}"),
+            expected,
+        );
+    }
     for bad in [
         pass.replace("(n, row)", "(n, Completed)"),
         pass.replace("swap value", "swap (42, Completed)"),
         pass.replace("Effect, n", "Completed, n"),
-        "(1, 2, Effects ())".to_owned(),
-        "(Completed, 2, 3)".to_owned(),
+        "x : (Int, Int, Completed) is (1, 2, Effects ())\nx".to_owned(),
+        "x : (Effect, Int, Int) is (Completed, 2, 3)\nx".to_owned(),
         "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  a\n42".to_owned(),
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());

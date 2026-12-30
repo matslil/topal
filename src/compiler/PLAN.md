@@ -151,3 +151,13 @@ then migrate helpers and retire the superseded code as specified by
   checks receiver and seed order, empty input, typed state and a
   product result under `TOPAL-COLLECTION-FOLD-001`. The shared count
   is unchanged. Continue with anonymous product patterns.
+* **Step 2, anonymous product patterns.** The
+  [shared example](../../examples/language/anonymous-product-functions.t)
+  brings the total to 84 of 322, including 80 of the original 306.
+  [Nested patterns](../topal-bootstrap/tests/fixtures/product-patterns.t)
+  exercise `TOPAL-COMPILER-ANONYMOUS-PRODUCT-001` and
+  `TOPAL-COMPILER-ANONYMOUS-NESTED-PATTERN-001`. Check source arity,
+  both nesting directions, a passed Function, a returned Function,
+  exact capture order and projections of one call result. The combined
+  fixture required preserving one-byte Completed and Effect fields
+  among wider results. Repeated names and captured results remain open.

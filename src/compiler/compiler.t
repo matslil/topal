@@ -1034,7 +1034,7 @@ byte-field is fn (shape : String) -> String
     = "i8" then "{i8,i8}"
     = "ptr" then "{ptr,i8}"
     = "data" then "{ptr,i8}"
-    otherwise "bad"
+    otherwise "wide"
 
 pointer-field is fn (shape : String) -> String
   shape
@@ -1044,7 +1044,7 @@ pointer-field is fn (shape : String) -> String
     = "{ptr,ptr}" then "many"
     = "many" then "many"
     = "i8" then "{i8,ptr}"
-    otherwise "bad"
+    otherwise "wide"
 
 # TOPAL-COMPILER-TUPLE-RESULT-001. A complete pair of scalar data
 # fields needs no cell. A longer product still uses its prefix chain.
@@ -1195,6 +1195,7 @@ fields-machine is fn (fields : List String) -> String
 product-machine is fn (ty : String) -> String
   shape is product-shape ty
   shape
+    = "wide" then fields-machine (reversed-fields ty)
     = "sum" then fields-machine (reversed-fields ty)
     = "tree" then fields-machine (reversed-fields ty)
     otherwise shape
@@ -1202,6 +1203,7 @@ product-machine is fn (ty : String) -> String
 aggregate-flag is fn (ty : String) -> String
   shape is product-shape ty
   shape
+    = "wide" then "x"
     = "sum" then "x"
     = "tree" then "x"
     = "{ptr,ptr}" then "x"
@@ -2939,9 +2941,50 @@ capture-arguments is fn ((env : List String, seen : List String, names : List St
   final is names fold initial { state, x } state capture-argument x
   argument-text final
 
+# TOPAL-COMPILER-ANONYMOUS-PRODUCT-001. Count source parameters
+# separately from their leaves. A mixed application has an implicit
+# outer pair, giving it the same preorder as the operand's type.
+pattern-node is fn ((stack : List String, names : List String, seen : List String, phase : String, token : String)) -> (List String, List String, List String, String)
+  valid is parameter-name (seen, token)
+  next is fold-check (valid, "ok", phase)
+  token
+    = "(" then (stack prepend phase, names prepend "Q", seen, "left")
+    otherwise (stack, names prepend token, field-scope (seen, token, "bound"), next)
+
+pattern-token is fn ((stack : List String, names : List String, seen : List String, phase : String), token : String) -> (List String, List String, List String, String)
+  phase
+    = "first" then pattern-node (stack, names, seen, "one", token)
+    = "one" then (stack, names, seen, fold-check (token, ",", "last"))
+    = "last" then pattern-node (stack, names, seen, "two", token)
+    = "left" then pattern-node (stack, names, seen, "comma", token)
+    = "comma" then (stack, names, seen, fold-check (token, ",", "right"))
+    = "right" then pattern-node (stack, names, seen, "close", token)
+    = "close" then (tl stack, names, seen, fold-check (token, ")", hd stack))
+    otherwise (stack, names, seen, "bad")
+
+pattern-end is fn ((stack : List String, names : List String, seen : List String, phase : String)) -> List String
+  phase
+    = "one" then (ordered names) prepend "1"
+    = "two" then (ordered names) prepend "Q" prepend "2"
+    otherwise (Empty String) prepend "bad"
+
+pattern-info is fn (pattern : List String) -> List String
+  nil is Empty String
+  initial is (nil, nil, nil, "first")
+  final is pattern fold initial { state, x } state pattern-token x
+  pattern-end final
+
+pattern-name is fn ((env : List String, name : String, ty : String)) -> List String
+  name
+    = "Q" then env
+    otherwise field-scope (env, name, ty)
+
+pattern-scope is fn ((env : List String, names : List String, ty : String)) -> List String
+  names fold env { scope, name } pattern-name (scope, name, ty)
+
 hidden-arguments is fn ((env : List String, pattern : List String, tokens : List String)) -> String
   nil is Empty String
-  bound is nil prepend "bound" prepend (key-for (hd pattern)) prepend "bound" prepend (key-for (third pattern))
+  bound is pattern-scope (nil, tl (pattern-info pattern), "bound")
   initial is (env, bound, nil)
   final is tokens fold initial { state, x } state capture-name x
   capture-arguments final
@@ -2967,6 +3010,11 @@ specialized-body is fn ((env : List String, stack : List String, kind : String, 
     = "f" then bad-expr env
     otherwise accept-value (env, skip-two stack, ty, tmp, body concat call, (expr-data result) concat definition, increment stamp)
 
+pattern-param is fn ((name : String, mark : String)) -> String
+  name
+    = "_" then "%drop." concat mark
+    otherwise "%x." concat name
+
 specialized-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String)) -> (List String, List String, String, String, String, String, String)
   fields is (unicode-scalar-characters kind) fold (Empty String) { out, ch } out prepend ("" concat ch)
   a is second fields
@@ -2976,12 +3024,64 @@ specialized-pair is fn ((env : List String, stack : List String, kind : String, 
   machine is carrier kind
   code is body concat (extract-pair (machine, value, left, right))
   args is (project-args (machine, left, right)) concat hidden
-  params is (project-args (machine, "%x." concat (hd pattern), "%x." concat (third pattern))) concat hidden
-  scope is outer prepend a prepend (key-for (hd pattern)) prepend b prepend (key-for (third pattern))
+  params is (project-args (machine, pattern-param (hd pattern, "a"), pattern-param (third pattern, "b"))) concat hidden
+  scope is field-scope (field-scope (outer, hd pattern, a), third pattern, b)
   pair is fold-check (third fields, "", fold-check (product-kind (env, a), "ok", product-kind (env, b)))
   pair
     = "ok" then specialized-body (env, stack, kind, value, code, globals, stamp, symbol, params, args, tokens, scope)
     otherwise bad-expr env
+
+# TOPAL-COMPILER-ANONYMOUS-NESTED-PATTERN-001. Match every node
+# before checking the body. Project from the single evaluated operand
+# in lexical order, ahead of the immutable capture parameters.
+pattern-shape is fn (prior : String, token : String) -> String
+  token
+    = "Q" then prior concat "Q"
+    otherwise prior concat "x"
+
+pattern-types is fn ((kind : String, names : List String)) -> List String
+  tree is pair-member-code kind
+  fields is raw-fields tree
+  expected is names fold "" { prior, name } prior pattern-shape name
+  actual is (ordered fields) fold "" { prior, token } prior pattern-shape token
+  valid is fold-check (actual, expected, tree)
+  valid
+    = "bad" then Empty String
+    otherwise fields
+
+pattern-append is fn ((prior : String, operand : String)) -> String
+  prior
+    = "" then operand
+    otherwise prior concat ", " concat operand
+
+pattern-project is fn ((scope : List String, names : List String, paths : List String, operand : String, code : String, params : String, args : String, mark : String), ty : String) -> (List String, List String, List String, String, String, String, String, String)
+  name is hd names
+  tmp is "%field." concat mark
+  project is tmp concat " = extractvalue " concat operand concat (hd paths) concat "
+"
+  param is typed-operand (ty, pattern-param (name, mark))
+  ty
+    = "Q" then (scope, tl names, tl paths, operand, code, params, args, mark)
+    otherwise (field-scope (scope, name, ty), tl names, tl paths, operand, code concat project, pattern-append (params, param), pattern-append (args, typed-operand (ty, tmp)), mark concat "p")
+
+pattern-bindings is fn ((scope : List String, names : List String, paths : List String, operand : String, code : String, params : String, args : String, mark : String)) -> List String
+  scope prepend args prepend params prepend code
+
+specialized-pattern is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String)) -> (List String, List String, String, String, String, String, String)
+  names is tl (pattern-info pattern)
+  fields is pattern-types (kind, names)
+  initial is (outer, names, ordered (tree-paths fields), typed-operand (kind, value), body, "", "", stamp)
+  final is (ordered fields) fold initial { state, ty } state pattern-project ty
+  bindings is pattern-bindings final
+  params is second bindings
+  params
+    = "" then bad-expr env
+    otherwise specialized-body (env, stack, kind, value, hd bindings, globals, stamp, symbol, params concat hidden, (third bindings) concat hidden, tokens, more bindings)
+
+pattern-form is fn (prior : String, token : String) -> String
+  token
+    = "(" then "pattern"
+    otherwise prior
 
 checked-shape is fn ((hidden : String, shape : String)) -> String
   hidden
@@ -2996,12 +3096,14 @@ apply-anonymous is fn ((env : List String, stack : List String, kind : String, v
   tokens is after-tokens parts
   hidden is hidden-arguments (outer, pattern, tokens)
   symbol is constant-name (env, "call.", stamp)
-  params is (typed-operand (kind, "%x." concat (hd pattern))) concat hidden
+  params is (typed-operand (kind, pattern-param (hd pattern, "a"))) concat hidden
   args is (typed-operand (kind, value)) concat hidden
-  scope is outer prepend kind prepend (key-for (hd pattern))
-  shape is checked-shape (hidden, second pattern)
+  scope is field-scope (outer, hd pattern, kind)
+  form is pattern fold (second pattern) { prior, token } prior pattern-form token
+  shape is checked-shape (hidden, form)
   shape
     = "unsupported" then bad-expr env
+    = "pattern" then specialized-pattern (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden)
     = "," then specialized-pair (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden)
     otherwise specialized-body (env, stack, kind, value, body, globals, stamp, symbol, params, args, tokens, scope)
 
@@ -3787,27 +3889,10 @@ ordinary-local is fn ((pubs : List String, env : List String, mode : String, res
 
 # Check a retained body before accepting its declaration, even when
 # unused. Its expressions and globals are emitted only at actual uses.
-anonymous-shape is fn ((pattern : List String, check : String)) -> String
-  mark is second pattern
-  following is tl (more pattern)
-  names is (Empty String) prepend "i" prepend (key-for (hd pattern))
-  pair is fold-check (vacant (names, third pattern), "ok", check)
-  mark
-    = "" then fold-check (check, "ok", "1")
-    = "," then fold-check (hd following, "", fold-check (pair, "ok", "2"))
-    otherwise "bad"
-
-anonymous-parameters is fn ((env : List String, pattern : List String, arity : String, ty : String)) -> List String
-  local is env prepend ty prepend (key-for (hd pattern))
-  second-name is third pattern
-  arity
-    = "2" then local prepend ty prepend (key-for second-name)
-    otherwise local
-
 # These probes check a definition even if it is never used. They
 # produce no module data. Every invocation infers its own input types.
 probe-parameters is fn ((env : List String, pattern : List String, arity : String, tokens : List String, ty : String)) -> String
-  scope is anonymous-parameters (env, pattern, arity, ty)
+  scope is pattern-scope (env, pattern, ty)
   answer is simple-expr (scope, tokens, "", "", "0")
   usable (expr-value answer, arity)
 
@@ -3819,9 +3904,9 @@ probe-other is fn ((env : List String, pattern : List String, arity : String, to
 
 anonymous-arity is fn ((env : List String, tokens : List String)) -> String
   parts is cut-at (tl tokens, "}")
-  pattern is before-tokens parts
-  check is fold-check (hd tokens, "{", id-name (hd pattern))
-  arity is anonymous-shape (pattern, check)
+  info is pattern-info (before-tokens parts)
+  pattern is tl info
+  arity is fold-check (hd tokens, "{", hd info)
   action is after-tokens parts
   result is probe-parameters (env, pattern, arity, action, "i")
   result

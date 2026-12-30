@@ -124,8 +124,8 @@ keeping abandoned operands and unreachable tails out of the module.
   A [pair containing completion evidence or an empty Effect](../../examples/language/completion-effect-value.t)
   uses a private, unpacked LLVM struct. Construction, parameter
   decomposition, calls and results preserve both field types without
-  allocating a pair. Larger products containing either singleton
-  directly remain unsupported.
+  allocating a pair. Wider positional results preserve the one-byte
+  field in the nested prefix, including after a pointer-only prefix.
 * [Two-field products](tests/fixtures/pair-equality.t) of Int, String,
   Boolean, Unit, enum, Optional Int or Optional String fields use
   unpacked LLVM structs. The compiler constructs and unpacks both
@@ -141,7 +141,7 @@ keeping abandoned operands and unreachable tails out of the module.
   results, nominal payload slots, equality and display. A pair passed
   as one argument stays intact. A selected binary function receives
   the two fields after one evaluation of the argument. Wider nested
-  products, general leaf types and nested parameter patterns remain open.
+  products, general leaf types and nested named parameter patterns remain open.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
@@ -198,8 +198,13 @@ keeping abandoned operands and unreachable tails out of the module.
   Definition checks currently require the body to type-check with at
   least one of the uniform Int, String or Boolean input signatures.
   Other input types can work at a call site, for example when returning
-  one parameter unchanged. Escaping closures and destructuring
-  patterns remain unsupported.
+  one parameter unchanged.
+  [Product patterns](../../examples/language/anonymous-product-functions.t)
+  accept nested pairs of supported scalar leaves in either argument.
+  They flatten the parameters in source order while preserving
+  [source arity and independent discards](tests/fixtures/product-patterns.t).
+  The compiler projects each leaf from one evaluated operand. Repeated
+  bindings and escaping closures remain unsupported.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports

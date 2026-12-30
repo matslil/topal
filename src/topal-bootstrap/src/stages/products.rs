@@ -4,6 +4,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    patterns(compiler, application);
     let arguments = include_str!("../../../../examples/language/tuple-function-parameters.t");
     check_closed(
         compiler,
@@ -78,6 +79,67 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "A is Variant ((Int, Boolean), Int)\nA at 0 (1, 2)",
         "A is Variant ((Int, Boolean) Int)\n42",
         "A is Variant (Int, (Int, (String, Int))\n42",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-ANONYMOUS-PRODUCT-001 and
+// TOPAL-COMPILER-ANONYMOUS-NESTED-PATTERN-001.
+fn patterns(compiler: &Path, application: &Path) {
+    let pairs = include_str!("../../../../examples/language/anonymous-product-functions.t");
+    check_closed(compiler, application, pairs, "(42, 42, 42, 42)\n");
+    let ir = translate(compiler, pairs);
+    assert_eq!(ir.matches("call fastcc {ptr,ptr} @f.make-pair(").count(), 1);
+    assert!(ir.contains("(ptr %x.left, ptr %x.right, ptr %x.offset) {"));
+    assert!(ir.contains("(ptr %x.left, ptr %x.right, ptr %x.extra) {"));
+
+    let nested = include_str!("../../tests/fixtures/product-patterns.t");
+    check_closed(
+        compiler,
+        application,
+        nested,
+        "(42, 42, 42, \"Topal\", Completed, <anonymous fn/1>, <anonymous fn/2>)\n",
+    );
+    let ir = translate(compiler, nested);
+    let call = "call fastcc {ptr,{ptr,ptr}} @f.make-values(";
+    assert_eq!(ir.matches(call).count(), 1);
+    let projections = ir
+        .split_once(call)
+        .unwrap()
+        .1
+        .split_once("call fastcc ptr @anon.")
+        .unwrap()
+        .0;
+    let paths = projections
+        .lines()
+        .filter(|line| line.contains("extractvalue {ptr,{ptr,ptr}}"))
+        .map(|line| {
+            line.split_once("} %")
+                .unwrap()
+                .1
+                .split_once(", ")
+                .unwrap()
+                .1
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(paths, ["0", "1, 0", "1, 1"]);
+    assert!(ir.contains("(ptr %x.first, ptr %x.middle, ptr %x.last) {"));
+    assert!(ir.contains("i8 %x.done, ptr %x.n, ptr %drop."));
+    assert!(!ir.contains("%x._"));
+    for bad in [
+        "f is { (a, b) } a\nf 1",
+        "f is { (a, b) } a\nf (1, 2, 3)",
+        "f is { (a, (b, c)) } a\nf ((1, 2), 3)",
+        "f is { (a, (b, c)) } a\nf (1, 2)",
+        "f is { (a, b), c } a\nf (1, (2, 3))",
+        "f is { (a, (b, c)) } a + b\nf (1, (true, 2))",
+        "f is { (a, _) } _\n42",
+        "f is { (a, (b, c)) } missing\n42",
+        "f is { (a, (b, )) } a\n42",
+        "f is { (a, b), } a\n42",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
