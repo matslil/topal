@@ -1,9 +1,10 @@
 //! TOPAL-COMPILER-TUPLE-PARAMETER-001, TOPAL-COMPILER-TUPLE-RESULT-001,
 //! TOPAL-COMPILER-TUPLE-EQUALITY-001 and TOPAL-COMPILER-SUM-EQUALITY-001.
-use super::{HEADER, check_closed, run, translate};
+use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    repeated(compiler, application);
     patterns(compiler, application);
     let arguments = include_str!("../../../../examples/language/tuple-function-parameters.t");
     check_closed(
@@ -83,6 +84,68 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001, TOPAL-TYPE-MATCH-001.
+fn repeated(compiler: &Path, application: &Path) {
+    let source = include_str!("../../tests/fixtures/repeated-scalars.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(\"é月!\", 42, false, (), Completed)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}f is {{ x, x }} x\n1"),
+        "1\n",
+    );
+    let ir = translate(compiler, source);
+    assert_eq!(
+        ir.matches("call fastcc {{ptr,ptr},{ptr,ptr}} @f.make-values(")
+            .count(),
+        1
+    );
+    let body = ir
+        .split_once("(ptr %x.a, ptr %x.b, ptr %again.")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let (guards, _) = body.split_once("call ptr @join(").unwrap();
+    assert_eq!(guards.matches("call void @pattern_error(").count(), 2);
+    assert!(
+        guards.find("call i1 @equal(ptr %x.a,").unwrap()
+            < guards.find("icmp eq ptr %x.b,").unwrap()
+    );
+    for bad in [
+        "f is { x, x } x\nf (42, \"42\")",
+        "f is { (x, (x, _)) } x\nf (Completed, (Effects (), 0))",
+        "f is { (x, _), x } x\nf ((1, 2), true)",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+        assert!(output.stderr.is_empty());
+    }
+    for mismatch in [
+        "f is { x, x } x\nf (1, 2)",
+        "f is { (x, (x, x)) } x\nf (1, (1, 2))",
+        "f is { (x, _), x } x\nf ((\"é\", true), \"e\u{301}\")",
+        "f is { (x, x) } true\nf (true, false)",
+    ] {
+        let ir = translate(compiler, &format!("{HEADER}{mismatch}"));
+        publish(&ir, application, Entry::Closed).unwrap();
+        let output = run(application, b"");
+        assert_eq!(output.status.code(), Some(65), "{mismatch}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            output.stderr,
+            b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
+        );
     }
 }
 

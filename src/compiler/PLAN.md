@@ -161,3 +161,12 @@ then migrate helpers and retire the superseded code as specified by
   exact capture order and projections of one call result. The combined
   fixture required preserving one-byte Completed and Effect fields
   among wider results. Repeated names and captured results remain open.
+* **Step 2, repeated scalar bindings.** The
+  [identity fixture](../topal-bootstrap/tests/fixtures/repeated-scalars.t)
+  covers the scalar leaves supported by nested pairs under
+  `TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001`. Test the first
+  binding, ordered guards before the body, rejection of mismatched
+  classifiers and the exact native failure status and diagnostic.
+  The shared count is unchanged. The shared repeated-pattern program
+  also needs Function identity. The nested-pattern program needs a
+  captured Function result. Both remain outside the count.

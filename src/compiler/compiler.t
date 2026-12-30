@@ -2944,25 +2944,25 @@ capture-arguments is fn ((env : List String, seen : List String, names : List St
 # TOPAL-COMPILER-ANONYMOUS-PRODUCT-001. Count source parameters
 # separately from their leaves. A mixed application has an implicit
 # outer pair, giving it the same preorder as the operand's type.
-pattern-node is fn ((stack : List String, names : List String, seen : List String, phase : String, token : String)) -> (List String, List String, List String, String)
-  valid is parameter-name (seen, token)
+pattern-node is fn ((stack : List String, names : List String, phase : String, token : String)) -> (List String, List String, String)
+  valid is parameter-name (Empty String, token)
   next is fold-check (valid, "ok", phase)
   token
-    = "(" then (stack prepend phase, names prepend "Q", seen, "left")
-    otherwise (stack, names prepend token, field-scope (seen, token, "bound"), next)
+    = "(" then (stack prepend phase, names prepend "Q", "left")
+    otherwise (stack, names prepend token, next)
 
-pattern-token is fn ((stack : List String, names : List String, seen : List String, phase : String), token : String) -> (List String, List String, List String, String)
+pattern-token is fn ((stack : List String, names : List String, phase : String), token : String) -> (List String, List String, String)
   phase
-    = "first" then pattern-node (stack, names, seen, "one", token)
-    = "one" then (stack, names, seen, fold-check (token, ",", "last"))
-    = "last" then pattern-node (stack, names, seen, "two", token)
-    = "left" then pattern-node (stack, names, seen, "comma", token)
-    = "comma" then (stack, names, seen, fold-check (token, ",", "right"))
-    = "right" then pattern-node (stack, names, seen, "close", token)
-    = "close" then (tl stack, names, seen, fold-check (token, ")", hd stack))
-    otherwise (stack, names, seen, "bad")
+    = "first" then pattern-node (stack, names, "one", token)
+    = "one" then (stack, names, fold-check (token, ",", "last"))
+    = "last" then pattern-node (stack, names, "two", token)
+    = "left" then pattern-node (stack, names, "comma", token)
+    = "comma" then (stack, names, fold-check (token, ",", "right"))
+    = "right" then pattern-node (stack, names, "close", token)
+    = "close" then (tl stack, names, fold-check (token, ")", hd stack))
+    otherwise (stack, names, "bad")
 
-pattern-end is fn ((stack : List String, names : List String, seen : List String, phase : String)) -> List String
+pattern-end is fn ((stack : List String, names : List String, phase : String)) -> List String
   phase
     = "one" then (ordered names) prepend "1"
     = "two" then (ordered names) prepend "Q" prepend "2"
@@ -2970,7 +2970,7 @@ pattern-end is fn ((stack : List String, names : List String, seen : List String
 
 pattern-info is fn (pattern : List String) -> List String
   nil is Empty String
-  initial is (nil, nil, nil, "first")
+  initial is (nil, nil, "first")
   final is pattern fold initial { state, x } state pattern-token x
   pattern-end final
 
@@ -2994,7 +2994,8 @@ hidden-arguments is fn ((env : List String, pattern : List String, tokens : List
 # and capture passing cannot repeat a call or change evaluation order.
 specialized-body is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, params : String, args : String, tokens : List String, scope : List String)) -> (List String, List String, String, String, String, String, String)
   local is scope prepend symbol prepend (key-for "/function")
-  result is simple-expr (local, tokens, "", globals, "0")
+  guards is find-name (scope, "/pattern-guards")
+  result is simple-expr (local, tokens, guards, globals, "0")
   ty is expr-type result
   tmp is "%r." concat stamp
   signature is (carrier ty) concat " @anon." concat symbol concat "("
@@ -3054,15 +3055,49 @@ pattern-append is fn ((prior : String, operand : String)) -> String
     = "" then operand
     otherwise prior concat ", " concat operand
 
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001. A later
+# occurrence gets a machine argument but never a new source binding.
+# Admitted scalar leaves have exact representations. No source
+# overload or conversion participates in this identity check.
+pattern-guard is fn ((scope : List String, name : String, ty : String, mark : String)) -> List String
+  prior is find-name (scope, "/pattern-guards")
+  test is equality-test (ty, "%x." concat name, "%again." concat mark)
+  next is prior concat "%identical." concat mark concat " = " concat test concat "
+br i1 %identical." concat mark concat ", label %matched." concat mark concat ", label %mismatch." concat mark concat "
+mismatch." concat mark concat ":
+call void @pattern_error(ptr @pattern.message)
+unreachable
+matched." concat mark concat ":
+"
+  scope prepend next prepend (key-for "/pattern-guards")
+
+pattern-bind is fn ((scope : List String, name : String, ty : String, mark : String, prior : String)) -> List String
+  first is field-scope (scope, name, ty)
+  prior
+    = "" then field-scope (first, "/pattern/" concat name, ty)
+    = ty then pattern-guard (scope, name, ty, mark)
+    otherwise scope prepend "bad" prepend (key-for "/pattern-error")
+
+pattern-prior is fn ((scope : List String, name : String)) -> String
+  name
+    = "_" then ""
+    otherwise find-name (scope, "/pattern/" concat name)
+
+pattern-input is fn ((name : String, mark : String, prior : String)) -> String
+  prior
+    = "" then pattern-param (name, mark)
+    otherwise "%again." concat mark
+
 pattern-project is fn ((scope : List String, names : List String, paths : List String, operand : String, code : String, params : String, args : String, mark : String), ty : String) -> (List String, List String, List String, String, String, String, String, String)
   name is hd names
   tmp is "%field." concat mark
   project is tmp concat " = extractvalue " concat operand concat (hd paths) concat "
 "
-  param is typed-operand (ty, pattern-param (name, mark))
+  prior is pattern-prior (scope, name)
+  param is typed-operand (ty, pattern-input (name, mark, prior))
   ty
     = "Q" then (scope, tl names, tl paths, operand, code, params, args, mark)
-    otherwise (field-scope (scope, name, ty), tl names, tl paths, operand, code concat project, pattern-append (params, param), pattern-append (args, typed-operand (ty, tmp)), mark concat "p")
+    otherwise (pattern-bind (scope, name, ty, mark, prior), tl names, tl paths, operand, code concat project, pattern-append (params, param), pattern-append (args, typed-operand (ty, tmp)), mark concat "p")
 
 pattern-bindings is fn ((scope : List String, names : List String, paths : List String, operand : String, code : String, params : String, args : String, mark : String)) -> List String
   scope prepend args prepend params prepend code
@@ -3073,10 +3108,18 @@ specialized-pattern is fn ((env : List String, stack : List String, kind : Strin
   initial is (outer, names, ordered (tree-paths fields), typed-operand (kind, value), body, "", "", stamp)
   final is (ordered fields) fold initial { state, ty } state pattern-project ty
   bindings is pattern-bindings final
-  params is second bindings
+  params is fold-check (find-name (more bindings, "/pattern-error"), "", second bindings)
   params
+    = "bad" then bad-expr env
     = "" then bad-expr env
     otherwise specialized-body (env, stack, kind, value, hd bindings, globals, stamp, symbol, params concat hidden, (third bindings) concat hidden, tokens, more bindings)
+
+parameter-form is fn (pattern : List String) -> String
+  first is hd pattern
+  next is third pattern
+  next
+    = first then "pattern"
+    otherwise second pattern
 
 pattern-form is fn (prior : String, token : String) -> String
   token
@@ -3099,7 +3142,7 @@ apply-anonymous is fn ((env : List String, stack : List String, kind : String, v
   params is (typed-operand (kind, pattern-param (hd pattern, "a"))) concat hidden
   args is (typed-operand (kind, value)) concat hidden
   scope is field-scope (outer, hd pattern, kind)
-  form is pattern fold (second pattern) { prior, token } prior pattern-form token
+  form is pattern fold (parameter-form pattern) { prior, token } prior pattern-form token
   shape is checked-shape (hidden, form)
   shape
     = "unsupported" then bad-expr env
@@ -5153,6 +5196,7 @@ runtime is fn (program : String) -> String
 @used = internal global i64 0, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
+declare void @pattern_error(ptr) noreturn
 
 define internal ptr @reserve(i64 %bytes) {
   %before = load i64, ptr @used, align 8
@@ -5591,7 +5635,9 @@ define internal ptr @right(ptr %p) {
   ret ptr %y
 }
 "llvm
-  target (definitions concat program)
+  diagnostic is encode "error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ
+"
+  target (definitions concat "@pattern.message = " concat diagnostic concat program)
 
 text-module is fn ((program : String, entry : String)) -> String
   adapter is llvm"define ptr @solve(ptr %input) {

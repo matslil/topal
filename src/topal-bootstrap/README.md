@@ -203,8 +203,13 @@ keeping abandoned operands and unreachable tails out of the module.
   accept nested pairs of supported scalar leaves in either argument.
   They flatten the parameters in source order while preserving
   [source arity and independent discards](tests/fixtures/product-patterns.t).
-  The compiler projects each leaf from one evaluated operand. Repeated
-  bindings and escaping closures remain unsupported.
+  The compiler projects each leaf from one evaluated operand.
+  [Repeated scalar names](tests/fixtures/repeated-scalars.t) keep the
+  first binding. Each later occurrence requires the same classifier.
+  The callee checks exact identity in source order before the body.
+  A mismatch writes `E-ANONYMOUS-PATTERN-IDENTITY` to standard error
+  and exits 65. Repetition in collection callbacks, repeated aggregate
+  and Function values, and escaping closures remain unsupported.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports

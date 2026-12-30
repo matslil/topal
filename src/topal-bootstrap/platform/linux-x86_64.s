@@ -1,5 +1,5 @@
 # TOPAL-BOOT-NATIVE-001. Caller of the Topal solve(String) -> String entry.
-# Linux x86-64, stdin and stdout only. No path or command interpretation.
+# Linux x86-64, standard streams only. No path or command interpretation.
 .section .bss
 .balign 8
 input:
@@ -145,9 +145,20 @@ _start:
 .else
     jz .reject
 .endif
+    movl $1, %edi
+    jmp .write
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001. The compiler
+# supplies a constant length-prefixed diagnostic. This entry never
+# returns to the failed match or runs the anonymous body.
+.global pattern_error
+.type pattern_error,@function
+pattern_error:
+    movq (%rdi), %rdx
+    leaq 8(%rdi), %rsi
+    movl $2, %edi
+.size pattern_error, .-pattern_error
 .write:
     movl $1, %eax
-    movl $1, %edi
     syscall
     cmpq $-4, %rax
     je .write
@@ -156,6 +167,8 @@ _start:
     addq %rax, %rsi
     subq %rax, %rdx
     jnz .write
+    cmpl $2, %edi
+    je .reject
 .success:
     xorl %edi, %edi
     jmp .exit

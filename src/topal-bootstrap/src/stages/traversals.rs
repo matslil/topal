@@ -142,7 +142,7 @@ result is xs fold offset sum
     );
     for bad in [
         "f is { x } x + later\nlater is 42\nxs map f",
-        "f is { x, x } x\n1",
+        "f is { x, x } x\nxs fold 1 f",
         "f is { x } missing\n1",
         "f is { x } x\nxs select f",
         "f is { x } x\nxs fold 0 f",
