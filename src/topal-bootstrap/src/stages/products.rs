@@ -95,6 +95,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
 // TOPAL-COMPILER-RECORD-BOUNDARY-001, TOPAL-COMPILER-TUPLE-PARAMETER-001,
 // TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001 and TOPAL-COMPILER-ANONYMOUS-PRODUCT-001.
 fn list_boundaries(compiler: &Path, application: &Path) {
+    optional_entries(compiler, application);
     for (source, item, expected) in [
         (
             include_str!("../../../../examples/language/list-boolean-values.t"),
@@ -137,6 +138,61 @@ fn list_boundaries(compiler: &Path, application: &Path) {
             1
         );
         assert!(ir.contains(&format!("call fastcc {{ptr,{item}}} @f.return-pair(")));
+    }
+}
+
+// TOPAL-COMPILER-LIST-OPTIONAL-INT-CORE-001 and
+// TOPAL-COMPILER-LIST-OPTIONAL-STRING-CORE-001. A present entry
+// containing None has a null head. The node itself is still present.
+fn optional_entries(compiler: &Path, application: &Path) {
+    for (source, element, expected) in [
+        (
+            include_str!("../../../../examples/language/list-optional-int-values.t"),
+            "i",
+            "(Some 1, None, true, true, true, 3, true, Some 7, Some 1, Some 8, Entry ( Some 1, Entry ( None, Entry ( Some -2, Empty ) ) ))\n",
+        ),
+        (
+            include_str!("../../../../examples/language/list-optional-string-values.t"),
+            "s",
+            "(Some \"first\", None, true, true, true, 3, true, Some \"fallback\", Some \"first\", Some \"record\", Entry ( Some \"first\", Entry ( None, Entry ( Some \"世界\", Empty ) ) ))\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+        let ir = translate(compiler, source);
+        assert!(ir.contains("call fastcc {ptr,ptr} @f.return-pair({ptr,ptr}"));
+        assert!(ir.contains("call fastcc {ptr, ptr, i32, i32} @f.return-record("));
+        assert!(ir.contains("call fastcc ptr @f.apply-package(ptr "));
+        assert_eq!(ir.matches("call i1 @optional.entries.equal(").count(), 3);
+        assert!(ir.contains("call i1 @optional.equal(ptr %x, ptr %y, i1 false)"));
+        assert!(ir.contains(&format!("ptr @optional.{element}.text)")));
+        assert_eq!(ir.matches("define internal ptr @optional.").count(), 1);
+    }
+    let distinct = r#"use language (version is v0.1)
+a : List Optional String is Entry (None String, Entry (Some "世界", Empty))
+b : List Optional String is Entry (None String, Entry (Some "世外", Empty))
+none : List Optional Int is Entry (None Int, Empty)
+zero : List Optional Int is Entry (Some 0, Empty)
+blank : List Optional String is Entry (Some "", Empty)
+(a = b, none = zero, none = (Empty Optional Int), entry-count none, blank, zero, none)"#;
+    check_closed(
+        compiler,
+        application,
+        distinct,
+        "(false, false, false, 1, Entry ( Some \"\", Empty ), Entry ( Some 0, Empty ), Entry ( None, Empty ))\n",
+    );
+    for bad in [
+        "xs : List Optional Int is Entry (None String, Empty)\nxs",
+        "xs : List Optional String is Entry (Some 1, Empty)\nxs",
+        "xs : List Optional String is Entry (\"\", Empty)\nxs",
+        "xs : List Optional is Empty\nxs",
+        "xs : List Optional Int is Entry (Some 1, Empty Int)\nxs",
+        "(Empty Optional Int) = (Empty Optional String)",
+        "(Empty Optional Int) = (None (List Int))",
+        "f is fn (xs : List Optional Int) -> List Optional String\n  xs\n42",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
     }
 }
 

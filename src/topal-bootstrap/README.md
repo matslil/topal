@@ -204,7 +204,11 @@ lexical contexts remain open.
   distinguishes `Some false` from absence even when the Boolean uses a
   null pointer. Other payload types and nested Optionals remain unsupported.
 * [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit,
-  Boolean, Completed and empty Effect elements. A classified binding or
+  Boolean, Completed, empty Effect,
+  [Optional Int](../../examples/language/list-optional-int-values.t)
+  and [Optional String](../../examples/language/list-optional-string-values.t)
+  elements. The Optional header stays inside the entry. A null head
+  denotes a present entry holding None. A classified binding or
   a function result supplies the element type for an `Entry` chain ending in `Empty`.
   The compiler also checks [list operations](tests/fixtures/list-values.t)
   including `empty List T`, `one`, `prepend`, `append`, `concat`,

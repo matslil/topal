@@ -709,8 +709,16 @@ list-name is fn (name : String) -> String
     = "Unit" then "m"
     otherwise ""
 
+optional-elements is fn (item : String) -> String
+  item
+    = "I" then "O"
+    = "S" then "R"
+    otherwise ""
+
 element-of is fn (ty : String) -> String
   ty
+    = "O" then "I"
+    = "R" then "S"
     = "h" then "e"
     = "g" then "d"
     = "l" then "s"
@@ -727,7 +735,7 @@ list-of is fn (item : String) -> String
     = "i" then "j"
     = "b" then "k"
     = "u" then "m"
-    otherwise ""
+    otherwise optional-elements item
 
 enum-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   ty is find-name (env, "/type/" concat x)
@@ -774,11 +782,17 @@ pair-member is fn ((stack : List String, code : String, next : String, x : Strin
     = "(" then (stack prepend next, code concat "Q", "left")
     otherwise pair-scalar (stack, code, next, leaf)
 
+pair-list is fn ((stack : List String, code : String, x : String)) -> (List String, String, String)
+  x
+    = "Optional" then (stack, code, "list-optional")
+    otherwise pair-scalar (tl stack, code, hd stack, list-name x)
+
 pair-read is fn ((stack : List String, code : String, phase : String), x : String) -> (List String, String, String)
   phase
     = "left" then pair-member (stack, code, "comma", x)
     = "right" then pair-member (stack, code, "close", x)
-    = "list" then pair-scalar (tl stack, code, hd stack, list-name x)
+    = "list" then pair-list (stack, code, x)
+    = "list-optional" then pair-scalar (tl stack, code, hd stack, optional-elements (optional-name x))
     = "optional" then pair-scalar (tl stack, code, hd stack, optional-name x)
     = "comma" then (stack, code, fold-check (x, ",", "right"))
     = "close" then (tl stack, code, fold-check (x, ")", hd stack))
@@ -942,12 +956,25 @@ compound-slot is fn ((env : List String, first : String, names : List String, na
     = "P" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
     otherwise ("compound", (tl env) prepend next, first, names, name, arg, right, out, pack)
 
+# TOPAL-COMPILER-LIST-OPTIONAL-INT-CORE-001 and
+# TOPAL-COMPILER-LIST-OPTIONAL-STRING-CORE-001. Preserve the
+# requesting slot until both classifiers have been consumed.
+optional-element is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  next is fold-check (x, "Optional", "list-optional")
+  (next, env prepend phase, first, names, name, arg, right, out, pack)
+
+optional-element-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  ty is optional-elements (optional-name x)
+  ty
+    = "" then reject-signature (tl env)
+    otherwise container-slot (hd env, tl env, first, names, name, arg, right, out, pack, ty)
+
 compound-start is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   scope is env prepend phase prepend "start"
   phase
-    = "element" then reject-signature env
-    = "right-element" then reject-signature env
-    = "out-element" then reject-signature env
+    = "element" then optional-element (phase, env, first, names, name, arg, right, out, pack, x)
+    = "right-element" then optional-element (phase, env, first, names, name, arg, right, out, pack, x)
+    = "out-element" then optional-element (phase, env, first, names, name, arg, right, out, pack, x)
     otherwise compound-slot (scope, first, names, name, arg, right, out, pack, x)
 
 container-signature is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -964,6 +991,7 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "colon" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ":", "type")
     = "type" then read-type (phase, env, first, names, name, arg, right, out, pack, x)
     = "element" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
+    = "list-optional" then optional-element-type (phase, env, first, names, name, arg, right, out, pack, x)
     = "field" then after-field (phase, env, first, names, name, arg, right, out, pack, x)
     = "close" then ordinary-end (phase, env, first, names, name, arg, right, out, pack, x)
     = "right" then right-name (phase, env, first, names, name, arg, right, out, pack, x)
@@ -1125,6 +1153,8 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "m" then (data-field shape, "")
     = "g" then (data-field shape, "")
     = "h" then (data-field shape, "")
+    = "O" then (data-field shape, "")
+    = "R" then (data-field shape, "")
     = "B" then (data-field shape, "")
     = "U" then (data-field shape, "")
     = "J" then (data-field shape, "")
@@ -1570,7 +1600,7 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
 comparable-nominal is fn ((env : List String, ty : String, shape : String)) -> String
   shape
     = "tree" then "x"
-    otherwise (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
+    otherwise (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
 
 comparable-member is fn ((env : List String, ty : String)) -> String
   shape is product-shape ty
@@ -1639,6 +1669,8 @@ cell-test is fn ((operation : String, inner : String, left : String, right : Str
 container-test is fn ((kind : String, left : String, right : String)) -> String
   item is element-of kind
   item
+    = "I" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "S" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then cell-test ("optional", payload-of kind, left, right)
     otherwise cell-test ("list", item, left, right)
 
@@ -2056,6 +2088,8 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "m" then "ok"
     = "g" then "ok"
     = "h" then "ok"
+    = "O" then "ok"
+    = "R" then "ok"
     otherwise single-field (env, ty)
 
 pair-letter is fn (prior : String, token : String) -> String
@@ -2066,6 +2100,8 @@ pair-letter is fn (prior : String, token : String) -> String
     = "m" then prior
     = "g" then prior
     = "h" then prior
+    = "O" then prior
+    = "R" then prior
     = "B" then prior
     = "U" then prior
     = "J" then prior
@@ -2735,6 +2771,11 @@ typed-empty is fn ((env : List String, stack : List String, ty : String, body : 
     = "" then bad-expr env
     otherwise accept-value (env, stack, ty, "null", body, globals, stamp)
 
+empty-element is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "Optional" then (env, stack, "empty-optional", "", body, globals, stamp)
+    otherwise typed-empty (env, stack, list-name x, body, globals, stamp)
+
 empty-string is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "List" then (env, stack, "empty", "", body, globals, stamp)
@@ -2915,7 +2956,8 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "none" then absent-value (env, stack, body, globals, stamp, x)
     = "compound-none" then compound-none (env, stack, body, globals, stamp, x)
     = "encoding" then count-encoding (env, stack, body, globals, stamp, x)
-    = "empty" then typed-empty (env, stack, list-name x, body, globals, stamp)
+    = "empty" then empty-element (env, stack, kind, value, body, globals, stamp, x)
+    = "empty-optional" then typed-empty (env, stack, optional-elements (optional-name x), body, globals, stamp)
     = "open-unit" then nullary-open (env, stack, body, globals, stamp, x)
     = "open-row" then empty-row (env, stack, kind, body, globals, stamp, x)
     = "close-row" then empty-row (env, stack, kind, body, globals, stamp, x)
@@ -7279,12 +7321,13 @@ render is fn (value : String) -> String
 
 display-needed is fn (state : String, field : String) -> String
   field
+    = "R" then "yes"
     = "l" then "yes"
     = "s" then "yes"
     = "S" then "yes"
     otherwise state
 
-display-library is fn (ty : String) -> String
+string-display-library is fn (ty : String) -> String
   required is (unicode-scalar-characters ty) fold "no" { state, ch } state display-needed ("" concat ch)
   required
     = "yes" then private-library (display-source "", ".display.")
@@ -7347,8 +7390,30 @@ shown." concat mark concat ":
 %show." concat mark concat " = phi ptr [@none.text, %absent." concat mark concat "], [%some." concat mark concat ", " concat present concat "]
 "
 
+renderer-needed is fn ((prior : String, field : String, item : String)) -> String
+  field
+    = item then "yes"
+    otherwise prior
+
+optional-renderer is fn ((types : String, item : String, element : String)) -> String
+  needed is (unicode-scalar-characters types) fold "" { prior, ch } renderer-needed (prior, "" concat ch, item)
+  needed
+    = "yes" then "define internal ptr @optional." concat element concat ".text(ptr %value) {
+" concat (show-option (element, "%value", "entry")) concat "ret ptr %show.entry
+}
+"
+    otherwise ""
+
+display-library is fn (ty : String) -> String
+  library is string-display-library ty
+  library
+    = "" then ""
+    otherwise library concat (optional-renderer (ty, "O", "i")) concat (optional-renderer (ty, "R", "s"))
+
 list-renderer is fn (item : String) -> String
   item
+    = "I" then "@optional.i.text"
+    = "S" then "@optional.s.text"
     = "e" then "@effect.text"
     = "d" then "@completed.text"
     = "s" then "@f..display.render"
@@ -8445,10 +8510,49 @@ required-library is fn ((needed : String, name : String)) -> String
     otherwise "
 "
 
+# A null head is a present List entry holding None. Test the List
+# nodes before projecting either head. Stop at the first mismatch.
+needs-optional-comparison is fn (prior : String, token : String) -> String
+  token
+    = "Optional" then "yes"
+    = "one" then "yes"
+    otherwise prior
+
+optional-comparison is fn (tokens : List String) -> String
+  required is tokens fold "" { state, x } state needs-optional-comparison x
+  required
+    = "yes" then "define internal i1 @optional.entries.equal(ptr %left, ptr %right) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%left, %entry], [%next.x, %advance]
+  %ys = phi ptr [%right, %entry], [%next.y, %advance]
+  %x.empty = icmp eq ptr %xs, null
+  %y.empty = icmp eq ptr %ys, null
+  %end = or i1 %x.empty, %y.empty
+  br i1 %end, label %length, label %items
+length:
+  %same = icmp eq i1 %x.empty, %y.empty
+  ret i1 %same
+items:
+  %x = call ptr @left(ptr %xs)
+  %y = call ptr @left(ptr %ys)
+  %equal = call i1 @optional.equal(ptr %x, ptr %y, i1 false)
+  br i1 %equal, label %advance, label %different
+advance:
+  %next.x = call ptr @right(ptr %xs)
+  %next.y = call ptr @right(ptr %ys)
+  br label %walk
+different:
+  ret i1 false
+}
+"
+    otherwise ""
+
 with-libraries is fn ((tokens : List String, context : List String, arithmetic : String, search : String, removal : String)) -> String
   valid is usable (arithmetic, usable (search, usable (removal, "ok")))
   valid
-    = "ok" then compile-unit (tokens, arithmetic concat search concat removal, context)
+    = "ok" then compile-unit (tokens, arithmetic concat search concat removal concat (optional-comparison tokens), context)
     otherwise ""
 
 program-source is fn ((tokens : List String, context : List String)) -> String

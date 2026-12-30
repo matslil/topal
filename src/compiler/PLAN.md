@@ -422,3 +422,14 @@ then migrate helpers and retire the superseded code as specified by
   Only forwarded Record results have a known display order here.
   New results, dynamic order, nested fields, overloads, general call
   expressions and debugger coverage remain open.
+* **Step 2, Lists of Optional values.** Keep the List node and
+  Optional header separate under `TOPAL-COMPILER-LIST-OPTIONAL-INT-CORE-001`
+  and `TOPAL-COMPILER-LIST-OPTIONAL-STRING-CORE-001`. Compare the
+  [integer](../../examples/language/list-optional-int-values.t) and
+  [String](../../examples/language/list-optional-string-values.t)
+  examples with the interpreter. The [stage tests](../topal-bootstrap/src/stages/products.rs)
+  distinguish a present None from Empty and from a present zero or
+  empty String. Check the first differing Unicode payload, unequal
+  lengths and exact classifier mismatches. The total reaches 126 of
+  322, including 122 of the original 306. Optional Rational elements
+  and debugger coverage remain open.
