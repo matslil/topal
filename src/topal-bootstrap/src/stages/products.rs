@@ -4,6 +4,7 @@ use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    packages(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
     repeated(compiler, application);
@@ -84,6 +85,70 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "A is Variant (Int, (Int, (String, Int))\n42",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-PACKAGED-OPERAND-001,
+// TOPAL-COMPILER-PACKAGED-ASSOCIATION-ORDER-001 and
+// TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001.
+fn packages(compiler: &Path, application: &Path) {
+    let short = include_str!("../../../../examples/language/packaged-function-operand.t");
+    check_closed(compiler, application, short, "42\n");
+    let order = include_str!("../../../../examples/language/packaged-function-association-order.t");
+    check_closed(compiler, application, order, "(42, 42, 42)\n");
+    let ir = translate(compiler, order);
+    assert!(ir.contains(
+        "define internal fastcc ptr @f.combine(ptr %x.left, ptr %x.offset, ptr %x.right)"
+    ));
+    let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
+    assert!(main.starts_with(concat!(
+        "\n%r.0 = call ptr @f.right-value(ptr @unit)\n",
+        "%r.1 = call ptr @f.left-value(ptr @unit)\n",
+        "%default.2 = call fastcc ptr @.default.combine.offset()\n",
+        "%r.3 = call fastcc ptr @f.combine(ptr %r.1, ptr %default.2, ptr %r.0)\n",
+    )));
+    for symbol in [
+        "@f.right-value(",
+        "@f.left-value(",
+        "@.default.combine.offset(",
+    ] {
+        assert_eq!(main.matches(symbol).count(), 1);
+    }
+    assert_eq!(main.matches("call fastcc ptr @f.combine(").count(), 3);
+    let defaults = format!("{HEADER}read is fn ((xs : List Int default Empty Int, n : Int, y : Optional Int default None Int)) -> Int
+  n + (entry-count xs)
+read (n is 42)");
+    check_closed(compiler, application, &defaults, "42\n");
+    let ir = translate(compiler, &defaults);
+    let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
+    let (_, after_first) = main
+        .split_once("call fastcc ptr @.default.read.xs()")
+        .unwrap();
+    let (_, after_second) = after_first
+        .split_once("call fastcc ptr @.default.read.y()")
+        .unwrap();
+    assert!(after_second.contains("call fastcc ptr @f.read("));
+    for bad in [
+        short.replace("value is 40", "other is 40"),
+        short.replace("value is 40", "value is 40, value is 1"),
+        short.replace("value is 40", "fallback is 1"),
+        short.replace("value is 40", "value is true"),
+        short.replace("value is 40", "value is 1, 2"),
+        short.replace("value is 40", "40"),
+        short.replace("value is 40", "1, 2, 3"),
+        short
+            .replace("default 2", "default value")
+            .replace("sum (value is 40)", "42"),
+        short
+            .replace("default 2", "default true")
+            .replace("sum (value is 40)", "42"),
+        short.replace("fallback : Int", "value : Int"),
+        defaults.replace("None Int", "None Boolean"),
+        defaults.replace("n is 42", "xs is Empty Boolean, n is 42"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

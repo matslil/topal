@@ -2132,10 +2132,82 @@ entry-close is fn ((env : List String, stack : List String, kind : String, value
     = kind then accept-value (env, more stack, ty, tmp, code, globals, increment stamp)
     otherwise bad-expr env
 
+pattern-append is fn ((prior : String, operand : String)) -> String
+  prior
+    = "" then operand
+    otherwise prior concat ", " concat operand
+
+# TOPAL-COMPILER-PACKAGED-ASSOCIATION-ORDER-001. A call frame
+# retains only evaluated operands. Its private table stops before
+# the enclosing expression. No argument is looked up as source code.
+package-key is fn ((name : String, label : String)) -> String
+  "/package/" concat name concat "/" concat label
+
+package-labels is fn ((env : List String, name : String)) -> List String
+  start is after-tokens (cut-at (env, "//package/" concat name))
+  before-tokens (cut-at (start, "//end-package"))
+
+supply-default is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String, key : String)) -> (List String, List String, String, String, String, String, String, String)
+  ty is find-name (env, key)
+  symbol is find-name (env, key concat "/default")
+  ref is "%default." concat stamp
+  line is ref concat " = call fastcc " concat (carrier ty) concat " " concat symbol concat "()
+"
+  check is fold-check (mode, "named", usable (symbol, valid))
+  (env, fields, name, mode, pattern-append (args, typed-operand (ty, ref)), body concat line, increment stamp, check)
+
+package-argument is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String), label : String) -> (List String, List String, String, String, String, String, String, String)
+  operand is find-name (fields, label)
+  operand
+    = "" then supply-default (env, fields, name, mode, args, body, stamp, valid, package-key (name, label))
+    otherwise (env, fields, name, mode, pattern-append (args, operand), body, stamp, valid)
+
+package-invoke is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String), tail : List String) -> (List String, List String, String, String, String, String, String)
+  ty is find-name (env, package-key (name, "/result"))
+  ref is "%r." concat stamp
+  line is ref concat " = call fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat args concat ")
+"
+  valid
+    = "ok" then accept-value (env, tl tail, ty, ref, body concat line, hd tail, increment stamp)
+    otherwise bad-expr env
+
+package-end-call is fn ((env : List String, stack : List String, fields : List String, name : String, mode : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  labels is package-labels (env, name)
+  initial is (env, fields, name, mode, "", body, stamp, "ok")
+  final is labels fold initial { state, x } state package-argument x
+  final package-invoke (stack prepend globals)
+
+package-next is fn ((env : List String, stack : List String, name : String, mode : String, index : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  label is find-name (env, package-key (name, "/" concat index))
+  frame is stack prepend index prepend mode prepend name
+  mode
+    = "named" then (env, frame, "package-label", "", body, globals, stamp)
+    otherwise (env, frame prepend label prepend "package", "", "", body, globals, stamp)
+
+package-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
+  label is second stack
+  name is third stack
+  frame is more stack
+  mode is hd frame
+  index is second frame
+  rest is skip-two frame
+  parts is cut-at (rest, "//supplied")
+  supplied is before-tokens parts
+  expected is find-name (env, package-key (name, label))
+  fresh is fold-check (find-name (supplied, label), "", id-name label)
+  check is fold-check (kind, expected, fold-check (fresh, "ok", action))
+  operand is typed-operand (kind, value)
+  key is key-for label
+  check
+    = "," then package-next (env, rest prepend operand prepend key, name, mode, index concat "p", body, globals, stamp)
+    = ")" then package-end-call (env, after-tokens parts, supplied prepend operand prepend key, name, mode, body, globals, stamp)
+    otherwise bad-expr env
+
 boundary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
     = "entry-head" then entry-separator (env, stack, kind, value, body, globals, stamp, action)
+    = "package" then package-value (env, stack, kind, value, body, globals, stamp, action)
     = "entry-tail" then entry-close (env, stack, kind, value, body, globals, stamp, action)
     = "(" then grouped (env, stack, kind, value, body, globals, stamp, action)
     = "," then tuple-field (env, stack, kind, value, body, globals, stamp, action)
@@ -2602,6 +2674,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "static-object" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
+    = "packaged" then (env, stack prepend "//supplied" prepend x, "package-open", "", body, globals, stamp)
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
 
@@ -2816,8 +2889,12 @@ context-member is fn ((env : List String, stack : List String, kind : String, va
     = "ok" then accept-value (env, stack, ty, live-ref (owner, slot), body, globals, stamp)
     otherwise bad-expr env
 
-expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
+expression-token is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
+    = "package-open" then (env, stack, fold-check (x, "(", "package-first"), "", body, globals, stamp)
+    = "package-first" then (env, stack prepend x, "package-choice", "", body, globals, stamp)
+    = "package-label" then (env, stack prepend x prepend "package", "package-is", "", body, globals, stamp)
+    = "package-is" then (env, stack, fold-check (x, "is", ""), "", body, globals, stamp)
     = "context-member" then context-member (env, stack, kind, value, body, globals, stamp, x)
     = "language" then code-namespace (env, stack, kind, value, body, globals, stamp, x)
     = "arithmetic-code" then arithmetic-code (env, stack, kind, value, body, globals, stamp, x)
@@ -2845,6 +2922,25 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
     = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
+
+# Delay the first token only until a label and a positional value
+# can be distinguished. A positional expression runs exactly once.
+positional-start is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  name is second stack
+  ready is package-next (env, skip-two stack, name, "positional", "p", body, globals, stamp)
+  first is ready expression-token (hd stack)
+  first expression-token x
+
+package-choice is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  start is (skip-two stack) prepend "p" prepend "named" prepend (second stack)
+  x
+    = "is" then (env, start prepend (hd stack) prepend "package", "", "", body, globals, stamp)
+    otherwise positional-start (env, stack, kind, value, body, globals, stamp, x)
+
+expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "package-choice" then package-choice (env, stack, kind, value, body, globals, stamp, x)
+    otherwise (env, stack, kind, value, body, globals, stamp) expression-token x
 
 observed-value is fn ((kind : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   kind
@@ -3200,6 +3296,7 @@ capture-name is fn ((env : List String, seen : List String, names : List String)
     = "" then (env, seen, names)
     = "label" then (env, seen, names)
     = "constructor" then (env, seen, names)
+    = "packaged" then (env, seen, names)
     = "variant" then (env, seen, names)
     = "function" then (env, seen, names)
     otherwise include-capture (env, seen, names, unique, x)
@@ -3333,11 +3430,6 @@ pattern-types is fn ((kind : String, names : List String)) -> List String
   valid
     = "bad" then Empty String
     otherwise fields
-
-pattern-append is fn ((prior : String, operand : String)) -> String
-  prior
-    = "" then operand
-    otherwise prior concat ", " concat operand
 
 # TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001. A later
 # occurrence gets a machine argument but never a new source binding.
@@ -4315,11 +4407,127 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
     = "done" then (declared, checked prepend "//function-start", "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
 
+record-field-type is fn ((ty : String, valid : String)) -> String
+  ty
+    = "i" then valid
+    = "s" then valid
+    = "b" then valid
+    = "d" then valid
+    = "e" then valid
+    = "u" then valid
+    = "I" then valid
+    = "S" then valid
+    = "B" then valid
+    = "U" then valid
+    otherwise usable (element-of ty, valid)
+
+# A field and an ordinary binding use the same complete classifier
+# reader. Never infer an initializer from a partially consumed type.
+binding-classifier is fn ((env : List String, classifier : List String)) -> String
+  initial is ("output", env, "", Empty String, "", "", "", "", "")
+  final is classifier fold initial { state, x } state sig-step x
+  ty is signature-output final
+  valid is usable (ty, signature-ok final)
+  valid
+    = "done" then ty
+    otherwise ""
+
+# TOPAL-COMPILER-PACKAGED-OPERAND-001. Validate even an unused
+# default in the enclosing declaration scope, before the parameters
+# exist. Its private thunk runs only for an omitted field.
+field-default is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String, field : String, tokens : List String)) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
+  key is package-key (name, field)
+  ty is find-name (scope, key)
+  symbol is ".default." concat name concat "." concat field
+  outer is pubs prepend symbol prepend (key-for "/function")
+  answer is simple-expr (outer, tokens, "", data, "0")
+  check is fold-check (expr-type answer, ty, usable (expr-value answer, valid))
+  body is "define internal fastcc " concat (carrier ty) concat " @" concat symbol concat "() {
+" concat (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
+}
+"
+  updated is scope prepend ("@" concat symbol) prepend (key-for (key concat "/default"))
+  (pubs, updated, name, labels, pending, closers, index, code concat body, expr-data answer, check)
+
+package-member is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String)) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
+  parts is cut-at (ordered pending, "default")
+  header is before-tokens parts
+  label is hd header
+  key is package-key (name, label)
+  ty is binding-classifier (pubs, skip-two header)
+  syntax is fold-check (second header, ":", fold-check (id-name label, "ok", valid))
+  check is fold-check (find-name (scope, key), "", record-field-type (ty, syntax))
+  typed is scope prepend ty prepend (key-for key)
+  fields is typed prepend label prepend (key-for (package-key (name, "/" concat index)))
+  missing is split-remaining parts
+  missing
+    = "" then field-default (pubs, fields, name, labels prepend label, Empty String, closers, index concat "p", code, data, check, label, after-tokens parts)
+    otherwise (pubs, fields, name, labels prepend label, Empty String, closers, index concat "p", code, data, check)
+
+package-field is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String), x : String) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
+  token is traversal-delimiter (closers, x)
+  token
+    = "," then package-member (pubs, scope, name, labels, pending, closers, index, code, data, valid)
+    = ")" then (pubs, scope, name, labels, pending, closers, index, code, data, "bad")
+    otherwise (pubs, scope, name, labels, pending prepend x, traversal-stack (closers, x), index, code, data, valid)
+
+package-parameters is fn ((scope : List String, name : String, params : String, local : List String, valid : String), label : String) -> (List String, String, String, List String, String)
+  ty is find-name (scope, package-key (name, label))
+  operand is typed-operand (ty, "%x." concat label)
+  check is fold-check (vacant (local, label), "ok", valid)
+  (scope, name, pattern-append (params, operand), field-scope (local, label, ty), check)
+
+package-head is fn ((scope : List String, name : String, params : String, local : List String, valid : String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  ty is hd frame
+  code is second frame
+  data is third frame
+  header is code concat "define internal fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat params concat ") {
+"
+  bindings is local prepend name prepend (key-for "/function") prepend "//function-start"
+  valid
+    = "ok" then (scope, bindings, "statements", ty, "", "", header, data, "0", Empty String)
+    otherwise bad-file frame
+
+package-definition is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String), ty : String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  names is labels fold (scope prepend "//end-package") { state, label } state prepend label
+  header is names prepend ("//package/" concat name) prepend ty prepend (key-for (package-key (name, "/result")))
+  declared is header prepend "packaged" prepend (key-for name)
+  shape is fold-check (hd closers, "", record-field-type (ty, valid))
+  check is usable (hd labels, shape)
+  initial is (declared, name, "", pubs, check)
+  final is (ordered labels) fold initial { state, x } state package-parameters x
+  final package-head ((Empty String) prepend data prepend code prepend ty)
+
+package-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  parts is cut-at (skip-two tokens, "->")
+  reversed is ordered (before-tokens parts)
+  fields is ordered (skip-two reversed)
+  ty is binding-classifier (pubs, after-tokens parts)
+  nil is Empty String
+  syntax is fold-check (hd reversed, ")", fold-check (second reversed, ")", vacant (pubs, name)))
+  initial is (pubs, pubs, name, nil, nil, nil, "p", code, data, syntax)
+  final is fields fold initial { state, x } state package-field x
+  complete is package-member final
+  complete package-definition ty
+
+default-marker is fn (prior : String, token : String) -> String
+  token
+    = "default" then "named"
+    otherwise prior
+
+ordinary-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  named is find-name (pubs, "/named-call/" concat name)
+  form is tokens fold named { state, x } state default-marker x
+  kind is fold-check (hd tokens, "(", fold-check (second tokens, "(", form))
+  kind
+    = "named" then package-declaration (pubs, name, tokens, code, data)
+    otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary")
+
 declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   prefix is hd tokens
   prefix
     = "static" then typed-declaration (pubs, name, tl tokens, code, data, "static")
-    otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary")
+    otherwise ordinary-declaration (pubs, name, tokens, code, data)
 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   prior is close-function (mode, result-ty, subject-ty, value, body)
@@ -4635,31 +4843,6 @@ display-order is fn ((env : List String, base : String, labels : List String)) -
   base
     = "" then ordered labels
     otherwise record-labels (env, base)
-
-record-field-type is fn ((ty : String, valid : String)) -> String
-  ty
-    = "i" then valid
-    = "s" then valid
-    = "b" then valid
-    = "d" then valid
-    = "e" then valid
-    = "u" then valid
-    = "I" then valid
-    = "S" then valid
-    = "B" then valid
-    = "U" then valid
-    otherwise usable (element-of ty, valid)
-
-# A field and an ordinary binding use the same complete classifier
-# reader. Never infer an initializer from a partially consumed type.
-binding-classifier is fn ((env : List String, classifier : List String)) -> String
-  initial is ("output", env, "", Empty String, "", "", "", "", "")
-  final is classifier fold initial { state, x } state sig-step x
-  ty is signature-output final
-  valid is usable (ty, signature-ok final)
-  valid
-    = "done" then ty
-    otherwise ""
 
 # TOPAL-SYN-GRAMMAR-001 and TOPAL-TYPE-PRODUCT-001. A classifier
 # belongs to the field. Its label introduces no lexical binding.
@@ -7933,8 +8116,36 @@ language-scope is fn ((order : List String, context : List String)) -> List Stri
     = "" then base
     otherwise base prepend feature prepend (key-for "/features")
 
+# Only prepare the name index for units with labeled arguments.
+# A following open parenthesis always starts a fresh candidate.
+association-token is fn ((prior : String, token : String)) -> String
+  token
+    = "(" then "open"
+    = "is" then fold-check (prior, "label", "named")
+    otherwise fold-check (prior, "open", "label")
+
+named-argument is fn (prior : String, token : String) -> String
+  prior
+    = "named" then prior
+    otherwise association-token (prior, token)
+
+named-callee is fn ((scope : List String, name : String, opening : String, label : String), token : String) -> (List String, String, String, String)
+  marker is fold-check (opening, "(", token)
+  marker
+    = "is" then (scope prepend "named" prepend (key-for ("/named-call/" concat name)), opening, label, token)
+    otherwise (scope, opening, label, token)
+
+callee-scope is fn ((scope : List String, name : String, opening : String, label : String)) -> List String
+  scope
+
+package-scope is fn ((scope : List String, tokens : List String)) -> List String
+  mode is tokens fold "" { state, x } state named-argument x
+  mode
+    = "named" then callee-scope (tokens fold (scope, "", "", "") { state, x } state named-callee x)
+    otherwise scope
+
 lower-unit is fn ((tokens : List String, support : String, context : List String, order : List String)) -> String
-  scope is builtin-scope (language-scope (order, context))
+  scope is package-scope (builtin-scope (language-scope (order, context)), tokens)
   start is initial-file (scope, support, tokens)
   final is tokens fold start { state, x } state file-step x
   file-end final

@@ -392,3 +392,16 @@ then migrate helpers and retire the superseded code as specified by
   [product checks](../topal-bootstrap/src/stages/products.rs) inspect
   the private struct and projected parameters. The shared example
   count remains 117 of 322. General pattern inference remains open.
+* **Step 2, packaged calls.** The [default](../../examples/language/packaged-function-operand.t)
+  and [association](../../examples/language/packaged-function-association-order.t)
+  examples bring the total to 119 of 322, including 115 of the
+  original 306. Under `TOPAL-COMPILER-PACKAGED-OPERAND-001`,
+  `TOPAL-COMPILER-PACKAGED-ASSOCIATION-ORDER-001` and
+  `TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001`, check the flattened
+  private signature, source order of explicit arguments, declaration
+  order of defaults and the actual SSA operands passed at the call.
+  The [stage tests](../topal-bootstrap/src/stages/products.rs) also
+  check unused defaults, missing, duplicate and unknown labels and
+  mismatched classifiers. Positional-only declarations without defaults,
+  compound packages, overloads, additional field types and debugger
+  evidence still need work.

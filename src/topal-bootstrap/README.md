@@ -234,8 +234,9 @@ lexical contexts remain open.
   Each call infers the argument types, emits one private `fastcc`
   function and passes immutable data captures in lexical name order
   after the explicit arguments. Aliases retain the original value.
-  Definition checks currently require the body to type-check with at
-  least one of the uniform Int, String or Boolean input signatures.
+  Definition checks try uniform Int, String and Boolean inputs. A
+  two-leaf pattern can also use the checked inputs of a leading named
+  call when validating a forwarding body.
   Other input types can work at a call site, for example when returning
   one parameter unchanged.
   [Product patterns](../../examples/language/anonymous-product-functions.t)
@@ -378,6 +379,16 @@ lexical contexts remain open.
   observe the stored length, including for a concatenation. The private Topal display
   library chooses [noncolliding delimiters](../../examples/language/string-display-delimiters.t)
   from the actual returned contents.
+* An ordinary function with one [packaged operand](../../examples/language/packaged-function-operand.t)
+  can accept [labeled arguments in any order](../../examples/language/packaged-function-association-order.t).
+  For declarations with defaults or labeled calls, the compiler
+  passes scalar, List and simple Optional fields as separate private
+  parameters. It evaluates supplied expressions in source order,
+  then calls the omitted closed defaults in declaration order.
+  Positional calls to these declarations must supply every field.
+  Positional-only declarations without defaults still use the
+  product path. Compound packages and overloaded labeled calls remain
+  open.
 * Ordinary functions support empty argument lists and acyclic
   [calls to later declarations](../../examples/language/forward-function-declarations.t).
   The compiler first checks declarations in order. When that fails,
