@@ -344,3 +344,19 @@ then migrate helpers and retire the superseded code as specified by
   arena, emitting 1,154,892 LLVM bytes and a 427,136-byte executable.
   Other features, lexical diagnostic controls and debugger evidence
   remain open.
+* **Step 2, diagnostic controls.** The
+  [shared example](../../examples/language/diagnostic-controls.t)
+  brings the total to 117 of 322, including 113 of the original 306.
+  The [control checks](../topal-bootstrap/src/stages/reader.rs) exercise
+  `TOPAL-SYN-DIAG-001` and `TOPAL-COMPILER-DIAGNOSTIC-CONTROL-001`.
+  Validate both spellings in source order at file scope and inside
+  functions. Compare complete LLVM with the controls omitted. Check
+  that an invalid unused body still fails. Compare the first stack or
+  missing-target error, message and position with the shared parser,
+  including after a decision and across function boundaries. The
+  408,911-byte source emits 1,184,544 LLVM bytes and a 438,184-byte
+  executable. Configurable diagnostic filtering, additional lexical
+  contexts, malformed syntax parity and debugger evidence remain open.
+  The next product boundary is a Record with a List field, shared by
+  [List Boolean](../../examples/language/list-boolean-values.t) and
+  [List String](../../examples/language/list-string-values.t).

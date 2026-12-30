@@ -418,6 +418,7 @@ suffix "last""#;
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
     reader::check_diagnostics(compiler);
+    reader::check_controls(compiler, application);
     check_binding_reuse(compiler, application);
     products::check(compiler, application);
     check_pair_equality(compiler, application);

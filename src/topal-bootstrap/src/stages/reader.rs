@@ -1,10 +1,97 @@
 //! TOPAL-BOOT-001, TOPAL-SYN-LEX-001, TOPAL-SYN-INDENT-001 and
 //! TOPAL-SYN-STRING-001. Compare the entire compiler input before
 //! parsing, independently of the fixed point and emitted program.
-use super::{COMPILER, SOURCE, publish, run, translate};
+use super::{COMPILER, HEADER, SOURCE, check_closed, publish, run, translate};
 use std::path::Path;
 use topal_source::SourceText;
-use topal_syntax::{TokenKind as K, lex};
+use topal_syntax::{TokenKind as K, lex, parse};
+
+// TOPAL-COMPILER-DIAGNOSTIC-CONTROL-001 and TOPAL-SYN-DIAG-001.
+// Check the actual emitted module, including unused declarations.
+pub(super) fn check_controls(compiler: &Path, application: &Path) {
+    let example = include_str!("../../../../examples/language/diagnostic-controls.t");
+    let plain = format!("{HEADER}value is 41\nunchanged is value\nvalue + 1");
+    assert!(
+        translate(compiler, example) == translate(compiler, &plain),
+        "control changed IR"
+    );
+    check_closed(compiler, application, example, "42\n");
+    for path in [
+        "task state-machine",
+        "task declaration-order",
+        "design-pattern ap-03-algebraic-state",
+        "design-pattern ap-04-typestate-protocol",
+    ] {
+        let nested = format!(
+            "{HEADER}lang push-disable-warning unverified-law
+lang disable-diagnostic (lang best-practice {path})
+# Comments and blank lines consume no target.
+
+identity is fn (n : Int) -> Int
+  lang push-disable-diagnostic (lang best-practice {path})
+  lang disable-warning unused
+  result is n
+  lang pop-disable-diagnostic (lang best-practice {path})
+  result
+lang pop-disable-warning unverified-law
+identity 42"
+        );
+        let direct = format!(
+            "{HEADER}identity is fn (n : Int) -> Int\n  result is n\n  result\nidentity 42"
+        );
+        assert!(
+            translate(compiler, &nested) == translate(compiler, &direct),
+            "{path}"
+        );
+    }
+    for body in [
+        "lang disable-diagnostic (lang best-practice task missing)\ntrue",
+        "lang disable-diagnostic (foreign best-practice task state-machine)\ntrue",
+        "lang disable-diagnostic (lang)\ntrue",
+        "lang disable-warning first extra\ntrue",
+        "lang disable-warning unused\nanswer : Boolean is 42\nanswer",
+        "lang push-disable-warning unused\nf is fn (n : Int) -> Int\n  missing\nlang pop-disable-warning unused\n42",
+    ] {
+        let output = run(compiler, format!("{HEADER}{body}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{body}");
+        assert!(output.stdout.is_empty());
+    }
+    check_control_failures(compiler);
+}
+
+fn check_control_failures(compiler: &Path) {
+    for body in [
+        "lang pop-disable-warning unused",
+        "lang push-disable-warning unused\n()",
+        "lang disable-warning unused\n# still pending",
+        "lang push-disable-warning unused\nlang pop-disable-warning other",
+        "lang push-disable-diagnostic (lang best-practice task state-machine)\n()\nlang pop-disable-diagnostic (lang best-practice task declaration-order)",
+        "lang push-disable-warning unused\nf is fn (n : Int) -> Int\n  lang pop-disable-warning unused\n  n\nlang pop-disable-warning unused\n42",
+        "f is fn (n : Int) -> Int\n  lang push-disable-warning unused\n  n\n42",
+        "f is fn (n : Int) -> Int\n  n\n  lang disable-warning unused\n42",
+        "f is fn (b : Boolean) -> ErrorCode\n  b\n    true then lang arithmetic division-by-zero\n    false then lang arithmetic indeterminate\nlang pop-disable-warning unused",
+        "lang push-disable-diagnostic (  lang best-practice task declaration-order  )\n# no pop\n()",
+        "text is \"lang pop-disable-warning\"\r\n# lang ignored\r\n_ is lang version\r\nlang pop-disable-warning unused",
+    ] {
+        let input = format!("{HEADER}{body}");
+        let source = SourceText::new(&input).unwrap();
+        let parsed = parse(&source, &lex(&source));
+        let error = parsed
+            .diagnostics
+            .first()
+            .expect("control must be rejected");
+        assert!(error.code.starts_with("E-DIAGNOSTIC-CONTROL-"), "{body}");
+        let start = source.position(error.span.start);
+        let expected = format!(
+            "error[{}]: {}\n --> <stdin>:{}:{}\n",
+            error.code, error.message, start.line, start.column
+        );
+        let result = run(compiler, input.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{body}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.stderr, expected.as_bytes(), "{body}");
+    }
+}
 
 // TOPAL-SYN-STRING-001, TOPAL-BOOT-PROFILE-005. Use the shared
 // source position, not a byte offset or a count of display cells.
@@ -70,7 +157,7 @@ fn check_feature_diagnostics(compiler: &Path) {
         "\"lang lint\" missing",
         "lang linted",
     ] {
-        let result = run(compiler, format!("{}{body}", super::HEADER).as_bytes());
+        let result = run(compiler, format!("{HEADER}{body}").as_bytes());
         assert_eq!(result.status.code(), Some(65));
         assert!(result.stdout.is_empty() && result.stderr.is_empty());
     }

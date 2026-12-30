@@ -8028,6 +8028,194 @@ context-label is fn ((revision : String, features : String)) -> String
     = "lint" then fold-check (revision, "v0.1.0-0", revision concat ", features (lint)")
     otherwise "bad"
 
+# TOPAL-SYN-DIAG-001 and TOPAL-COMPILER-DIAGNOSTIC-CONTROL-001.
+# Check controls in source order before moving declarations. With
+# no configurable warnings to emit, valid controls leave no IR.
+control-action is fn (op : String) -> String
+  op
+    = "disable-warning" then "next"
+    = "push-disable-warning" then "push"
+    = "pop-disable-warning" then "pop"
+    = "disable-diagnostic" then "next"
+    = "push-disable-diagnostic" then "push"
+    = "pop-disable-diagnostic" then "pop"
+    otherwise ""
+
+control-scan is fn (status : String, x : String) -> String
+  status
+    = "" then control-action x
+    otherwise status
+
+# Keep the entire registered identity. Matching the final component
+# alone would make unrelated namespaces interchangeable.
+control-registry is fn (path : String) -> String
+  path
+    = "lang best-practice task state-machine" then path
+    = "lang best-practice task declaration-order" then path
+    = "lang best-practice design-pattern ap-03-algebraic-state" then path
+    = "lang best-practice design-pattern ap-04-typestate-protocol" then path
+    otherwise ""
+
+control-structured is fn (parts : List String) -> String
+  outer is hd parts
+  rest is more parts
+  a is fold-check (outer, "(", fold-check (third rest, ")", "ok"))
+  valid is fold-check (hd (more rest), "", a)
+  path is (second parts) concat " " concat (third parts) concat " " concat (hd rest) concat " " concat (second rest)
+  valid
+    = "ok" then control-registry path
+    otherwise ""
+
+control-warning is fn (parts : List String) -> String
+  first is hd parts
+  valid is fold-check (second parts, "", id-name first)
+  valid
+    = "ok" then first
+    otherwise ""
+
+control-identity is fn ((op : String, parts : List String)) -> String
+  op
+    = "disable-warning" then control-warning parts
+    = "push-disable-warning" then control-warning parts
+    = "pop-disable-warning" then control-warning parts
+    otherwise control-structured parts
+
+# A frame contains the pending next-statement control followed
+# by the region stack. Each identity retains the ordinal of its
+# source 'lang' token so the diagnostic pass can locate the span.
+control-frame is fn (active : List String) -> List String
+  active prepend "" prepend ""
+
+control-error is fn ((where : String, index : String, code : String, message : String)) -> List String
+  detail is "error[E-DIAGNOSTIC-CONTROL" concat code concat "]: " concat message
+  (Empty String) prepend "" prepend detail prepend index prepend where
+
+control-unclosed is fn ((active : String, index : String)) -> List String
+  active
+    = "" then Empty String
+    otherwise control-error ("identity", index, "-UNCLOSED", "diagnostic suppression for `" concat active concat "` remains active at the context boundary")
+
+control-boundary is fn (frame : List String) -> List String
+  pending is hd frame
+  active is third frame
+  pending
+    = "" then control-unclosed (active, hd (more frame))
+    otherwise control-error ("keyword", second frame, "-TARGET", "diagnostic suppression for `" concat pending concat "` has no following statement")
+
+control-pop is fn ((frame : List String, identity : String, index : String)) -> (List String, List String)
+  active is third frame
+  rest is skip-two (skip-two frame)
+  active
+    = "" then (frame, control-error ("keyword", index, "-UNDERFLOW", "cannot pop an empty diagnostic-suppression stack"))
+    = identity then (rest prepend (second frame) prepend (hd frame), Empty String)
+    otherwise (frame, control-error ("identity", index, "-MISMATCH", "cannot pop diagnostic `" concat identity concat "` while `" concat active concat "` is active"))
+
+control-change is fn ((frame : List String, action : String, identity : String, index : String)) -> (List String, List String)
+  operation is usable (identity, action)
+  active is skip-two frame
+  operation
+    = "next" then (active prepend index prepend identity, Empty String)
+    = "push" then (active prepend index prepend identity prepend (second frame) prepend (hd frame), Empty String)
+    = "pop" then control-pop (frame, identity, index)
+    otherwise (frame, control-error ("keyword", index, "", "expected a known diagnostic identity"))
+
+control-count is fn (index : String, x : String) -> String
+  x
+    = "lang" then increment index
+    otherwise index
+
+control-updated is fn ((frame : List String, issue : List String)) -> List String
+  frame
+
+control-issue is fn ((frame : List String, issue : List String)) -> List String
+  issue
+
+control-apply is fn ((frame : List String, action : String, words : List String, index : String, out : List String, parent : List String, count : String)) -> (List String, List String, List String, List String, String, List String)
+  identity is control-identity (second words, skip-two words)
+  updated is control-change (frame, action, identity, index)
+  (out, Empty String, control-updated updated, parent, count, control-issue updated)
+
+control-keep is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String)) -> (List String, List String, List String, List String, String, List String)
+  next is (prepend-all (out, line)) prepend "
+"
+  clear is control-frame (skip-two frame)
+  head is third (root-tokens line)
+  head
+    = "fn" then (next, Empty String, control-frame (Empty String), clear, index, Empty String)
+    otherwise (next, Empty String, clear, parent, index, Empty String)
+
+control-command is fn (line : List String) -> String
+  first is hd line
+  first
+    = "lang" then control-action (second line)
+    otherwise ""
+
+control-other is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String)) -> (List String, List String, List String, List String, String, List String)
+  count is line fold index { state, x } state control-count x
+  control-keep (out, line, frame, parent, count)
+
+control-line is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String, words : List String)) -> (List String, List String, List String, List String, String, List String)
+  action is control-command words
+  count is line fold index { state, x } state control-count x
+  action
+    = "" then control-keep (out, line, frame, parent, count)
+    otherwise control-apply (frame, action, words, index, out, parent, count)
+
+control-root is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String, issue : List String)) -> (List String, List String, List String, List String, String, List String)
+  issue
+    Empty then control-line (out, line, frame, parent, index, line)
+    Entry (one, rest) then (out, Empty String, frame, parent, index, issue)
+
+control-top is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String)) -> (List String, List String, List String, List String, String, List String)
+  parent
+    Empty then control-line (out, line, frame, parent, index, line)
+    Entry (one, rest) then control-root (out, line, parent, Empty String, index, control-boundary frame)
+
+control-body is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String)) -> (List String, List String, List String, List String, String, List String)
+  parent
+    Empty then control-other (out, line, frame, parent, index)
+    Entry (one, rest) then control-line (out, line, frame, parent, index, tl line)
+
+control-read is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String)) -> (List String, List String, List String, List String, String, List String)
+  indent is hd line
+  indent
+    = "  " then control-body (out, line, frame, parent, index)
+    = "    " then control-other (out, line, frame, parent, index)
+    otherwise control-top (out, line, frame, parent, index)
+
+control-next is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String, x : String)) -> (List String, List String, List String, List String, String, List String)
+  x
+    = "
+" then control-read (out, ordered line, frame, parent, index)
+    otherwise (out, line prepend x, frame, parent, index, Empty String)
+
+control-step is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String, issue : List String), x : String) -> (List String, List String, List String, List String, String, List String)
+  issue
+    Empty then control-next (out, line, frame, parent, index, x)
+    Entry (one, rest) then (out, line, frame, parent, index, issue)
+
+control-close is fn ((issue : List String, parent : List String)) -> List String
+  issue
+    Empty then control-boundary parent
+    Entry (one, rest) then issue
+
+control-finish is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String, issue : List String)) -> (List String, List String)
+  issue
+    Empty then (ordered out, control-close (control-boundary frame, parent))
+    Entry (one, rest) then (Empty String, issue)
+
+control-filter is fn (tokens : List String) -> (List String, List String)
+  nil is Empty String
+  initial is (nil, nil, control-frame nil, nil, "", nil)
+  final is tokens fold initial { state, x } state control-step x
+  control-finish final
+
+controlled is fn (tokens : List String) -> (List String, List String)
+  active is tokens fold "" { state, x } state control-scan x
+  active
+    = "" then (tokens, Empty String)
+    otherwise control-filter tokens
+
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
   module is program-source (tokens, context)
   module
@@ -8036,16 +8224,22 @@ versioned-module is fn ((tokens : List String, context : List String, label : St
 ; Topal " concat label concat ", Unicode 17.0.0
 "
 
+controlled-module is fn ((tokens : List String, issue : List String), context : List String) -> String
+  label is context-label (hd context, second context)
+  issue
+    Empty then versioned-module (tokens, context, label)
+    Entry (one, rest) then ""
+
 checked-source is fn ((revision : String, features : String, tokens : List String)) -> String
   label is context-label (revision, features)
   context is (Empty String) prepend features prepend revision
   valid is usable (revision, label)
   valid
     = "bad" then ""
-    otherwise versioned-module (tokens, context, label)
+    otherwise (controlled tokens) controlled-module context
 
-# TOPAL-SYN-STRING-001. On rejection reuse the reader transitions
-# without retaining a token list or literal contents. Count normalized
+# TOPAL-SYN-STRING-001. After checking the rejected token stream,
+# locate the selected word or delimiter in the source. Count normalized
 # lines and scalar columns from one. The start of a tagged literal
 # includes the tag, even when its closing delimiter spans later lines.
 at-source is fn ((message : String, line : String, column : String)) -> String
@@ -8061,7 +8255,7 @@ diagnostic-feature is fn ((revision : String, features : String)) -> List String
 # Only seek a feature error after checking the actual file selection.
 # The two paths distinguish a missing vocabulary item from a request
 # for an unsupported feature, even if both words appear in the file.
-feature-diagnostic is fn ((revision : String, features : String, tokens : List String)) -> List String
+feature-diagnostic is fn ((revision : String, features : String)) -> List String
   nil is Empty String
   selected is usable (revision, features)
   selected
@@ -8069,6 +8263,12 @@ feature-diagnostic is fn ((revision : String, features : String, tokens : List S
     = "/bad" then nil
     = "lint" then nil
     otherwise diagnostic-feature (revision, features)
+
+source-diagnostic is fn ((revision : String, features : String, tokens : List String)) -> List String
+  issue is control-issue (controlled tokens)
+  issue
+    Empty then feature-diagnostic (revision, features)
+    Entry (one, rest) then issue
 
 found-site is fn ((message : String, line : String, column : String)) -> List String
   (Empty String) prepend (at-source (message, line, column)) prepend "found"
@@ -8094,9 +8294,36 @@ feature-open is fn ((site : List String, word : String)) -> List String
     = "features" then (tl site) prepend "item"
     otherwise site
 
+control-point is fn ((site : List String, point : String, seen : String, line : String, column : String)) -> List String
+  nil is Empty String
+  message is third site
+  point
+    = "keyword" then found-site (message, line, column)
+    = "identity" then nil prepend message prepend "operation"
+    otherwise nil prepend (increment seen) prepend message prepend (second site) prepend (hd site)
+
+# Count only complete source words. Quoted and commented occurrences
+# never consume an ordinal. A structured identity starts at its first
+# component, after the operation and opening parenthesis.
+control-position is fn ((site : List String, word : String, line : String, column : String)) -> List String
+  seen is hd (more site)
+  point is fold-check (seen, second site, hd site)
+  word
+    = "lang" then control-point (site, point, seen, line, column)
+    otherwise site
+
+control-component is fn ((site : List String, word : String, line : String, column : String)) -> List String
+  word
+    = "" then site
+    otherwise found-site (second site, line, column)
+
 diagnostic-token is fn ((site : List String, word : String, symbol : String, line : String, column : String)) -> List String
   phase is hd site
   phase
+    = "keyword" then control-position (site, word, line, column)
+    = "identity" then control-position (site, word, line, column)
+    = "operation" then (tl site) prepend "component"
+    = "component" then control-component (site, word, line, column)
     = "namespace" then namespace-site (word, symbol, site)
     = "member" then member-site (word, line, column)
     = "features" then feature-open (site, word)
@@ -8163,7 +8390,7 @@ diagnostic-end is fn ((mode : String, pending : String, tag : String, suffix : S
     otherwise diagnostic-report site
 
 compiler-diagnostic is fn (source : String) -> String
-  site is feature-diagnostic (selected-source (lex-source source))
+  site is source-diagnostic (selected-source (lex-source source))
   initial is ("start", "", "", "", "1", "1", "1", "1", site)
   text is source concat "
 "

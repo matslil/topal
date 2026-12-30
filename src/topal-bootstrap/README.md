@@ -96,6 +96,18 @@ decision keys share one private constant per value. In units with
 explicit returns the compiler emits literals as it reaches them,
 keeping abandoned operands and unreachable tails out of the module.
 
+The [diagnostic controls](../../examples/language/diagnostic-controls.t)
+are checked at file scope and in ordinary function bodies. Warning
+controls take a single identifier. Structured controls recognize the
+four [registered best-practice identities](../../best-practices/entries/lang).
+Each context tracks its pending statement and its own suppression
+stack. Balanced controls disappear before lowering. This compiler
+does not yet emit configurable warnings. The
+[parser comparisons](src/stages/reader.rs) check the first diagnostic
+for an unmatched or mismatched pop, missing target and open region
+at a context boundary. General syntax recovery and controls in other
+lexical contexts remain open.
+
 * [Boolean bindings](tests/fixtures/bindings.t) and
   [decision tables](tests/fixtures/decisions.t) exercise programs beyond
   the private profile. Boolean values can appear in function signatures,
@@ -470,6 +482,9 @@ The [lexer comparison](src/stages/reader.rs) checks one-based line and
 scalar column after normalization. The compiler also reports
 `E-LINT-VARIANT` for an unselected `lang lint` and
 `E-COMPILER-UNSUPPORTED` for unsupported optional feature names in
-the checked header. Other rejections can still exit 65
+the checked header. It checks the rejected tokens again to determine
+the diagnostic and locates the relevant word or delimiter in the
+normalized source. This work shares the compiler's arena. Large
+rejected inputs may exhaust it. Other rejections can still exit 65
 without a message. The compiler still needs general source spans,
 diagnostics, optimized output, DWARF and production artifact metadata.
