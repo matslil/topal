@@ -76,7 +76,12 @@ The Topal compiler accepts the supported common subset of `v0.1` and
 The compiler accepts zero patch and build components, records the canonical
 revision and Unicode context in the LLVM text and respects the
 [`v0.2` property names](../../spec/contracts-and-evidence.md#topal-evidence-name-001--language-owned-property-vocabulary).
-It rejects feature selections and assurance clauses. Both revisions
+The [v0.1 lint context](../../examples/language/lint-language-variant.t)
+retains the canonical feature in `lang context` and exposes the empty
+`lang lint` Scope. That value grants no authority and carries no
+root bindings. Duplicate selections of `lint` have the same meaning.
+Both revisions accept an explicitly empty feature collection. Other
+feature selections and assurance clauses are rejected. Both revisions
 accept declarations, a closed program or declarations followed by a
 closed program. The private builder still requires `v0.1` compiler source.
 Its reader accepts UTF-8 in String literals and comments. Identifiers
@@ -462,6 +467,9 @@ nonempty result to standard error under the same byte limit. The
 text transforms stay silent. The current compiler reports
 `E-UNTERMINATED-STRING` at the opening delimiter, including any tag.
 The [lexer comparison](src/stages/reader.rs) checks one-based line and
-scalar column after normalization. Other rejections can still exit 65
+scalar column after normalization. The compiler also reports
+`E-LINT-VARIANT` for an unselected `lang lint` and
+`E-COMPILER-UNSUPPORTED` for unsupported optional feature names in
+the checked header. Other rejections can still exit 65
 without a message. The compiler still needs general source spans,
 diagnostics, optimized output, DWARF and production artifact metadata.

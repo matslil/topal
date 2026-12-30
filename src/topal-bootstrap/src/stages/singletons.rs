@@ -228,7 +228,69 @@ fn check_introspection(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-SYN-CONTEXT-001 and TOPAL-COMPILER-LINT-VARIANT-001.
+fn check_lint_variant(compiler: &Path, application: &Path) {
+    let example = include_str!("../../../../examples/language/lint-language-variant.t");
+    let display = "<namespace lang lint>\n";
+    check_closed(compiler, application, example, display);
+    let module = translate(compiler, example);
+    assert!(module.contains("; Topal v0.1.0-0, features (lint), Unicode 17.0.0"));
+    assert!(!module.contains("@root.scope"));
+    let header = "use language (version is v0.1, features is (lint))\n";
+    let bound = format!("{header}space : Scope is lang lint\nspace");
+    check_closed(compiler, application, &bound, display);
+    check_closed(
+        compiler,
+        application,
+        &format!("{header}(lang lint, lang version)"),
+        "(<namespace lang lint>, v0.1)\n",
+    );
+    for fields in [
+        "version is v0.1.0, features is (lint, lint)",
+        "features is (lint), version is v0.1.0-0",
+    ] {
+        let query = format!("use language ({fields})\ncontext is lang context\nlang lint");
+        assert!(translate(compiler, &query) == module, "{query}");
+    }
+    let empty = header.replace("(lint)", "()");
+    assert!(
+        translate(compiler, &format!("{empty}true"))
+            == translate(compiler, &format!("{HEADER}true")),
+        "explicit empty features changed the module"
+    );
+    for bad in [
+        "space : Int is lang lint\nspace",
+        "space : Scope is false\nspace",
+        "secret is 42\nspace is lang lint\nspace secret",
+        "lang lint read",
+        "info is lang context\ninfo",
+        "use language (version is v0.1)\nlang lint",
+    ] {
+        let result = run(compiler, format!("{header}{bad}").as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(
+            result.stdout.is_empty() && result.stderr.is_empty(),
+            "{bad}"
+        );
+    }
+    for fields in [
+        "version is v0.2, features is (lint)",
+        "version is v0.1, features is (lint lint)",
+        "version is v0.1, features is (,lint)",
+        "version is v0.1, features is lint",
+        "features is (lint) version is v0.1",
+        "features is (lint)",
+        "version is v0.1, features is (lint), features is ()",
+    ] {
+        let source = format!("use language ({fields})\ntrue");
+        let result = run(compiler, source.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{source}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    check_lint_variant(compiler, application);
     check_introspection(compiler, application);
     check_named_constants(compiler, application);
     check_error_codes(compiler, application);

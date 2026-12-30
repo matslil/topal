@@ -9,6 +9,7 @@ use topal_syntax::{TokenKind as K, lex};
 // TOPAL-SYN-STRING-001, TOPAL-BOOT-PROFILE-005. Use the shared
 // source position, not a byte offset or a count of display cells.
 pub(super) fn check_diagnostics(compiler: &Path) {
+    check_feature_diagnostics(compiler);
     for input in [
         "use language (version is v0.1)\n\"open",
         "\u{feff}use language (version is v0.1)\r\n# \"comment\r\n(\"月🦊e\u{301}\", tag\"open\r\n\"ta",
@@ -29,6 +30,49 @@ pub(super) fn check_diagnostics(compiler: &Path) {
         assert_eq!(result.status.code(), Some(65));
         assert!(result.stdout.is_empty());
         assert_eq!(result.stderr, expected.as_bytes(), "{input}");
+    }
+}
+
+// TOPAL-COMPILER-LINT-VARIANT-001. Match the first unsupported
+// feature or the operation token itself, including after CRLF.
+fn check_feature_diagnostics(compiler: &Path) {
+    let missing =
+        "error[E-LINT-VARIANT]: the `lang lint` namespace requires the `lint` language feature";
+    let unsupported = "error[E-COMPILER-UNSUPPORTED]: the native compiler increment does not support the `debug` language feature";
+    for (input, message, marker) in [
+        ("use language (version is v0.1)\nlang lint", missing, "lint"),
+        (
+            "\u{feff}use language (version is v0.1, features is ())\r\n# lang lint\r\n(\"月 lang lint\", lang   lint)",
+            missing,
+            "lint)",
+        ),
+        (
+            "use language (version is v0.1, features is (\n  lint, debug, systems))\nlang lint",
+            unsupported,
+            "debug",
+        ),
+        (
+            "use language (features is (debug, lint), version is v0.1)\ntrue",
+            unsupported,
+            "debug",
+        ),
+    ] {
+        let source = SourceText::new(input).unwrap();
+        let start = source.position(source.as_str().find(marker).unwrap());
+        let expected = format!("{message}\n --> <stdin>:{}:{}\n", start.line, start.column);
+        let result = run(compiler, input.as_bytes());
+        assert_eq!(result.status.code(), Some(65));
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.stderr, expected.as_bytes(), "{input}");
+    }
+    for body in [
+        "# lang lint\nunknown",
+        "\"lang lint\" missing",
+        "lang linted",
+    ] {
+        let result = run(compiler, format!("{}{body}", super::HEADER).as_bytes());
+        assert_eq!(result.status.code(), Some(65));
+        assert!(result.stdout.is_empty() && result.stderr.is_empty());
     }
 }
 

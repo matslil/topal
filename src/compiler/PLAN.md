@@ -329,3 +329,18 @@ then migrate helpers and retire the superseded code as specified by
   1,131,968 LLVM bytes and a 418,760-byte executable. These negative
   tests leave the count at 115 of 322. General spans and diagnostics
   across checking and lowering remain open.
+* **Steps 1 and 2, feature selection.** The
+  [lint example](../../examples/language/lint-language-variant.t)
+  brings the total to 116 of 322, including 112 of the original 306.
+  Keep the canonical feature set with the revision across ordering,
+  checking and static queries. The [context tests](../topal-bootstrap/src/stages/singletons.rs)
+  check `TOPAL-SYN-CONTEXT-001` and `TOPAL-COMPILER-LINT-VARIANT-001`
+  with duplicate selections, reordered fields, a classified Scope and
+  an inaccessible root member. The [reader tests](../topal-bootstrap/src/stages/reader.rs)
+  check the operation and unsupported feature locations. The larger
+  compiler exhausted the private arena during stage 1. Dispatching on
+  the lexer mode and scalar directly removes temporary argument products
+  per character. The 397,633-byte source now rebuilds within the same
+  arena, emitting 1,154,892 LLVM bytes and a 427,136-byte executable.
+  Other features, lexical diagnostic controls and debugger evidence
+  remain open.

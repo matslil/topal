@@ -139,10 +139,6 @@ word-end is fn ((pending : String, tokens : List String)) -> List String
     = "" then tokens
     otherwise tokens prepend pending
 
-punctuate is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
-  done is word-end (pending, tokens)
-  ("code", "", "", "", done prepend symbol)
-
 slash is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
     = "=" then ("code", pending concat "/=", "", "", tokens)
@@ -159,22 +155,24 @@ open-text is fn ((tag : String, tokens : List String)) -> (String, String, Strin
   mode is (unicode-scalar-characters tag) fold "literal" { state, ch } state tag-scalar ("" concat ch)
   (mode, "", tag, "", tokens)
 
-ordinary is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+# Decide on two scalars. Repacking the whole fold state into
+# temporary call arguments for each source character fills the arena.
+ordinary-action is fn (symbol : String) -> String
   symbol
-    = " " then ("code", "", "", "", word-end (pending, tokens))
-    = "[" then ("bad", "", "", "", tokens)
-    = "]" then ("bad", "", "", "", tokens)
-    = "/" then ("slash", pending, "", "", tokens)
-    = "(" then punctuate (pending, tokens, symbol)
-    = ")" then punctuate (pending, tokens, symbol)
-    = "{" then punctuate (pending, tokens, symbol)
-    = "}" then punctuate (pending, tokens, symbol)
-    = "," then punctuate (pending, tokens, symbol)
-    = q"""q then open-text (pending, tokens)
-    = "#" then ("hash", "", "", "", word-end (pending, tokens))
+    = " " then "space"
+    = "[" then "bad"
+    = "]" then "bad"
+    = "/" then "slash-start"
+    = "(" then "punctuation"
+    = ")" then "punctuation"
+    = "{" then "punctuation"
+    = "}" then "punctuation"
+    = "," then "punctuation"
+    = q"""q then "open"
+    = "#" then "end-code"
     = "
-" then ("indent", "", "", "", (word-end (pending, tokens)) prepend symbol)
-    otherwise ("code", pending concat symbol, "", "", tokens)
+" then "break"
+    otherwise "word"
 
 closed-text is fn ((body : String, tokens : List String)) -> (String, String, String, String, List String)
   ("code", "", "", "", tokens prepend "/text" prepend body)
@@ -184,10 +182,10 @@ maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (Stri
     = "" then closed-text (body, tokens)
     otherwise ("tag", body, tag, "", tokens)
 
-in-text is fn ((body : String, tag : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+text-action is fn (symbol : String) -> String
   symbol
-    = q"""q then maybe-close (body, tag, tokens)
-    otherwise ("literal", body concat symbol, tag, "", tokens)
+    = q"""q then "close"
+    otherwise "literal"
 
 check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (String, String, String, String, List String)
   candidate
@@ -200,13 +198,13 @@ in-tag is fn ((body : String, tag : String, suffix : String, tokens : List Strin
     = q"""q then ("tag", body concat q"""q concat suffix, tag, "", tokens)
     otherwise check-tag (body, tag, candidate, tokens)
 
-padding is fn ((spaces : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+indent-action is fn (symbol : String) -> String
   symbol
-    = " " then ("indent", spaces concat symbol, "", "", tokens)
+    = " " then "indent"
     = "
-" then ("indent", "", "", "", tokens)
-    = "#" then ("hash", "", "", "", tokens)
-    otherwise ordinary ("", tokens prepend "/indent" prepend spaces, symbol)
+" then "blank"
+    = "#" then "comment-start"
+    otherwise "first-token"
 
 comment is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
@@ -220,25 +218,53 @@ after-hash is fn ((tokens : List String, symbol : String)) -> (String, String, S
     otherwise ("bad", "", "", "", tokens)
 
 # TOPAL-SYN-CONTEXT-001. Treat an initial hashbang as source data.
-first-character is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+first-action is fn (symbol : String) -> String
   symbol
-    = "#" then ("first-hash", "", "", "", tokens)
-    otherwise padding ("", tokens, symbol)
+    = "#" then "initial-hash"
+    otherwise indent-action symbol
 
 first-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
   symbol
     = "!" then ("comment", "", "", "", tokens)
     otherwise after-hash (tokens, symbol)
 
-lex-step is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String), symbol : String) -> (String, String, String, String, List String)
+lex-action is fn (mode : String, symbol : String) -> String
   mode
-    = "start" then first-character (tokens, symbol)
+    = "start" then first-action symbol
+    = "indent" then indent-action symbol
+    = "code" then ordinary-action symbol
+    = "literal" then text-action symbol
+    otherwise mode
+
+first-token is fn ((out : List String, symbol : String)) -> (String, String, String, String, List String)
+  action is ordinary-action symbol
+  action
+    = "punctuation" then ("code", "", "", "", out prepend symbol)
+    = "open" then ("literal", "", "", "", out)
+    = "slash-start" then ("slash", "", "", "", out)
+    = "word" then ("code", symbol, "", "", out)
+    otherwise ("bad", "", "", "", out)
+
+lex-step is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String), symbol : String) -> (String, String, String, String, List String)
+  action is mode lex-action symbol
+  action
+    = "word" then ("code", pending concat symbol, "", "", tokens)
+    = "literal" then ("literal", pending concat symbol, tag, "", tokens)
+    = "space" then ("code", "", "", "", word-end (pending, tokens))
+    = "punctuation" then ("code", "", "", "", (word-end (pending, tokens)) prepend symbol)
+    = "break" then ("indent", "", "", "", (word-end (pending, tokens)) prepend symbol)
+    = "indent" then ("indent", pending concat symbol, "", "", tokens)
+    = "blank" then ("indent", "", "", "", tokens)
+    = "first-token" then first-token (tokens prepend "/indent" prepend pending, symbol)
+    = "initial-hash" then ("first-hash", "", "", "", tokens)
     = "first-hash" then first-hash (tokens, symbol)
-    = "code" then ordinary (pending, tokens, symbol)
-    = "literal" then in-text (pending, tag, tokens, symbol)
+    = "open" then open-text (pending, tokens)
+    = "close" then maybe-close (pending, tag, tokens)
     = "tag" then in-tag (pending, tag, suffix, tokens, symbol)
-    = "indent" then padding (pending, tokens, symbol)
+    = "slash-start" then ("slash", pending, "", "", tokens)
     = "slash" then slash (pending, tokens, symbol)
+    = "end-code" then ("hash", "", "", "", word-end (pending, tokens))
+    = "comment-start" then ("hash", "", "", "", tokens)
     = "hash" then after-hash (tokens, symbol)
     = "comment" then comment (tokens, symbol)
     otherwise ("bad", "", "", "", tokens)
@@ -2702,12 +2728,21 @@ store [4 x ptr] [" concat fields concat "], ptr " concat tmp concat ", align 8
     = "ok" then accept-value (env, stack, "V", tmp, code, data, increment stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-LINT-VARIANT-001. This is a closed Scope value.
+# It has no root snapshot and no implementation of a lint operation.
+lint-namespace is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  feature is find-name (env, "/features")
+  feature
+    = "lint" then named-literal (env, stack, "w", body, globals, stamp, "<namespace lang lint>")
+    otherwise bad-expr env
+
 # TOPAL-COMPILER-ERROR-CODE-001 and TOPAL-COMPILER-GENERATOR-ERROR-CODE-001.
 # Resolve the complete qualification before producing the sealed tag.
 # The two vocabularies have different types even for equal bit patterns.
 code-namespace is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "version" then version-value (env, stack, kind, value, body, globals, stamp)
+    = "lint" then lint-namespace (env, stack, kind, value, body, globals, stamp)
     = "arithmetic" then (env, stack, "arithmetic-code", "", body, globals, stamp)
     = "generator" then (env, stack, "generator-code", "", body, globals, stamp)
     otherwise bad-expr env
@@ -4658,6 +4693,7 @@ ordinary-classified is fn ((pubs : List String, env : List String, mode : String
 classified-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   ty is fold-check (hd (more line), "is", third line)
   ty
+    = "Scope" then local-line (pubs, env, mode, result-ty, "w", value, body, globals, stamp, (tl (more line)) prepend (hd line))
     = "Function" then classified-function (pubs, env, mode, result-ty, "f", value, body, globals, stamp, (tl (more line)) prepend (hd line))
     otherwise ordinary-classified (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
@@ -6015,7 +6051,7 @@ static-query is fn ((env : List String, tokens : List String)) -> String
   ty is find-name (env, name)
   op is fold-check (third tokens, "", hd tokens)
   op
-    = "context" then fold-check (name, "", "lang LanguageContext/topal/v0.1.0-0/()")
+    = "context" then fold-check (name, "", "lang LanguageContext/topal/v0.1.0-0/(" concat (find-name (env, "/features")) concat ")")
     = "identity" then fold-check (ty, "type-object", "lang Identity/Type/type:" concat name)
     = "view" then checked-view (env, name, ty)
     otherwise "bad"
@@ -7808,16 +7844,23 @@ retry-scope is fn (tokens : List String) -> List String
     = "live" then source-order tokens
     otherwise Empty String
 
-lower-unit is fn ((tokens : List String, support : String, revision : String, order : List String)) -> String
-  scope is builtin-scope (order prepend revision prepend (key-for "/revision"))
+language-scope is fn ((order : List String, context : List String)) -> List String
+  base is order prepend (hd context) prepend (key-for "/revision")
+  feature is second context
+  feature
+    = "" then base
+    otherwise base prepend feature prepend (key-for "/features")
+
+lower-unit is fn ((tokens : List String, support : String, context : List String, order : List String)) -> String
+  scope is builtin-scope (language-scope (order, context))
   start is initial-file (scope, support, tokens)
   final is tokens fold start { state, x } state file-step x
   file-end final
 
-ordered-unit is fn ((tokens : List String, support : String, revision : String)) -> String
-  module is lower-unit (tokens, support, revision, Empty String)
+ordered-unit is fn ((tokens : List String, support : String, context : List String)) -> String
+  module is lower-unit (tokens, support, context, Empty String)
   module
-    = "" then lower-unit (declaration-order tokens, support, revision, retry-scope tokens)
+    = "" then lower-unit (declaration-order tokens, support, context, retry-scope tokens)
     otherwise module
 
 # Share identical immutable String data across functions and matchers.
@@ -7840,16 +7883,16 @@ intern-step is fn ((mode : String, seen : List String, out : List String, data :
     = "quote" then intern-text (seen, out, data, stamp, x)
     otherwise intern-token (seen, out, data, stamp, x)
 
-intern-end is fn ((mode : String, seen : List String, out : List String, data : String, stamp : String), revision : String) -> String
+intern-end is fn ((mode : String, seen : List String, out : List String, data : String, stamp : String), context : List String) -> String
   mode
-    = "" then ordered-unit (ordered out, data, revision)
+    = "" then ordered-unit (ordered out, data, context)
     otherwise ""
 
-intern-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+intern-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   nil is Empty String
   initial is ("", nil prepend "@empty" prepend (key-for "/empty-string"), nil, support, "0")
   final is tokens fold initial { state, x } state intern-step x
-  final intern-end revision
+  final intern-end context
 
 # Returns can suppress arbitrary operands and their constants. Keep
 # emitting those units on demand until exit analysis precedes pooling.
@@ -7858,11 +7901,11 @@ literal-mode is fn (mode : String, x : String) -> String
     = "return" then "direct"
     otherwise mode
 
-compile-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+compile-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   mode is tokens fold "share" { state, x } state literal-mode x
   mode
-    = "direct" then ordered-unit (tokens, support, revision)
-    otherwise intern-unit (tokens, support, revision)
+    = "direct" then ordered-unit (tokens, support, context)
+    otherwise intern-unit (tokens, support, context)
 
 selected-library is fn (name : String) -> String
   name
@@ -7877,17 +7920,17 @@ required-library is fn ((needed : String, name : String)) -> String
     otherwise "
 "
 
-with-libraries is fn ((tokens : List String, revision : String, arithmetic : String, search : String, removal : String)) -> String
+with-libraries is fn ((tokens : List String, context : List String, arithmetic : String, search : String, removal : String)) -> String
   valid is usable (arithmetic, usable (search, usable (removal, "ok")))
   valid
-    = "ok" then compile-unit (tokens, arithmetic concat search concat removal, revision)
+    = "ok" then compile-unit (tokens, arithmetic concat search concat removal, context)
     otherwise ""
 
-program-source is fn ((tokens : List String, revision : String)) -> String
+program-source is fn ((tokens : List String, context : List String)) -> String
   numbers is tokens fold "no" { state, x } state needs-integers x
   queries is tokens fold "no" { state, x } state needs-search x
   changes is tokens fold "no" { state, x } state needs-removal x
-  with-libraries (tokens, revision, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))
+  with-libraries (tokens, context, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))
 
 # TOPAL-SYN-CONTEXT-001. The private builder remains a v0.1 subset.
 # Application input may select either revision of the shared grammar.
@@ -7901,40 +7944,178 @@ language-revision is fn (token : String) -> String
     = "v0.2.0-0" then "v0.2.0-0"
     otherwise ""
 
-versioned-module is fn ((tokens : List String, revision : String)) -> String
-  module is program-source (tokens, revision)
+# TOPAL-SYN-CONTEXT-001 and TOPAL-COMPILER-LINT-VARIANT-001.
+# Keep the first unsupported identity for a diagnostic. Repeating
+# a feature does not change the canonical set.
+feature-name is fn ((selected : String, x : String)) -> String
+  selected
+    = "" then x
+    = "lint" then x
+    otherwise selected
+
+feature-step is fn ((phase : String, selected : String), x : String) -> (String, String)
+  phase
+    = "name" then (id-name x, feature-name (selected, x))
+    = "ok" then (fold-check (x, ",", "name"), selected)
+    otherwise ("bad", "")
+
+feature-set is fn ((phase : String, selected : String)) -> String
+  phase
+    = "bad" then "/bad"
+    otherwise selected
+
+feature-list is fn (tokens : List String) -> String
+  initial is ("name", "")
+  final is tokens fold initial { state, x } state feature-step x
+  feature-set final
+
+context-end is fn ((revision : String, features : String, suffix : List String)) -> (String, String, List String)
+  valid is fold-check (hd suffix, ")", fold-check (second suffix, "
+", "ok"))
+  valid
+    = "ok" then (revision, features, skip-two suffix)
+    otherwise ("", "", Empty String)
+
+version-field is fn (tokens : List String) -> String
+  valid is fold-check (hd tokens, "version", second tokens)
+  valid
+    = "is" then language-revision (third tokens)
+    otherwise ""
+
+feature-tail is fn ((features : String, suffix : List String)) -> (String, String, List String)
+  separator is hd suffix
+  separator
+    = "," then context-end (version-field (tl suffix), features, more (tl suffix))
+    otherwise ("", "", Empty String)
+
+feature-field is fn ((revision : String, tokens : List String)) -> (String, String, List String)
+  a is fold-check (hd tokens, "features", second tokens)
+  b is fold-check (a, "is", third tokens)
+  parts is cut-at (more tokens, ")")
+  features is feature-list (before-tokens parts)
+  suffix is after-tokens parts
+  status is fold-check (b, "(", fold-check (split-remaining parts, "", revision))
+  status
+    = "bad" then ("", "", Empty String)
+    = "" then feature-tail (features, suffix)
+    otherwise context-end (revision, features, suffix)
+
+version-tail is fn ((revision : String, suffix : List String, next : String)) -> (String, String, List String)
+  next
+    = "ok" then feature-field (revision, tl suffix)
+    otherwise context-end (revision, "", suffix)
+
+context-fields is fn (tokens : List String) -> (String, String, List String)
+  first is hd tokens
+  suffix is more tokens
+  revision is version-field tokens
+  next is fold-check (hd suffix, ",", usable (revision, "ok"))
+  first
+    = "features" then feature-field ("", tokens)
+    otherwise version-tail (revision, suffix, next)
+
+selected-source is fn (tokens : List String) -> (String, String, List String)
+  a is fold-check (hd tokens, "use", "ok")
+  b is fold-check (second tokens, "language", a)
+  valid is fold-check (third tokens, "(", b)
+  valid
+    = "ok" then context-fields (more tokens)
+    otherwise ("", "", Empty String)
+
+context-label is fn ((revision : String, features : String)) -> String
+  features
+    = "" then revision
+    = "lint" then fold-check (revision, "v0.1.0-0", revision concat ", features (lint)")
+    otherwise "bad"
+
+versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
+  module is program-source (tokens, context)
   module
     = "" then ""
     otherwise module concat "
-; Topal " concat revision concat ", Unicode 17.0.0
+; Topal " concat label concat ", Unicode 17.0.0
 "
 
-checked-source is fn (tokens : List String) -> String
-  part is more tokens
-  suffix is more part
-  a is fold-check (hd tokens, "use", "ok")
-  b is fold-check (second tokens, "language", a)
-  c is fold-check (third tokens, "(", b)
-  d is fold-check (hd part, "version", c)
-  e is fold-check (second part, "is", d)
-  revision is language-revision (third part)
-  f is usable (revision, e)
-  g is fold-check (hd suffix, ")", f)
-  valid is fold-check (second suffix, "
-", g)
+checked-source is fn ((revision : String, features : String, tokens : List String)) -> String
+  label is context-label (revision, features)
+  context is (Empty String) prepend features prepend revision
+  valid is usable (revision, label)
   valid
-    = "ok" then versioned-module (skip-two suffix, revision)
-    otherwise ""
+    = "bad" then ""
+    otherwise versioned-module (tokens, context, label)
 
 # TOPAL-SYN-STRING-001. On rejection reuse the reader transitions
 # without retaining a token list or literal contents. Count normalized
 # lines and scalar columns from one. The start of a tagged literal
 # includes the tag, even when its closing delimiter spans later lines.
-diagnostic-point is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, symbol : String)) -> (String, String, String, String, String, String, String, String)
+at-source is fn ((message : String, line : String, column : String)) -> String
+  message concat "
+ --> <stdin>:" concat (decimal line) concat ":" concat (decimal column) concat "
+"
+
+diagnostic-feature is fn ((revision : String, features : String)) -> List String
+  revision
+    = "" then Empty String
+    otherwise (Empty String) prepend features prepend "features"
+
+# Only seek a feature error after checking the actual file selection.
+# The two paths distinguish a missing vocabulary item from a request
+# for an unsupported feature, even if both words appear in the file.
+feature-diagnostic is fn ((revision : String, features : String, tokens : List String)) -> List String
+  nil is Empty String
+  selected is usable (revision, features)
+  selected
+    = "" then nil prepend "namespace"
+    = "/bad" then nil
+    = "lint" then nil
+    otherwise diagnostic-feature (revision, features)
+
+found-site is fn ((message : String, line : String, column : String)) -> List String
+  (Empty String) prepend (at-source (message, line, column)) prepend "found"
+
+feature-site is fn ((requested : String, word : String, line : String, column : String, site : List String)) -> List String
+  word
+    = requested then found-site ("error[E-COMPILER-UNSUPPORTED]: the native compiler increment does not support the `" concat word concat "` language feature", line, column)
+    otherwise site
+
+namespace-site is fn ((word : String, symbol : String, site : List String)) -> List String
+  eligible is fold-check (symbol, " ", word)
+  eligible
+    = "lang" then (Empty String) prepend "member"
+    otherwise site
+
+member-site is fn ((word : String, line : String, column : String)) -> List String
+  word
+    = "lint" then found-site ("error[E-LINT-VARIANT]: the `lang lint` namespace requires the `lint` language feature", line, column)
+    otherwise (Empty String) prepend "namespace"
+
+feature-open is fn ((site : List String, word : String)) -> List String
+  word
+    = "features" then (tl site) prepend "item"
+    otherwise site
+
+diagnostic-token is fn ((site : List String, word : String, symbol : String, line : String, column : String)) -> List String
+  phase is hd site
+  phase
+    = "namespace" then namespace-site (word, symbol, site)
+    = "member" then member-site (word, line, column)
+    = "features" then feature-open (site, word)
+    = "item" then feature-site (second site, word, line, column, site)
+    otherwise site
+
+diagnostic-emitted is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> List String
+  tokens
+
+diagnostic-site is fn ((tokens : List String, site : List String, word : String, symbol : String, line : String, column : String)) -> List String
+  tokens
+    Empty then site
+    Entry (one, rest) then diagnostic-token (site, word, symbol, line, column)
+
+diagnostic-point is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, site : List String, symbol : String)) -> (String, String, String, String, String, String, String, String, List String)
   symbol
     = "
-" then (mode, pending, tag, suffix, increment line, "1", start-line, start-column)
-    otherwise (mode, pending, tag, suffix, line, increment column, start-line, start-column)
+" then (mode, pending, tag, suffix, increment line, "1", start-line, start-column, site)
+    otherwise (mode, pending, tag, suffix, line, increment column, start-line, start-column, site)
 
 diagnostic-word is fn ((mode : String, pending : String)) -> String
   mode
@@ -7960,26 +8141,34 @@ diagnostic-start is fn ((mode : String, pending : String)) -> String
     = "indent" then "start"
     otherwise ""
 
-diagnostic-step is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String), symbol : String) -> (String, String, String, String, String, String, String, String)
+diagnostic-step is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, site : List String), symbol : String) -> (String, String, String, String, String, String, String, String, List String)
   next is (mode, pending, tag, suffix, Empty String) lex-step symbol
   start is diagnostic-start (mode, pending)
+  found is diagnostic-site (diagnostic-emitted next, site, pending, symbol, start-line, start-column)
   start
-    = "start" then diagnostic-point (diagnostic-mode next, diagnostic-pending next, diagnostic-tag next, diagnostic-suffix next, line, column, line, column, symbol)
-    otherwise diagnostic-point (diagnostic-mode next, diagnostic-pending next, diagnostic-tag next, diagnostic-suffix next, line, column, start-line, start-column, symbol)
+    = "start" then diagnostic-point (diagnostic-mode next, diagnostic-pending next, diagnostic-tag next, diagnostic-suffix next, line, column, line, column, found, symbol)
+    otherwise diagnostic-point (diagnostic-mode next, diagnostic-pending next, diagnostic-tag next, diagnostic-suffix next, line, column, start-line, start-column, found, symbol)
 
-diagnostic-end is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String)) -> String
-  message is "error[E-UNTERMINATED-STRING]: string literal has no matching closing delimiter
- --> <stdin>:" concat (decimal start-line) concat ":" concat (decimal start-column) concat "
-"
+diagnostic-report is fn (site : List String) -> String
+  phase is hd site
+  phase
+    = "found" then second site
+    otherwise ""
+
+diagnostic-end is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, site : List String)) -> String
+  message is at-source ("error[E-UNTERMINATED-STRING]: string literal has no matching closing delimiter", start-line, start-column)
   mode
     = "literal" then message
     = "tag" then message
-    otherwise ""
+    otherwise diagnostic-report site
 
 compiler-diagnostic is fn (source : String) -> String
-  initial is ("start", "", "", "", "1", "1", "1", "1")
-  final is (unicode-scalar-characters source) fold initial { state, ch } state diagnostic-step ("" concat ch)
+  site is feature-diagnostic (selected-source (lex-source source))
+  initial is ("start", "", "", "", "1", "1", "1", "1", site)
+  text is source concat "
+"
+  final is (unicode-scalar-characters text) fold initial { state, ch } state diagnostic-step ("" concat ch)
   diagnostic-end final
 
 solve is fn (source : String) -> String
-  checked-source (lex-source source)
+  checked-source (selected-source (lex-source source))
