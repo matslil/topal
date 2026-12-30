@@ -131,6 +131,26 @@ fn compiler_build_and_fresh_programs() {
     }
 }
 
+// TOPAL-STRING-CONCAT-001, TOPAL-BOOT-PROFILE-003. Each outcome alone
+// would retain over 128 MiB if comparisons leaked both flattened values.
+#[test]
+fn comparison_space_is_reusable_in_both_runtimes() {
+    let work = work();
+    let application = work.0.join("application");
+    let compiler = work.0.join("compiler");
+    let source = include_str!("../tests/fixtures/comparison-space.t");
+    let check_output = |module: &str| {
+        publish(module, &application, COMPILER).unwrap();
+        let output = run(&application, &vec![b'x'; 1_048_575]);
+        assert!(output.status.success(), "{}", output.status);
+        assert_eq!(output.stdout, "yn".repeat(65).as_bytes());
+    };
+    let program = check::for_revision(source, PROFILE).unwrap();
+    check_output(&emit::module(&program));
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    check_output(&translate(&compiler, source));
+}
+
 #[test]
 fn compiled_transform_consumes_fresh_data() {
     let work = work();
@@ -262,6 +282,8 @@ change (unchanged (10, 20, 41))";
     let ir = translate(compiler, source);
     let definition = |name| ir.split_once(name).unwrap().1.split_once("\n}").unwrap().0;
     let same = definition("define internal ptr @f.unchanged(");
+    assert!(same.contains("%x.x = call ptr @left(ptr %argp)"));
+    assert!(!same.contains("getelementptr"));
     assert!(same.contains("ret ptr %arg\n") || same.ends_with("ret ptr %arg"));
     assert!(!same.contains("call ptr @cons("));
     let change = definition("define internal ptr @f.change(");

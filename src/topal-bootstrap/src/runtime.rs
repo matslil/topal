@@ -48,6 +48,9 @@ entry:
   %match = icmp eq i64 %nx, %ny
   br i1 %match, label %compare, label %no
 compare:
+  ; Both operands predate this mark. Only flat allocates here and
+  ; neither temporary escapes this synchronous byte comparison.
+  %mark = load i64, ptr @used, align 8
   %a = call ptr @flat(ptr %x0)
   %b = call ptr @flat(ptr %y0)
   %n = load i64, ptr %a, align 8
@@ -55,7 +58,7 @@ compare:
 loop:
   %i = phi i64 [0, %compare], [%next, %body]
   %more = icmp ult i64 %i, %n
-  br i1 %more, label %body, label %yes
+  br i1 %more, label %body, label %done
 body:
   %offset = add i64 %i, 8
   %p = getelementptr i8, ptr %a, i64 %offset
@@ -64,9 +67,11 @@ body:
   %y = load i8, ptr %q
   %test = icmp eq i8 %x, %y
   %next = add i64 %i, 1
-  br i1 %test, label %loop, label %no
-yes:
-  ret i1 true
+  br i1 %test, label %loop, label %done
+done:
+  %result = phi i1 [true, %loop], [false, %body]
+  store i64 %mark, ptr @used, align 8
+  ret i1 %result
 no:
   ret i1 false
 }

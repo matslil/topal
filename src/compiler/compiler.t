@@ -527,27 +527,36 @@ project-field is fn ((name : String, path : String)) -> String
     otherwise "%x." concat name concat " = call ptr @right(ptr " concat path concat ")
 "
 
-unpack is fn ((scope : List String, path : String, body : String), name : String) -> (List String, String, String)
-  next is path concat "p"
+# Name the innermost left projection directly. Prefix reuse below must
+# refer to the same operand, including inside a later product expression.
+prefix-left is fn ((rest : List String, first : String, path : String)) -> String
+  rest
+    Empty then "%x." concat first
+    Entry (one, others) then path
+
+unpack is fn ((scope : List String, first : String, path : String, body : String), name : String) -> (List String, String, String, String)
+  rest is tl scope
+  next is prefix-left (rest, first, path concat "p")
   code is body concat (project-field (name, path)) concat next concat " = call ptr @left(ptr " concat path concat ")
 "
-  (scope, next, code)
+  (rest, first, next, code)
 
-unpack-end is fn ((scope : List String, path : String, body : String)) -> String
-  name is hd scope
+unpack-end is fn ((scope : List String, first : String, path : String, body : String)) -> String
+  body
+
+single-parameter is fn (name : String) -> String
   name
-    = "_" then body
-    otherwise body concat "%x." concat name concat " = getelementptr i8, ptr " concat path concat ", i64 0
+    = "_" then ""
+    = "" then ""
+    otherwise "%x." concat name concat " = freeze ptr %arg
 "
 
-# Save the first argument separately so no list length or indexing is needed.
 parameters is fn ((first : String, names : List String)) -> String
-  nil is Empty String
-  initial is (nil prepend first, "%arg", "")
+  initial is (names, first, "%arg", "")
   final is names fold initial { state, x } state unpack x
-  first
-    = "" then ""
-    otherwise unpack-end final
+  names
+    Empty then single-parameter first
+    Entry (name, rest) then unpack-end final
 
 reject-signature is fn (env : List String) -> (String, List String, String, List String, String, String, String, String, String)
   ("bad", env, "", env, "", "", "", "", "")
@@ -998,7 +1007,6 @@ alias-value is fn ((ty : String, value : String)) -> String
   machine is carrier ty
   machine
     = "i8" then "or i8 " concat value concat ", 0"
-    = "ptr" then "getelementptr i8, ptr " concat value concat ", i64 0"
     otherwise "freeze " concat machine concat " " concat value
 
 pair-code is fn ((machine : String, tmp : String, left : String, right : String, a : String, b : String)) -> String
@@ -2869,13 +2877,6 @@ signature-ok is fn ((phase : String, env : List String, first : String, names : 
     = "bad" then "bad"
     otherwise checked-output (output, phase)
 
-# Mirror unpack, which peels the rightmost field first. Only the
-# innermost left operand is referenced by its source parameter name.
-prefix-left is fn ((rest : List String, first : String, path : String)) -> String
-  rest
-    Empty then "%x." concat first
-    Entry (one, others) then path
-
 prefix-step is fn ((env : List String, rest : List String, symbol : String, first : String, path : String), name : String) -> (List String, List String, String, String, String)
   next is path concat "p"
   left is prefix-left (rest, first, next)
@@ -4385,6 +4386,9 @@ entry:
   %match = icmp eq i64 %nx, %ny
   br i1 %match, label %compare, label %no
 compare:
+  ; Both operands predate this mark. Only flat allocates here and
+  ; neither temporary escapes this synchronous byte comparison.
+  %mark = load i64, ptr @used, align 8
   %a = call ptr @flat(ptr %x0)
   %b = call ptr @flat(ptr %y0)
   %n = load i64, ptr %a, align 8
@@ -4392,7 +4396,7 @@ compare:
 loop:
   %i = phi i64 [0, %compare], [%next, %body]
   %more = icmp ult i64 %i, %n
-  br i1 %more, label %body, label %yes
+  br i1 %more, label %body, label %done
 body:
   %offset = add i64 %i, 8
   %p = getelementptr i8, ptr %a, i64 %offset
@@ -4401,9 +4405,11 @@ body:
   %y = load i8, ptr %q
   %test = icmp eq i8 %x, %y
   %next = add i64 %i, 1
-  br i1 %test, label %loop, label %no
-yes:
-  ret i1 true
+  br i1 %test, label %loop, label %done
+done:
+  %result = phi i1 [true, %loop], [false, %body]
+  store i64 %mark, ptr @used, align 8
+  ret i1 %result
 no:
   ret i1 false
 }

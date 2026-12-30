@@ -94,3 +94,13 @@ compiler. A comparison oracle must never be needed to run the new
 compiler. Once the compiler is qualified, use it for the other tools,
 then migrate helpers and retire the superseded code as specified by
 `TOPAL-BOOT-001`. Kernel work stays paused through that migration.
+
+## Implementation log
+
+* **Step 1, temporary storage and IR size.** The
+  [comparison regression](../topal-bootstrap/tests/fixtures/comparison-space.t)
+  exhausted the original arena with exit 71. Both code generators now
+  finish 65 equal and 65 unequal comparisons of 1 MiB values. Directly
+  naming the first product field and shortening immutable copies reduced
+  the self-build IR from 889,839 to 844,513 bytes on the same runtime.
+  The fixed point still holds. Continue measuring as step 2 adds code.

@@ -332,6 +332,9 @@ It rejects bare CR, NUL, invalid encodings and Unicode noncharacters.
 Status 65 means invalid
 input or an empty compiler module. Temporary
 immutable values occupy a bounded arena for the life of one process.
+String comparisons release their private flattened copies as soon as
+the result is known. The [space test](tests/fixtures/comparison-space.t)
+exercises both equal and unequal concatenations in both code generators.
 A large input can exhaust the arena (status 71) before reaching the
 input limit. Long concatenations share immutable subtrees. Byte traversal
 and output flatten the tree with an explicit stack inside the same arena.
