@@ -284,6 +284,11 @@ keeping abandoned operands and unreachable tails out of the module.
   distinct ordinary declarations with direct, acyclic calls. Overloads,
   static declarations and general namespace selection in those units
   are outside this implementation.
+* A [defining-context selection](../../examples/language/constructed-context.t)
+  such as `@ offset` requires a root binding visible when the selecting
+  function was declared. Direct calls [forward the capture](../../examples/language/defining-context-forwarding.t)
+  through intervening functions. Separate hidden arguments carry live
+  root selections even when both refer to the same entry value.
 * For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered
   subsequence with gaps. An empty pattern always matches.

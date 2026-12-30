@@ -1411,7 +1411,23 @@ live-ref is fn ((owner : String, member : String)) -> String
     = ".root" then "%x." concat member
     otherwise "%root." concat member
 
-live-argument is fn ((env : List String, caller : String, args : String, status : String), member : String) -> (List String, String, String, String)
+usable is fn ((ref : String, ok : String)) -> String
+  ref
+    = "" then "bad"
+    otherwise ok
+
+context-slot is fn (member : String) -> String
+  "context." concat member
+
+entry-member is fn ((env : List String, caller : String, slot : String)) -> String
+  original is find-name (env, "/context-source/" concat slot)
+  valid is fold-check (caller, ".root", usable (original, "ok"))
+  valid
+    = "ok" then original
+    otherwise slot
+
+live-argument is fn ((env : List String, caller : String, args : String, status : String), slot : String) -> (List String, String, String, String)
+  member is entry-member (env, caller, slot)
   ty is find-name (env, live-key (caller, member))
   operand is typed-operand (ty, live-ref (caller, member))
   ty
@@ -2466,6 +2482,7 @@ named-literal is fn ((env : List String, stack : List String, ty : String, body 
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "lang" then (env, stack, "language", "", body, globals, stamp)
+    = "@" then (env, stack, "context-member", "", body, globals, stamp)
     = "root" then (env, stack, "qualified-root", "root", body, globals, stamp)
     = "first" then (env, stack prepend x, "", "", body, globals, stamp)
     = "rest" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -2708,8 +2725,27 @@ generator-code is fn ((env : List String, stack : List String, kind : String, va
     = "generator-closed" then accept-value (env, stack, "Z", "0", body, globals, stamp)
     otherwise bad-expr env
 
+# TOPAL-CONTEXT-SELECT-001. A defining context is fixed at the
+# selecting declaration, even when the dependency pass reorders
+# functions. A caller that only forwards a capture needs no lookup.
+snapshot-key is fn (name : String) -> String
+  "scope." concat name
+
+context-member is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, member : String)) -> (List String, List String, String, String, String, String, String)
+  owner is find-name (env, "/function")
+  slot is context-slot member
+  ty is find-name (env, live-key (owner, slot))
+  declared is cut-at (env, "//function/" concat owner)
+  visible is cut-at (before-tokens declared, "//position/" concat (snapshot-key member))
+  check is (split-remaining declared) concat (split-remaining visible)
+  valid is fold-check (check, "", usable (ty, "ok"))
+  valid
+    = "ok" then accept-value (env, stack, ty, live-ref (owner, slot), body, globals, stamp)
+    otherwise bad-expr env
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
+    = "context-member" then context-member (env, stack, kind, value, body, globals, stamp, x)
     = "language" then code-namespace (env, stack, kind, value, body, globals, stamp, x)
     = "arithmetic-code" then arithmetic-code (env, stack, kind, value, body, globals, stamp, x)
     = "generator-code" then generator-code (env, stack, kind, value, body, globals, stamp, x)
@@ -2767,11 +2803,6 @@ expr-data is fn ((ty : String, ref : String, code : String, data : String, mark 
 
 expr-stamp is fn ((ty : String, ref : String, code : String, data : String, mark : String)) -> String
   mark
-
-usable is fn ((ref : String, ok : String)) -> String
-  ref
-    = "" then "bad"
-    otherwise ok
 
 # Each loop has a unique stem. The body only contains ordinary
 # expressions, so references to enclosing bindings dominate every use.
@@ -5893,9 +5924,6 @@ decision-line is fn ((pubs : List String, env : List String, mode : String, resu
 # TOPAL-COMPILER-NAMESPACE-FUNCTION-ALIAS-001 and
 # TOPAL-COMPILER-NAMESPACE-USE-001. A Scope binding at source root
 # retains a marker in the compiler's environment. It emits no code.
-snapshot-key is fn (name : String) -> String
-  "scope." concat name
-
 scope-origin is fn ((name : String, source : String)) -> String
   source
     = "root" then snapshot-key name
@@ -7544,27 +7572,41 @@ transmitted is fn ((ty : String, needed : String)) -> String
     = "" then needed
     otherwise "yes"
 
-root-use is fn ((scope : List String, member : String, prior : String, needed : String), x : String) -> (List String, String, String, String)
-  direct is fold-check (prior, "root", fold-check (x, member, "yes"))
-  inherited is find-name (scope, live-key (x, member))
+root-use is fn ((scope : List String, member : String, slot : String, qualifier : String, prior : String, needed : String), x : String) -> (List String, String, String, String, String, String)
+  direct is fold-check (prior, qualifier, fold-check (x, member, "yes"))
+  inherited is find-name (scope, live-key (x, slot))
   direct
-    = "yes" then (scope, member, x, "yes")
-    otherwise (scope, member, x, transmitted (inherited, needed))
+    = "yes" then (scope, member, slot, qualifier, x, "yes")
+    otherwise (scope, member, slot, qualifier, x, transmitted (inherited, needed))
 
-root-needed is fn ((scope : List String, member : String, prior : String, needed : String)) -> String
+root-needed is fn ((scope : List String, member : String, slot : String, qualifier : String, prior : String, needed : String)) -> String
   needed
 
-root-dependency is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String), member : String) -> (List String, List String, String, List String, List String, String)
-  initial is (scope, member, "", "")
+# TOPAL-COMPILER-CONTEXT-CAPTURE-FORWARD-001. A context selection
+# and a live selection can refer to the same entry value. Keep
+# separate slots and preserve declaration order within each group.
+slot-source is fn ((scope : List String, member : String, slot : String)) -> List String
+  slot
+    = member then scope
+    otherwise scope prepend member prepend (key-for ("/context-source/" concat slot))
+
+hidden-dependency is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String, member : String, slot : String, qualifier : String)) -> (List String, List String, String, List String, List String, String)
+  initial is (scope, member, slot, qualifier, "", "")
   final is tokens fold initial { state, x } state root-use x
   needed is root-needed final
   ty is find-name (types, live-key (".root", member))
-  next is scope prepend ty prepend (key-for (live-key (owner, member)))
-  param is typed-operand (ty, "%root." concat member)
+  next is scope prepend ty prepend (key-for (live-key (owner, slot)))
+  param is typed-operand (ty, live-ref (owner, slot))
   include is usable (ty, needed)
   include
-    = "yes" then (next, types, owner, tokens, names prepend member, suffix concat ", " concat param)
+    = "yes" then (slot-source (next, member, slot), types, owner, tokens, names prepend slot, suffix concat ", " concat param)
     otherwise (scope, types, owner, tokens, names, suffix)
+
+context-dependency is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String), member : String) -> (List String, List String, String, List String, List String, String)
+  hidden-dependency (scope, types, owner, tokens, names, suffix, member, context-slot member, "@")
+
+root-dependency is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String), member : String) -> (List String, List String, String, List String, List String, String)
+  hidden-dependency (scope, types, owner, tokens, names, suffix, member, member, "root")
 
 root-parameters is fn ((scope : List String, types : List String, owner : String, tokens : List String, names : List String, suffix : String)) -> List String
   members is names fold (scope prepend "//end-members") { state, x } state prepend x
@@ -7576,7 +7618,8 @@ plan-function is fn ((scope : List String, types : List String, names : List Str
   tokens is after-tokens (cut-at (block, "
 "))
   initial is (scope, types, hd block, tokens, Empty String, "")
-  final is names fold initial { state, x } state root-dependency x
+  captured is names fold initial { state, x } state context-dependency x
+  final is names fold captured { state, x } state root-dependency x
   root-parameters final
 
 dependency-step is fn ((scope : List String, types : List String, names : List String, pending : List String), x : String) -> (List String, List String, List String, List String)
@@ -7603,10 +7646,11 @@ live-scope is fn ((phase : String, name : String, out : List String, functions :
 
 root-token is fn (status : String, token : String) -> String
   token
+    = "@" then "live"
     = "root" then "live"
     otherwise status
 
-# Only functions that refer to root need the hidden-argument pass.
+# Only functions that refer to root or @ need the hidden-argument pass.
 # Entry-only qualification can use ordinary static and overload rules.
 plan-live is fn ((phase : String, name : String, out : List String, functions : List String, entries : List String), scope : List String) -> List String
   needs is out fold "" { state, x } state root-token x
@@ -7649,6 +7693,7 @@ retain-mode is fn (mode : String, x : String) -> String
 
 tag-required is fn (mode : String, x : String) -> String
   x
+    = "@" then "live"
     = "root" then "live"
     = "Function" then tag-mode mode
     otherwise mode retain-mode x
@@ -7694,7 +7739,7 @@ initial-file is fn ((scope : List String, support : String, tokens : List String
     otherwise (direct, direct, "initial", "", "", "", "", support, "", Empty String)
 
 # Preserve source order separately from dependency order. Only the
-# retry for a source containing root needs this visibility sequence.
+# retry for a source containing root or @ needs this visibility sequence.
 source-notice is fn ((out : List String, line : List String)) -> List String
   tokens is root-tokens line
   name is hd tokens

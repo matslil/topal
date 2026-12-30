@@ -301,3 +301,15 @@ then migrate helpers and retire the superseded code as specified by
   context. The self-build emits 1,112,956 LLVM bytes. General views,
   later contexts, effect inference beyond the pure subset, structured
   diagnostics and debugger evidence remain open.
+* **Step 2, immutable defining contexts.** The
+  [direct](../../examples/language/constructed-context.t) and
+  [forwarded](../../examples/language/defining-context-forwarding.t)
+  examples bring the total to 115 of 322, including 111 of the
+  original 306. The [mixed fixture](../topal-bootstrap/tests/fixtures/context-selections.t)
+  checks `TOPAL-COMPILER-CONTEXT-CAPTURE-001` and
+  `TOPAL-COMPILER-CONTEXT-CAPTURE-FORWARD-001`. Keep source positions
+  across declaration ordering. Verify separate ordered groups for
+  context and live selections, omitted unused fields, one initializer
+  and rejection of later bindings. The self-build emits 1,120,428 LLVM
+  bytes. Overloaded and recursive environments, constructed packages
+  and debugger frames remain open.

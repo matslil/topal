@@ -6,6 +6,7 @@ use std::path::Path;
 pub(super) fn check(compiler: &Path, application: &Path) {
     namespaces(compiler, application);
     scope_parameters(compiler, application);
+    defining_context(compiler, application);
     let direct = include_str!("../../../../examples/language/function-root-data.t");
     let forwarded = include_str!("../../../../examples/language/function-root-data-forwarding.t");
     for source in [direct, forwarded] {
@@ -55,6 +56,61 @@ x is true
         "read is fn static () -> Int\n  root x\nx is 42\nread ()",
         "{\n  local is 42\n  root local\n}",
         "read is fn () -> Int\n  root x\nrelay is fn () -> Int\n  read ()\ny is relay ()\nx is 42\ny",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-CONTEXT-SELECT-001, TOPAL-COMPILER-CONTEXT-CAPTURE-001,
+// TOPAL-COMPILER-CONTEXT-CAPTURE-FORWARD-001.
+fn defining_context(compiler: &Path, application: &Path) {
+    let forwarded = include_str!("../../../../examples/language/defining-context-forwarding.t");
+    let mixed = include_str!("../../tests/fixtures/context-selections.t");
+    for (source, expected) in [
+        (
+            include_str!("../../../../examples/language/constructed-context.t"),
+            "42\n",
+        ),
+        (forwarded, "(40, 2, \"ready\")\n"),
+        (mixed, "(true, 41, 7, 42, 41)\n"),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let ir = translate(compiler, forwarded);
+    for callee in ["read", "relay", "forward"] {
+        let parameters = "ptr %root.context.offset, ptr %root.context.label)";
+        let signature = format!("define internal fastcc ptr @f.{callee}(ptr %arg, {parameters}");
+        assert!(ir.contains(&signature), "{callee}");
+        let call = format!("call fastcc ptr @f.{callee}(");
+        let args = ir.split_once(&call).unwrap().1.lines().next().unwrap();
+        let suffix = if callee == "forward" {
+            "ptr %x.offset, ptr %x.label)"
+        } else {
+            parameters
+        };
+        assert!(args.ends_with(suffix), "{args}");
+    }
+    let ir = translate(compiler, mixed);
+    assert_eq!(ir.matches("call ptr @f.initial(").count(), 1);
+    assert_eq!(
+        ir.matches(
+            "ptr %root.context.before, ptr %root.context.flag, ptr %root.before, ptr %root.later)"
+        )
+        .count(),
+        3
+    );
+    assert!(ir.contains("ptr %x.before, ptr %x.flag, ptr %x.before, ptr %x.later)"));
+    assert!(!ir.contains("%root.context.unused"));
+    for bad in [
+        "n is 1\n@ n",
+        "f is fn (n : Int) -> Int\n  @ n\nf 1",
+        "f is fn (n : Int) -> Int\n  @ late\nlate is 42\nf 1",
+        "f is fn (n : Int) -> Int\n  @ late\nlate is 42\nrelay is fn (n : Int) -> Int\n  f n\nrelay 1",
+        "f is fn (n : Int) -> Int\n  @ missing\n42",
+        "n is true\nf is fn (n : Int) -> Int\n  @ n\nf 1",
+        "scope is root\nf is fn (n : Int) -> Int\n  @ scope\nf 1",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
