@@ -153,6 +153,30 @@ fn comparison_space_is_reusable_in_both_runtimes() {
     check_output(&translate(&compiler, source));
 }
 
+// TOPAL-BOOT-PROFILE-003. Nine traversals of a full ASCII input
+// would require 144 MiB if each scalar occupied another aligned cell.
+#[test]
+fn repeated_ascii_traversal_fits_both_private_arenas() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let application = work.0.join("application");
+    let source = include_str!("../tests/fixtures/scalar-space.t");
+    let bootstrap = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let native = translate(&compiler, source);
+    let mut input = vec![b'x'; 1 << 20];
+    *input.last_mut().unwrap() = b'Z';
+    for module in [&bootstrap, &native] {
+        publish(module, &application, COMPILER).unwrap();
+        let output = run(&application, &input);
+        assert!(output.status.success(), "{}", output.status);
+        assert_eq!(output.stdout, b"ZZZZZZZZZ");
+        let mixed = run(&application, "xyx🦊".as_bytes());
+        assert!(mixed.status.success());
+        assert_eq!(mixed.stdout, "🦊".repeat(9).as_bytes());
+    }
+}
+
 #[test]
 fn compiled_transform_consumes_fresh_data() {
     let work = work();

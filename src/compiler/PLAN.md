@@ -249,3 +249,10 @@ then migrate helpers and retire the superseded code as specified by
   all four compiler entries, including the 1 MiB transform boundary.
   The Rust-built stage now checks the output length before flattening
   too. Previously only the Topal-generated adapter enforced that limit.
+* **Step 1, scalar traversal space.** The first build with Scope
+  parameters exited with status 71 in stage one. Sharing immutable
+  one-byte characters across folds let the same program reach the
+  fixed point within the existing 128 MiB arena. Check both emitters
+  against [nine full traversals](../topal-bootstrap/tests/fixtures/scalar-space.t)
+  under `TOPAL-BOOT-PROFILE-003`. Without reuse, aligned scalar cells
+  alone would occupy 144 MiB. Keep multibyte widths and values intact.

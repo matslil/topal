@@ -417,7 +417,10 @@ permits up to 2 MiB of emitted LLVM. Older compiler entries and text
 transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
-for the life of one process.
+for the life of one process. Scalar traversal shares one immutable
+value per ASCII byte in the single-threaded runtime. A
+[repeated traversal](tests/fixtures/scalar-space.t) checks nine passes
+over an entire 1 MiB input in both generated runtimes.
 String comparisons release their private flattened copies as soon as
 the result is known. The [space test](tests/fixtures/comparison-space.t)
 exercises both equal and unequal concatenations in both code generators.

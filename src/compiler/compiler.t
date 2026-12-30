@@ -5713,17 +5713,37 @@ take:
   ret ptr %result
 }
 
+; The private runtime is single-threaded. Cache one immutable value
+; per ASCII scalar. These cells live outside the temporary flat stack.
+@ascii.scalars = internal global [128 x ptr] zeroinitializer, align 8
+
 define internal ptr @character(ptr %input, i64 %index) {
   ; Validated UTF-8. Each scalar starts at the end of its predecessor.
   %offset = add i64 %index, 8
   %from = getelementptr i8, ptr %input, i64 %offset
   %lead = load i8, ptr %from
   %ascii = icmp ult i8 %lead, 128
+  br i1 %ascii, label %lookup, label %unicode
+lookup:
+  %key = zext i8 %lead to i64
+  %slot = getelementptr [128 x ptr], ptr @ascii.scalars, i64 0, i64 %key
+  %cached = load ptr, ptr %slot, align 8
+  %missing = icmp eq ptr %cached, null
+  br i1 %missing, label %create, label %reuse
+reuse:
+  ret ptr %cached
+create:
+  %single = call ptr @reserve(i64 9)
+  store i64 1, ptr %single, align 8
+  %byte = getelementptr i8, ptr %single, i64 8
+  store i8 %lead, ptr %byte
+  store ptr %single, ptr %slot, align 8
+  ret ptr %single
+unicode:
   %short = icmp ult i8 %lead, 224
   %bmp = icmp ult i8 %lead, 240
   %large = select i1 %bmp, i64 3, i64 4
-  %wide = select i1 %short, i64 2, i64 %large
-  %width = select i1 %ascii, i64 1, i64 %wide
+  %width = select i1 %short, i64 2, i64 %large
   %out = call ptr @reserve(i64 12)
   store i64 %width, ptr %out, align 8
   %base = getelementptr i8, ptr %input, i64 %index
