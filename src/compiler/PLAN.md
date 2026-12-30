@@ -433,3 +433,16 @@ then migrate helpers and retire the superseded code as specified by
   lengths and exact classifier mismatches. The total reaches 126 of
   322, including 122 of the original 306. Optional Rational elements
   and debugger coverage remain open.
+* **Step 2, fundamental Type and arithmetic ErrorCode Lists.** A
+  shared Topal emitter specializes the traversal for 32-bit identity
+  comparisons and display. One ordered set of fundamental names
+  controls both the tags and their spelling. Exercise
+  `TOPAL-COMPILER-TYPE-VALUE-001`, `TOPAL-COMPILER-LIST-TYPE-CORE-001`
+  and `TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001` with
+  [all seven types](../../examples/language/list-type-values.t) and
+  [all four arithmetic codes](../../examples/language/list-error-code-values.t).
+  The [stage checks](../topal-bootstrap/src/stages/singletons.rs) inspect
+  i32 arguments, projections and nodes, mixed Record display, empty Lists
+  and rejection across vocabularies. This reaches 128 of 322, including
+  124 of the original 306. Additional transforms and debugger evidence
+  remain open.

@@ -701,6 +701,8 @@ optional-name is fn (name : String) -> String
 # List String retains the code used by the compiler's own token lists.
 list-name is fn (name : String) -> String
   name
+    = "ErrorCode" then "D"
+    = "Type" then "T"
     = "Effect" then "h"
     = "Completed" then "g"
     = "String" then "l"
@@ -717,6 +719,8 @@ optional-elements is fn (item : String) -> String
 
 element-of is fn (ty : String) -> String
   ty
+    = "D" then "A"
+    = "T" then "t"
     = "O" then "I"
     = "R" then "S"
     = "h" then "e"
@@ -756,6 +760,8 @@ special-input is fn ((env : List String, first : String, names : List String, na
 # parenthesis saves the grammar position to resume after its close.
 pair-leaf is fn (token : String) -> String
   token
+    = "ErrorCode" then "A"
+    = "Type" then "t"
     = "Int" then "i"
     = "String" then "s"
     = "Boolean" then "b"
@@ -1138,7 +1144,9 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "e" then (byte-field shape, "")
     = "E" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
-    = "t" then (data-field shape, "")
+    = "t" then (tag-field shape, "")
+    = "D" then (data-field shape, "")
+    = "T" then (data-field shape, "")
     = "V" then (data-field shape, "")
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
@@ -1230,6 +1238,7 @@ reversed-fields is fn (ty : String) -> List String
 
 tree-field is fn (stack : List String, token : String) -> List String
   token
+    = "t" then stack prepend "i32"
     = "A" then stack prepend "i32"
     = "Z" then stack prepend "i32"
     = "Q" then (skip-two stack) prepend ("{" concat (hd stack) concat "," concat (second stack) concat "}")
@@ -1397,13 +1406,6 @@ extract-pair is fn ((machine : String, source : String, left : String, right : S
     otherwise left concat " = extractvalue " concat machine concat " " concat source concat ", 0
 " concat right concat " = extractvalue " concat machine concat " " concat source concat ", 1
 "
-
-project-args is fn ((machine : String, left : String, right : String)) -> String
-  machine
-    = "{i8,i8}" then "i8 " concat left concat ", i8 " concat right
-    = "{ptr,i8}" then "ptr " concat left concat ", i8 " concat right
-    = "{i8,ptr}" then "i8 " concat left concat ", ptr " concat right
-    otherwise "ptr " concat left concat ", ptr " concat right
 
 # TOPAL-COMPILER-FUNCTION-RESULT-001. The tag is only for
 # observation. The private display constant identifies the retained
@@ -1669,6 +1671,8 @@ cell-test is fn ((operation : String, inner : String, left : String, right : Str
 container-test is fn ((kind : String, left : String, right : String)) -> String
   item is element-of kind
   item
+    = "t" then "call i1 @tag.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "A" then "call i1 @tag.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "I" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "S" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then cell-test ("optional", payload-of kind, left, right)
@@ -1677,6 +1681,7 @@ container-test is fn ((kind : String, left : String, right : String)) -> String
 equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
     = "A" then "icmp eq i32 " concat left concat ", " concat right
+    = "t" then "icmp eq i32 " concat left concat ", " concat right
     = "Z" then "icmp eq i32 " concat left concat ", " concat right
     = "d" then "icmp eq i8 " concat left concat ", " concat right
     = "e" then "icmp eq i8 " concat left concat ", " concat right
@@ -1919,6 +1924,7 @@ cons-call is fn ((item : String, value : String, tail : String)) -> String
   machine is carrier item
   machine
     = "i8" then "@singleton.cons(i8 " concat value concat ", ptr " concat tail concat ")"
+    = "i32" then "@tag.cons(i32 " concat value concat ", ptr " concat tail concat ")"
     otherwise "@cons(ptr " concat value concat ", ptr " concat tail concat ")"
 
 append-call is fn ((item : String, left : String, right : String)) -> String
@@ -1931,6 +1937,7 @@ head-load is fn ((ty : String, ref : String)) -> String
   machine is carrier (element-of ty)
   machine
     = "i8" then "load i8, ptr " concat ref concat ", align 8"
+    = "i32" then "load i32, ptr " concat ref concat ", align 8"
     otherwise "call ptr @left(ptr " concat ref concat ")"
 
 one-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -2088,6 +2095,8 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "m" then "ok"
     = "g" then "ok"
     = "h" then "ok"
+    = "D" then "ok"
+    = "T" then "ok"
     = "O" then "ok"
     = "R" then "ok"
     otherwise single-field (env, ty)
@@ -2100,6 +2109,10 @@ pair-letter is fn (prior : String, token : String) -> String
     = "m" then prior
     = "g" then prior
     = "h" then prior
+    = "D" then prior
+    = "T" then prior
+    = "t" then prior
+    = "A" then prior
     = "O" then prior
     = "R" then prior
     = "B" then prior
@@ -2269,8 +2282,16 @@ count-encoding is fn ((env : List String, stack : List String, body : String, gl
     = "Utf8" then (env, tl stack, "i", tmp, code, globals, increment stamp)
     otherwise bad-expr env
 
+# A 32-bit identity has no pointer-valued list transform. Keep the
+# general transforms separate from construction and observation.
+transform-element is fn (ty : String) -> String
+  ty
+    = "D" then ""
+    = "T" then ""
+    otherwise element-of ty
+
 list-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
-  item is element-of kind
+  item is transform-element kind
   item
     = "" then bad-expr env
     otherwise (env, stack prepend value prepend kind prepend op, "", "", body, globals, stamp)
@@ -2281,7 +2302,7 @@ concat-frame is fn ((env : List String, stack : List String, kind : String, valu
     otherwise list-frame (env, stack, kind, value, body, globals, stamp, "list-concat")
 
 reverse-list is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  item is element-of kind
+  item is transform-element kind
   tmp is "%r." concat stamp
   code is body concat tmp concat " = call ptr @reverse.into(ptr " concat value concat ", ptr null)
 "
@@ -2707,7 +2728,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "variant" then (env, stack prepend "variant", "variant-at", x, body, globals, stamp)
     = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
-    = "type-object" then named-literal (env, stack, "t", body, globals, stamp, x)
+    = "type-object" then accept-value (env, stack, "t", find-name (env, "/fundamental/" concat x), body, globals, stamp)
     = "static-object" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
@@ -3145,7 +3166,7 @@ fold-code is fn ((env : List String, ref : String, ty : String, xs : List String
 
 list-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   ty is find-name (env, hd xs)
-  item is element-of ty
+  item is transform-element ty
   item
     = "" then ("bad", "", "", "", "")
     otherwise fold-code (env, local-reference (env, hd xs), ty, skip-two xs, body, globals, stamp)
@@ -3238,7 +3259,7 @@ unbound-op is fn ((env : List String, x : String)) -> String
     otherwise ""
 
 list-traversal is fn ((env : List String, kind : String, x : String)) -> String
-  item is element-of kind
+  item is transform-element kind
   item
     = "" then ""
     otherwise unbound-op (env, x)
@@ -3341,6 +3362,7 @@ capture-name is fn ((env : List String, seen : List String, names : List String)
     = "constructor" then (env, seen, names)
     = "packaged" then (env, seen, names)
     = "record-function" then (env, seen, names)
+    = "type-object" then (env, seen, names)
     = "variant" then (env, seen, names)
     = "function" then (env, seen, names)
     otherwise include-capture (env, seen, names, unique, x)
@@ -3449,8 +3471,8 @@ specialized-pair is fn ((env : List String, stack : List String, kind : String, 
   right is "%right." concat stamp
   machine is carrier kind
   code is body concat (extract-pair (machine, value, left, right))
-  args is (project-args (machine, left, right)) concat actual
-  params is (project-args (machine, pattern-param (hd pattern, "a"), pattern-param (third pattern, "b"))) concat hidden
+  args is (project-inputs (fields, left, right)) concat actual
+  params is (project-inputs (fields, pattern-param (hd pattern, "a"), pattern-param (third pattern, "b"))) concat hidden
   scope is field-scope (field-scope (outer, hd pattern, a), third pattern, b)
   pair is fold-check (third fields, "", fold-check (product-kind (env, a), "ok", product-kind (env, b)))
   pair
@@ -4117,10 +4139,21 @@ with-label is fn ((env : List String, name : String, ty : String)) -> List Strin
   label prepend ty prepend (key-for ("/label/" concat name))
 
 # A Type object is not an enum alternative or a user-defined type.
+fundamental-names is fn (unused : String) -> List String
+  (Empty String) prepend "Scope" prepend "Unit" prepend "String" prepend "Rational" prepend "Nat" prepend "Int" prepend "Boolean"
+
+fundamental-name is fn ((scope : List String, index : String), name : String) -> (List String, String)
+  data is scope prepend "type-object" prepend (key-for name)
+  (data prepend index prepend (key-for ("/fundamental/" concat name)), increment index)
+
+fundamental-scope is fn ((scope : List String, index : String)) -> List String
+  scope
+
 type-scope is fn (scope : List String) -> List String
-  names is (Empty String) prepend "Boolean" prepend "Int" prepend "Nat" prepend "Rational" prepend "String" prepend "Unit" prepend "Scope"
+  names is fundamental-names ""
   initial is scope prepend "t" prepend (key-for "/type/Type")
-  names fold initial { state, x } state prepend "type-object" prepend (key-for x)
+  final is names fold (initial, "0") { state, x } state fundamental-name x
+  fundamental-scope final
 
 # TOPAL-COMPILER-LAYOUT-POLICY-001. Reuse nominal enum operations
 # without creating a runtime policy table or granting layout access.
@@ -4453,6 +4486,8 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
 
 record-field-type is fn ((ty : String, valid : String)) -> String
   ty
+    = "A" then valid
+    = "t" then valid
     = "i" then valid
     = "s" then valid
     = "b" then valid
@@ -6692,6 +6727,31 @@ file-step is fn ((pubs : List String, env : List String, mode : String, result-t
 
 # Native private values. The code generator constructs these LLVM
 # definitions as ordinary text. No Topal function gets a raw address.
+list-display-loop is fn ((label : String, projection : String, machine : String)) -> String
+  "define internal ptr " concat label concat "(ptr %list, ptr %render) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%list, %entry], [%tail, %item]
+  %start = phi ptr [@empty, %entry], [%added, %item]
+  %end = phi ptr [@empty.text, %entry], [%closed, %item]
+  %empty = icmp eq ptr %xs, null
+  br i1 %empty, label %done, label %item
+item:
+  %head = " concat projection concat "
+  %tail = call ptr @right(ptr %xs)
+  %text = call ptr %render(" concat machine concat " %head)
+  %opened = call ptr @join(ptr %start, ptr @entry.text)
+  %shown = call ptr @join(ptr %opened, ptr %text)
+  %added = call ptr @join(ptr %shown, ptr @separator)
+  %closed = call ptr @join(ptr %end, ptr @end.text)
+  br label %walk
+done:
+  %result = call ptr @join(ptr %start, ptr %end)
+  ret ptr %result
+}
+"
+
 runtime is fn (program : String) -> String
   definitions is llvm"@empty = private constant {i64, [0 x i8]} {i64 0, [0 x i8] c""}, align 8
 @unit = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c"()"}, align 8
@@ -6977,28 +7037,7 @@ define internal ptr @boolean.text(ptr %x) {
   ret ptr %result
 }
 
-define internal ptr @list.text(ptr %list, ptr %render) {
-entry:
-  br label %walk
-walk:
-  %xs = phi ptr [%list, %entry], [%tail, %item]
-  %start = phi ptr [@empty, %entry], [%added, %item]
-  %end = phi ptr [@empty.text, %entry], [%closed, %item]
-  %empty = icmp eq ptr %xs, null
-  br i1 %empty, label %done, label %item
-item:
-  %head = call ptr @left(ptr %xs)
-  %tail = call ptr @right(ptr %xs)
-  %text = call ptr %render(ptr %head)
-  %opened = call ptr @join(ptr %start, ptr @entry.text)
-  %shown = call ptr @join(ptr %opened, ptr %text)
-  %added = call ptr @join(ptr %shown, ptr @separator)
-  %closed = call ptr @join(ptr %end, ptr @end.text)
-  br label %walk
-done:
-  %result = call ptr @join(ptr %start, ptr %end)
-  ret ptr %result
-}
+"llvm concat (list-display-loop ("@list.text", "call ptr @left(ptr %xs)", "ptr")) concat llvm"
 
 define internal ptr @entry.count(ptr %list) {
 entry:
@@ -7353,6 +7392,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
 "
     = "A" then slot concat " = call ptr @arithmetic.text(i32 " concat value concat ")
 "
+    = "t" then slot concat " = call ptr @fundamental.text(i32 " concat value concat ")
+"
     = "Z" then slot concat " = getelementptr i8, ptr @generator.closed, i64 0
 "
     = "ij" then pair-display (value, mark)
@@ -7423,6 +7464,10 @@ list-renderer is fn (item : String) -> String
 plain-display is fn ((ty : String, value : String, mark : String)) -> String
   item is element-of ty
   item
+    = "A" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @arithmetic.text)
+"
+    = "t" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @fundamental.text)
+"
     = "" then scalar-display (ty, value, mark)
     otherwise "%show." concat mark concat " = call ptr @list.text(ptr " concat value concat ", ptr " concat (list-renderer item) concat ")
 "
@@ -7538,15 +7583,49 @@ ret ptr %text
 }
 "
 
+# The same ordered names define the private input tags and their
+# display. The source identities remain independent of these numbers.
+fundamental-label is fn ((code : String, cases : String, arms : String, index : String), name : String) -> (String, String, String, String)
+  label is "@fundamental." concat index
+  data is code concat label concat " = " concat (encode name)
+  arm is "type." concat index
+  table is cases concat "i32 " concat index concat ", label %" concat arm concat "
+"
+  (data, table, arms concat arm concat ":
+ret ptr " concat label concat "
+", increment index)
+
+fundamental-switch is fn ((code : String, cases : String, arms : String, index : String)) -> String
+  code concat "define internal ptr @fundamental.text(i32 %tag) {
+switch i32 %tag, label %invalid [
+" concat cases concat "]
+" concat arms concat "invalid:
+unreachable
+}
+"
+
+fundamental-display is fn (prefix : String) -> String
+  names is fundamental-names ""
+  final is names fold (prefix, "", "", "0") { state, x } state fundamental-label x
+  fundamental-switch final
+
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
     = "V" then (next, code concat "@version.text = " concat (encode "v0.1"))
     = "A" then (next, arithmetic-display code)
+    = "t" then (next, fundamental-display code)
     = "Z" then (next, code concat "@generator.closed = " concat (encode "generator-closed"))
     otherwise (env, code)
 
-require-renderer is fn ((env : List String, code : String), ty : String) -> (List String, String)
+renderer-type is fn (field : String) -> String
+  field
+    = "D" then "A"
+    = "T" then "t"
+    otherwise field
+
+require-renderer is fn ((env : List String, code : String), field : String) -> (List String, String)
+  ty is renderer-type field
   key is "/sum/" concat ty
   size is find-name (env, key)
   size
@@ -7637,7 +7716,6 @@ skip-type is fn ((out : String, ch : String)) -> (String, String)
 
 start-type is fn ((out : String, ch : String)) -> (String, String)
   ch
-    = "t" then (out concat "i", "")
     = "w" then (out concat "i", "")
     = "f" then (out concat "i", "")
     = "E" then (out concat "i", "enum")
@@ -7677,11 +7755,12 @@ show-field is fn ((env : List String, name : String, types : String, prior : Str
 
 record-text is fn ((env : List String, name : String, types : String, prior : String, prefix : String, body : String, globals : String)) -> String
   support is display-library types
+  final is (raw-fields types) fold (env, globals) { state, field } state require-renderer field
   code is body concat "%product = call ptr @join(ptr " concat prior concat ", ptr @closing)
 "
   support
     = "" then ""
-    otherwise text-result ("%product", code, globals concat support)
+    otherwise text-result ("%product", code, (renderer-code final) concat support)
 
 record-result is fn ((env : List String, name : String, body : String, globals : String)) -> String
   labels is record-labels (env, name)
@@ -7693,7 +7772,7 @@ ordinary-result is fn ((env : List String, mode : String, ty : String, value : S
   result is (unicode-scalar-characters ty) fold ("", "") { state, ch } state display-type ("" concat ch)
   types is display-types result
   support is display-library types
-  fields is reversed-fields types
+  fields is raw-fields types
   final is fields fold (env, globals) { state, field } state require-renderer field
   support
     = "" then ""
@@ -8518,10 +8597,8 @@ needs-optional-comparison is fn (prior : String, token : String) -> String
     = "one" then "yes"
     otherwise prior
 
-optional-comparison is fn (tokens : List String) -> String
-  required is tokens fold "" { state, x } state needs-optional-comparison x
-  required
-    = "yes" then "define internal i1 @optional.entries.equal(ptr %left, ptr %right) {
+entry-comparison is fn ((name : String, compare : String)) -> String
+  "define internal i1 " concat name concat "(ptr %left, ptr %right) {
 entry:
   br label %walk
 walk:
@@ -8535,9 +8612,7 @@ length:
   %same = icmp eq i1 %x.empty, %y.empty
   ret i1 %same
 items:
-  %x = call ptr @left(ptr %xs)
-  %y = call ptr @left(ptr %ys)
-  %equal = call i1 @optional.equal(ptr %x, ptr %y, i1 false)
+" concat compare concat "
   br i1 %equal, label %advance, label %different
 advance:
   %next.x = call ptr @right(ptr %xs)
@@ -8547,12 +8622,55 @@ different:
   ret i1 false
 }
 "
+
+optional-comparison is fn (tokens : List String) -> String
+  required is tokens fold "" { state, x } state needs-optional-comparison x
+  required
+    = "yes" then entry-comparison ("@optional.entries.equal", "  %x = call ptr @left(ptr %xs)
+  %y = call ptr @left(ptr %ys)
+  %equal = call i1 @optional.equal(ptr %x, ptr %y, i1 false)")
+    otherwise ""
+
+# TOPAL-COMPILER-LIST-TYPE-CORE-001 and
+# TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001. A node has one i32 identity
+# and a tail. Neither the comparison nor display loads a pointer head.
+tag-container is fn (x : String) -> String
+  x
+    = "List" then "container"
+    = "Empty" then "container"
+    otherwise ""
+
+tag-element is fn (x : String) -> String
+  x
+    = "Type" then "yes"
+    = "ErrorCode" then "yes"
+    otherwise tag-container x
+
+needs-tag-list is fn (prior : String, x : String) -> String
+  prior
+    = "yes" then prior
+    = "container" then tag-element x
+    otherwise tag-container x
+
+tag-list-library is fn (tokens : List String) -> String
+  required is tokens fold "" { state, x } state needs-tag-list x
+  make is "define internal ptr @tag.cons(i32 %value, ptr %tail) {
+  %node = call ptr @cons(ptr null, ptr %tail)
+  store i32 %value, ptr %node, align 8
+  ret ptr %node
+}
+"
+  equal is "  %x = load i32, ptr %xs, align 8
+  %y = load i32, ptr %ys, align 8
+  %equal = icmp eq i32 %x, %y"
+  required
+    = "yes" then make concat (entry-comparison ("@tag.entries.equal", equal)) concat (list-display-loop ("@tag.list.text", "load i32, ptr %xs, align 8", "i32"))
     otherwise ""
 
 with-libraries is fn ((tokens : List String, context : List String, arithmetic : String, search : String, removal : String)) -> String
   valid is usable (arithmetic, usable (search, usable (removal, "ok")))
   valid
-    = "ok" then compile-unit (tokens, arithmetic concat search concat removal concat (optional-comparison tokens), context)
+    = "ok" then compile-unit (tokens, arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens), context)
     otherwise ""
 
 program-source is fn ((tokens : List String, context : List String)) -> String

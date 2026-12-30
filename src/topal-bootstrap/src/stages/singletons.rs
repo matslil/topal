@@ -53,7 +53,8 @@ fn check_named_constants(compiler: &Path, application: &Path) {
         check_closed(compiler, application, source, expected);
     }
     let ir = translate(compiler, pass);
-    assert_eq!(ir.matches("call ptr @f.identity-type(").count(), 1);
+    assert!(ir.contains("define internal i32 @f.identity-type(i32 %arg)"));
+    assert_eq!(ir.matches("call i32 @f.identity-type(").count(), 1);
     assert!(!ir.contains("call ptr @type."));
     let program = "keep is fn (item : Type) -> Type
   item
@@ -289,7 +290,69 @@ fn check_lint_variant(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-COMPILER-LIST-TYPE-CORE-001 and TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001.
+// The machine types agree. The two closed sets of identities never do.
+fn tagged_lists(compiler: &Path, application: &Path) {
+    for (source, renderer, expected) in [
+        (
+            include_str!("../../../../examples/language/list-type-values.t"),
+            "@fundamental.text",
+            "(Boolean, Int, true, true, true, 7, true, String, Boolean, Unit, Entry ( Boolean, Entry ( Int, Entry ( Nat, Entry ( Rational, Entry ( String, Entry ( Unit, Entry ( Scope, Empty ) ) ) ) ) ) ))\n",
+        ),
+        (
+            include_str!("../../../../examples/language/list-error-code-values.t"),
+            "@arithmetic.text",
+            "(out-of-range, not-representable, true, true, 4, true, division-by-zero, out-of-range, indeterminate, Entry ( out-of-range, Entry ( not-representable, Entry ( division-by-zero, Entry ( indeterminate, Empty ) ) ) ))\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+        let ir = translate(compiler, source);
+        assert!(ir.contains("define internal fastcc {ptr,i32} @f.return-pair({ptr,i32} %arg)"));
+        assert!(ir.contains("call fastcc {ptr, i32, i32, i32} @f.return-record("));
+        assert!(ir.contains("call fastcc i32 @f.apply-package(ptr "));
+        assert!(ir.contains("call ptr @tag.cons(i32 "));
+        assert!(ir.contains("store i32 %value, ptr %node, align 8"));
+        assert!(ir.contains("%head = load i32, ptr %xs, align 8"));
+        assert!(ir.contains("call i1 @tag.entries.equal("));
+        assert!(ir.contains(&format!("ptr {renderer})")));
+        assert_eq!(
+            ir.matches(&format!("define internal ptr {renderer}("))
+                .count(),
+            1
+        );
+    }
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}(Empty Type, Empty ErrorCode)"),
+        "(Empty, Empty)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}types : List Type is Entry (Int, Empty)\nresult is (items is types, key is Int)\nresult"
+        ),
+        "(items is Entry ( Int, Empty ), key is Int)\n",
+    );
+    for bad in [
+        "(Empty Type) = (Empty ErrorCode)",
+        "xs : List Type is Entry (lang arithmetic indeterminate, Empty)\nxs",
+        "xs : List ErrorCode is Entry (lang generator generator-closed, Empty)\nxs",
+        "xs : List ErrorCode is Entry (Int, Empty)\nxs",
+        "xs : List Type is Entry (42, Empty)\nxs",
+        "xs : List Type is Entry (Boolean, Empty)\nxs append Int",
+        "xs : List Type is Entry (Boolean, Empty)\nxs reverse",
+        "xs : List ErrorCode is Empty\nxs fold 0 { n, item } n",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    tagged_lists(compiler, application);
     check_lint_variant(compiler, application);
     check_introspection(compiler, application);
     check_named_constants(compiler, application);

@@ -339,13 +339,18 @@ lexical contexts remain open.
   `Comparison` follows the same rules. On two finite Int operands
   `<=>` selects `Less`, `Equal` or `Greater` from their exact difference.
 * The seven [fundamental Type objects](../../examples/language/type-values.t)
-  retain their canonical identities through equality, products and
+  retain their canonical identities as private 32-bit tags through
+  equality, products, [Lists](../../examples/language/list-type-values.t) and
   [ordinary calls](../../examples/language/type-function-boundary.t).
   The [layout policies](../../spec/compiler.md#topal-compiler-layout-policy-001--closed-external-layout-policy-values)
   use distinct nominal families. These values alone grant no access
   to storage and construct no layout.
 * [Arithmetic codes](../../examples/language/arithmetic-error-codes.t)
-  use four private 32-bit tags through scalar `ErrorCode` calls.
+  use four private 32-bit tags through scalar `ErrorCode` calls
+  and [List entries](../../examples/language/list-error-code-values.t).
+  Both List classifiers support construction, decisions, equality,
+  count, emptiness and display. Their identities remain disjoint.
+  Other List transforms for these classifiers remain unsupported.
   The [generator code](../../examples/language/generator-error-codes.t)
   has its own identity and can occur in an immutable binding or product.
   Qualify each code with its namespace. Structured Errors, Result
