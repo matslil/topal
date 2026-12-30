@@ -3,6 +3,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    positions_and_equality(compiler, application);
     let amount = include_str!("../../../../examples/language/comment-layout.t");
     let ir = translate(compiler, amount);
     assert!(ir.contains("define internal fastcc ptr @f.total({i32,ptr} %arg)"));
@@ -92,6 +93,55 @@ mark is fn (item : Message) -> Message
         "Wrong is Union\n42",
     ] {
         reject(compiler, &format!("{other}{declarations}{tail}"));
+    }
+}
+
+// TOPAL-TYPE-VARIANT-001, TOPAL-COMPILER-LEXICAL-RETURN-VARIANT-001,
+// TOPAL-TYPE-SUM-EQUALITY-001 and TOPAL-COMPILER-SUM-EQUALITY-001.
+fn positions_and_equality(compiler: &Path, application: &Path) {
+    let sums = include_str!("../../tests/fixtures/nominal-sums.t");
+    let ir = translate(compiler, sums);
+    let body = ir
+        .split_once("@f.same(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let (tags, arms) = body.split_once("switch i32").unwrap();
+    assert_eq!(tags.matches("extractvalue").count(), 2);
+    assert!(tags.contains("br i1 %tags."));
+    assert_eq!(arms.matches("extractvalue").count(), 6);
+    assert!(arms.contains("phi i1 [false, %different."));
+    assert!(!body.contains("call ptr @cons("));
+    check_closed(
+        compiler,
+        application,
+        sums,
+        "(at 0 42, at 1 \"answer\", at 2 42, \"first\", \"answer\", \"last\", false, true, true, true, true, true, true, true)\n",
+    );
+    let early = include_str!("../../../../examples/language/function-return-variant-constructor.t");
+    let ir = translate(compiler, early);
+    assert!(!ir.contains("insertvalue {i32,ptr,ptr}"));
+    check_closed(compiler, application, early, "42\n");
+    let declarations = "Choice is Variant (Int, Int)\nOther is Variant (Int, Int)\n";
+    for tail in [
+        "Choice",
+        "Choice at",
+        "Choice at 0",
+        "Choice at 2 1",
+        "Choice at -1 1",
+        "Choice at 1 true",
+        "Choice 0 1",
+        "x is Choice at 0 1\ny is Other at 0 1\nx = y",
+        "f is fn () -> Int\n  Choice at 2 { return 42 }\nf ()",
+        "f is fn (x : Choice) -> Int\n  x\n    Choice at 0 a then a\n    Other at 1 a then a\n42",
+        "f is fn (x : Choice) -> Int\n  x\n    Choice at 0 a then a\n    Choice at 0 a then a\n42",
+        "Invalid is Variant ()\n42",
+        "Invalid is Variant (Int,)\n42",
+        "Invalid is Variant (Int, Unknown)\n42",
+    ] {
+        reject(compiler, &format!("{declarations}{tail}"));
     }
 }
 

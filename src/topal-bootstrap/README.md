@@ -239,6 +239,12 @@ keeping abandoned operands and unreachable tails out of the module.
   [return](../../examples/language/function-return-unary-constructor.t)
   may precede construction. An invalid runtime tag in a decision or
   display exits with status 70. Nested payloads and DWARF remain open.
+* [Positional Variants](tests/fixtures/nominal-sums.t) use the same
+  payload classifiers. Positions are zero-based decimal selectors.
+  Construction, matching and [early returns](../../examples/language/function-return-variant-constructor.t)
+  require a declared position. Union and Variant equality checks
+  nominal identity, compares tags, then compares only the active
+  payload for equal valid tags. Invalid tags compare unequal.
 * [Exact arithmetic](tests/fixtures/arithmetic.t) supports addition,
   subtraction, multiplication, unary minus, `negate`, `absolute` and
   the four ordering predicates on finite Int values. The compiler

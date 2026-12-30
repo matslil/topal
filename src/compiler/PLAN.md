@@ -106,8 +106,18 @@ then migrate helpers and retire the superseded code as specified by
   The fixed point still holds. Continue measuring as step 2 adds code.
 * **Step 2, nominal Unions.** [Stage checks](../topal-bootstrap/src/stages/unions.rs)
   add four shared programs for decisions, state transitions and early
-  return. The total is 80 of 322, including 79 of the original 306.
+  return. The total is 80 of 322, including 76 of the original 306.
   Check tag and slot order, active-only projection, distinct types and
   arm-local names in addition to the interpreter results. Continue with
   equality and positional Variants. General payloads, debug rendering
   and structured diagnostics remain open.
+* **Step 2, positions and equality.** The
+  [nominal sum fixture](../topal-bootstrap/tests/fixtures/nominal-sums.t)
+  checks `TOPAL-TYPE-VARIANT-001` and `TOPAL-COMPILER-SUM-EQUALITY-001`
+  with repeated classifiers, distinct positions, display and both
+  equality operators. The [return example](../../examples/language/function-return-variant-constructor.t)
+  brings the total to 81 of 322, including 77 of the original 306.
+  The full reader comparison first exhausted its arena while framing
+  tokens. Reuse single-digit counters and keep comparing every token.
+  Next address nested positional products, including payloads, exact
+  private struct boundaries and recursive equality.
