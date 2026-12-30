@@ -91,6 +91,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
 // TOPAL-COMPILER-RECORD-001, TOPAL-COMPILER-RECONSTRUCT-001.
 fn records(compiler: &Path, application: &Path) {
     classified_fields(compiler, application);
+    container_fields(compiler, application);
     check_closed(
         compiler,
         application,
@@ -207,6 +208,82 @@ fn classified_fields(compiler: &Path, application: &Path) {
     ] {
         let source = format!("{HEADER}ignored is ({bad})\n0");
         let output = run(compiler, source.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-LIST-CONSTRUCT-001, TOPAL-TYPE-OPTIONAL-CONTEXT-001,
+// TOPAL-COMPILER-RECORD-001 and TOPAL-COMPILER-RECONSTRUCT-001.
+fn container_fields(compiler: &Path, application: &Path) {
+    let inferred = include_str!("../../tests/fixtures/record-containers.t");
+    let typed = inferred.replace(
+        "(names is names, label is label, flags is flags, extra is extra)",
+        "(names : List String is names, label : Optional String is label, flags : List Boolean is flags, extra : Optional Int is extra)",
+    );
+    assert_ne!(typed, inferred);
+    assert!(
+        translate(compiler, inferred) == translate(compiler, &typed),
+        "field classifiers changed LLVM"
+    );
+    check_closed(
+        compiler,
+        application,
+        inferred,
+        "(Entry ( true, Empty ), Entry ( \"月\", Entry ( \"Ada\", Empty ) ), Some \"first\", Empty, None, Some 42)\n",
+    );
+    let base = format!(
+        "{HEADER}base is (names : List String is Entry (\"月\", Empty), extra : Optional Int is None, flags : List Boolean is Empty, tag : Optional String is Some \"a\")\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{base}next is base with (tag is None, flags is Entry (false, Empty), extra is Some 42)\nnext"
+        ),
+        "(names is Entry ( \"月\", Empty ), extra is Some 42, flags is Entry ( false, Empty ), tag is None)\n",
+    );
+    for (ty, value, display) in [
+        ("List Int", "Entry (43, Empty)", "Entry ( 43, Empty )"),
+        ("List Unit", "Entry ((), Empty)", "Entry ( (), Empty )"),
+        (
+            "List Completed",
+            "Entry (Completed, Empty)",
+            "Entry ( Completed, Empty )",
+        ),
+        (
+            "List Effect",
+            "Entry (Effects (), Empty)",
+            "Entry ( Effects (), Empty )",
+        ),
+        ("Optional Boolean", "Some false", "Some false"),
+        ("Optional Unit", "Some ()", "Some ()"),
+    ] {
+        let source = format!("{HEADER}r is (field : {ty} is {value})\nr");
+        check_closed(
+            compiler,
+            application,
+            &source,
+            &format!("(field is {display})\n"),
+        );
+    }
+    for bad in [
+        "(a is Empty)",
+        "(a is None)",
+        "(a : List is Empty)",
+        "(a : List String extra is Empty)",
+        "(a : List Boolean is Entry (1, Empty))",
+        "(a : Optional String is Some true)",
+        "(a : Optional Unit is None Boolean)",
+        "(a : List Int is base flags)",
+        "base with (extra is Empty)",
+        "base with (extra is None Boolean)",
+        "base with (flags is base names)",
+        "base with (names is Entry (false, Empty))",
+        "base with (absent is Empty)",
+        "base with (extra : Optional Int is None)",
+    ] {
+        let output = run(compiler, format!("{base}ignored is {bad}\n0").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

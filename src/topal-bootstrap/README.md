@@ -145,6 +145,10 @@ lexical contexts remain open.
   field in the nested prefix, including after a pointer-only prefix.
 * Local and root Record bindings can [infer or check each field](tests/fixtures/record-classifiers.t)
   of type Int, String, Boolean, Unit, Completed or empty Effect.
+  [Container fields](tests/fixtures/record-containers.t) can hold a
+  List of any of those six types or an Optional Int, String, Boolean
+  or Unit. A field classifier or the base field in a reconstruction
+  supplies the context for bare `None`, `Empty` and `Entry`.
   Selection reuses the initializer's value. [Reconstruction](../../examples/language/record-reconstruction.t)
   evaluates replacements in source order using the original scope.
   The new value keeps the original [display order](tests/fixtures/record-display.t).

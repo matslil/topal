@@ -360,3 +360,16 @@ then migrate helpers and retire the superseded code as specified by
   The next product boundary is a Record with a List field, shared by
   [List Boolean](../../examples/language/list-boolean-values.t) and
   [List String](../../examples/language/list-string-values.t).
+* **Step 2, local Record fields containing Lists and Optionals.**
+  Use the binding classifier reader for explicit fields. Preserve
+  the expected element or payload during construction and replacement
+  under `TOPAL-TYPE-LIST-CONSTRUCT-001`, `TOPAL-TYPE-OPTIONAL-CONTEXT-001`,
+  `TOPAL-COMPILER-RECORD-001` and `TOPAL-COMPILER-RECONSTRUCT-001`.
+  The interpreter and native code agree on the [inferred fixture](../topal-bootstrap/tests/fixtures/record-containers.t).
+  The [product tests](../topal-bootstrap/src/stages/products.rs) compare
+  both spellings, original and updated projections, mixed display and
+  invalid classifiers. The count stays at 117 of 322. The 409,517-byte
+  compiler source emits 1,185,896 LLVM bytes and a 438,592-byte
+  executable. The shared List programs still need order-preserving
+  Record parameters and results under `TOPAL-COMPILER-RECORD-BOUNDARY-001`,
+  packaged operands and matching anonymous patterns.

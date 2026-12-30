@@ -4575,7 +4575,7 @@ display-order is fn ((env : List String, base : String, labels : List String)) -
     = "" then ordered labels
     otherwise record-labels (env, base)
 
-record-scalar is fn ((ty : String, valid : String)) -> String
+record-field-type is fn ((ty : String, valid : String)) -> String
   ty
     = "i" then valid
     = "s" then valid
@@ -4583,40 +4583,56 @@ record-scalar is fn ((ty : String, valid : String)) -> String
     = "d" then valid
     = "e" then valid
     = "u" then valid
-    otherwise "bad"
+    = "I" then valid
+    = "S" then valid
+    = "B" then valid
+    = "U" then valid
+    otherwise usable (element-of ty, valid)
 
-replacement-type is fn ((base : String, expected : String, ty : String, valid : String)) -> String
-  base
-    = "" then valid
-    otherwise fold-check (expected, ty, valid)
+# A field and an ordinary binding use the same complete classifier
+# reader. Never infer an initializer from a partially consumed type.
+binding-classifier is fn ((env : List String, classifier : List String)) -> String
+  initial is ("output", env, "", Empty String, "", "", "", "", "")
+  final is classifier fold initial { state, x } state sig-step x
+  ty is signature-output final
+  valid is usable (ty, signature-ok final)
+  valid
+    = "done" then ty
+    otherwise ""
 
 # TOPAL-SYN-GRAMMAR-001 and TOPAL-TYPE-PRODUCT-001. A classifier
 # belongs to the field. Its label introduces no lexical binding.
-record-initializer is fn (xs : List String) -> List String
-  token is second xs
-  token
-    = ":" then tl (more xs)
-    otherwise skip-two xs
+annotated-context is fn ((env : List String, one : String, rest : List String)) -> String
+  ty is binding-classifier (env, rest)
+  fold-check (one, ":", usable (ty, ty))
 
-record-annotation is fn ((xs : List String, base : String, ty : String, valid : String)) -> String
-  token is second xs
-  field is pair-leaf (third xs)
-  token
-    = "is" then valid
-    = ":" then fold-check (base, "", fold-check (hd (more xs), "is", fold-check (field, ty, valid)))
-    otherwise "bad"
+field-context is fn ((env : List String, header : List String)) -> String
+  header
+    Empty then ""
+    Entry (one, rest) then annotated-context (env, one, rest)
+
+replacement-context is fn ((env : List String, base : String, label : String)) -> String
+  expected is find-name (env, record-key (base, label))
+  usable (expected, expected)
+
+record-annotation is fn ((env : List String, base : String, label : String, header : List String)) -> String
+  declared is hd header
+  base
+    = "" then field-context (env, header)
+    otherwise fold-check (declared, "", replacement-context (env, base, label))
 
 record-member is fn ((env : List String, scope : List String, name : String, base : String, labels : List String, closers : List String, pending : List String, body : String, globals : String, stamp : String, valid : String)) -> (List String, List String, String, String, List String, List String, List String, String, String, String, String)
   xs is ordered pending
   label is hd xs
   key is record-key (name, label)
-  answer is expected-expression (env, record-initializer xs, body, globals, stamp, "")
+  parts is cut-at (tl xs, "is")
+  expected is record-annotation (env, base, label, before-tokens parts)
+  answer is expected-expression (env, after-tokens parts, body, globals, stamp, expected)
   ty is expr-type answer
   ref is expr-value answer
-  syntax is record-annotation (xs, base, ty, fold-check (id-name label, "ok", valid))
+  syntax is fold-check (split-remaining parts, "", fold-check (id-name label, "ok", valid))
   unique is fold-check (find-name (scope, key), "", syntax)
-  expected is find-name (env, record-key (base, label))
-  check is replacement-type (base, expected, ty, record-scalar (ty, usable (ref, unique)))
+  check is binding-check (expected, ty, record-field-type (ty, usable (ref, unique)))
   fields is record-store (scope, key, ty, ref)
   (env, fields, name, base, labels prepend label, closers, Empty String, expr-code answer, expr-data answer, expr-stamp answer, check)
 
@@ -4678,14 +4694,9 @@ local-line is fn ((pubs : List String, env : List String, mode : String, result-
     otherwise value-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 ordinary-classified is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  nil is Empty String
-  rest is skip-two line
-  tokens is rest fold ("is", nil, nil) { state, x } state split-tokens x
-  classifier is before-tokens tokens
-  initial is ("output", env, "", nil, "", "", "", "", "")
-  final is classifier fold initial { state, x } state sig-step x
-  ty is signature-output final
-  valid is usable (ty, signature-ok final)
+  tokens is cut-at (skip-two line, "is")
+  ty is binding-classifier (env, before-tokens tokens)
+  valid is fold-check (split-remaining tokens, "", usable (ty, "done"))
   valid
     = "done" then local-line (pubs, env, mode, result-ty, ty, value, body, globals, stamp, (after-tokens tokens) prepend (hd line))
     otherwise bad-file line
@@ -7104,7 +7115,7 @@ show-field is fn ((env : List String, name : String, types : String, prior : Str
   ty is find-name (env, key)
   ref is find-name (env, "/operand/" concat key)
   mark is "record." concat label
-  show is scalar-display (ty, ref, mark)
+  show is ordinary-display (ty, ref, mark)
   data is globals concat "@label." concat label concat " = " concat (encode (prefix concat label concat " is "))
   named is "%named." concat label
   next is "%text." concat mark
