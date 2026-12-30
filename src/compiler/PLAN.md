@@ -170,3 +170,14 @@ then migrate helpers and retire the superseded code as specified by
   The shared count is unchanged. The shared repeated-pattern program
   also needs Function identity. The nested-pattern program needs a
   captured Function result. Both remain outside the count.
+* **Step 2, a captured Function result.** The
+  [nested pattern](../../examples/language/nested-anonymous-patterns.t)
+  and [result chain](../../examples/language/function-result-chains.t)
+  examples bring the total to 86 of 322, including 82 of the original
+  306. The [factory fixture](../topal-bootstrap/tests/fixtures/captured-results.t)
+  tests `TOPAL-COMPILER-FUNCTION-CAPTURE-RESULT-001` and
+  `TOPAL-COMPILER-FUNCTION-RESULT-CHAIN-001` with a scalar or Tuple
+  input. Check one evaluation per capture, multiple calls to the
+  same factory, aliasing, local and static factories, arity display
+  and immediate application. Multiple captures and transitive
+  forwarding still need exact result and parameter representations.

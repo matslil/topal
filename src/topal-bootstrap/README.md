@@ -209,7 +209,7 @@ keeping abandoned operands and unreachable tails out of the module.
   The callee checks exact identity in source order before the body.
   A mismatch writes `E-ANONYMOUS-PATTERN-IDENTITY` to standard error
   and exits 65. Repetition in collection callbacks, repeated aggregate
-  and Function values, and escaping closures remain unsupported.
+  and Function values, and general escaping closures remain unsupported.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports
@@ -224,7 +224,15 @@ keeping abandoned operands and unreachable tails out of the module.
   noncapturing anonymous function in a single expression. The caller
   receives a private observation tag and knows the returned identity
   at compile time. Uses of a returned anonymous function preserve its
-  original static context. Returning captured data remains unsupported.
+  original static context.
+  A [single-input factory](tests/fixtures/captured-results.t) can
+  return an anonymous function that captures its immutable input.
+  The caller extracts the capture once alongside the observation tag.
+  [Immediate calls](../../examples/language/function-result-chains.t)
+  and calls after aliasing pass this value directly, including to a
+  [nested pattern](../../examples/language/nested-anonymous-patterns.t).
+  Multiple returned captures and forwarding captured results through
+  Function parameters remain open.
   A declaration with one [Function input](../../examples/language/function-value-boundary.t)
   can apply it to a fixed expression or
   [forward it](../../examples/language/function-results.t) as its

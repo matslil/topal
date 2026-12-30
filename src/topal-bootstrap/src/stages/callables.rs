@@ -5,6 +5,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    captured_results(compiler, application);
     capture_parameters(compiler, application);
     parameters(compiler, application);
     results(compiler, application);
@@ -227,9 +228,77 @@ xs is one 1
         "build is fn () -> Function\n  { x } x + later\nlater is 42\nf is build ()\nf 0",
         "build is fn () -> Function\n  { x } x\n  42\nf is build ()\nf 0",
         "build is fn () -> Function\n  +\nf is build 0\nf",
-        "build is fn (y : Int) -> Function\n  { x } x + y\nf is build 1\nf 2",
+        "build is fn (y : Int) -> Function\n  { x } x + y\nf is build 1\nf true",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNCTION-CAPTURE-RESULT-001 and
+// TOPAL-COMPILER-FUNCTION-RESULT-CHAIN-001.
+fn captured_results(compiler: &Path, application: &Path) {
+    let source = include_str!("../../tests/fixtures/captured-results.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(42, 46, 2, (7, \"seven\"), 42, <anonymous fn/1>, <anonymous fn/1>)\n",
+    );
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("call ptr @f.increment(").count(), 3);
+    assert_eq!(
+        ir.matches("call fastcc {i32,ptr} @f.make-offset(").count(),
+        3
+    );
+    assert_eq!(
+        ir.matches("call fastcc {i32,{ptr,ptr}} @f.keep.static(")
+            .count(),
+        1
+    );
+    assert!(ir.contains("extractvalue {i32,{ptr,ptr}} %factory."));
+    let mut calls = 0;
+    for function in ir.split("\ndefine ").skip(1) {
+        let header = function.lines().next().unwrap();
+        if header.contains("@f.") || header.contains("@anon.") || header.contains("@solve(") {
+            let body = function.split_once("\n}").unwrap().0;
+            for line in body.lines().filter(|line| line.contains(" = call ")) {
+                let callee = line.split_once('(').unwrap().0;
+                assert!(callee.contains('@'), "{line}");
+                calls += usize::from(callee.contains("@anon."));
+            }
+            assert!(!body.contains("switch i32 %tag."));
+        }
+    }
+    assert_eq!(calls, 5);
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/nested-anonymous-patterns.t"),
+        "(42, 42, 42, 42, 42)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/function-result-chains.t"),
+        "(42, 42, (7, \"seven\"), 42, 42, 42)\n",
+    );
+    let factory = "build is fn (y : Int) -> Function\n  { x } x + y\n";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{factory}f is build 1\nf 2"),
+        "3\n",
+    );
+    for bad in [
+        "f is build true\nf 2",
+        "build 1 false",
+        "build 1 2 3",
+        "f is build 1\ny",
+        "f is build 1\n(f, 2) = (f, 2)",
+    ] {
+        let output = run(compiler, format!("{HEADER}{factory}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

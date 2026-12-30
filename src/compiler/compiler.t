@@ -831,18 +831,20 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "List" then ("right-element", env, first, names, "", arg, right, out, pack)
     otherwise enum-right (env, first, names, arg, right, out, pack, x)
 
-# A nullary declaration can construct a Function result. A single
-# Function input can also be forwarded with its original identity.
-factory-output is fn ((env : List String, first : String, names : List String, arg : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  arg
+# A factory can be nullary or accept one parameter. Its body checks
+# the exact captured input or forwards a Function's original identity.
+factory-output is fn ((env : List String, first : String, names : List String, arg : String, right : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  extra is right concat (hd names)
+  valid is fold-check (extra, "", arg)
+  valid
+    = "bad" then reject-signature env
     = "nullary" then ("done", env, "", names, "", arg, "", "r", "done")
-    = "param" then ("done", env, first, names, "", arg, "", "r", "done")
-    otherwise reject-signature env
+    otherwise ("done", env, first, names, "", arg, "", "r", "done")
 
 first-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "(" then ("out-type", env, first, names, "", arg, right, out, "out-field")
-    = "Function" then factory-output (env, first, names, arg)
+    = "Function" then factory-output (env, first, names, arg, right)
     otherwise output-type (phase, env, first, names, name, arg, right, out, "done", x)
 
 expect-token is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String, expected : String, then-phase : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1314,10 +1316,30 @@ project-args is fn ((machine : String, left : String, right : String)) -> String
 # TOPAL-COMPILER-FUNCTION-RESULT-001. The tag is only for
 # observation. The private display constant identifies the retained
 # definition during compilation, even if the tag is never consumed.
-returned-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String)) -> (List String, List String, String, String, String, String, String)
+# TOPAL-COMPILER-FUNCTION-CAPTURE-RESULT-001. A factory with one
+# immutable input returns the observation tag and that exact value.
+# Keep a distinct SSA operand for each invocation, even after aliasing.
+factory-machine is fn (ty : String) -> String
+  "{i32," concat (carrier ty) concat "}"
+
+captured-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String, arguments : String, ty : String)) -> (List String, List String, String, String, String, String, String)
+  machine is factory-machine ty
+  ref is "%held." concat stamp concat "." concat symbol
+  pair is "%factory." concat stamp
+  code is pair concat " = call fastcc " concat machine concat " @f." concat symbol concat "(" concat arguments concat ")
+%tag." concat stamp concat " = extractvalue " concat machine concat " " concat pair concat ", 0
+" concat ref concat ".data = extractvalue " concat machine concat " " concat pair concat ", 1
+" concat ref concat " = freeze ptr @returned." concat symbol concat "
+"
+  (env, stack, "f", ref, body concat code, globals, increment stamp)
+
+returned-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
+  ty is find-name (env, "/capture-type/@returned." concat symbol)
   call is "%tag." concat stamp concat " = call fastcc i32 @f." concat symbol concat "()
 "
-  (env, stack, "f", "@returned." concat symbol, body concat call, globals, increment stamp)
+  ty
+    = "" then (env, stack, "f", "@returned." concat symbol, body concat call, globals, increment stamp)
+    otherwise captured-call (env, stack, body, globals, stamp, symbol, arguments, ty)
 
 # Split at the first structural separator of the current production.
 # Quoted text is already a single encoded constant at this point.
@@ -1406,7 +1428,7 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
   form
     = "" then bad-expr env
     = "live" then live-call (env, stack, body, globals, stamp, symbol, output, arguments)
-    = "r" then returned-call (env, stack, body, globals, stamp, symbol)
+    = "r" then returned-call (env, stack, body, globals, stamp, symbol, arguments)
     otherwise (env, stack, output, tmp, body concat line, globals, increment stamp)
 
 accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -3016,7 +3038,7 @@ pattern-param is fn ((name : String, mark : String)) -> String
     = "_" then "%drop." concat mark
     otherwise "%x." concat name
 
-specialized-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String)) -> (List String, List String, String, String, String, String, String)
+specialized-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String, actual : String)) -> (List String, List String, String, String, String, String, String)
   fields is (unicode-scalar-characters kind) fold (Empty String) { out, ch } out prepend ("" concat ch)
   a is second fields
   b is hd fields
@@ -3024,7 +3046,7 @@ specialized-pair is fn ((env : List String, stack : List String, kind : String, 
   right is "%right." concat stamp
   machine is carrier kind
   code is body concat (extract-pair (machine, value, left, right))
-  args is (project-args (machine, left, right)) concat hidden
+  args is (project-args (machine, left, right)) concat actual
   params is (project-args (machine, pattern-param (hd pattern, "a"), pattern-param (third pattern, "b"))) concat hidden
   scope is field-scope (field-scope (outer, hd pattern, a), third pattern, b)
   pair is fold-check (third fields, "", fold-check (product-kind (env, a), "ok", product-kind (env, b)))
@@ -3102,7 +3124,7 @@ pattern-project is fn ((scope : List String, names : List String, paths : List S
 pattern-bindings is fn ((scope : List String, names : List String, paths : List String, operand : String, code : String, params : String, args : String, mark : String)) -> List String
   scope prepend args prepend params prepend code
 
-specialized-pattern is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String)) -> (List String, List String, String, String, String, String, String)
+specialized-pattern is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, outer : List String, pattern : List String, tokens : List String, hidden : String, actual : String)) -> (List String, List String, String, String, String, String, String)
   names is tl (pattern-info pattern)
   fields is pattern-types (kind, names)
   initial is (outer, names, ordered (tree-paths fields), typed-operand (kind, value), body, "", "", stamp)
@@ -3112,7 +3134,7 @@ specialized-pattern is fn ((env : List String, stack : List String, kind : Strin
   params
     = "bad" then bad-expr env
     = "" then bad-expr env
-    otherwise specialized-body (env, stack, kind, value, hd bindings, globals, stamp, symbol, params concat hidden, (third bindings) concat hidden, tokens, more bindings)
+    otherwise specialized-body (env, stack, kind, value, hd bindings, globals, stamp, symbol, params concat hidden, (third bindings) concat actual, tokens, more bindings)
 
 parameter-form is fn (pattern : List String) -> String
   first is hd pattern
@@ -3131,23 +3153,61 @@ checked-shape is fn ((hidden : String, shape : String)) -> String
     = "unsupported" then hidden
     otherwise shape
 
+# A compiler-created %held.<stamp>.<symbol> has the same body as
+# @returned.<symbol>. Only the operand belongs to this invocation.
+# Source names occupy a separate namespace and cannot supply this key.
+held-stamp is fn (ch : String) -> (String, String)
+  ch
+    = "." then ("name", "")
+    otherwise ("%held.", "")
+
+held-letter is fn ((phase : String, name : String), ch : String) -> (String, String)
+  next is phase concat ch
+  phase
+    = "name" then (phase, name concat ch)
+    = "%held." then held-stamp ch
+    otherwise (next, name)
+
+held-source is fn ((phase : String, name : String), original : String) -> String
+  phase
+    = "name" then "@returned." concat name
+    otherwise original
+
+body-source is fn (ref : String) -> String
+  final is (unicode-scalar-characters ref) fold ("", "") { state, ch } state held-letter ("" concat ch)
+  final held-source ref
+
+returned-scope is fn ((outer : List String, env : List String, source : String, ty : String)) -> List String
+  ty
+    = "" then outer
+    otherwise field-scope (outer, find-name (env, "/capture-name/" concat source), ty)
+
+capture-operand is fn ((ref : String, ty : String, hidden : String)) -> String
+  ty
+    = "" then hidden
+    otherwise ", " concat (typed-operand (ty, ref concat ".data"))
+
 apply-anonymous is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  info is anonymous-record (env, second stack)
-  outer is after-tokens info
+  ref is second stack
+  source is body-source ref
+  ty is find-name (env, "/capture-type/" concat source)
+  info is anonymous-record (env, source)
+  outer is returned-scope (after-tokens info, env, source, ty)
   parts is cut-at (tl (before-tokens info), "}")
   pattern is before-tokens parts
   tokens is after-tokens parts
   hidden is hidden-arguments (outer, pattern, tokens)
+  actual is capture-operand (ref, ty, hidden)
   symbol is constant-name (env, "call.", stamp)
   params is (typed-operand (kind, pattern-param (hd pattern, "a"))) concat hidden
-  args is (typed-operand (kind, value)) concat hidden
+  args is (typed-operand (kind, value)) concat actual
   scope is field-scope (outer, hd pattern, kind)
   form is pattern fold (parameter-form pattern) { prior, token } prior pattern-form token
   shape is checked-shape (hidden, form)
   shape
     = "unsupported" then bad-expr env
-    = "pattern" then specialized-pattern (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden)
-    = "," then specialized-pair (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden)
+    = "pattern" then specialized-pattern (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden, actual)
+    = "," then specialized-pair (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden, actual)
     otherwise specialized-body (env, stack, kind, value, body, globals, stamp, symbol, params, args, tokens, scope)
 
 # TOPAL-COMPILER-SYMBOLIC-CALLABLE-VALUE-001. A retained symbol
@@ -3770,7 +3830,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   head-code is code concat (definition-start (suffix concat convention)) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
     = "template" then (declared, checked, "template", ty, "", signature-first final, code, data, "0", nil)
-    = "factory" then (declared, checked, "factory", ty, "", "", code, data, "0", nil)
+    = "factory" then (declared, checked, "factory", ty, left, signature-first final, code, data, "0", nil)
     = "done" then (declared, checked, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
 
@@ -4400,16 +4460,29 @@ skipped-result is fn ((pubs : List String, env : List String, mode : String, res
     = result-ty then (pubs, env, "returned", result-ty, "", "", body, globals, stamp, Empty String)
     otherwise bad-file line
 
-# A nullary factory returns one known private identity. It has no
-# invocation locals that could escape. The caller retains the original
-# body with its static context, or the exact root declaration or symbol.
+# A nullary factory returns one known private identity. A capturing
+# factory also returns its input. The caller retains the original body
+# with its static context, or the exact root declaration or symbol.
+factory-definition is fn ((symbol : String, tag : String, ty : String)) -> String
+  machine is factory-machine ty
+  param is typed-operand (ty, "%arg")
+  ty
+    = "" then "define internal fastcc i32 @f." concat symbol concat "() {
+ret i32 " concat tag concat "
+}
+"
+    otherwise "define internal fastcc " concat machine concat " @f." concat symbol concat "(" concat param concat ") {
+%tagged = insertvalue " concat machine concat " poison, i32 " concat tag concat ", 0
+%result = insertvalue " concat machine concat " %tagged, " concat param concat ", 1
+ret " concat machine concat " %result
+}
+"
+
 publish-factory is fn ((scope : List String, body : String, globals : String, symbol : String, display : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   tag is increment (find-name (scope, "/tag"))
   declarations is scope prepend tag prepend (key-for "/tag") prepend (decimal tag) prepend (key-for ("/identity/@returned." concat symbol))
-  code is body concat "define internal fastcc i32 @f." concat symbol concat "() {
-ret i32 " concat (decimal tag) concat "
-}
-"
+  ty is find-name (scope, "/capture-type/@returned." concat symbol)
+  code is body concat (factory-definition (symbol, decimal tag, ty))
   data is globals concat "@returned." concat symbol concat " = " concat (encode display)
   display
     = "" then bad-file scope
@@ -4439,14 +4512,30 @@ anonymous-result is fn ((pubs : List String, env : List String, body : String, g
   scope is retained prepend context prepend (key-for ("/returned-context/" concat ref))
   publish-factory (scope, body, globals, symbol, anonymous-display arity)
 
-factory-result is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  symbol is find-name (env, "/function")
+captured-result is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String, symbol : String, ty : String, param : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  ref is "@returned." concat symbol
+  parts is cut-at (tl tokens, "}")
+  hidden is hidden-arguments (env, before-tokens parts, after-tokens parts)
+  expected is ", " concat (typed-operand (ty, "%x." concat param))
+  scope is pubs prepend ty prepend (key-for ("/capture-type/" concat ref)) prepend param prepend (key-for ("/capture-name/" concat ref))
+  valid is fold-check (hd tokens, "{", fold-check (hidden, expected, id-name param))
+  valid
+    = "ok" then anonymous-result (scope, env, body, globals, tokens, symbol)
+    otherwise bad-file tokens
+
+closed-factory is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String, symbol : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is hd tokens
   valid is fold-check (second tokens, "", retained-name (env, name))
   scope is pubs prepend name prepend (key-for ("/operation/@returned." concat symbol))
   name
     = "{" then anonymous-result (pubs, env, body, globals, tokens, symbol)
     otherwise known-result (scope, body, globals, symbol, name, valid)
+
+factory-result is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String, ty : String, param : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  symbol is find-name (env, "/function")
+  ty
+    = "nullary" then closed-factory (pubs, env, body, globals, tokens, symbol)
+    otherwise captured-result (pubs, env, body, globals, tokens, symbol, ty, param)
 
 # TOPAL-COMPILER-FUNCTION-PARAMETER-001. A direct application
 # template stores its operand tokens, checked in the declaring scope.
@@ -4590,7 +4679,7 @@ variant-declaration is fn ((pubs : List String, env : List String, mode : String
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
     = "union" then sum-alternative (pubs, env, result-ty, subject-ty, value, body, globals, stamp, tl line)
-    = "factory" then factory-result (pubs, env, body, globals, tl line)
+    = "factory" then factory-result (pubs, env, body, globals, tl line, subject-ty, value)
     = "template" then function-template (pubs, env, result-ty, value, body, globals, tl line)
     = "statements" then function-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "subject-exit" then skipped-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
