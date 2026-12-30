@@ -1081,6 +1081,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "E" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
     = "t" then (data-field shape, "")
+    = "V" then (data-field shape, "")
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
     = "b" then (data-field shape, "")
@@ -1969,6 +1970,7 @@ single-field is fn ((env : List String, ty : String)) -> String
 
 product-kind is fn ((env : List String, ty : String)) -> String
   ty
+    = "V" then "ok"
     = "A" then "ok"
     = "Z" then "ok"
     = "t" then "ok"
@@ -2516,6 +2518,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
     = "type-object" then named-literal (env, stack, "t", body, globals, stamp, x)
+    = "static-object" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
@@ -2662,11 +2665,32 @@ variant-index is fn ((env : List String, stack : List String, name : String, bod
     = "" then bad-expr env
     otherwise (env, (tl stack) prepend tag prepend "construct", "", "", body, globals, stamp)
 
+# TOPAL-COMPILER-STATIC-INTROSPECTION-001. The initial v0.1 context
+# has a single numeric Version. Store the four immutable components
+# in the current frame. No pointer-bearing global is needed.
+context-revision is fn (env : List String) -> String
+  fold-check (find-name (env, "/revision"), "v0.1.0-0", "ok")
+
+version-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  zero is constant-name (env, "@major.", stamp)
+  one is constant-name (env, "@minor.", stamp)
+  data is globals concat zero concat " = " concat (encode "0") concat one concat " = " concat (encode "1")
+  tmp is "%r." concat stamp
+  fields is "ptr " concat zero concat ", ptr " concat one concat ", ptr " concat zero concat ", ptr " concat zero
+  code is body concat tmp concat " = alloca [4 x ptr], align 8
+store [4 x ptr] [" concat fields concat "], ptr " concat tmp concat ", align 8
+"
+  valid is context-revision env
+  valid
+    = "ok" then accept-value (env, stack, "V", tmp, code, data, increment stamp)
+    otherwise bad-expr env
+
 # TOPAL-COMPILER-ERROR-CODE-001 and TOPAL-COMPILER-GENERATOR-ERROR-CODE-001.
 # Resolve the complete qualification before producing the sealed tag.
 # The two vocabularies have different types even for equal bit patterns.
 code-namespace is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "version" then version-value (env, stack, kind, value, body, globals, stamp)
     = "arithmetic" then (env, stack, "arithmetic-code", "", body, globals, stamp)
     = "generator" then (env, stack, "generator-code", "", body, globals, stamp)
     otherwise bad-expr env
@@ -3657,11 +3681,21 @@ collection-end is fn ((env : List String, stack : List String, kind : String, va
     = "" then end-expr (env, stack, kind, value, body, globals, stamp)
     otherwise end-expr (traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers))
 
-has-traversal is fn (prior : String, token : String) -> String
-  op is traversal-op token
+traversal-state is fn ((prior : String, op : String)) -> String
   op
     = "" then prior
     otherwise "yes"
+
+language-token is fn ((next : String, token : String)) -> String
+  token
+    = "lang" then token
+    otherwise next
+
+has-traversal is fn (prior : String, token : String) -> String
+  next is traversal-state (prior, traversal-op token)
+  prior
+    = "lang" then prior
+    otherwise language-token (next, token)
 
 collection-expr is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   nil is Empty String
@@ -3669,10 +3703,64 @@ collection-expr is fn ((env : List String, xs : List String, body : String, glob
   final is xs fold initial { state, x } state scan-collection x
   collection-end final
 
+# TOPAL-INTRO-RELATION-001. Resolve directly named primitive Type
+# operands before generating any code for them. The two relations
+# coincide only for the closed set admitted here.
+relation-left is fn ((env : List String, out : List String)) -> String
+  start is third out
+  ty is find-name (env, second out)
+  valid is fold-check (ty, "type-object", context-revision env)
+  start
+    = "" then valid
+    = "(" then valid
+    = "," then valid
+    otherwise "bad"
+
+relation-begin is fn ((env : List String, out : List String, x : String)) -> (List String, List String, String)
+  prior is hd out
+  prior
+    = "lang" then (env, tl out, relation-left (env, out))
+    otherwise (env, out prepend x, "")
+
+relation-value is fn ((left : String, right : String)) -> String
+  left
+    = right then "true"
+    otherwise "false"
+
+relation-right is fn ((env : List String, out : List String, x : String)) -> (List String, List String, String)
+  ty is find-name (env, x)
+  equal is relation-value (hd out, x)
+  ty
+    = "type-object" then (env, (tl out) prepend equal, "")
+    otherwise (env, out, "bad")
+
+relation-token is fn ((env : List String, out : List String, x : String)) -> (List String, List String, String)
+  x
+    = "same-object" then relation-begin (env, out, x)
+    = "equivalent-type" then relation-begin (env, out, x)
+    otherwise (env, out prepend x, "")
+
+relation-step is fn ((env : List String, out : List String, phase : String), x : String) -> (List String, List String, String)
+  phase
+    = "" then relation-token (env, out, x)
+    = "ok" then relation-right (env, out, x)
+    otherwise (env, out, "bad")
+
+relation-end is fn ((env : List String, out : List String, phase : String)) -> List String
+  phase
+    = "" then ordered out
+    otherwise Empty String
+
+relation-tokens is fn ((env : List String, xs : List String)) -> List String
+  initial is (env, Empty String, "")
+  final is xs fold initial { state, x } state relation-step x
+  relation-end final
+
 application-expr is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   active is find-name (env, "/callable")
   traversal is xs fold active { state, x } state has-traversal x
   traversal
+    = "lang" then collection-expr (env, relation-tokens (env, xs), body, globals, stamp)
     = "yes" then collection-expr (env, xs, body, globals, stamp)
     otherwise simple-expr (env, xs, body, globals, stamp)
 
@@ -3934,7 +4022,7 @@ overload-key is fn ((pubs : List String, name : String, inputs : String, mode : 
 declare-name is fn ((pubs : List String, name : String, inputs : String)) -> List String
   prior is find-name (pubs, name)
   prior
-    = "function" then pubs
+    = "function" then pubs prepend "yes" prepend (key-for ("/overloaded/" concat name))
     otherwise pubs prepend "function" prepend (key-for name) prepend inputs prepend (key-for (name concat "/first"))
 
 completion-param is fn (name : String) -> String
@@ -4120,7 +4208,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
     = "template" then (declared, checked, "template", ty, "", signature-first final, code, data, "0", nil)
     = "namespace-template" then (declared, checked, "namespace-template", ty, mode, signature-first final, code, data, "0", nil)
     = "factory" then (declared, checked, "factory", ty, left, signature-first final, code, data, signature-second final, nil)
-    = "done" then (declared, checked, "statements", ty, "", "", head-code, data, "0", nil)
+    = "done" then (declared, checked prepend "//function-start", "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
 
 declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -4885,12 +4973,42 @@ statement-kind is fn (line : List String) -> String
     = "return" then "exited"
     otherwise inner-kind line
 
-function-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+ordinary-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   kind is statement-kind line
   kind
     = "operand" then operand-exit (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "exited" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+# TOPAL-COMPILER-FUNCTION-EMPTY-EFFECT-001. All admitted operations
+# in these ordinary bodies have the empty row. Preserve an explicit
+# upper bound separately from an inferred empty row. Only the first
+# statement can consume a bound. It emits no instructions.
+effect-bound is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  symbol is find-name (env, "/function")
+  inputs is find-name (pubs, symbol concat "/first")
+  output is find-name (pubs, (call-key (symbol, inputs)) concat "/ordinary")
+  tail is more line
+  closing is fold-check (hd tail, ")", fold-check (second tail, "", "ok"))
+  row is fold-check (second line, "Effects", fold-check (third line, "(", closing))
+  valid is fold-check (context-revision env, "ok", fold-check (output, result-ty, row))
+  contract is "lang FunctionView/root." concat symbol concat "/ordinary/" concat inputs concat "/" concat output concat "/Effects ()"
+  next is pubs prepend contract prepend (key-for ("/declared-effect/" concat symbol))
+  valid
+    = "ok" then (next, env, mode, result-ty, subject-ty, value, body, globals, stamp, Empty String)
+    otherwise bad-file line
+
+first-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  start is hd line
+  start
+    = ":" then effect-bound (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise ordinary-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+function-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  marker is hd env
+  marker
+    = "//function-start" then first-statement (pubs, tl env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise ordinary-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 # Check a trailing result but never emit code after a terminator.
 skipped-result is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -5803,11 +5921,25 @@ scope-source is fn ((env : List String, xs : List String)) -> String
   origin is scope-reference (env, hd tokens)
   fold-check (second tokens, "", usable (origin, origin))
 
+static-operation is fn (tokens : List String) -> String
+  op is second tokens
+  op
+    = "context" then "static-object"
+    = "identity" then "static-object"
+    = "view" then "static-object"
+    otherwise "bad"
+
+root-initializer is fn ((env : List String, tokens : List String)) -> String
+  first is hd tokens
+  first
+    = "lang" then static-operation tokens
+    otherwise scope-source (env, tokens)
+
 root-action is fn ((env : List String, line : List String)) -> String
   form is second line
   tail is more line
   form
-    = "is" then scope-source (env, skip-two line)
+    = "is" then root-initializer (env, skip-two line)
     = ":" then fold-check (third line, "Scope", fold-check (hd tail, "is", scope-source (env, tl tail)))
     otherwise "bad"
 
@@ -5836,12 +5968,54 @@ root-form is fn ((name : String, source : String)) -> String
     = "" then "invalid"
     otherwise source
 
+# A static object reserves a source name but never enters the
+# initialized root data snapshot. Its kind and identity remain in
+# the checker only. Runtime name resolution rejects all such values.
+function-view is fn ((env : List String, name : String)) -> String
+  many is find-name (env, "/overloaded/" concat name)
+  contract is find-name (env, "/declared-effect/" concat name)
+  fold-check (many, "", usable (contract, contract))
+
+checked-view is fn ((env : List String, name : String, ty : String)) -> String
+  ty
+    = "type-object" then "lang TypeView/primitive/type:" concat name
+    = "function" then function-view (env, name)
+    otherwise "bad"
+
+static-query is fn ((env : List String, tokens : List String)) -> String
+  name is second tokens
+  ty is find-name (env, name)
+  op is fold-check (third tokens, "", hd tokens)
+  op
+    = "context" then fold-check (name, "", "lang LanguageContext/topal/v0.1.0-0/()")
+    = "identity" then fold-check (ty, "type-object", "lang Identity/Type/type:" concat name)
+    = "view" then checked-view (env, name, ty)
+    otherwise "bad"
+
+static-status is fn ((query : String, valid : String)) -> String
+  query
+    = "bad" then "bad"
+    otherwise valid
+
+static-binding is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd tokens
+  query is static-query (env, more tokens)
+  direct is fold-check (second tokens, "is", fold-check (third tokens, "lang", context-revision env))
+  valid is fold-check (direct, "ok", binding-name (env, name))
+  status is static-status (query, valid)
+  next is env prepend query prepend (key-for ("/static/" concat name)) prepend "static-object" prepend (key-for name)
+  status
+    = "ok" then (pubs, next, "root", "root", "", "", body, globals, stamp, Empty String)
+    = "discard" then (pubs, env, "root", "root", "", "", body, globals, stamp, Empty String)
+    otherwise bad-file tokens
+
 root-statement is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   line is root-tokens tokens
   source is root-action (env, line)
   name is hd line
   form is root-form (name, source)
   form
+    = "static-object" then static-binding (pubs, env, body, globals, stamp, tokens)
     = "invalid" then bad-file tokens
     = "use" then use-scope (pubs, env, body, globals, stamp, line)
     = "bad" then statement-line (pubs, env, "root", "root", "", "", body, globals, stamp, line)
@@ -6531,6 +6705,8 @@ pair-display is fn ((value : String, mark : String)) -> String
 scalar-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%show." concat mark
   ty
+    = "V" then slot concat " = getelementptr i8, ptr @version.text, i64 0
+"
     = "A" then slot concat " = call ptr @arithmetic.text(i32 " concat value concat ")
 "
     = "Z" then slot concat " = getelementptr i8, ptr @generator.closed, i64 0
@@ -6693,6 +6869,7 @@ ret ptr %text
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
+    = "V" then (next, code concat "@version.text = " concat (encode "v0.1"))
     = "A" then (next, arithmetic-display code)
     = "Z" then (next, code concat "@generator.closed = " concat (encode "generator-closed"))
     otherwise (env, code)

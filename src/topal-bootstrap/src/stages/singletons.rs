@@ -141,7 +141,95 @@ fn check_error_codes(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-COMPILER-STATIC-INTROSPECTION-001 and
+// TOPAL-COMPILER-FUNCTION-EMPTY-EFFECT-001. Compare the entire
+// module against a program with only the runtime values.
+fn check_introspection(compiler: &Path, application: &Path) {
+    let queries = include_str!("../../../../examples/language/static-introspection.t");
+    let effects = include_str!("../../../../examples/language/function-effect-bound.t");
+    check_closed(compiler, application, queries, "(true, false, v0.1)\n");
+    check_closed(compiler, application, effects, "42\n");
+    let ir = translate(compiler, queries);
+    let plain = format!("{HEADER}(true, false, lang version)");
+    assert!(
+        ir == translate(compiler, &plain),
+        "static Type queries changed the module"
+    );
+    assert_eq!(ir.matches("alloca [4 x ptr]").count(), 1);
+    let fields = ir
+        .split_once("store [4 x ptr] [")
+        .unwrap()
+        .1
+        .split_once(']')
+        .unwrap()
+        .0;
+    let values: Vec<_> = fields
+        .split(", ")
+        .map(|field| {
+            let name = field.strip_prefix("ptr ").unwrap();
+            let definition = ir
+                .split_once(&format!("{name} = private constant "))
+                .unwrap()
+                .1;
+            definition
+                .split_once(" c\"")
+                .unwrap()
+                .1
+                .split_once('"')
+                .unwrap()
+                .0
+        })
+        .collect();
+    assert_eq!(values, ["0", "1", "0", "0"]);
+    let direct = format!("{HEADER}identity is fn (value : Int) -> Int\n  value\nidentity 42");
+    assert!(
+        translate(compiler, effects) == translate(compiler, &direct),
+        "the empty effect contract changed the module"
+    );
+    let erased = translate(compiler, &format!("{HEADER}true"));
+    for name in [
+        "Boolean", "Int", "Nat", "Rational", "String", "Unit", "Scope",
+    ] {
+        let query = format!(
+            "{HEADER}_ is lang identity {name}\ninfo is lang view {name}\n_ is lang context\n{name} lang equivalent-type {name}"
+        );
+        assert!(translate(compiler, &query) == erased, "{name}");
+    }
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}current is lang version\ncurrent"),
+        "v0.1\n",
+    );
+    for bad in [
+        "info is lang context\ninfo",
+        "info is lang identity Int\n(info, 0)",
+        "info is lang view String\nroot info",
+        "info is lang view Int\ninfo is true\ninfo",
+        "info is lang view missing\ntrue",
+        "pub info is lang identity Int\ntrue",
+        "x is Int\ny is lang identity x\ntrue",
+        "x is Int\nx lang same-object Int",
+        "1 lang same-object 1",
+        "Int lang equivalent-type 1",
+        "Int lang equivalent-type",
+        "Int lang same-object missing",
+        "v : String is lang version\nv",
+        "f is fn (n : Int) -> Int\n  n\ninfo is lang view f\n42",
+        "f is fn (n : Int) -> Int\n  : Effects ()\n  n\ninfo is lang view f\ninfo",
+        "f is fn (n : Int) -> Int\n  : Effects ()\n  n\nf is fn (s : String) -> String\n  s\ninfo is lang view f\n42",
+        "f is fn (n : Int) -> Int\n  : Effects (read)\n  n\n42",
+        "f is fn (n : Int) -> Int\n  : Effects ()\n  : Effects ()\n  n\n42",
+        "f is fn (n : Int) -> Int\n  x is n\n  : Effects ()\n  x\n42",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    check_introspection(compiler, application);
     check_named_constants(compiler, application);
     check_error_codes(compiler, application);
     let identity = include_str!("../../../../examples/language/effect-function-boundary.t");

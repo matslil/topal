@@ -288,3 +288,16 @@ then migrate helpers and retire the superseded code as specified by
   `TOPAL-COMPILER-ERROR-CODE-001` and
   `TOPAL-COMPILER-GENERATOR-ERROR-CODE-001`. Structured Errors,
   Result propagation, generator control and debugger views remain open.
+* **Step 2, static views and effect bounds.** The
+  [introspection](../../examples/language/static-introspection.t) and
+  [empty bound](../../examples/language/function-effect-bound.t) programs
+  bring the total to 113 of 322, including 109 of the original 306.
+  The [stage checks](../topal-bootstrap/src/stages/singletons.rs)
+  compare full modules after erasure, inspect all four numeric Version
+  fields and reject runtime use of static objects, ambiguous views,
+  misplaced and nonempty bounds. This exercises
+  `TOPAL-COMPILER-STATIC-INTROSPECTION-001` and
+  `TOPAL-COMPILER-FUNCTION-EMPTY-EFFECT-001` in the empty-feature v0.1
+  context. The self-build emits 1,112,956 LLVM bytes. General views,
+  later contexts, effect inference beyond the pure subset, structured
+  diagnostics and debugger evidence remain open.

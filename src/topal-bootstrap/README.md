@@ -310,6 +310,12 @@ keeping abandoned operands and unreachable tails out of the module.
   has its own identity and can occur in an immutable binding or product.
   Qualify each code with its namespace. Structured Errors, Result
   handling and generator execution are separate work.
+* In v0.1 the [static queries](../../examples/language/static-introspection.t)
+  cover the context, directly named fundamental types and comparisons
+  of their identities. The numeric Version has four components.
+  An ordinary pure function can declare an [empty effect bound](../../examples/language/function-effect-bound.t).
+  Its view is available for a single visible declaration. Views and
+  identities are checked at root and erased before execution.
 * [Nominal Unions](../../examples/language/comment-layout.t) have
   payload-free alternatives or one Int, String, Boolean, Unit or
   [nested pair](../../examples/language/unions-and-recursive-products.t) payload.
