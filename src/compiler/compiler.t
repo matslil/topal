@@ -2667,6 +2667,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
   ty
     = "scope" then (env, stack, "qualified-root", find-name (env, "/snapshot/" concat x), body, globals, stamp)
     = "record" then (env, stack prepend "selection", "selection", x, body, globals, stamp)
+    = "record-function" then bad-expr env
     = "variant" then (env, stack prepend "variant", "variant-at", x, body, globals, stamp)
     = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
@@ -3297,6 +3298,7 @@ capture-name is fn ((env : List String, seen : List String, names : List String)
     = "label" then (env, seen, names)
     = "constructor" then (env, seen, names)
     = "packaged" then (env, seen, names)
+    = "record-function" then (env, seen, names)
     = "variant" then (env, seen, names)
     = "function" then (env, seen, names)
     otherwise include-capture (env, seen, names, unique, x)
@@ -4515,6 +4517,125 @@ default-marker is fn (prior : String, token : String) -> String
     = "default" then "named"
     otherwise prior
 
+record-store is fn ((scope : List String, key : String, ty : String, ref : String)) -> List String
+  scope prepend ty prepend (key-for key) prepend ref prepend (key-for ("/operand/" concat key))
+
+# TOPAL-COMPILER-RECORD-BOUNDARY-001. A structural key includes the
+# exact classifier of every labeled field, even when two fields have
+# the same machine type. Reuse the checked field grammar but exclude
+# defaults and bind no field names in the function's lexical scope.
+layout-field is fn ((scope : List String, name : String, identity : String, types : String, order : String, index : String), label : String) -> (List String, String, String, String, String, String)
+  key is package-key (name, label)
+  ty is find-name (scope, key)
+  indexed is scope prepend (decimal index) prepend (key-for (key concat "/index"))
+  (indexed, name, identity concat "/" concat label concat ":" concat ty, pattern-append (types, carrier ty), order concat ", i32", increment index)
+
+layout-record-end is fn ((scope : List String, name : String, identity : String, types : String, order : String, index : String), valid : String) -> List String
+  key is package-key (name, "/shape")
+  machine is "{" concat types concat order concat "}"
+  descriptor is scope prepend machine prepend (key-for (key concat "/machine"))
+  valid
+    = "ok" then descriptor prepend identity prepend (key-for key)
+    otherwise Empty String
+
+record-descriptor is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String)) -> List String
+  canonical is labels fold (Empty String) { out, label } add-capture (out, label)
+  fields is remember-body (scope, "/schema/" concat name, canonical)
+  check is fold-check (code, "", fold-check (hd closers, "", usable (hd labels, valid)))
+  initial is (fields, name, "", "", "", "0")
+  final is canonical fold initial { state, x } state layout-field x
+  final layout-record-end check
+
+record-classifier is fn ((pubs : List String, name : String, tokens : List String)) -> List String
+  reversed is ordered (skip-two tokens)
+  fields is ordered (tl reversed)
+  opening is fold-check (hd tokens, "Record", fold-check (second tokens, "(", "ok"))
+  syntax is fold-check (hd reversed, ")", opening)
+  nil is Empty String
+  initial is (pubs, pubs, name, nil, nil, nil, "p", "", "", syntax)
+  final is fields fold initial { state, x } state package-field x
+  record-descriptor (package-member final)
+
+record-machine is fn ((scope : List String, name : String)) -> String
+  find-name (scope, package-key (name, "/shape/machine"))
+
+record-keys is fn ((scope : List String, name : String)) -> List String
+  before-tokens (anonymous-record (scope, "/schema/" concat name))
+
+record-projection is fn ((schema : List String, local : List String, name : String, destination : String, operand : String, prefix : String, code : String), label : String) -> (List String, List String, String, String, String, String, String)
+  key is package-key (name, label)
+  index is find-name (schema, key concat "/index")
+  ref is prefix concat "." concat index
+  binding is record-store (local, record-key (destination, label), find-name (schema, key), ref)
+  line is ref concat " = extractvalue " concat operand concat ", " concat index concat "
+"
+  (schema, binding, name, destination, operand, prefix, code concat line)
+
+projected-record is fn ((schema : List String, local : List String, name : String, destination : String, operand : String, prefix : String, code : String)) -> (List String, String)
+  (local prepend "record" prepend (key-for destination), code)
+
+project-record is fn ((schema : List String, local : List String, name : String, destination : String, source : String, code : String)) -> (List String, String)
+  labels is record-keys (schema, name)
+  operand is (record-machine (schema, name)) concat " " concat source
+  initial is (schema, local, name, destination, operand, source concat ".field", code)
+  final is labels fold initial { state, x } state record-projection x
+  projected-record final
+
+record-output is fn ((pubs : List String, schema : List String, name : String, tokens : List String)) -> String
+  result is hd tokens
+  result
+    = "Record" then fold-check (find-name (record-classifier (pubs, name, tokens), package-key (name, "/shape")), find-name (schema, package-key (name, "/shape")), "record")
+    otherwise binding-classifier (pubs, tokens)
+
+record-carrier is fn ((ty : String, machine : String)) -> String
+  ty
+    = "record" then machine
+    otherwise carrier ty
+
+record-header is fn ((local : List String, code : String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  ty is hd frame
+  parameter is second frame
+  data is third frame
+  declared is more frame
+  ty
+    = "record" then (declared, local, "record-body", ty, parameter, "", code, data, "0", Empty String)
+    otherwise (declared, local prepend "//function-start", "statements", ty, "", "", code, data, "0", Empty String)
+
+record-result-check is fn ((ty : String, valid : String)) -> String
+  ty
+    = "record" then valid
+    otherwise record-field-type (ty, valid)
+
+record-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  parameter is second tokens
+  parts is cut-at (more tokens, "->")
+  reversed is ordered (before-tokens parts)
+  schema is record-classifier (pubs, name, ordered (tl reversed))
+  machine is record-machine (schema, name)
+  ty is record-output (pubs, schema, name, after-tokens parts)
+  result is record-carrier (ty, machine)
+  header is code concat "define internal fastcc " concat result concat " @f." concat name concat "(" concat machine concat " %arg) {
+"
+  signature is schema prepend ty prepend (key-for (package-key (name, "/result")))
+  declared is signature prepend "record-function" prepend (key-for name)
+  local is pubs prepend name prepend (key-for "/function") prepend machine prepend (key-for "/record-input")
+  syntax is fold-check (hd tokens, "(", fold-check (third tokens, ":", fold-check (hd reversed, ")", vacant (pubs, name))))
+  unique is fold-check (vacant (pubs, parameter), "ok", syntax)
+  valid is record-result-check (ty, usable (machine, unique))
+  valid
+    = "ok" then (project-record (schema, local, name, parameter, "%arg", header)) record-header (declared prepend data prepend parameter prepend ty)
+    otherwise bad-file tokens
+
+# For a returned input the original aggregate already carries every
+# display index. No reconstruction in classifier order is permissible.
+record-body is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  machine is find-name (env, "/record-input")
+  check is fold-check (third line, "", fold-check (second line, subject-ty, "ok"))
+  check
+    = "ok" then (pubs, env, "returned", result-ty, "", "", body concat "ret " concat machine concat " %arg
+", globals, stamp, Empty String)
+    otherwise bad-file line
+
 ordinary-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   named is find-name (pubs, "/named-call/" concat name)
   form is tokens fold named { state, x } state default-marker x
@@ -4523,10 +4644,17 @@ ordinary-declaration is fn ((pubs : List String, name : String, tokens : List St
     = "named" then package-declaration (pubs, name, tokens, code, data)
     otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary")
 
+dispatch-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, shape : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  shape
+    = "Record" then record-declaration (pubs, name, tokens, code, data)
+    otherwise ordinary-declaration (pubs, name, tokens, code, data)
+
 declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   prefix is hd tokens
+  shape is fold-check (prefix, "(", hd (more tokens))
   prefix
     = "static" then typed-declaration (pubs, name, tl tokens, code, data, "static")
+    = "(" then dispatch-declaration (pubs, name, tokens, code, data, shape)
     otherwise ordinary-declaration (pubs, name, tokens, code, data)
 
 new-function is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -4820,9 +4948,6 @@ classified-function is fn ((pubs : List String, env : List String, mode : String
 record-labels is fn ((env : List String, name : String)) -> List String
   before-tokens (anonymous-record (env, "/labels/" concat name))
 
-record-store is fn ((scope : List String, key : String, ty : String, ref : String)) -> List String
-  scope prepend ty prepend (key-for key) prepend ref prepend (key-for ("/operand/" concat key))
-
 unchanged-field is fn ((env : List String, scope : List String, name : String, base : String), label : String) -> (List String, List String, String, String)
   source is record-key (base, label)
   key is record-key (name, label)
@@ -4905,11 +5030,16 @@ record-tokens is fn (reversed : List String) -> List String
     = "," then ordered (skip-two reversed)
     otherwise ordered (tl reversed)
 
+record-slot is fn ((env : List String, name : String)) -> String
+  name
+    = "/argument" then "ok"
+    otherwise vacant (env, name)
+
 record-binding is fn ((pubs : List String, env : List String, mode : String, result-ty : String, name : String, base : String, body : String, globals : String, stamp : String, xs : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   reversed is ordered (tl xs)
   tokens is record-tokens reversed
   nil is Empty String
-  syntax is fold-check (hd xs, "(", fold-check (hd reversed, ")", vacant (env, name)))
+  syntax is fold-check (hd xs, "(", fold-check (hd reversed, ")", record-slot (env, name)))
   check is record-base (env, base, syntax)
   initial is (env, env, name, base, nil, nil, nil, body, globals, stamp, check)
   fields is tokens fold initial { state, x } state record-step x
@@ -4929,13 +5059,108 @@ local-form is fn (line : List String) -> String
     = "{" then "{"
     otherwise record-form (first, third line, hd (more line))
 
+# The field expressions have already run in source order. Insert
+# each value in its canonical slot and its index in the next display
+# slot. Equal field counts plus unique checked labels give a permutation.
+place-record-field is fn ((scope : List String, env : List String, remaining : List String, name : String, source : String, machine : String, prior : String, position : String, body : String, stamp : String, valid : String), label : String) -> (List String, List String, List String, String, String, String, String, String, String, String, String)
+  key is package-key (name, label)
+  ordinal is find-name (scope, key concat "/index")
+  expected is find-name (scope, key)
+  binding is record-key (source, label)
+  ty is find-name (scope, binding)
+  ref is find-name (scope, "/operand/" concat binding)
+  checked is fold-check (ty, expected, usable (ordinal, usable (hd remaining, valid)))
+  tmp is "%record." concat stamp concat "." concat ordinal
+  line is tmp concat ".value = insertvalue " concat machine concat " " concat prior concat ", " concat (typed-operand (ty, ref)) concat ", " concat ordinal concat "
+" concat tmp concat " = insertvalue " concat machine concat " " concat tmp concat ".value, i32 " concat ordinal concat ", " concat (decimal position) concat "
+"
+  (scope, env, tl remaining, name, source, machine, tmp, increment position, body concat line, stamp, checked)
+
+record-local-result is fn ((scope : List String, code : String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd frame
+  mode is second frame
+  result-ty is third frame
+  rest is more frame
+  data is hd rest
+  stamp is second rest
+  pubs is skip-two rest
+  name
+    = "/answer" then (pubs, scope, "record-value", result-ty, "record", name, code, data, stamp, Empty String)
+    otherwise (pubs, scope, mode, result-ty, "", "", code, data, stamp, Empty String)
+
+record-scalar-result is fn ((env : List String, code : String, ty : String, ref : String, frame : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd frame
+  mode is second frame
+  result-ty is third frame
+  rest is more frame
+  data is hd rest
+  stamp is second rest
+  pubs is skip-two rest
+  local is record-store (env, name, ty, ref)
+  name
+    = "/answer" then (pubs, env, "value", result-ty, ty, ref, code, data, stamp, Empty String)
+    otherwise (pubs, local, mode, result-ty, "", "", code, data, stamp, Empty String)
+
+record-destination is fn ((env : List String, name : String)) -> String
+  name
+    = "/answer" then "ok"
+    otherwise vacant (env, name)
+
+finish-record-call is fn ((scope : List String, env : List String, remaining : List String, name : String, source : String, machine : String, prior : String, position : String, body : String, stamp : String, valid : String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  destination is hd frame
+  ty is find-name (scope, package-key (name, "/result"))
+  result is record-carrier (ty, machine)
+  ref is "%received." concat stamp
+  code is body concat ref concat " = call fastcc " concat result concat " @f." concat name concat "(" concat machine concat " " concat prior concat ")
+"
+  local is remember-body (env, "/labels/" concat destination, record-labels (scope, source))
+  complete is fold-check (hd remaining, "", fold-check (record-destination (env, destination), "ok", valid))
+  check is fold-check (complete, "ok", ty)
+  check
+    = "bad" then bad-file frame
+    = "record" then (project-record (scope, local, name, destination, ref, code)) record-local-result frame
+    otherwise record-scalar-result (env, code, ty, ref, frame)
+
+record-call is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String), context : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd context
+  source is second context
+  destination is third context
+  outer is more context
+  fields is record-keys (env, name)
+  count is fields fold "0" { n, field } increment n
+  machine is record-machine (env, name)
+  labels is record-labels (env, source)
+  check is fold-check (find-name (env, source), "record", usable (machine, "ok"))
+  initial is (env, outer, fields, name, source, machine, "poison", count, body, stamp, check)
+  final is labels fold initial { state, x } state place-record-field x
+  frame is pubs prepend (increment stamp) prepend globals prepend result-ty prepend mode prepend destination
+  mode
+    = "bad" then bad-file line
+    otherwise final finish-record-call frame
+
+record-application is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  destination is hd line
+  name is second line
+  source is third line
+  context is env prepend destination
+  form is hd (more line)
+  source
+    = "(" then (record-binding (pubs, env, mode, result-ty, "/argument", "", body, globals, stamp, skip-two line)) record-call (context prepend "/argument" prepend name)
+    otherwise (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line) record-call (context prepend (fold-check (form, "", source)) prepend name)
+
+call-binding is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  form is fold-check (subject-ty, "", find-name (env, second line))
+  form
+    = "record-function" then record-application (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise value-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   opening is fold-check (subject-ty, "", local-form line)
   opening
     = "{" then braced-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "record" then record-binding (pubs, env, mode, result-ty, hd line, "", body, globals, stamp, tl line)
     = "reconstruct" then record-binding (pubs, env, mode, result-ty, hd line, second line, body, globals, stamp, more line)
-    otherwise value-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise call-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 ordinary-classified is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   tokens is cut-at (skip-two line, "is")
@@ -4960,12 +5185,18 @@ expression-line is fn ((pubs : List String, env : List String, mode : String, re
     = "" then bad-file line
     otherwise (pubs, env, "value", result-ty, expr-type answer, ref, expr-code answer, expr-data answer, expr-stamp answer, nil)
 
+call-result is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, head : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  head
+    = "record-function" then record-application (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line prepend "/answer")
+    otherwise expression-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 value-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   shape is mode concat (second line)
-  binding is fold-check (shape, "root", find-name (env, hd line))
+  head is find-name (env, hd line)
+  binding is fold-check (shape, "root", head)
   binding
     = "record" then (pubs, env, "record-value", result-ty, "record", hd line, body, globals, stamp, Empty String)
-    otherwise expression-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise call-result (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line, head)
 
 statement-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   binding is second line
@@ -5693,6 +5924,7 @@ scope-template is fn ((pubs : List String, env : List String, ty : String, mode 
 
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "record-body" then record-body (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "namespace-template" then scope-template (pubs, env, result-ty, subject-ty, value, body, globals, tl line)
     = "union" then sum-alternative (pubs, env, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "factory" then factory-result (pubs, env, body, globals, tl line, subject-ty, value, stamp)

@@ -4,6 +4,8 @@ use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    list_boundaries(compiler, application);
+    record_boundaries(compiler, application);
     packages(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -85,6 +87,111 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "A is Variant (Int, (Int, (String, Int))\n42",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-RECORD-BOUNDARY-001, TOPAL-COMPILER-TUPLE-PARAMETER-001,
+// TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001 and TOPAL-COMPILER-ANONYMOUS-PRODUCT-001.
+fn list_boundaries(compiler: &Path, application: &Path) {
+    for (source, item, expected) in [
+        (
+            include_str!("../../../../examples/language/list-boolean-values.t"),
+            "ptr",
+            "(true, false, true, true, 2, true, true, true, false, Entry ( true, Entry ( false, Empty ) ))\n",
+        ),
+        (
+            include_str!("../../../../examples/language/list-string-values.t"),
+            "ptr",
+            "(\"Top\", \"al\", true, true, 2, true, \"package\", \"Top\", \"record\", Entry ( \"Top\", Entry ( \"al\", Empty ) ))\n",
+        ),
+        (
+            include_str!("../../../../examples/language/list-unit-values.t"),
+            "ptr",
+            "((), (), true, true, 3, true, (), (), (), Entry ( (), Entry ( (), Entry ( (), Empty ) ) ))\n",
+        ),
+        (
+            include_str!("../../../../examples/language/list-completed-values.t"),
+            "i8",
+            "(Completed, Completed, true, true, 3, true, Completed, Completed, Completed, Entry ( Completed, Entry ( Completed, Entry ( Completed, Empty ) ) ))\n",
+        ),
+        (
+            include_str!("../../../../examples/language/list-effect-values.t"),
+            "i8",
+            "(Effects (), Effects (), true, true, 2, true, Effects (), Effects (), Effects (), Entry ( Effects (), Entry ( Effects (), Empty ) ))\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+        let ir = translate(compiler, source);
+        let record = format!("{{ptr, {item}, i32, i32}}");
+        assert!(ir.contains(&format!(
+            "define internal fastcc {record} @f.return-record({record} %arg)"
+        )));
+        assert!(ir.contains(&format!(
+            "define internal fastcc {item} @f.apply-package(ptr %x.candidate, {item} %x.fallback)"
+        )));
+        assert_eq!(
+            ir.matches(&format!("call fastcc {record} @f.return-record("))
+                .count(),
+            1
+        );
+        assert!(ir.contains(&format!("call fastcc {{ptr,{item}}} @f.return-pair(")));
+    }
+}
+
+// TOPAL-COMPILER-RECORD-BOUNDARY-001. The parameter, result, literal
+// and canonical field sequences all differ. All values use pointers,
+// so checking the machine signature alone would miss a type mismatch.
+fn record_boundaries(compiler: &Path, application: &Path) {
+    let source = include_str!("../../tests/fixtures/record-boundaries.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(z is Entry ( \"Ada\", Empty ), aa is Some 42, a is false)\n",
+    );
+    let ir = translate(compiler, source);
+    let shape = "{ptr, ptr, ptr, i32, i32, i32}";
+    assert!(ir.contains(&format!(
+        "define internal fastcc {shape} @f.retain({shape} %arg)"
+    )));
+    assert!(ir.contains(&format!("ret {shape} %arg")));
+    assert!(ir.contains("ret ptr %arg.field.0"));
+    let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
+    assert_eq!(main.matches("call ptr @f.names(").count(), 1);
+    assert_eq!(main.matches("call ptr @f.flag(").count(), 1);
+    assert!(main.find("@f.names(").unwrap() < main.find("@f.flag(").unwrap());
+    assert_eq!(
+        main.matches(&format!("call fastcc {shape} @f.retain("))
+            .count(),
+        2
+    );
+    for (index, position) in [(2, 3), (1, 4), (0, 5)] {
+        assert_eq!(
+            main.matches(&format!(".value, i32 {index}, {position}\n"))
+                .count(),
+            3
+        );
+    }
+    for bad in [
+        source.replace("z is names ()", "q is names ()"),
+        source.replace("z is names ()", "z is Empty Boolean"),
+        source.replace("aa is Some 42", "aa is Some true"),
+        source.replace("aa is Some 42, ", ""),
+        source.replace("a is flag ()", "a is true, a is flag ()"),
+        source.replace("a is flag ()", "b is true, a is flag ()"),
+        source.replace(
+            "-> Record (aa : Optional Int",
+            "-> Record (aa : Optional Boolean",
+        ),
+        source.replace("-> Record (aa", "-> Record (a"),
+        source.replace("  item a", "  item missing"),
+        source.replace("  item\n", "  missing\n"),
+        source.replace("retain updated", "retain updated a"),
+        source.replace("retain updated", "retain selected"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

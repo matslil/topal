@@ -405,3 +405,20 @@ then migrate helpers and retire the superseded code as specified by
   mismatched classifiers. Positional-only declarations without defaults,
   compound packages, overloads, additional field types and debugger
   evidence still need work.
+* **Step 2, order-preserving Record inputs.** Check
+  `TOPAL-COMPILER-RECORD-BOUNDARY-001` with
+  [three different field classifiers](../topal-bootstrap/tests/fixtures/record-boundaries.t)
+  sharing one machine type. Match exact labeled classifiers independently
+  of source order. Evaluate each initializer once, transport the complete
+  permutation and project the returned fields. Compare selection, update
+  and display with the interpreter. The [stage tests](../topal-bootstrap/src/stages/products.rs)
+  combine this with Tuple results, anonymous forwarding and packaged calls
+  for [Boolean](../../examples/language/list-boolean-values.t),
+  [String](../../examples/language/list-string-values.t),
+  [Unit](../../examples/language/list-unit-values.t),
+  [Completed](../../examples/language/list-completed-values.t) and
+  [Effect](../../examples/language/list-effect-values.t) Lists. This
+  brings the total to 124 of 322, including 120 of the original 306.
+  Only forwarded Record results have a known display order here.
+  New results, dynamic order, nested fields, overloads, general call
+  expressions and debugger coverage remain open.

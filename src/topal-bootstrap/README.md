@@ -152,9 +152,15 @@ lexical contexts remain open.
   Selection reuses the initializer's value. [Reconstruction](../../examples/language/record-reconstruction.t)
   evaluates replacements in source order using the original scope.
   The new value keeps the original [display order](tests/fixtures/record-display.t).
-  Field values stay separate. Nested Records, passing Records across
-  function boundaries, general expressions and source diagnostics remain
-  open. The reference interpreter currently rejects the explicit field
+  An ordinary function with [one Record input](tests/fixtures/record-boundaries.t)
+  can select fields for a scalar result or return that input intact.
+  At a binding or as the final result, a call can take a literal or a
+  named Record. Its private struct holds values in canonical label order
+  followed by their display indices. Forwarding preserves the input
+  permutation, so the caller can reuse the known construction order.
+  Nested Records, new Record results, decisions that change the
+  permutation, calls in larger expressions and source diagnostics
+  remain open. The reference interpreter currently rejects the explicit field
   classifier with `E-EXPECTED-EXPRESSION`. Compare its inferred spelling
   and check equal native IR for both forms.
 * [Two-field products](tests/fixtures/pair-equality.t) of Int, String,
