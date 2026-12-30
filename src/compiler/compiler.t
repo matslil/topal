@@ -139,10 +139,10 @@ word-end is fn ((pending : String, tokens : List String)) -> List String
     = "" then tokens
     otherwise tokens prepend pending
 
-slash is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+slash is fn ((pending : String, tokens : List String, symbol : String)) -> (List String, String, String, String, String)
   symbol
-    = "=" then ("code", pending concat "/=", "", "", tokens)
-    otherwise ("bad", "", "", "", tokens)
+    = "=" then (tokens, "", "", "code", pending concat "/=")
+    otherwise (tokens, "", "", "bad", "")
 
 # Literal contents and comments preserve Unicode. Tags are source
 # identifiers, so keep them ASCII until NFC validation is available.
@@ -151,9 +151,9 @@ tag-scalar is fn (status : String, symbol : String) -> String
     = 1 then status
     otherwise "bad"
 
-open-text is fn ((tag : String, tokens : List String)) -> (String, String, String, String, List String)
+open-text is fn ((tag : String, tokens : List String)) -> (List String, String, String, String, String)
   mode is (unicode-scalar-characters tag) fold "literal" { state, ch } state tag-scalar ("" concat ch)
-  (mode, "", tag, "", tokens)
+  (tokens, tag, "", mode, "")
 
 # Decide on two scalars. Repacking the whole fold state into
 # temporary call arguments for each source character fills the arena.
@@ -174,28 +174,28 @@ ordinary-action is fn (symbol : String) -> String
 " then "break"
     otherwise "word"
 
-closed-text is fn ((body : String, tokens : List String)) -> (String, String, String, String, List String)
-  ("code", "", "", "", tokens prepend "/text" prepend body)
+closed-text is fn ((body : String, tokens : List String)) -> (List String, String, String, String, String)
+  (tokens prepend "/text" prepend body, "", "", "code", "")
 
-maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (String, String, String, String, List String)
+maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (List String, String, String, String, String)
   tag
     = "" then closed-text (body, tokens)
-    otherwise ("tag", body, tag, "", tokens)
+    otherwise (tokens, tag, "", "tag", body)
 
 text-action is fn (symbol : String) -> String
   symbol
     = q"""q then "close"
     otherwise "literal"
 
-check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (String, String, String, String, List String)
+check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (List String, String, String, String, String)
   candidate
     = tag then closed-text (body, tokens)
-    otherwise ("tag", body, tag, candidate, tokens)
+    otherwise (tokens, tag, candidate, "tag", body)
 
-in-tag is fn ((body : String, tag : String, suffix : String, tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+in-tag is fn ((body : String, tag : String, suffix : String, tokens : List String, symbol : String)) -> (List String, String, String, String, String)
   candidate is suffix concat symbol
   symbol
-    = q"""q then ("tag", body concat q"""q concat suffix, tag, "", tokens)
+    = q"""q then (tokens, tag, "", "tag", body concat q"""q concat suffix)
     otherwise check-tag (body, tag, candidate, tokens)
 
 indent-action is fn (symbol : String) -> String
@@ -206,16 +206,16 @@ indent-action is fn (symbol : String) -> String
     = "#" then "comment-start"
     otherwise "first-token"
 
-comment is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+comment is fn ((tokens : List String, symbol : String)) -> (List String, String, String, String, String)
   symbol
     = "
-" then ("indent", "", "", "", tokens prepend symbol)
-    otherwise ("comment", "", "", "", tokens)
+" then (tokens prepend symbol, "", "", "indent", "")
+    otherwise (tokens, "", "", "comment", "")
 
-after-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+after-hash is fn ((tokens : List String, symbol : String)) -> (List String, String, String, String, String)
   symbol
-    = " " then ("comment", "", "", "", tokens)
-    otherwise ("bad", "", "", "", tokens)
+    = " " then (tokens, "", "", "comment", "")
+    otherwise (tokens, "", "", "bad", "")
 
 # TOPAL-SYN-CONTEXT-001. Treat an initial hashbang as source data.
 first-action is fn (symbol : String) -> String
@@ -223,9 +223,9 @@ first-action is fn (symbol : String) -> String
     = "#" then "initial-hash"
     otherwise indent-action symbol
 
-first-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, String, List String)
+first-hash is fn ((tokens : List String, symbol : String)) -> (List String, String, String, String, String)
   symbol
-    = "!" then ("comment", "", "", "", tokens)
+    = "!" then (tokens, "", "", "comment", "")
     otherwise after-hash (tokens, symbol)
 
 lex-action is fn (mode : String, symbol : String) -> String
@@ -236,38 +236,41 @@ lex-action is fn (mode : String, symbol : String) -> String
     = "literal" then text-action symbol
     otherwise mode
 
-first-token is fn ((out : List String, symbol : String)) -> (String, String, String, String, List String)
+first-token is fn ((out : List String, symbol : String)) -> (List String, String, String, String, String)
   action is ordinary-action symbol
   action
-    = "punctuation" then ("code", "", "", "", out prepend symbol)
-    = "open" then ("literal", "", "", "", out)
-    = "slash-start" then ("slash", "", "", "", out)
-    = "word" then ("code", symbol, "", "", out)
-    otherwise ("bad", "", "", "", out)
+    = "punctuation" then (out prepend symbol, "", "", "code", "")
+    = "open" then (out, "", "", "literal", "")
+    = "slash-start" then (out, "", "", "slash", "")
+    = "word" then (out, "", "", "code", symbol)
+    otherwise (out, "", "", "bad", "")
 
-lex-step is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String), symbol : String) -> (String, String, String, String, List String)
+# TOPAL-BOOT-PROFILE-005. Keep the pending text last. Ordinary
+# word and literal steps share the first four fields of the input
+# instead of reconstructing the unchanged lexer state per scalar.
+lex-step is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String), symbol : String) -> (List String, String, String, String, String)
   action is mode lex-action symbol
   action
-    = "word" then ("code", pending concat symbol, "", "", tokens)
-    = "literal" then ("literal", pending concat symbol, tag, "", tokens)
-    = "space" then ("code", "", "", "", word-end (pending, tokens))
-    = "punctuation" then ("code", "", "", "", (word-end (pending, tokens)) prepend symbol)
-    = "break" then ("indent", "", "", "", (word-end (pending, tokens)) prepend symbol)
-    = "indent" then ("indent", pending concat symbol, "", "", tokens)
-    = "blank" then ("indent", "", "", "", tokens)
+    = "word" then (tokens, tag, suffix, mode, pending concat symbol)
+    = "literal" then (tokens, tag, suffix, mode, pending concat symbol)
+    = "space" then (word-end (pending, tokens), "", "", "code", "")
+    = "punctuation" then ((word-end (pending, tokens)) prepend symbol, "", "", "code", "")
+    = "break" then ((word-end (pending, tokens)) prepend symbol, "", "", "indent", "")
+    = "indent" then (tokens, tag, suffix, "indent", pending concat symbol)
+    = "blank" then (tokens, "", "", "indent", "")
     = "first-token" then first-token (tokens prepend "/indent" prepend pending, symbol)
-    = "initial-hash" then ("first-hash", "", "", "", tokens)
+    = "initial-hash" then (tokens, "", "", "first-hash", "")
     = "first-hash" then first-hash (tokens, symbol)
     = "open" then open-text (pending, tokens)
     = "close" then maybe-close (pending, tag, tokens)
     = "tag" then in-tag (pending, tag, suffix, tokens, symbol)
-    = "slash-start" then ("slash", pending, "", "", tokens)
+    = "slash-start" then (tokens, "", "", "slash", pending)
     = "slash" then slash (pending, tokens, symbol)
-    = "end-code" then ("hash", "", "", "", word-end (pending, tokens))
-    = "comment-start" then ("hash", "", "", "", tokens)
+    = "end-code" then (word-end (pending, tokens), "", "", "hash", "")
+    = "comment-start" then (tokens, "", "", "hash", "")
     = "hash" then after-hash (tokens, symbol)
     = "comment" then comment (tokens, symbol)
-    otherwise ("bad", "", "", "", tokens)
+    otherwise (tokens, "", "", "bad", "")
 
 # TOPAL-SYN-INDENT-001. A line marker carries the exact count as a
 # run of spaces. Normalize the two supported block levels only after
@@ -420,14 +423,14 @@ layout is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state layout-step x
   layout-end final
 
-lex-end is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> List String
+lex-end is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> List String
   mode
     = "indent" then layout (ordered tokens)
     otherwise Empty String
 
 lex-source is fn (source : String) -> List String
   nil is Empty String
-  initial is ("start", "", "", "", nil)
+  initial is (nil, "", "", "start", "")
   text is source concat "
 "
   final is (unicode-scalar-characters text) fold initial { state, ch } state lex-step ("" concat ch)
@@ -701,6 +704,7 @@ optional-name is fn (name : String) -> String
 # List String retains the code used by the compiler's own token lists.
 list-name is fn (name : String) -> String
   name
+    = "Comparison" then "K"
     = "ErrorCode" then "D"
     = "Type" then "T"
     = "Effect" then "h"
@@ -719,6 +723,7 @@ optional-elements is fn (item : String) -> String
 
 element-of is fn (ty : String) -> String
   ty
+    = "K" then "C"
     = "D" then "A"
     = "T" then "t"
     = "O" then "I"
@@ -760,6 +765,7 @@ special-input is fn ((env : List String, first : String, names : List String, na
 # parenthesis saves the grammar position to resume after its close.
 pair-leaf is fn (token : String) -> String
   token
+    = "Comparison" then "C"
     = "ErrorCode" then "A"
     = "Type" then "t"
     = "Int" then "i"
@@ -1042,10 +1048,15 @@ integer-result is fn ((env : List String, stack : List String, output : String, 
 ", globals, increment stamp)
     otherwise (env, stack, output, tmp, code, globals, increment stamp)
 
+arithmetic-result is fn (ty : String) -> String
+  ty
+    = "C" then "i32"
+    otherwise "ptr"
+
 integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   rest is more stack
-  line is tmp concat " = call ptr @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
+  line is tmp concat " = call " concat (arithmetic-result (third stack)) concat " @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
 "
   kind
     = "i" then integer-result (env, tl rest, third stack, tmp, body concat line, globals, stamp)
@@ -1145,6 +1156,8 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "E" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
     = "t" then (tag-field shape, "")
+    = "C" then (tag-field shape, "")
+    = "K" then (data-field shape, "")
     = "D" then (data-field shape, "")
     = "T" then (data-field shape, "")
     = "V" then (data-field shape, "")
@@ -1239,6 +1252,7 @@ reversed-fields is fn (ty : String) -> List String
 tree-field is fn (stack : List String, token : String) -> List String
   token
     = "t" then stack prepend "i32"
+    = "C" then stack prepend "i32"
     = "A" then stack prepend "i32"
     = "Z" then stack prepend "i32"
     = "Q" then (skip-two stack) prepend ("{" concat (hd stack) concat "," concat (second stack) concat "}")
@@ -1672,6 +1686,7 @@ container-test is fn ((kind : String, left : String, right : String)) -> String
   item is element-of kind
   item
     = "t" then "call i1 @tag.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "C" then "call i1 @tag.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "A" then "call i1 @tag.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "I" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "S" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
@@ -1682,6 +1697,7 @@ equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
     = "A" then "icmp eq i32 " concat left concat ", " concat right
     = "t" then "icmp eq i32 " concat left concat ", " concat right
+    = "C" then "icmp eq i32 " concat left concat ", " concat right
     = "Z" then "icmp eq i32 " concat left concat ", " concat right
     = "d" then "icmp eq i8 " concat left concat ", " concat right
     = "e" then "icmp eq i8 " concat left concat ", " concat right
@@ -2097,6 +2113,7 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "h" then "ok"
     = "D" then "ok"
     = "T" then "ok"
+    = "K" then "ok"
     = "O" then "ok"
     = "R" then "ok"
     otherwise single-field (env, ty)
@@ -2110,6 +2127,8 @@ pair-letter is fn (prior : String, token : String) -> String
     = "g" then prior
     = "h" then prior
     = "D" then prior
+    = "C" then prior
+    = "K" then prior
     = "T" then prior
     = "t" then prior
     = "A" then prior
@@ -2286,6 +2305,7 @@ count-encoding is fn ((env : List String, stack : List String, body : String, gl
 # general transforms separate from construction and observation.
 transform-element is fn (ty : String) -> String
   ty
+    = "K" then ""
     = "D" then ""
     = "T" then ""
     otherwise element-of ty
@@ -2335,7 +2355,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "+" then integer-frame (env, stack, kind, value, body, globals, stamp, "add", "i")
     = "-" then integer-frame (env, stack, kind, value, body, globals, stamp, "subtract", "i")
     = "*" then integer-frame (env, stack, kind, value, body, globals, stamp, "multiply", "i")
-    = "<=>" then integer-frame (env, stack, kind, value, body, globals, stamp, "compare", "EComparison_")
+    = "<=>" then integer-frame (env, stack, kind, value, body, globals, stamp, "compare", "C")
     = "<" then integer-frame (env, stack, kind, value, body, globals, stamp, "less", "b")
     = ">" then integer-frame (env, stack, kind, value, body, globals, stamp, "greater", "b")
     = "<=" then integer-frame (env, stack, kind, value, body, globals, stamp, "at-most", "b")
@@ -2665,12 +2685,20 @@ integer-literal is fn ((env : List String, stack : List String, body : String, g
     = "" then bad-expr env
     otherwise accept-value (env, stack, "i", global, body, globals concat global concat " = " concat (encode digits), increment stamp)
 
-# TOPAL-COMPILER-TYPE-VALUE-001. A fundamental Type or nominal label
-# carries its canonical spelling. Keep its exact classifier alongside
-# the immutable bytes until all checking and overload selection ends.
+# TOPAL-COMPILER-LIST-COMPARISON-CORE-001. Comparison literals,
+# decision tests and display use the same private alternative numbers.
+comparison-tag is fn (name : String) -> String
+  name
+    = "Less" then "0"
+    = "Equal" then "1"
+    = "Greater" then "2"
+    otherwise ""
+
 named-literal is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   global is constant-name (env, "@enum.", stamp)
-  accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode x), increment stamp)
+  ty
+    = "C" then accept-value (env, stack, ty, comparison-tag x, body, globals, stamp)
+    otherwise accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode x), increment stamp)
 
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
@@ -4163,17 +4191,25 @@ closed-label is fn ((scope : List String, ty : String, count : String), name : S
 closed-labels is fn ((scope : List String, ty : String, count : String)) -> List String
   scope prepend count prepend (key-for ("/size/" concat ty))
 
+closed-family-type is fn (name : String) -> String
+  name
+    = "Comparison" then "C"
+    otherwise "E" concat name concat "_"
+
 closed-family is fn ((scope : List String, name : String, labels : List String)) -> List String
-  ty is "E" concat name concat "_"
+  ty is closed-family-type name
   initial is (scope prepend ty prepend (key-for ("/type/" concat name)), ty, "")
   final is (ordered labels) fold initial { state, x } state closed-label x
   closed-labels final
+
+comparison-scope is fn (scope : List String) -> List String
+  closed-family (scope, "Comparison", (Empty String) prepend "Less" prepend "Equal" prepend "Greater")
 
 builtin-scope is fn (scope : List String) -> List String
   nil is Empty String
   # Scalar ErrorCode boundaries currently admit arithmetic codes only.
   codes is scope prepend "A" prepend (key-for "/type/ErrorCode")
-  a is closed-family (type-scope codes, "Comparison", nil prepend "Less" prepend "Equal" prepend "Greater")
+  a is comparison-scope (type-scope codes)
   b is closed-family (a, "Endian", nil prepend "Little" prepend "Big")
   c is closed-family (b, "Access", nil prepend "ReadWrite" prepend "ReadOnly" prepend "WriteOnly" prepend "Reserved")
   d is closed-family (c, "BitOrder", nil prepend "MostSignificantFirst" prepend "LeastSignificantFirst")
@@ -4486,6 +4522,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
 
 record-field-type is fn ((ty : String, valid : String)) -> String
   ty
+    = "C" then valid
     = "A" then valid
     = "t" then valid
     = "i" then valid
@@ -6269,18 +6306,21 @@ integer-case is fn ((pubs : List String, env : List String, mode : String, resul
     = "otherwise" then default-case (pubs, fallback-scope (env, result-ty, line), mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise integer-matcher (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+enum-branch is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, tag : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  label is constant-name (env, "@case.", stamp)
+  subject-ty
+    = "C" then branch (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line, "icmp eq i32 " concat value concat ", " concat (comparison-tag tag), "cases")
+    otherwise branch (pubs, env, mode, result-ty, subject-ty, value, body, globals concat label concat " = " concat (encode tag), stamp, line, "call i1 @equal(ptr " concat value concat ", ptr " concat label concat ")", "cases")
+
 enum-arm is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   tag is hd line
   seen is (find-name (env, "/matched")) concat "x"
   size is enum-size (env, subject-ty)
   labeled is env prepend "yes" prepend (key-for ("/matched/" concat tag))
   scope is labeled prepend seen prepend (key-for "/matched")
-  label is constant-name (env, "@case.", stamp)
-  data is globals concat label concat " = " concat (encode tag)
-  test is "call i1 @equal(ptr " concat value concat ", ptr " concat label concat ")"
   seen
     = size then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line)
-    otherwise branch (pubs, scope, mode, result-ty, subject-ty, value, body, data, stamp, skip-two line, test, "cases")
+    otherwise enum-branch (pubs, scope, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, tag)
 
 # TOPAL-DECISION-ENUM-001. Count only distinct alternatives of the
 # subject's declared enum. The final untested label completes the table.
@@ -7322,7 +7362,7 @@ library-end is fn ((pubs : List String, env : List String, mode : String, result
 
 private-library is fn ((source : String, namespace : String)) -> String
   nil is Empty String
-  scope is nil prepend namespace prepend (key-for "/unit")
+  scope is comparison-scope (nil prepend namespace prepend (key-for "/unit"))
   start is (scope, scope, "initial", "", "", "", "", "", "", nil)
   tokens is lex-source source
   final is tokens fold start { state, x } state file-step x
@@ -7393,6 +7433,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
     = "A" then slot concat " = call ptr @arithmetic.text(i32 " concat value concat ")
 "
     = "t" then slot concat " = call ptr @fundamental.text(i32 " concat value concat ")
+"
+    = "C" then slot concat " = call ptr @comparison.text(i32 " concat value concat ")
 "
     = "Z" then slot concat " = getelementptr i8, ptr @generator.closed, i64 0
 "
@@ -7467,6 +7509,8 @@ plain-display is fn ((ty : String, value : String, mark : String)) -> String
     = "A" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @arithmetic.text)
 "
     = "t" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @fundamental.text)
+"
+    = "C" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @comparison.text)
 "
     = "" then scalar-display (ty, value, mark)
     otherwise "%show." concat mark concat " = call ptr @list.text(ptr " concat value concat ", ptr " concat (list-renderer item) concat ")
@@ -7609,17 +7653,30 @@ fundamental-display is fn (prefix : String) -> String
   final is names fold (prefix, "", "", "0") { state, x } state fundamental-label x
   fundamental-switch final
 
+comparison-display is fn (prefix : String) -> String
+  labels is prefix concat "@order.less = " concat (encode "Less") concat "@order.equal = " concat (encode "Equal") concat "@order.greater = " concat (encode "Greater")
+  labels concat "define internal ptr @comparison.text(i32 %tag) {
+%less = icmp eq i32 %tag, " concat (comparison-tag "Less") concat "
+%equal = icmp eq i32 %tag, " concat (comparison-tag "Equal") concat "
+%rest = select i1 %equal, ptr @order.equal, ptr @order.greater
+%text = select i1 %less, ptr @order.less, ptr %rest
+ret ptr %text
+}
+"
+
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
     = "V" then (next, code concat "@version.text = " concat (encode "v0.1"))
     = "A" then (next, arithmetic-display code)
     = "t" then (next, fundamental-display code)
+    = "C" then (next, comparison-display code)
     = "Z" then (next, code concat "@generator.closed = " concat (encode "generator-closed"))
     otherwise (env, code)
 
 renderer-type is fn (field : String) -> String
   field
+    = "K" then "C"
     = "D" then "A"
     = "T" then "t"
     otherwise field
@@ -7985,17 +8042,17 @@ at-most is fn (left : String, right : String) -> Boolean
 at-least is fn (left : String, right : String) -> Boolean
   not (left less right)
 
-describe-order is fn (sign : String) -> String
+describe-order is fn (sign : String) -> Comparison
   sign
-    = "-" then "Less"
-    otherwise "Greater"
+    = "-" then Less
+    otherwise Greater
 
 # TOPAL-NUM-THREE-WAY-COMPARE-001. Decide from the exact difference.
-compare is fn (left : String, right : String) -> String
+compare is fn (left : String, right : String) -> Comparison
   delta is left subtract right
   sign is polarity delta
   delta
-    = "0" then "Equal"
+    = "0" then Equal
     otherwise describe-order sign
 "arithmetic
 
@@ -8632,8 +8689,8 @@ optional-comparison is fn (tokens : List String) -> String
     otherwise ""
 
 # TOPAL-COMPILER-LIST-TYPE-CORE-001 and
-# TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001. A node has one i32 identity
-# and a tail. Neither the comparison nor display loads a pointer head.
+# TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001 and Comparison use one i32 identity
+# and a tail per node. Comparison and display both load a typed head.
 tag-container is fn (x : String) -> String
   x
     = "List" then "container"
@@ -8642,6 +8699,7 @@ tag-container is fn (x : String) -> String
 
 tag-element is fn (x : String) -> String
   x
+    = "Comparison" then "yes"
     = "Type" then "yes"
     = "ErrorCode" then "yes"
     otherwise tag-container x
@@ -9077,7 +9135,7 @@ diagnostic-token is fn ((site : List String, word : String, symbol : String, lin
     = "item" then feature-site (second site, word, line, column, site)
     otherwise site
 
-diagnostic-emitted is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> List String
+diagnostic-emitted is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> List String
   tokens
 
 diagnostic-site is fn ((tokens : List String, site : List String, word : String, symbol : String, line : String, column : String)) -> List String
@@ -9096,16 +9154,16 @@ diagnostic-word is fn ((mode : String, pending : String)) -> String
     = "code" then pending
     otherwise ""
 
-diagnostic-mode is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+diagnostic-mode is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
   mode
 
-diagnostic-pending is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+diagnostic-pending is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
   diagnostic-word (mode, pending)
 
-diagnostic-tag is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+diagnostic-tag is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
   tag
 
-diagnostic-suffix is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+diagnostic-suffix is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
   suffix
 
 diagnostic-start is fn ((mode : String, pending : String)) -> String
@@ -9116,7 +9174,7 @@ diagnostic-start is fn ((mode : String, pending : String)) -> String
     otherwise ""
 
 diagnostic-step is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, site : List String), symbol : String) -> (String, String, String, String, String, String, String, String, List String)
-  next is (mode, pending, tag, suffix, Empty String) lex-step symbol
+  next is (Empty String, tag, suffix, mode, pending) lex-step symbol
   start is diagnostic-start (mode, pending)
   found is diagnostic-site (diagnostic-emitted next, site, pending, symbol, start-line, start-column)
   start

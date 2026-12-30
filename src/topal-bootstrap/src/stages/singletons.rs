@@ -291,9 +291,15 @@ fn check_lint_variant(compiler: &Path, application: &Path) {
 }
 
 // TOPAL-COMPILER-LIST-TYPE-CORE-001 and TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001.
-// The machine types agree. The two closed sets of identities never do.
+// TOPAL-COMPILER-LIST-COMPARISON-CORE-001. Sharing a machine type
+// preserves the distinction between all three closed vocabularies.
 fn tagged_lists(compiler: &Path, application: &Path) {
     for (source, renderer, expected) in [
+        (
+            include_str!("../../../../examples/language/list-comparison-values.t"),
+            "@comparison.text",
+            "(Less, Equal, true, true, 3, true, Equal, Less, Greater, Entry ( Less, Entry ( Equal, Entry ( Greater, Empty ) ) ))\n",
+        ),
         (
             include_str!("../../../../examples/language/list-type-values.t"),
             "@fundamental.text",
@@ -314,6 +320,10 @@ fn tagged_lists(compiler: &Path, application: &Path) {
         assert!(ir.contains("store i32 %value, ptr %node, align 8"));
         assert!(ir.contains("%head = load i32, ptr %xs, align 8"));
         assert!(ir.contains("call i1 @tag.entries.equal("));
+        if renderer == "@comparison.text" {
+            assert_eq!(ir.matches("call i32 @f..int.compare(").count(), 3);
+            assert!(!ir.contains("call ptr @f..int.compare("));
+        }
         assert!(ir.contains(&format!("ptr {renderer})")));
         assert_eq!(
             ir.matches(&format!("define internal ptr {renderer}("))
@@ -324,8 +334,16 @@ fn tagged_lists(compiler: &Path, application: &Path) {
     check_closed(
         compiler,
         application,
-        &format!("{HEADER}(Empty Type, Empty ErrorCode)"),
-        "(Empty, Empty)\n",
+        &format!("{HEADER}(Empty Type, Empty ErrorCode, Empty Comparison)"),
+        "(Empty, Empty, Empty)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}xs : List Comparison is Entry (Less, Entry (Equal, Empty))\nys : List Comparison is Entry (Less, Empty)\n(xs != ys, Less = (1 <=> 2), Greater != Equal)"
+        ),
+        "(true, true, true)\n",
     );
     check_closed(
         compiler,
@@ -337,6 +355,9 @@ fn tagged_lists(compiler: &Path, application: &Path) {
     );
     for bad in [
         "(Empty Type) = (Empty ErrorCode)",
+        "(Empty Comparison) = (Empty Type)",
+        "xs : List Comparison is Entry (lang arithmetic out-of-range, Empty)\nxs",
+        "xs : List Comparison is Entry (Less, Empty)\nxs append Equal",
         "xs : List Type is Entry (lang arithmetic indeterminate, Empty)\nxs",
         "xs : List ErrorCode is Entry (lang generator generator-closed, Empty)\nxs",
         "xs : List ErrorCode is Entry (Int, Empty)\nxs",

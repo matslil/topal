@@ -446,3 +446,20 @@ then migrate helpers and retire the superseded code as specified by
   and rejection across vocabularies. This reaches 128 of 322, including
   124 of the original 306. Additional transforms and debugger evidence
   remain open.
+* **Steps 1 and 2, Comparison Lists.** Under
+  `TOPAL-COMPILER-LIST-COMPARISON-CORE-001` and
+  `TOPAL-NUM-THREE-WAY-COMPARE-001`, use one private i32 representation
+  in the Topal arithmetic library, scalar alternatives, decision
+  tests, aggregate fields and List nodes. The
+  [shared example](../../examples/language/list-comparison-values.t)
+  brings the total to 129 of 322, including 125 of the original 306.
+  [Stage checks](../topal-bootstrap/src/stages/singletons.rs) compare
+  computed and literal identities, different lengths, three separate
+  renderers and mismatched vocabularies. General nominal Enum Lists,
+  additional transforms and debugger evidence remain open.
+  At 453,178 source bytes stage two exhausted its private arena with
+  status 71. Put the pending String last in the lexer state, so word
+  and literal steps share the other four fields. The [fixed-point
+  test](../topal-bootstrap/src/stages.rs) checks one new cell per
+  transition. With unchanged limits the 453,380-byte source produces
+  1,365,392 bytes of LLVM and a 481,560-byte executable.

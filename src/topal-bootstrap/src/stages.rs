@@ -258,6 +258,28 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let first = emit::module(&program);
     publish(&first, &compiler, COMPILER).unwrap();
     let second = translate(&compiler, SOURCE);
+    // TOPAL-BOOT-PROFILE-005. For both words and literals only the
+    // pending String changes. Keep the four-field prefix of the
+    // incoming lexer state across those per-character transitions.
+    let lexer = second
+        .split_once("define internal ptr @f.lex-step(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let updates = lexer
+        .split("call ptr @join(ptr %x.pending, ptr %x.symbol)")
+        .skip(1);
+    let mut shared = 0;
+    for update in updates {
+        let arm = update.split_once("ret ptr").unwrap().0;
+        if arm.contains("call ptr @cons(ptr %p,") {
+            assert_eq!(arm.matches("call ptr @cons(").count(), 1);
+            shared += 1;
+        }
+    }
+    assert_eq!(shared, 2);
     // Prevent LLVM from inferring a stage-dependent source name from
     // the temporary IR path and retaining it in the ELF file table.
     assert!(
