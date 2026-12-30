@@ -6602,9 +6602,49 @@ define internal ptr @right(ptr %p) {
 "
   target (definitions concat "@pattern.message = " concat diagnostic concat program)
 
-text-module is fn ((program : String, entry : String)) -> String
+# TOPAL-BOOT-PROFILE-005. A named pure reporter is private to the
+# compiler entry. A transform may also define a function with this
+# spelling. The link-time flag keeps it inert for ordinary programs.
+diagnostic-entry is fn (pubs : List String) -> String
+  key is call-key ("compiler-diagnostic", "s.")
+  output is find-name (pubs, key concat "/ordinary")
+  hidden is find-name (pubs, "/hidden/compiler-diagnostic")
+  many is find-name (pubs, "/overloaded/compiler-diagnostic")
+  fold-check (hidden concat many, "", output)
+
+diagnostic-header is fn (report : String) -> String
+  report
+    = "s" then "@topal_diagnostics_enabled = external hidden constant i8
+declare void @topal_diagnostic(ptr) noreturn
+"
+    otherwise ""
+
+diagnostic-branch is fn (report : String) -> String
+  report
+    = "s" then "  %empty = icmp eq i64 %bytes, 0
+  %flag = load i8, ptr @topal_diagnostics_enabled, align 1
+  %enabled = icmp ne i8 %flag, 0
+  %report = and i1 %enabled, %empty
+  br i1 %report, label %diagnose, label %done
+diagnose:
+  %detail = call ptr @f.compiler-diagnostic(ptr %input)
+  %count = call i64 @size(ptr %detail)
+  %bounded = icmp ule i64 %count, %limit
+  br i1 %bounded, label %check, label %fail
+check:
+  %silent = icmp eq i64 %count, 0
+  br i1 %silent, label %done, label %write
+write:
+  %message = call ptr @flat(ptr %detail)
+  call void @topal_diagnostic(ptr %message)
+  unreachable
+done:
+"
+    otherwise ""
+
+text-module is fn ((program : String, entry : String, report : String)) -> String
   adapter is llvm"@topal_output_limit = external hidden constant i64
-define ptr @solve(ptr %input) {
+"llvm concat (diagnostic-header report) concat llvm"define ptr @solve(ptr %input) {
   %value = call ptr "llvm concat entry concat llvm"(ptr %input)
   %bytes = call i64 @size(ptr %value)
   %limit = load i64, ptr @topal_output_limit, align 8
@@ -6614,7 +6654,7 @@ fail:
   call void @exhausted()
   unreachable
 ok:
-  %result = call ptr @flat(ptr %value)
+"llvm concat (diagnostic-branch report) concat llvm"  %result = call ptr @flat(ptr %value)
   ret ptr %result
 }
 "llvm
@@ -6628,7 +6668,7 @@ function-end is fn ((pubs : List String, env : List String, mode : String, resul
   entry is "@f." concat (qualified-symbol (pubs, "solve", "s.", context))
   valid is usable (code, fold-check (output, "s", "ok"))
   valid
-    = "ok" then text-module (globals concat code, entry)
+    = "ok" then text-module (globals concat code, entry, diagnostic-entry pubs)
     otherwise ""
 
 boolean-result is fn ((value : String, body : String, globals : String)) -> String
@@ -6656,7 +6696,7 @@ define internal ptr @f..answer(ptr %input) {
 ret ptr %record
 }
 "
-  text-module (globals concat prefix concat body concat ending, "@f..answer")
+  text-module (globals concat prefix concat body concat ending, "@f..answer", "")
 
 # Keep each scope independent. The private definitions have neither
 # a solve entry nor visible names in the importing program.
@@ -7885,6 +7925,61 @@ checked-source is fn (tokens : List String) -> String
   valid
     = "ok" then versioned-module (skip-two suffix, revision)
     otherwise ""
+
+# TOPAL-SYN-STRING-001. On rejection reuse the reader transitions
+# without retaining a token list or literal contents. Count normalized
+# lines and scalar columns from one. The start of a tagged literal
+# includes the tag, even when its closing delimiter spans later lines.
+diagnostic-point is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, symbol : String)) -> (String, String, String, String, String, String, String, String)
+  symbol
+    = "
+" then (mode, pending, tag, suffix, increment line, "1", start-line, start-column)
+    otherwise (mode, pending, tag, suffix, line, increment column, start-line, start-column)
+
+diagnostic-word is fn ((mode : String, pending : String)) -> String
+  mode
+    = "code" then pending
+    otherwise ""
+
+diagnostic-mode is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+  mode
+
+diagnostic-pending is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+  diagnostic-word (mode, pending)
+
+diagnostic-tag is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+  tag
+
+diagnostic-suffix is fn ((mode : String, pending : String, tag : String, suffix : String, tokens : List String)) -> String
+  suffix
+
+diagnostic-start is fn ((mode : String, pending : String)) -> String
+  mode
+    = "code" then fold-check (pending, "", "start")
+    = "start" then "start"
+    = "indent" then "start"
+    otherwise ""
+
+diagnostic-step is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String), symbol : String) -> (String, String, String, String, String, String, String, String)
+  next is (mode, pending, tag, suffix, Empty String) lex-step symbol
+  start is diagnostic-start (mode, pending)
+  start
+    = "start" then diagnostic-point (diagnostic-mode next, diagnostic-pending next, diagnostic-tag next, diagnostic-suffix next, line, column, line, column, symbol)
+    otherwise diagnostic-point (diagnostic-mode next, diagnostic-pending next, diagnostic-tag next, diagnostic-suffix next, line, column, start-line, start-column, symbol)
+
+diagnostic-end is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String)) -> String
+  message is "error[E-UNTERMINATED-STRING]: string literal has no matching closing delimiter
+ --> <stdin>:" concat (decimal start-line) concat ":" concat (decimal start-column) concat "
+"
+  mode
+    = "literal" then message
+    = "tag" then message
+    otherwise ""
+
+compiler-diagnostic is fn (source : String) -> String
+  initial is ("start", "", "", "", "1", "1", "1", "1")
+  final is (unicode-scalar-characters source) fold initial { state, ch } state diagnostic-step ("" concat ch)
+  diagnostic-end final
 
 solve is fn (source : String) -> String
   checked-source (lex-source source)

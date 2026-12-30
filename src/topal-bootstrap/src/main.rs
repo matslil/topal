@@ -13,7 +13,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-const PROFILE: &str = "bootstrap-compiler/4";
+const PROFILE: &str = "bootstrap-compiler/5";
 
 fn build() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -30,7 +30,8 @@ fn build() -> Result<(), String> {
         Some("bootstrap-compiler/1") => check::Revision::One,
         Some("bootstrap-compiler/2") => check::Revision::Two,
         Some("bootstrap-compiler/3") => check::Revision::Three,
-        Some(PROFILE) => check::Revision::Four,
+        Some("bootstrap-compiler/4") => check::Revision::Four,
+        Some(PROFILE) => check::Revision::Five,
         _ => return Err(format!("unsupported compiler profile, expected {PROFILE}")),
     };
     let file = fs::File::open(source).map_err(|e| format!("cannot open compiler source: {e}"))?;

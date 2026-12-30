@@ -87,3 +87,25 @@ The bootstrap entry selects this bound at link time. Revisions 1 through
 keeps its 1 MiB output bound even if revision 4 built its compiler.
 Profile selection SHALL NOT change application syntax, introduce a
 source operation or make the bound selectable by the input program.
+
+## TOPAL-BOOT-PROFILE-005 — bootstrap-compiler/5 (provisional)
+
+Revision 5 retains the source subset and resource limits of revision 4.
+The private compiler entry MAY additionally use one ordinary function
+`compiler-diagnostic is fn (source : String) -> String`. This is a second
+pure function in the compiler source. It introduces no language operation
+or access to output streams. A different signature is not a reporter.
+
+Only the revision 5 compiler entry SHALL call the reporter, exactly once
+when present and `solve` returns the empty String. Pass the same normalized
+source. An empty diagnostic leaves standard error empty. For a nonempty
+diagnostic check the same output byte bound before flattening and write
+only the diagnostic bytes to standard error. Both cases SHALL leave
+standard output empty and exit 65 on successful reporting. Preserve
+status 71 for exhaustion and 74 for an I/O failure. Input rejected before
+`solve` SHALL NOT invoke the reporter.
+
+Successful compilation, previous profile entries, application execution
+and text transforms SHALL NOT invoke the reporter. The build selects the
+entry independently of the bytes being compiled. A diagnostic SHALL
+never turn a rejection into a successful compilation.

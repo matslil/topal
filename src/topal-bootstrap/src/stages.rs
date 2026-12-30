@@ -1,4 +1,4 @@
-//! TOPAL-BOOT-PROFILE-001 through 004 and TOPAL-BOOT-NATIVE-001.
+//! TOPAL-BOOT-PROFILE-001 through 005 and TOPAL-BOOT-NATIVE-001.
 //! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
@@ -21,7 +21,7 @@ mod unions;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
-const PROFILE: check::Revision = check::Revision::Four;
+const PROFILE: check::Revision = check::Revision::Five;
 const COMPILER: Entry = Entry::Compiler(PROFILE);
 
 fn compiler_program() -> check::Program {
@@ -251,8 +251,9 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let compiler = work.0.join("compiler");
     let application = work.0.join("application");
     assert!(check::for_revision(SOURCE, check::Revision::Two).is_err());
-    // Revision 4 adds no compiler source operations.
+    // Neither revision 4 nor 5 adds a compiler source operation.
     check::for_revision(SOURCE, check::Revision::Three).unwrap();
+    check::for_revision(SOURCE, check::Revision::Four).unwrap();
     let program = compiler_program();
     let first = emit::module(&program);
     publish(&first, &compiler, COMPILER).unwrap();
@@ -416,6 +417,7 @@ suffix "last""#;
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    reader::check_diagnostics(compiler);
     check_binding_reuse(compiler, application);
     products::check(compiler, application);
     check_pair_equality(compiler, application);
@@ -1538,6 +1540,70 @@ fn profile_three_counts_complete_scalars() {
     reject_encoding(&compiler);
 }
 
+// TOPAL-BOOT-PROFILE-005. The entry controls reporting, including
+// when the same module is linked as an ordinary text transform.
+#[test]
+fn only_the_private_reporting_entry_writes_diagnostics() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let app = work.0.join("application");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let source = include_str!("../tests/fixtures/reporter.t");
+    let first = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    let native = translate(&compiler, source);
+    for module in [&first, &native] {
+        publish(module, &app, COMPILER).unwrap();
+        let success = run(&app, b"success");
+        assert!(success.status.success());
+        assert_eq!(success.stdout, b"module");
+        assert!(success.stderr.is_empty());
+        let rejected = run(&app, "\u{feff}é\r\n".as_bytes());
+        assert_eq!(rejected.status.code(), Some(65));
+        assert!(rejected.stdout.is_empty());
+        assert_eq!(rejected.stderr, "é\né\né\n".as_bytes());
+        for bytes in [&b""[..], b"a\0", b"b\r", &[0xff]] {
+            let silent = run(&app, bytes);
+            assert_eq!(silent.status.code(), Some(65));
+            assert!(silent.stdout.is_empty() && silent.stderr.is_empty());
+        }
+        let large = run(&app, &vec![b'a'; (2 << 20) / 3 + 1]);
+        assert_eq!(large.status.code(), Some(71));
+        assert!(large.stdout.is_empty() && large.stderr.is_empty());
+        for revision in [
+            check::Revision::One,
+            check::Revision::Two,
+            check::Revision::Three,
+            check::Revision::Four,
+        ] {
+            publish(module, &app, Entry::Compiler(revision)).unwrap();
+            let silent = run(&app, b"x");
+            assert_eq!(silent.status.code(), Some(65));
+            assert!(silent.stdout.is_empty() && silent.stderr.is_empty());
+        }
+        publish(module, &app, Entry::Transform).unwrap();
+        let empty = run(&app, b"x");
+        assert!(empty.status.success());
+        assert!(empty.stdout.is_empty() && empty.stderr.is_empty());
+    }
+    let exact = source.replace("source concat source concat source", "source concat source");
+    let other = source.replace(
+        "compiler-diagnostic is fn (source : String)",
+        "compiler-diagnostic is fn (source : String, extra : String)",
+    );
+    for (input, size) in [(&exact, 2 << 20), (&other, 0)] {
+        let first = emit::module(&check::for_revision(input, PROFILE).unwrap());
+        let native = translate(&compiler, input);
+        for module in [first, native] {
+            publish(&module, &app, COMPILER).unwrap();
+            let result = run(&app, &vec![b'a'; 1 << 20]);
+            assert_eq!(result.status.code(), Some(65));
+            assert!(result.stdout.is_empty());
+            assert_eq!(result.stderr.len(), size);
+            assert!(result.stderr.iter().all(|&byte| byte == b'a'));
+        }
+    }
+}
+
 // TOPAL-BOOT-PROFILE-004. Compile one pure output producer using each
 // generator and select the bound only when linking the entry. Include
 // the exact last byte and the first rejected byte for each profile.
@@ -1559,6 +1625,7 @@ fn module_bound_belongs_to_the_compiler_entry() {
                 (Entry::Compiler(check::Revision::One), mib),
                 (Entry::Compiler(check::Revision::Two), mib),
                 (Entry::Compiler(check::Revision::Three), mib),
+                (Entry::Compiler(check::Revision::Four), 2 * mib),
                 (COMPILER, 2 * mib),
                 (Entry::Transform, mib),
             ] {

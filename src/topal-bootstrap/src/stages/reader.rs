@@ -6,6 +6,32 @@ use std::path::Path;
 use topal_source::SourceText;
 use topal_syntax::{TokenKind as K, lex};
 
+// TOPAL-SYN-STRING-001, TOPAL-BOOT-PROFILE-005. Use the shared
+// source position, not a byte offset or a count of display cells.
+pub(super) fn check_diagnostics(compiler: &Path) {
+    for input in [
+        "use language (version is v0.1)\n\"open",
+        "\u{feff}use language (version is v0.1)\r\n# \"comment\r\n(\"月🦊e\u{301}\", tag\"open\r\n\"ta",
+        "#!/usr/bin/env topal\nuse language (version is v0.1)\nf is fn () -> String\n  q\"open\n\"wrong",
+        "use language (version is v0.1)\n\n\n\n\n\n\n\n\n\n\nlabel is \"open",
+    ] {
+        let source = SourceText::new(input).unwrap();
+        let report = lex(&source);
+        assert_eq!(report.diagnostics.len(), 1);
+        let diagnostic = &report.diagnostics[0];
+        assert_eq!(diagnostic.code, "E-UNTERMINATED-STRING");
+        let start = source.position(diagnostic.span.start);
+        let expected = format!(
+            "error[{}]: {}\n --> <stdin>:{}:{}\n",
+            diagnostic.code, diagnostic.message, start.line, start.column
+        );
+        let result = run(compiler, input.as_bytes());
+        assert_eq!(result.status.code(), Some(65));
+        assert!(result.stdout.is_empty());
+        assert_eq!(result.stderr, expected.as_bytes(), "{input}");
+    }
+}
+
 // Compile the actual reader declarations with a test-only result
 // function. Frame by byte length so even multiline tokens, quotes
 // and strings that look like layout markers compare unambiguously.

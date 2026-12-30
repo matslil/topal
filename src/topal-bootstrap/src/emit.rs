@@ -28,12 +28,43 @@ pub fn module(program: &Program) -> String {
         .unwrap();
         emitter.code.clear();
     }
+    let (diagnostics, report) = program.reporter.map_or_else(
+        || ("", String::new()),
+        |index| {
+            (
+                "@topal_diagnostics_enabled = external hidden constant i8
+declare void @topal_diagnostic(ptr) noreturn
+",
+                format!(
+                    "  %empty = icmp eq i64 %bytes, 0
+  %flag = load i8, ptr @topal_diagnostics_enabled, align 1
+  %enabled = icmp ne i8 %flag, 0
+  %report = and i1 %enabled, %empty
+  br i1 %report, label %diagnose, label %done
+diagnose:
+  %detail = call ptr @f{index}(ptr %input)
+  %count = call i64 @size(ptr %detail)
+  %bounded = icmp ule i64 %count, %limit
+  br i1 %bounded, label %check, label %fail
+check:
+  %silent = icmp eq i64 %count, 0
+  br i1 %silent, label %done, label %write
+write:
+  %message = call ptr @flat(ptr %detail)
+  call void @topal_diagnostic(ptr %message)
+  unreachable
+done:
+"
+                ),
+            )
+        },
+    );
     format!(
         "{TARGET}{}
 {}
 {functions}
 @topal_output_limit = external hidden constant i64
-define ptr @solve(ptr %input) {{
+{diagnostics}define ptr @solve(ptr %input) {{
   %result = call ptr @f{}(ptr %input)
   %bytes = call i64 @size(ptr %result)
   %limit = load i64, ptr @topal_output_limit, align 8
@@ -43,7 +74,7 @@ fail:
   call void @exhausted()
   unreachable
 ok:
-  %text = call ptr @flat(ptr %result)
+{report}  %text = call ptr @flat(ptr %result)
   ret ptr %text
 }}
 ",

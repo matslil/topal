@@ -33,7 +33,7 @@ never increase the count of successful shared programs.
 1. **Keep the self-build reproducible as it grows.** Measure compiler
    source and emitted module size, avoid retaining temporary comparisons
    and redundant LLVM values, and test the resource boundaries in
-   [TOPAL-BOOT-PROFILE-004](../../spec/compiler-bootstrap.md). Rebuild
+   [TOPAL-BOOT-PROFILE-004 and 005](../../spec/compiler-bootstrap.md). Rebuild
    twice after stage one and compare both outputs. Before exceeding a
    private limit, assess a smaller encoding or separate compilation.
    Record a concrete need and compatibility tests for any profile change.
@@ -313,3 +313,19 @@ then migrate helpers and retire the superseded code as specified by
   and rejection of later bindings. The self-build emits 1,120,428 LLVM
   bytes. Overloaded and recursive environments, constructed packages
   and debugger frames remain open.
+* **Steps 1 and 2, diagnostics on rejection.** A nonempty `solve`
+  result denotes a module. Returning a report there would send it to
+  LLVM, and returning a pair would break existing compiler entries.
+  [Revision 5](../../spec/compiler-bootstrap.md#topal-boot-profile-005--bootstrap-compiler5-provisional)
+  keeps the source operations, signature and bounds. It optionally
+  evaluates a second pure function on rejection. The
+  [entry tests](../topal-bootstrap/src/stages.rs) cover both emitters,
+  earlier revisions, transforms, normalization, other signatures and
+  the last accepted and first rejected byte. The Topal reader reuses
+  lexical transitions to locate an unterminated String without keeping
+  a second token list. [Compare](../topal-bootstrap/src/stages/reader.rs)
+  its code, message and opening position against the shared lexer for
+  `TOPAL-SYN-STRING-001`. The 389,937-byte compiler source produces
+  1,131,968 LLVM bytes and a 418,760-byte executable. These negative
+  tests leave the count at 115 of 322. General spans and diagnostics
+  across checking and lowering remain open.

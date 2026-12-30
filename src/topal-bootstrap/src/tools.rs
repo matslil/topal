@@ -177,8 +177,14 @@ pub fn publish(module: &str, output: &Path, entry: Entry) -> Result<(), String> 
             if revision.utf8() {
                 assemble.args(["--defsym", "UTF8_INPUT=1"]);
             }
-            if revision == crate::check::Revision::Four {
+            if matches!(
+                revision,
+                crate::check::Revision::Four | crate::check::Revision::Five
+            ) {
                 assemble.args(["--defsym", "WIDE_MODULE=1"]);
+            }
+            if revision == crate::check::Revision::Five {
+                assemble.args(["--defsym", "DIAGNOSTICS=1"]);
             }
         }
         #[cfg(test)]

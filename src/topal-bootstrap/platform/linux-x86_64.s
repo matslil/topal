@@ -14,6 +14,18 @@ topal_output_limit:
     .quad 1048576
 .endif
 .size topal_output_limit, .-topal_output_limit
+# TOPAL-BOOT-PROFILE-005. Only a compiler entry linked for this
+# revision can request a diagnostic on rejection.
+.global topal_diagnostics_enabled
+.hidden topal_diagnostics_enabled
+.type topal_diagnostics_enabled,@object
+topal_diagnostics_enabled:
+.ifdef DIAGNOSTICS
+    .byte 1
+.else
+    .byte 0
+.endif
+.size topal_diagnostics_enabled, .-topal_diagnostics_enabled
 .section .bss
 .balign 8
 input:
@@ -166,11 +178,16 @@ _start:
 # returns to the failed match or runs the anonymous body.
 .global pattern_error
 .type pattern_error,@function
+.global topal_diagnostic
+.hidden topal_diagnostic
+.type topal_diagnostic,@function
+topal_diagnostic:
 pattern_error:
     movq (%rdi), %rdx
     leaq 8(%rdi), %rsi
     movl $2, %edi
 .size pattern_error, .-pattern_error
+.size topal_diagnostic, .-topal_diagnostic
 .write:
     movl $1, %eax
     syscall

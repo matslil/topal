@@ -21,11 +21,12 @@ pub enum Revision {
     Two,
     Three,
     Four,
+    Five,
 }
 
 impl Revision {
     pub fn utf8(self) -> bool {
-        matches!(self, Self::Three | Self::Four)
+        matches!(self, Self::Three | Self::Four | Self::Five)
     }
 }
 
@@ -63,6 +64,7 @@ pub enum Expr {
 pub struct Program {
     pub functions: Vec<Function>,
     pub entry: usize,
+    pub reporter: Option<usize>,
 }
 
 type Names = BTreeMap<String, (Type, usize)>;
@@ -133,6 +135,14 @@ pub fn for_revision(source: &str, revision: Revision) -> Checked<Program> {
     Ok(Program {
         functions,
         entry: *entry,
+        reporter: match checker.functions.get("compiler-diagnostic") {
+            Some((args, Type::Text, index))
+                if revision == Revision::Five && args == &[Type::Text] =>
+            {
+                Some(*index)
+            }
+            _ => None,
+        },
     })
 }
 

@@ -1,6 +1,6 @@
 # Building the self-hosted Topal compiler
 
-The Rust builder accepts [bootstrap-compiler/4](../../spec/compiler-bootstrap.md)
+The Rust builder accepts [bootstrap-compiler/5](../../spec/compiler-bootstrap.md)
 as a private build argument. It shares only the Rust source and syntax
 crates with the existing tools. Its input is the [compiler written in
 Topal](../compiler/compiler.t). Its output is a native compiler that reads
@@ -19,7 +19,7 @@ self-hosted compiler. It needs no preinstalled Topal or build script.
 The repository's existing bounded runner provides host resource limits.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/4 src/compiler/compiler.t target/topalc-self-hosted
+rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/5 src/compiler/compiler.t target/topalc-self-hosted
 ```
 
 Use `--self-host` only with trusted compiler source. It runs stages 1
@@ -35,7 +35,7 @@ numbered directory under the ignored Cargo output directory.
 rtk proxy mkdir -p target/bootstrap &&
 work=$(rtk scripts/run_bounded.py --reserve-dir target/bootstrap) &&
 rtk scripts/run_bounded.py --memory-limit 1455M -- cargo build --offline --locked -j1 -p topal-bootstrap --target-dir "$work/build" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/4 src/compiler/compiler.t "$work/topalc" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/5 src/compiler/compiler.t "$work/topalc" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- "$work/topalc" < src/topal-bootstrap/tests/fixtures/xor.t
 ```
 
@@ -435,12 +435,12 @@ Scalar folds consume a complete Unicode scalar per iteration. The
 [Linux adapter](platform/linux-x86_64.s) handles short reads and writes,
 interrupted calls and I/O failure (status 74). It checks up to 1 MiB of
 source bytes before calling the typed Topal `solve` function. Revisions
-1 and 2 require ASCII input with LF line endings. Revisions 3 and 4 validate
+1 and 2 require ASCII input with LF line endings. Revisions 3 through 5 validate
 UTF-8, remove one initial byte order mark and normalize CRLF to LF.
 It rejects bare CR, NUL, invalid encodings and Unicode noncharacters.
 Status 65 means invalid input or an empty compiler module.
-Revision 4 uses the same compiler source subset as revision 3 and
-permits up to 2 MiB of emitted LLVM. Older compiler entries and text
+Revisions 4 and 5 use the same compiler source subset as revision 3 and
+permit up to 2 MiB of emitted LLVM. Older compiler entries and text
 transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
@@ -454,5 +454,14 @@ exercises both equal and unequal concatenations in both code generators.
 A large input can exhaust the arena (status 71) before reaching the
 input limit. Long concatenations share immutable subtrees. Byte traversal
 and output flatten the tree with an explicit stack inside the same arena.
-The compiler does not yet have source spans, general error reporting,
-optimized output, DWARF or production artifact metadata.
+
+Revision 5 calls the optional pure `compiler-diagnostic` function only
+after `solve` returns the empty String. The compiler entry writes its
+nonempty result to standard error under the same byte limit. The
+[entry tests](src/stages.rs) check that earlier revisions and ordinary
+text transforms stay silent. The current compiler reports
+`E-UNTERMINATED-STRING` at the opening delimiter, including any tag.
+The [lexer comparison](src/stages/reader.rs) checks one-based line and
+scalar column after normalization. Other rejections can still exit 65
+without a message. The compiler still needs general source spans,
+diagnostics, optimized output, DWARF and production artifact metadata.
