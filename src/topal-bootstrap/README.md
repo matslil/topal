@@ -298,6 +298,12 @@ keeping abandoned operands and unreachable tails out of the module.
   covers each alternative once or ends with a fallback. The built-in
   `Comparison` follows the same rules. On two finite Int operands
   `<=>` selects `Less`, `Equal` or `Greater` from their exact difference.
+* The seven [fundamental Type objects](../../examples/language/type-values.t)
+  retain their canonical identities through equality, products and
+  [ordinary calls](../../examples/language/type-function-boundary.t).
+  The [layout policies](../../spec/compiler.md#topal-compiler-layout-policy-001--closed-external-layout-policy-values)
+  use distinct nominal families. These values alone grant no access
+  to storage and construct no layout.
 * [Nominal Unions](../../examples/language/comment-layout.t) have
   payload-free alternatives or one Int, String, Boolean, Unit or
   [nested pair](../../examples/language/unions-and-recursive-products.t) payload.

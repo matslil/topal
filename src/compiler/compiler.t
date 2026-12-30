@@ -1073,6 +1073,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "e" then (byte-field shape, "")
     = "E" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
+    = "t" then (data-field shape, "")
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
     = "b" then (data-field shape, "")
@@ -1508,6 +1509,7 @@ comparable-nominal is fn ((env : List String, ty : String, shape : String)) -> S
 comparable-member is fn ((env : List String, ty : String)) -> String
   shape is product-shape ty
   ty
+    = "t" then "x"
     = "i" then "x"
     = "s" then "x"
     = "u" then "x"
@@ -1542,6 +1544,7 @@ nominal-equality is fn ((env : List String, pending : List String, ty : String, 
 equality-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   pending is stack prepend value prepend kind prepend op
   kind
+    = "t" then (env, pending, "", "", body, globals, stamp)
     = "d" then (env, pending, "", "", body, globals, stamp)
     = "e" then (env, pending, "", "", body, globals, stamp)
     = "b" then (env, pending, "", "", body, globals, stamp)
@@ -1951,6 +1954,7 @@ single-field is fn ((env : List String, ty : String)) -> String
 
 product-kind is fn ((env : List String, ty : String)) -> String
   ty
+    = "t" then "ok"
     = "w" then "ok"
     = "f" then "ok"
     = "d" then "ok"
@@ -2433,8 +2437,10 @@ integer-literal is fn ((env : List String, stack : List String, body : String, g
     = "" then bad-expr env
     otherwise accept-value (env, stack, "i", global, body, globals concat global concat " = " concat (encode digits), increment stamp)
 
-enum-literal is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  ty is find-name (env, "/label/" concat x)
+# TOPAL-COMPILER-TYPE-VALUE-001. A fundamental Type or nominal label
+# carries its canonical spelling. Keep its exact classifier alongside
+# the immutable bytes until all checking and overload selection ends.
+named-literal is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   global is constant-name (env, "@enum.", stamp)
   accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode x), increment stamp)
 
@@ -2491,7 +2497,8 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "variant" then (env, stack prepend "variant", "variant-at", x, body, globals, stamp)
     = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
-    = "label" then enum-literal (env, stack, kind, value, body, globals, stamp, x)
+    = "type-object" then named-literal (env, stack, "t", body, globals, stamp, x)
+    = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
@@ -3738,12 +3745,36 @@ with-label is fn ((env : List String, name : String, ty : String)) -> List Strin
   label is env prepend "label" prepend (key-for name)
   label prepend ty prepend (key-for ("/label/" concat name))
 
-comparison-scope is fn (nil : List String) -> List String
-  ty is "EComparison_"
-  first is nil prepend ty prepend (key-for "/type/Comparison") prepend "xxx" prepend (key-for ("/size/" concat ty))
-  a is with-label (first, "Less", ty)
-  b is with-label (a, "Equal", ty)
-  with-label (b, "Greater", ty)
+# A Type object is not an enum alternative or a user-defined type.
+type-scope is fn (scope : List String) -> List String
+  names is (Empty String) prepend "Boolean" prepend "Int" prepend "Nat" prepend "Rational" prepend "String" prepend "Unit" prepend "Scope"
+  initial is scope prepend "t" prepend (key-for "/type/Type")
+  names fold initial { state, x } state prepend "type-object" prepend (key-for x)
+
+# TOPAL-COMPILER-LAYOUT-POLICY-001. Reuse nominal enum operations
+# without creating a runtime policy table or granting layout access.
+closed-label is fn ((scope : List String, ty : String, count : String), name : String) -> (List String, String, String)
+  (with-label (scope, name, ty), ty, count concat "x")
+
+closed-labels is fn ((scope : List String, ty : String, count : String)) -> List String
+  scope prepend count prepend (key-for ("/size/" concat ty))
+
+closed-family is fn ((scope : List String, name : String, labels : List String)) -> List String
+  ty is "E" concat name concat "_"
+  initial is (scope prepend ty prepend (key-for ("/type/" concat name)), ty, "")
+  final is (ordered labels) fold initial { state, x } state closed-label x
+  closed-labels final
+
+builtin-scope is fn (scope : List String) -> List String
+  nil is Empty String
+  a is closed-family (type-scope scope, "Comparison", nil prepend "Less" prepend "Equal" prepend "Greater")
+  b is closed-family (a, "Endian", nil prepend "Little" prepend "Big")
+  c is closed-family (b, "Access", nil prepend "ReadWrite" prepend "ReadOnly" prepend "WriteOnly" prepend "Reserved")
+  d is closed-family (c, "BitOrder", nil prepend "MostSignificantFirst" prepend "LeastSignificantFirst")
+  e is closed-family (d, "Packing", nil prepend "Natural" prepend "Packed")
+  f is closed-family (e, "FieldOrder", nil prepend "Declared")
+  g is closed-family (f, "PayloadPlacement", nil prepend "AfterTag" prepend "Overlay")
+  closed-family (g, "LayoutPolicy", nil prepend "NoLength" prepend "NoTerminator")
 
 add-label is fn ((env : List String, ty : String, count : String, name : String)) -> (List String, String, String, String)
   valid is available-label (env, name)
@@ -6689,6 +6720,7 @@ skip-type is fn ((out : String, ch : String)) -> (String, String)
 
 start-type is fn ((out : String, ch : String)) -> (String, String)
   ch
+    = "t" then (out concat "i", "")
     = "w" then (out concat "i", "")
     = "f" then (out concat "i", "")
     = "E" then (out concat "i", "enum")
@@ -7441,7 +7473,7 @@ retry-scope is fn (tokens : List String) -> List String
     otherwise Empty String
 
 lower-unit is fn ((tokens : List String, support : String, revision : String, order : List String)) -> String
-  scope is comparison-scope (order prepend revision prepend (key-for "/revision"))
+  scope is builtin-scope (order prepend revision prepend (key-for "/revision"))
   start is initial-file (scope, support, tokens)
   final is tokens fold start { state, x } state file-step x
   file-end final

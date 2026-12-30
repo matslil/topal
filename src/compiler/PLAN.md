@@ -266,3 +266,14 @@ then migrate helpers and retire the superseded code as specified by
   ordered signature on both forwarding edges, one initializer and
   stale data and function rejections. General bodies, packages,
   split overloads, diagnostics and debugger evidence remain open.
+* **Step 2, fundamental Type and layout policy values.** The
+  [constant checks](../topal-bootstrap/src/stages/singletons.rs)
+  cover the seven [Type objects](../../examples/language/type-values.t),
+  seven policy families and the previously uncounted empty Effect
+  example. All twelve additions match the interpreter. This brings
+  the total to 109 of 322, including 105 of the original 306.
+  Exercise `TOPAL-COMPILER-TYPE-VALUE-001`,
+  `TOPAL-COMPILER-LAYOUT-POLICY-001` and
+  `TOPAL-COMPILER-EFFECT-EMPTY-001` with overloaded calls and negative
+  classifier tests. The self-build emits 1,076,177 LLVM bytes. Debug
+  views, general static introspection and layout construction remain open.

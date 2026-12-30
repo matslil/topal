@@ -3,13 +3,106 @@
 use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
+// TOPAL-COMPILER-TYPE-VALUE-001, TOPAL-ABSTRACTION-TYPE-IDENTITY-001,
+// TOPAL-ABSTRACTION-TYPE-BOUNDARY-001 and TOPAL-COMPILER-LAYOUT-POLICY-001.
+fn check_named_constants(compiler: &Path, application: &Path) {
+    let pass = include_str!("../../../../examples/language/type-function-boundary.t");
+    for (source, expected) in [
+        (pass, "Int\n"),
+        (
+            include_str!("../../../../examples/language/type-classifier.t"),
+            "Int\n",
+        ),
+        (
+            include_str!("../../../../examples/language/type-identity.t"),
+            "(true, false)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/type-values.t"),
+            "(Boolean, Int, Nat, Rational, String, Unit, Scope)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-access.t"),
+            "(ReadWrite, ReadOnly, WriteOnly, Reserved)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-absence-policies.t"),
+            "(NoLength, NoTerminator)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-bit-order.t"),
+            "(MostSignificantFirst, LeastSignificantFirst)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-endian.t"),
+            "(Little, Big)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-field-order.t"),
+            "Declared\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-packing.t"),
+            "(Natural, Packed)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/layout-payload-placement.t"),
+            "(AfterTag, Overlay)\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let ir = translate(compiler, pass);
+    assert_eq!(ir.matches("call ptr @f.identity-type(").count(), 1);
+    assert!(!ir.contains("call ptr @type."));
+    let program = "keep is fn (item : Type) -> Type
+  item
+keep is fn (item : Endian) -> Endian
+  item
+kind : Type is keep String
+order : Endian is keep Little
+(kind, kind = String, kind != Int, order, order = Little, NoLength != NoTerminator)";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{program}"),
+        "(String, true, true, Little, true, true)\n",
+    );
+    for bad in [
+        "Int = 42",
+        "String = \"String\"",
+        "Type = Type",
+        "item : Type is Little\nitem",
+        "item : Type is 42\nitem",
+        "item : Int is Int\nitem",
+        "keep is fn (item : Type) -> Int\n  item\n42",
+        "keep is fn (item : Type) -> Type\n  item\nkeep 42",
+        "Little = Natural",
+        "NoLength = ReadOnly",
+        "Big = \"Big\"",
+        "order : Endian is Packed\norder",
+        "Color is Enum (Red, Green)\ncolor : Type is Color\ncolor",
+        "Type is Enum (Red, Green)\nRed",
+        "Color is Enum (Big, Small)\nSmall",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    check_named_constants(compiler, application);
     let identity = include_str!("../../../../examples/language/effect-function-boundary.t");
     let ir = translate(compiler, identity);
     assert!(ir.contains("define internal i8 @f.identity-effect(i8 %arg)"));
     assert_eq!(ir.matches("call i8 @f.identity-effect(i8 0)").count(), 1);
     for (source, expected) in [
         (identity, "Effects ()\n"),
+        (
+            include_str!("../../../../examples/language/empty-effects.t"),
+            "Effects ()\n",
+        ),
         (
             include_str!("../../../../examples/language/effect-classifier.t"),
             "Effects ()\n",
