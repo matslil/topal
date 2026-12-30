@@ -269,8 +269,12 @@ keeping abandoned operands and unreachable tails out of the module.
   declaration snapshot. They can select [published data](../../examples/language/published-root-member.t)
   and [overloads](../../examples/language/namespace-overloads.t).
   An alias cannot yet select an overload set split across its binding.
-  Scope parameters, nested namespaces, library interfaces and Scope
-  debug information remain open.
+* An ordinary unary [Scope parameter](../../examples/language/namespace-function-parameter.t)
+  can select a represented root value, make a qualified call with
+  a closed operand or [forward the same snapshot](tests/fixtures/scope-parameters.t).
+  Direct calls pass a private tag and initialized data in declaration
+  order. General Scope bodies, packages, nested namespaces, library
+  interfaces and Scope debug information remain open.
 * [Root data](../../examples/language/function-root-data.t) selections
   pass already initialized values to ordinary root functions in
   declaration order. The compiler checks the root bindings before

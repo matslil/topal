@@ -5,6 +5,7 @@ use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     namespaces(compiler, application);
+    scope_parameters(compiler, application);
     let direct = include_str!("../../../../examples/language/function-root-data.t");
     let forwarded = include_str!("../../../../examples/language/function-root-data-forwarding.t");
     for source in [direct, forwarded] {
@@ -54,6 +55,55 @@ x is true
         "read is fn static () -> Int\n  root x\nx is 42\nread ()",
         "{\n  local is 42\n  root local\n}",
         "read is fn () -> Int\n  root x\nrelay is fn () -> Int\n  read ()\ny is relay ()\nx is 42\ny",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-NAMESPACE-FUNCTION-BOUNDARY-001, TOPAL-COMPILER-NAMESPACE-BOUNDARY-001.
+fn scope_parameters(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/namespace-function-parameter.t"),
+        "42\n",
+    );
+    let source = include_str!("../../tests/fixtures/scope-parameters.t");
+    check_closed(compiler, application, source, "(42, 42, \"Topal!\")\n");
+    let ir = translate(compiler, source);
+    let saved = "(i32 %namespace, i8 %root.unused, ptr %root.answer)";
+    let live = "(i32 %namespace, i8 %root.unused, ptr %root.answer, ptr %root.extra)";
+    assert_eq!(ir.matches("call ptr @f.initial(").count(), 1);
+    assert_eq!(ir.matches("call ptr @f.next.over.s.(").count(), 1);
+    assert_eq!(ir.matches("define internal fastcc ptr @scope.").count(), 5);
+    assert_eq!(ir.matches(&format!(".read{saved}")).count(), 2);
+    assert_eq!(ir.matches(&format!(".read{live}")).count(), 1);
+    assert_eq!(ir.matches(&format!(".pass{saved}")).count(), 2);
+    assert_eq!(ir.matches("%forward = call fastcc ptr @scope.").count(), 2);
+    assert!(ir.contains(".relay(i32 0, i8 %x.unused, ptr %x.answer)"));
+    assert!(ir.contains(".read(i32 0, i8 %x.unused, ptr %x.answer, ptr %x.extra)"));
+    // Keep application precedence when the selected call has a suffix.
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}twice is fn (n : Int) -> Int\n  n + n\nread is fn (api : Scope) -> Int\n  api twice 20 + 2\nread root"
+        ),
+        "42\n",
+    );
+    for bad in [
+        "read is fn (api : Scope) -> Int\n  api answer\nread root",
+        "read is fn (api : Scope) -> Int\n  api answer\nanswer is true\nread root",
+        "read is fn (api : Scope) -> Int\n  api answer\nanswer is 42\nread answer",
+        "read is fn (api : Scope) -> Int\n  api answer\nold is root\nanswer is 42\nread old",
+        "read is fn (api : Scope) -> Int\n  api late 41\nold is root\nlate is fn (n : Int) -> Int\n  n\nread old",
+        "read is fn (api : Scope) -> Int\n  api answer\npass is fn (api : Scope) -> String\n  read api\n42",
+        "read is fn (api : Scope) -> Int\n  api\n42",
+        "read is fn (api : Scope) -> Int\n  api apply missing\n42",
+        "read is fn (api : Scope) -> Int\n  api answer\npass is fn (n : Int) -> Int\n  read root\n42",
+        "read is fn (api : Scope) -> Int\n  api peer\npeer is root\nread root",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

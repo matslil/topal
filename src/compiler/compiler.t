@@ -709,12 +709,12 @@ enum-input is fn ((phase : String, env : List String, first : String, names : Li
     = "" then reject-signature env
     otherwise add-field (phase, env, first, names, name, arg, right, out, pack, ty)
 
-# A single Function parameter is retained until its call site supplies
-# the declaration or symbolic operation to specialize.
-function-input is fn ((env : List String, first : String, names : List String, name : String, pack : String)) -> (String, List String, String, List String, String, String, String, String, String)
+# Keep one Function or Scope parameter until the call supplies its
+# concrete callable identity or declaration snapshot.
+special-input is fn ((env : List String, first : String, names : List String, name : String, pack : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
   shape is first concat pack
   shape
-    = "" then ("right-close", env, name, names, "", "param", "", "", "")
+    = "" then ("right-close", env, name, names, "", ty, "", "", "")
     otherwise reject-signature env
 
 # TOPAL-COMPILER-TUPLE-PARAMETER-001. A pair within a field is
@@ -785,7 +785,8 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
   x
     = "(" then start-classifier (phase, env, first, names, name, arg, right, out, pack)
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
-    = "Function" then function-input (env, first, names, name, pack)
+    = "Function" then special-input (env, first, names, name, pack, "param")
+    = "Scope" then special-input (env, first, names, name, pack, "ns")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
     = "Completed" then add-field (phase, env, first, names, name, arg, right, out, pack, "d")
@@ -1251,6 +1252,7 @@ pair-prefix is fn ((machine : String, action : String)) -> String
 # Their classifier codes remain distinct, including in overload keys.
 carrier is fn (ty : String) -> String
   ty
+    = "ns" then "i32"
     = "d" then "i8"
     = "e" then "i8"
     = "s" then "ptr"
@@ -2120,6 +2122,7 @@ invocation is fn (argument : String) -> String
   argument
     = "nullary." then "open-unit"
     = "param." then "function-input"
+    = "ns." then "scope-input"
     otherwise ""
 
 nullary-open is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -2643,6 +2646,7 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
     = "f" then function-operand (env, stack, kind, value, body, globals, stamp, x)
     = "function-input" then (env, stack prepend "parameter", "argument", x, body, globals, stamp)
+    = "scope-input" then (env, stack prepend "scope-argument", "argument", x, body, globals, stamp)
     = "qualified-root" then scope-step (env, stack, kind, value, body, globals, stamp, x)
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
@@ -3466,9 +3470,122 @@ apply-parameter is fn ((env : List String, stack : List String, kind : String, v
     = "r" then forward-identity (env, stack, kind, value, body, globals, stamp, tag, symbol, "@observed." concat tag)
     otherwise specialize-parameter (env, stack, kind, value, body, globals, stamp, tag, symbol, name, result, ref, "", "")
 
+# TOPAL-COMPILER-NAMESPACE-BOUNDARY-001. A call has a statically
+# known snapshot. Reverse the binding history once to get declaration
+# order. Definitions and forwarding calls use identical hidden operands.
+scope-reference is fn ((env : List String, source : String)) -> String
+  source
+    = "root" then source
+    otherwise find-name (env, "/snapshot/" concat source)
+
+scope-argument is fn ((env : List String, source : String)) -> String
+  ty is find-name (env, source)
+  ty
+    = "scope" then scope-reference (env, source)
+    otherwise fold-check (source, "root", source)
+
+snapshot-step is fn ((names : List String, prior : String), x : String) -> (List String, String)
+  prior
+    = "//root-data" then (names prepend x, "")
+    otherwise (names, x)
+
+snapshot-names is fn ((names : List String, prior : String)) -> List String
+  names
+
+member-parameter is fn ((scope : List String, params : String, args : String), x : String) -> (List String, String, String)
+  ty is find-name (scope, live-key (".root", x))
+  param is extra-operand (ty, live-ref ("", x))
+  ref is extra-operand (ty, live-ref (".root", x))
+  (scope, params concat param, args concat ref)
+
+scope-params is fn ((scope : List String, params : String, args : String)) -> String
+  params
+
+scope-args is fn ((scope : List String, params : String, args : String)) -> String
+  args
+
+scope-result is fn ((env : List String, name : String)) -> String
+  find-name (env, (call-key (name, "ns.")) concat "/ordinary")
+
+scope-tokens is fn ((env : List String, key : String)) -> List String
+  before-tokens (anonymous-record (env, key))
+
+checked-selection is fn ((kind : String, value : String, body : String, globals : String, stamp : String), ty : String) -> (String, String, String, String, String)
+  kind
+    = ty then (ty, value, body, globals, stamp)
+    otherwise ("bad", "", "", "", "")
+
+# A qualified call uses the captured overload set. Closed arguments
+# have a private constant namespace and cannot read caller locals.
+scope-selection is fn ((scope : List String, origin : String, tokens : List String, ty : String, symbol : String, globals : String)) -> (String, String, String, String, String)
+  member is hd tokens
+  header is visible-header (scope, origin, member)
+  valid is usable (header, usable (second tokens, "ok"))
+  selected is scope prepend symbol prepend (key-for "/function")
+  valid
+    = "ok" then (simple-expr (selected, tokens, "", globals, "0")) checked-selection ty
+    otherwise ("bad", "", "", "", "")
+
+scope-terminal is fn ((scope : List String, origin : String, tokens : List String, ty : String, symbol : String, globals : String)) -> (String, String, String, String, String)
+  member is hd tokens
+  field is find-name (scope, live-key (".root", member))
+  valid is fold-check (second tokens, "", field)
+  field
+    = "" then scope-selection (scope, origin, tokens, ty, symbol, globals)
+    otherwise (valid, live-ref (symbol, member), "", globals, "0") checked-selection ty
+
+# Emit the selected operation first, then its callers from the
+# innermost out. Every edge forwards the original sealed tag and
+# values without reading the entry frame or repeating an initializer.
+scope-wrapper is fn ((stem : String, ty : String, params : String, code : String, ref : String, data : String, prior : String), name : String) -> (String, String, String, String, String, String, String)
+  head is (carrier ty) concat " @" concat stem concat "." concat name concat "(i32 "
+  signature is head concat "%namespace" concat params concat ")"
+  definition is "define internal fastcc " concat signature concat " {
+" concat code concat "ret " concat (typed-operand (ty, ref)) concat "
+}
+"
+  forward is "%forward = call fastcc " concat signature concat "
+"
+  (stem, ty, params, forward, "%forward", data concat definition, head)
+
+scope-head is fn ((stem : String, ty : String, params : String, code : String, ref : String, data : String, head : String)) -> String
+  head
+
+scope-definitions is fn ((stem : String, ty : String, params : String, code : String, ref : String, data : String, head : String)) -> String
+  data
+
+emit-scope is fn ((scope : List String, params : String, args : String, env : List String, stack : List String, origin : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  name is third stack
+  ty is scope-result (env, name)
+  stem is constant-name (env, "scope.", stamp)
+  tokens is scope-tokens (env, "/scope-body/" concat name)
+  path is ordered (scope-tokens (env, "/scope-path/" concat name))
+  terminal is scope-terminal (scope, origin, tokens, ty, stem, globals)
+  initial is (stem, ty, params, expr-code terminal, expr-value terminal, expr-data terminal, "")
+  final is path fold initial { state, x } state scope-wrapper x
+  tmp is "%r." concat stamp
+  line is tmp concat " = call fastcc " concat (scope-head final) concat "0" concat args concat ")
+"
+  valid is usable (hd path, usable (expr-value terminal, "ok"))
+  valid
+    = "ok" then accept-value (env, more stack, ty, tmp, body concat line, scope-definitions final, increment stamp)
+    otherwise bad-expr env
+
+apply-scope is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  origin is scope-argument (env, value)
+  scope is member-scope (env, origin)
+  entries is scope fold (Empty String, "") { state, x } state snapshot-step x
+  names is snapshot-names entries
+  fields is names fold (scope, "", "") { state, x } state member-parameter x
+  valid is fold-check (find-name (env, "/function"), ".root", usable (origin, origin))
+  valid
+    = "bad" then bad-expr env
+    otherwise emit-scope (scope, scope-params fields, scope-args fields, env, stack, origin, body, globals, stamp)
+
 finish-application is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   action is usable (value, hd stack)
   action
+    = "scope-argument" then apply-scope (env, stack, kind, value, body, globals, stamp)
     = "apply" then apply-function (env, stack, kind, value, body, globals, stamp)
     = "parameter" then apply-parameter (env, stack, kind, value, body, globals, stamp)
     otherwise (env, stack, kind, value, body, globals, stamp)
@@ -3723,6 +3840,7 @@ unique-inputs is fn ((pubs : List String, name : String, inputs : String, mode :
 
 nonempty-overload is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
   inputs
+    = "ns." then "bad"
     = "param." then "bad"
     = "nullary." then "bad"
     otherwise unique-inputs (pubs, name, inputs, mode)
@@ -3731,6 +3849,7 @@ overload-key is fn ((pubs : List String, name : String, inputs : String, mode : 
   first is find-name (pubs, name concat "/first")
   first
     = "" then "ok"
+    = "ns." then "bad"
     = "param." then "bad"
     = inputs then unique-inputs (pubs, name, inputs, mode)
     = "nullary." then "bad"
@@ -3891,6 +4010,7 @@ result-kind is fn ((valid : String, ty : String)) -> String
 
 declaration-kind is fn ((valid : String, ty : String, inputs : String)) -> String
   inputs
+    = "ns." then fold-check (valid, "done", "namespace-template")
     = "param." then fold-check (valid, "done", "template")
     otherwise result-kind (valid, ty)
 
@@ -3922,6 +4042,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   head-code is code concat (definition-start (suffix concat convention)) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
     = "template" then (declared, checked, "template", ty, "", signature-first final, code, data, "0", nil)
+    = "namespace-template" then (declared, checked, "namespace-template", ty, mode, signature-first final, code, data, "0", nil)
     = "factory" then (declared, checked, "factory", ty, left, signature-first final, code, data, signature-second final, nil)
     = "done" then (declared, checked, "statements", ty, "", "", head-code, data, "0", nil)
     otherwise bad-file nil
@@ -4058,7 +4179,7 @@ expected-expression is fn ((env : List String, line : List String, body : String
 
 initialized-binding is fn ((local : List String, mode : String, name : String, ty : String)) -> List String
   mode
-    = "root" then local prepend ty prepend (key-for (live-key (".root", name)))
+    = "root" then local prepend ty prepend (key-for (live-key (".root", name))) prepend name prepend "//root-data"
     otherwise local
 
 local-binding is fn ((env : List String, name : String, ty : String, ref : String, mode : String)) -> List String
@@ -5004,8 +5125,59 @@ variant-declaration is fn ((pubs : List String, env : List String, mode : String
   final is members fold initial { state, x } state variant-step x
   variant-end final
 
+# Keep the operation and its forwarding path in the checked header.
+# Only a direct selection depends on the caller's snapshot. Check a
+# closed argument or an earlier forwarding signature even if unused.
+scope-operation is fn (tokens : List String) -> String
+  member is hd tokens
+  args is tl tokens
+  label is id-name member
+  args
+    Empty then label
+    Entry (one, rest) then usable (expr-value (simple-expr (Empty String, args, "", "", "0")), label)
+
+scope-forward is fn ((pubs : List String, line : List String, name : String, ty : String, symbol : String)) -> List String
+  callee is hd line
+  path is scope-tokens (pubs, "/scope-path/" concat callee)
+  result is scope-result (pubs, callee)
+  check is fold-check (second line, name, fold-check (third line, "", usable (hd path, "ok")))
+  valid is fold-check (result, ty, check)
+  valid
+    = "ok" then path prepend symbol
+    otherwise Empty String
+
+scope-path is fn ((pubs : List String, line : List String, name : String, ty : String, symbol : String)) -> List String
+  first is hd line
+  first
+    = name then (Empty String) prepend symbol
+    otherwise scope-forward (pubs, line, name, ty, symbol)
+
+scope-body is fn ((pubs : List String, line : List String, name : String)) -> List String
+  first is hd line
+  first
+    = name then tl line
+    otherwise scope-tokens (pubs, "/scope-body/" concat first)
+
+checked-template is fn ((scope : List String, ty : String, valid : String, body : String, globals : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  valid
+    = "ok" then (scope, scope, "factory-done", ty, "", "", body, globals, "0", Empty String)
+    otherwise bad-file scope
+
+scope-template is fn ((pubs : List String, env : List String, ty : String, mode : String, name : String, body : String, globals : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  symbol is find-name (env, "/function")
+  tokens is scope-body (pubs, line, name)
+  path is scope-path (pubs, line, name, ty, symbol)
+  check is fold-check (scope-operation tokens, "ok", id-name name)
+  valid is fold-check (mode, "ordinary", usable (hd path, check))
+  retained is remember-body (pubs, "/scope-body/" concat symbol, tokens)
+  scope is (remember-body (retained, "/scope-path/" concat symbol, path)) prepend "yes" prepend (key-for "/callable")
+  ty
+    = "r" then bad-file line
+    otherwise checked-template (scope, ty, valid, body, globals)
+
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "namespace-template" then scope-template (pubs, env, result-ty, subject-ty, value, body, globals, tl line)
     = "union" then sum-alternative (pubs, env, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "factory" then factory-result (pubs, env, body, globals, tl line, subject-ty, value, stamp)
     = "factory-forward" then forward-result (pubs, env, body, globals, tl line, value, stamp)
@@ -5549,11 +5721,6 @@ scope-input is fn (xs : List String) -> List String
   token
     = "use" then tl xs
     otherwise xs
-
-scope-reference is fn ((env : List String, source : String)) -> String
-  source
-    = "root" then source
-    otherwise find-name (env, "/snapshot/" concat source)
 
 scope-source is fn ((env : List String, xs : List String)) -> String
   tokens is scope-input xs

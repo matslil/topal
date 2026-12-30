@@ -256,3 +256,13 @@ then migrate helpers and retire the superseded code as specified by
   against [nine full traversals](../topal-bootstrap/tests/fixtures/scalar-space.t)
   under `TOPAL-BOOT-PROFILE-003`. Without reuse, aligned scalar cells
   alone would occupy 144 MiB. Keep multibyte widths and values intact.
+* **Step 2, unary Scope parameters.** The
+  [shared example](../../examples/language/namespace-function-parameter.t)
+  brings the total to 97 of 322, including 93 of the original 306.
+  The [forwarding fixture](../topal-bootstrap/tests/fixtures/scope-parameters.t)
+  exercises `TOPAL-COMPILER-NAMESPACE-BOUNDARY-001`. Compare a live
+  root and an earlier alias, including an unused one-byte field and
+  a qualified overloaded call. Check direct private calls, the full
+  ordered signature on both forwarding edges, one initializer and
+  stale data and function rejections. General bodies, packages,
+  split overloads, diagnostics and debugger evidence remain open.
