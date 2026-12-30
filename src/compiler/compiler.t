@@ -1065,8 +1065,15 @@ data-field is fn (shape : String) -> String
     = "data" then "{ptr,ptr}"
     otherwise pointer-field shape
 
+tag-field is fn (shape : String) -> String
+  shape
+    = "" then "i32"
+    otherwise "wide"
+
 machine-field is fn ((shape : String, ch : String)) -> (String, String)
   ch
+    = "A" then (tag-field shape, "")
+    = "Z" then (tag-field shape, "")
     = "N" then ("sum", "sum")
     = "Q" then ("tree", "sum")
     = "d" then (byte-field shape, "")
@@ -1152,6 +1159,8 @@ reversed-fields is fn (ty : String) -> List String
 
 tree-field is fn (stack : List String, token : String) -> List String
   token
+    = "A" then stack prepend "i32"
+    = "Z" then stack prepend "i32"
     = "Q" then (skip-two stack) prepend ("{" concat (hd stack) concat "," concat (second stack) concat "}")
     = "d" then stack prepend "i8"
     = "e" then stack prepend "i8"
@@ -1509,6 +1518,8 @@ comparable-nominal is fn ((env : List String, ty : String, shape : String)) -> S
 comparable-member is fn ((env : List String, ty : String)) -> String
   shape is product-shape ty
   ty
+    = "A" then "x"
+    = "Z" then "x"
     = "t" then "x"
     = "i" then "x"
     = "s" then "x"
@@ -1544,6 +1555,8 @@ nominal-equality is fn ((env : List String, pending : List String, ty : String, 
 equality-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   pending is stack prepend value prepend kind prepend op
   kind
+    = "A" then (env, pending, "", "", body, globals, stamp)
+    = "Z" then (env, pending, "", "", body, globals, stamp)
     = "t" then (env, pending, "", "", body, globals, stamp)
     = "d" then (env, pending, "", "", body, globals, stamp)
     = "e" then (env, pending, "", "", body, globals, stamp)
@@ -1574,6 +1587,8 @@ container-test is fn ((kind : String, left : String, right : String)) -> String
 
 equality-test is fn ((kind : String, left : String, right : String)) -> String
   kind
+    = "A" then "icmp eq i32 " concat left concat ", " concat right
+    = "Z" then "icmp eq i32 " concat left concat ", " concat right
     = "d" then "icmp eq i8 " concat left concat ", " concat right
     = "e" then "icmp eq i8 " concat left concat ", " concat right
     = "b" then "icmp eq ptr " concat left concat ", " concat right
@@ -1954,6 +1969,8 @@ single-field is fn ((env : List String, ty : String)) -> String
 
 product-kind is fn ((env : List String, ty : String)) -> String
   ty
+    = "A" then "ok"
+    = "Z" then "ok"
     = "t" then "ok"
     = "w" then "ok"
     = "f" then "ok"
@@ -2446,6 +2463,7 @@ named-literal is fn ((env : List String, stack : List String, ty : String, body 
 
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "lang" then (env, stack, "language", "", body, globals, stamp)
     = "root" then (env, stack, "qualified-root", "root", body, globals, stamp)
     = "first" then (env, stack prepend x, "", "", body, globals, stamp)
     = "rest" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -2644,8 +2662,33 @@ variant-index is fn ((env : List String, stack : List String, name : String, bod
     = "" then bad-expr env
     otherwise (env, (tl stack) prepend tag prepend "construct", "", "", body, globals, stamp)
 
+# TOPAL-COMPILER-ERROR-CODE-001 and TOPAL-COMPILER-GENERATOR-ERROR-CODE-001.
+# Resolve the complete qualification before producing the sealed tag.
+# The two vocabularies have different types even for equal bit patterns.
+code-namespace is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "arithmetic" then (env, stack, "arithmetic-code", "", body, globals, stamp)
+    = "generator" then (env, stack, "generator-code", "", body, globals, stamp)
+    otherwise bad-expr env
+
+arithmetic-code is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "out-of-range" then accept-value (env, stack, "A", "0", body, globals, stamp)
+    = "not-representable" then accept-value (env, stack, "A", "1", body, globals, stamp)
+    = "division-by-zero" then accept-value (env, stack, "A", "2", body, globals, stamp)
+    = "indeterminate" then accept-value (env, stack, "A", "3", body, globals, stamp)
+    otherwise bad-expr env
+
+generator-code is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "generator-closed" then accept-value (env, stack, "Z", "0", body, globals, stamp)
+    otherwise bad-expr env
+
 expression-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
+    = "language" then code-namespace (env, stack, kind, value, body, globals, stamp, x)
+    = "arithmetic-code" then arithmetic-code (env, stack, kind, value, body, globals, stamp, x)
+    = "generator-code" then generator-code (env, stack, kind, value, body, globals, stamp, x)
     = "selection" then select-field (env, stack, kind, value, body, globals, stamp, x)
     = "variant-at" then variant-at (env, stack, value, body, globals, stamp, x)
     = "variant-index" then variant-index (env, stack, value, body, globals, stamp, x)
@@ -3767,7 +3810,9 @@ closed-family is fn ((scope : List String, name : String, labels : List String))
 
 builtin-scope is fn (scope : List String) -> List String
   nil is Empty String
-  a is closed-family (type-scope scope, "Comparison", nil prepend "Less" prepend "Equal" prepend "Greater")
+  # Scalar ErrorCode boundaries currently admit arithmetic codes only.
+  codes is scope prepend "A" prepend (key-for "/type/ErrorCode")
+  a is closed-family (type-scope codes, "Comparison", nil prepend "Less" prepend "Equal" prepend "Greater")
   b is closed-family (a, "Endian", nil prepend "Little" prepend "Big")
   c is closed-family (b, "Access", nil prepend "ReadWrite" prepend "ReadOnly" prepend "WriteOnly" prepend "Reserved")
   d is closed-family (c, "BitOrder", nil prepend "MostSignificantFirst" prepend "LeastSignificantFirst")
@@ -6486,6 +6531,10 @@ pair-display is fn ((value : String, mark : String)) -> String
 scalar-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%show." concat mark
   ty
+    = "A" then slot concat " = call ptr @arithmetic.text(i32 " concat value concat ")
+"
+    = "Z" then slot concat " = getelementptr i8, ptr @generator.closed, i64 0
+"
     = "ij" then pair-display (value, mark)
     = "j" then slot concat " = call ptr @list.text(ptr " concat value concat ", ptr @identity.text)
 "
@@ -6623,11 +6672,36 @@ sum-renderer is fn ((env : List String, ty : String)) -> String
   final is labels fold initial { state, x } state show-label x
   show-definition final
 
+# Include only the labels needed for the observed vocabulary. Error
+# provenance and generator state are independent of these constants.
+arithmetic-display is fn (prefix : String) -> String
+  first is prefix concat "@arithmetic.range = " concat (encode "out-of-range")
+  second-label is first concat "@arithmetic.exact = " concat (encode "not-representable")
+  third-label is second-label concat "@arithmetic.zero = " concat (encode "division-by-zero")
+  labels is third-label concat "@arithmetic.unknown = " concat (encode "indeterminate")
+  labels concat "define internal ptr @arithmetic.text(i32 %tag) {
+%zero = icmp eq i32 %tag, 0
+%one = icmp eq i32 %tag, 1
+%two = icmp eq i32 %tag, 2
+%high = select i1 %two, ptr @arithmetic.zero, ptr @arithmetic.unknown
+%rest = select i1 %one, ptr @arithmetic.exact, ptr %high
+%text = select i1 %zero, ptr @arithmetic.range, ptr %rest
+ret ptr %text
+}
+"
+
+code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
+  next is env prepend "rendered" prepend (key-for key)
+  ty
+    = "A" then (next, arithmetic-display code)
+    = "Z" then (next, code concat "@generator.closed = " concat (encode "generator-closed"))
+    otherwise (env, code)
+
 require-renderer is fn ((env : List String, code : String), ty : String) -> (List String, String)
   key is "/sum/" concat ty
   size is find-name (env, key)
   size
-    = "" then (env, code)
+    = "" then code-renderer (env, code, key, ty)
     = "rendered" then (env, code)
     otherwise (env prepend "rendered" prepend (key-for key), code concat (sum-renderer (env, ty)))
 

@@ -91,8 +91,59 @@ order : Endian is keep Little
     }
 }
 
+// TOPAL-COMPILER-ERROR-CODE-001, TOPAL-NUM-ARITHMETIC-ERROR-001,
+// TOPAL-COMPILER-GENERATOR-ERROR-CODE-001, TOPAL-GENERATOR-ERROR-CODE-001.
+fn check_error_codes(compiler: &Path, application: &Path) {
+    let codes = include_str!("../../tests/fixtures/error-codes.t");
+    for (source, expected) in [
+        (
+            include_str!("../../../../examples/language/arithmetic-error-codes.t"),
+            "(division-by-zero, indeterminate, true)\n",
+        ),
+        (
+            include_str!("../../../../examples/language/generator-error-codes.t"),
+            "(generator-closed, true)\n",
+        ),
+        (
+            codes,
+            "(out-of-range, not-representable, division-by-zero, indeterminate, generator-closed, true, false)\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let ir = translate(compiler, codes);
+    assert!(ir.contains("define internal i32 @f.keep(i32 %arg)"));
+    for tag in 0..4 {
+        let call = format!("call i32 @f.keep(i32 {tag})");
+        assert_eq!(ir.matches(&call).count(), 1);
+    }
+    assert_eq!(
+        ir.matches("define internal ptr @arithmetic.text(").count(),
+        1
+    );
+    assert_eq!(ir.matches("@generator.closed =").count(), 1);
+    for bad in [
+        "division-by-zero",
+        "lang division-by-zero",
+        "lang arithmetic",
+        "lang arithmetic missing",
+        "lang generator",
+        "lang generator out-of-range",
+        "lang arithmetic generator-closed",
+        "(lang generator generator-closed) = (lang arithmetic out-of-range)",
+        "(lang arithmetic out-of-range) = 0",
+        "code : ErrorCode is 0\ncode",
+        "keep is fn (item : ErrorCode) -> ErrorCode\n  item\nkeep 0",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
     check_named_constants(compiler, application);
+    check_error_codes(compiler, application);
     let identity = include_str!("../../../../examples/language/effect-function-boundary.t");
     let ir = translate(compiler, identity);
     assert!(ir.contains("define internal i8 @f.identity-effect(i8 %arg)"));

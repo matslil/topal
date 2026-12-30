@@ -304,6 +304,12 @@ keeping abandoned operands and unreachable tails out of the module.
   The [layout policies](../../spec/compiler.md#topal-compiler-layout-policy-001--closed-external-layout-policy-values)
   use distinct nominal families. These values alone grant no access
   to storage and construct no layout.
+* [Arithmetic codes](../../examples/language/arithmetic-error-codes.t)
+  use four private 32-bit tags through scalar `ErrorCode` calls.
+  The [generator code](../../examples/language/generator-error-codes.t)
+  has its own identity and can occur in an immutable binding or product.
+  Qualify each code with its namespace. Structured Errors, Result
+  handling and generator execution are separate work.
 * [Nominal Unions](../../examples/language/comment-layout.t) have
   payload-free alternatives or one Int, String, Boolean, Unit or
   [nested pair](../../examples/language/unions-and-recursive-products.t) payload.

@@ -277,3 +277,14 @@ then migrate helpers and retire the superseded code as specified by
   `TOPAL-COMPILER-EFFECT-EMPTY-001` with overloaded calls and negative
   classifier tests. The self-build emits 1,076,177 LLVM bytes. Debug
   views, general static introspection and layout construction remain open.
+* **Step 2, qualified error codes.** The
+  [arithmetic](../../examples/language/arithmetic-error-codes.t) and
+  [generator](../../examples/language/generator-error-codes.t) cases
+  bring the total to 111 of 322, including 107 of the original 306.
+  The [combined fixture](../topal-bootstrap/tests/fixtures/error-codes.t)
+  checks the four sealed arithmetic tags through scalar `ErrorCode`
+  calls, mixed product display and the distinct generator type.
+  Reject incomplete names and cross-vocabulary equality under
+  `TOPAL-COMPILER-ERROR-CODE-001` and
+  `TOPAL-COMPILER-GENERATOR-ERROR-CODE-001`. Structured Errors,
+  Result propagation, generator control and debugger views remain open.
