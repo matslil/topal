@@ -54,13 +54,13 @@ fn check_pairs(compiler: &Path, application: &Path) {
     let completion = include_str!("../../../../examples/language/completion-effect-value.t");
     let ir = translate(compiler, completion);
     let body = ir
-        .split_once("define internal {i8,i8} @f.finish(")
+        .split_once("define internal fastcc {i8,i8} @f.finish(")
         .unwrap()
         .1;
     let (definition, calls) = body.split_once("\n}").unwrap();
     assert_eq!(definition.matches("insertvalue").count(), 2);
     assert!(!definition.contains("call "));
-    assert_eq!(calls.matches("call {i8,i8} @f.finish(").count(), 1);
+    assert_eq!(calls.matches("call fastcc {i8,i8} @f.finish(").count(), 1);
     for (source, expected) in [
         (completion, "(Completed, Effects ())\n"),
         (

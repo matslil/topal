@@ -12,6 +12,7 @@ use std::process::{Command, Output, Stdio};
 mod callables;
 mod exits;
 mod list_queries;
+mod products;
 mod reader;
 mod roots;
 mod singletons;
@@ -346,6 +347,7 @@ fn check_pair_equality(compiler: &Path, application: &Path) {
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    products::check(compiler, application);
     check_pair_equality(compiler, application);
     unions::check(compiler, application);
     roots::check(compiler, application);

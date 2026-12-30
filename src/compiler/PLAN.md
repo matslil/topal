@@ -131,3 +131,15 @@ then migrate helpers and retire the superseded code as specified by
   on its own String pairs. The shared example count is unchanged.
   Nested and wider products still need a structural classifier and
   exact field paths across construction, calls, matching and display.
+* **Step 2, nested pairs.** The
+  [parameter example](../../examples/language/tuple-function-parameters.t)
+  and [Union payload example](../../examples/language/unions-and-recursive-products.t)
+  bring the total to 83 of 322, including 79 of the original 306.
+  [Stage checks](../topal-bootstrap/src/stages/products.rs) cover
+  exact private prototypes, source-ordered overloads, typed discards,
+  field paths, repeated Variant classifiers, active payload equality
+  and rejection of mismatched shapes, including in unused functions.
+  Nested fields currently have two children and scalar leaves. Wider
+  products, Records, nested patterns, Tuple decision joins and debug
+  descriptions remain open. The self-build also exposed a difference
+  between folding a named List and folding a computed List.

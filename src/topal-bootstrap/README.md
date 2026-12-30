@@ -133,8 +133,15 @@ keeping abandoned operands and unreachable tails out of the module.
   comparing corresponding fields. It also handles Completed and
   supported nominal sums, including a different active tag on either
   side. A Function field has no such comparison. Longer products
-  of pointer fields still use private bootstrap cells. General nested
-  product types and equality on longer products remain open.
+  of pointer fields still use private bootstrap cells.
+* [Nested pairs](tests/fixtures/nested-products.t) with Int, String,
+  Boolean, Unit, Completed and empty Effect leaves preserve each
+  boundary as a nested LLVM struct. The same field description drives
+  [parameter and overload selection](../../examples/language/tuple-function-parameters.t),
+  results, nominal payload slots, equality and display. A pair passed
+  as one argument stays intact. A selected binary function receives
+  the two fields after one evaluation of the argument. Wider nested
+  products, general leaf types and nested parameter patterns remain open.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)
@@ -239,7 +246,8 @@ keeping abandoned operands and unreachable tails out of the module.
   `Comparison` follows the same rules. On two finite Int operands
   `<=>` selects `Less`, `Equal` or `Greater` from their exact difference.
 * [Nominal Unions](../../examples/language/comment-layout.t) have
-  payload-free alternatives or one Int, String, Boolean or Unit payload.
+  payload-free alternatives or one Int, String, Boolean, Unit or
+  [nested pair](../../examples/language/unions-and-recursive-products.t) payload.
   Tags follow declaration order. Only payload-bearing labels consume
   slots in private LLVM structs. [Decisions](../../examples/language/design-pattern-typestate-protocol.t)
   cover every label once and bind only the selected payload. The
@@ -247,7 +255,7 @@ keeping abandoned operands and unreachable tails out of the module.
   passes and returns Unions and displays a product of them. A
   [return](../../examples/language/function-return-unary-constructor.t)
   may precede construction. An invalid runtime tag in a decision or
-  display exits with status 70. Nested payloads and DWARF remain open.
+  display exits with status 70. Nested sums, Records and DWARF remain open.
 * [Positional Variants](tests/fixtures/nominal-sums.t) use the same
   payload classifiers. Positions are zero-based decimal selectors.
   Construction, matching and [early returns](../../examples/language/function-return-variant-constructor.t)
