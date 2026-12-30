@@ -7619,7 +7619,10 @@ silently compare incompatible representations.
 ### TOPAL-COMPILER-RECORD-001 — Anonymous record construction and selection
 
 An admitted anonymous product whose fields are all labeled SHALL construct a
-structural Record. Field expressions SHALL be evaluated once from left to right,
+structural Record. The compiler SHALL check explicit field classifiers and
+infer omitted ones under `TOPAL-TYPE-PRODUCT-001` before lowering. Equivalent
+classified and inferred fields SHALL have the same representation.
+Field expressions SHALL be evaluated once from left to right,
 labels SHALL be unique, and canonical display SHALL retain construction order.
 The inferred type SHALL retain every label and exact field classifier while
 treating the label set canonically for static identity. Selecting `record label`

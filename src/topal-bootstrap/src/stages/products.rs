@@ -4,6 +4,7 @@ use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    records(compiler, application);
     repeated(compiler, application);
     patterns(compiler, application);
     let arguments = include_str!("../../../../examples/language/tuple-function-parameters.t");
@@ -82,6 +83,130 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "A is Variant (Int, (Int, (String, Int))\n42",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-RECORD-001, TOPAL-COMPILER-RECONSTRUCT-001.
+fn records(compiler: &Path, application: &Path) {
+    classified_fields(compiler, application);
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/record-reconstruction.t"),
+        "(36, \"Ada\", 37)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../tests/fixtures/record-display.t"),
+        "(z is \"new\", a is false, index is 42)\n",
+    );
+    let order = include_str!("../../tests/fixtures/record-order.t");
+    check_closed(
+        compiler,
+        application,
+        order,
+        "(41, 42, \"label!\", \"label\", true, false, 42)\n",
+    );
+    let ir = translate(compiler, order);
+    let mut previous = 0;
+    for name in ["initial", "suffix", "increment"] {
+        let call = format!("call ptr @f.{name}(");
+        assert_eq!(ir.matches(&call).count(), 1);
+        let next = ir.find(&call).unwrap();
+        assert!(next > previous);
+        previous = next;
+    }
+    let prefix = format!("{HEADER}base is (z is 41, a is true)\n");
+    // Field selection groups before ordinary application (docs/syntax.md).
+    // The reference interpreter currently needs the explicit parentheses.
+    let apply =
+        format!("{HEADER}next is fn (n : Int) -> Int\n  n + 1\nbase is (z is 41, a is true)\n");
+    for form in ["next base z", "next (base z)"] {
+        check_closed(compiler, application, &format!("{apply}{form}"), "42\n");
+    }
+    let projected = format!("{prefix}changed is base with (z is 42)\nchanged z");
+    check_closed(compiler, application, &projected, "42\n");
+    let ir = translate(compiler, &projected);
+    let body = ir
+        .split_once("@f..answer(ptr %input) {")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    for op in [
+        "@cons(",
+        "@reserve(",
+        "alloca ",
+        "insertvalue",
+        "extractvalue",
+    ] {
+        assert!(!body.contains(op), "{body}");
+    }
+    for bad in [
+        "base missing",
+        "other is (a is 1, a is 2)\n0",
+        "other is (a is 1, 2)\n0",
+        "other is (a is 1,,)\n0",
+        "other is (a is 1, b is a)\n0",
+        "other is base with (a is false, a is true)\n0",
+        "other is base with (a is 1)\n0",
+        "other is base with (b is 1)\n0",
+        "other is base with (1)\n0",
+        "other is base with ()\n0",
+        "other is missing with (z is 1)\n0",
+        "n is 1\nother is n with (z is 2)\n0",
+        "base a + 1",
+        "(base, 1)",
+    ] {
+        let output = run(compiler, format!("{prefix}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-SYN-GRAMMAR-001 and TOPAL-TYPE-PRODUCT-001. A checked field
+// annotation does not change order, evaluation or representation.
+fn classified_fields(compiler: &Path, application: &Path) {
+    let mixed = include_str!("../../tests/fixtures/record-classifiers.t");
+    check_closed(
+        compiler,
+        application,
+        mixed,
+        "(36, 36, \"Ada\", 37, true)\n",
+    );
+    let inferred = format!("{HEADER}sample is (age is 36)\nsample");
+    let ir = translate(compiler, &inferred);
+    for form in ["age is 36,", "age : Int is 36", "age : Int is 36,"] {
+        let source = format!("{HEADER}sample is ({form})\nsample");
+        assert_eq!(translate(compiler, &source), ir);
+    }
+    check_closed(compiler, application, &inferred, "(age is 36)\n");
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}p is (a : Unit is (), b : Completed is Completed, c : Effect is Effects ())\np"
+        ),
+        "(a is (), b is Completed, c is Effects ())\n",
+    );
+    for bad in [
+        "age : Int is \"old\"",
+        "name : String is 42",
+        "flag : Boolean is 1",
+        "age : Missing is 36",
+        "age : is 36",
+        "age : Int 36",
+        "age : Int is 36, age is 37",
+        "a is 36, b : Int is a",
+        "age : Int is 36, 37",
+        "age is 36, a : String is false",
+    ] {
+        let source = format!("{HEADER}ignored is ({bad})\n0");
+        let output = run(compiler, source.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

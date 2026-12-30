@@ -207,7 +207,7 @@ callable-symbol ::= "+" | "-" | "*" | "/" | "^" | "=" | "!="
 product      ::= "(" [ positional-fields | labeled-fields ] ")" ;
 positional-fields ::= expression ( "," expression )* [ "," ] ;
 labeled-fields ::= labeled-field ( "," labeled-field )* [ "," ] ;
-labeled-field ::= identifier "is" expression ;
+labeled-field ::= identifier [ ":" classifier ] "is" expression ;
 block        ::= "{" [ statement ( separator+ statement )* ] "}" ;
 decision     ::= expression NEWLINE INDENT case+ DEDENT ;
 case         ::= pattern [ "if" expression ] "then" expression separator* ;
@@ -238,6 +238,14 @@ unless delimiters are open or the grammar requires a following suite.
 
 A product shall not mix positional and labeled fields. The forms may be nested
 explicitly when both structures are required.
+
+An identifier followed by an optional classifier and `is` in field
+position shall introduce a labeled field. A single such field suffices
+with or without a trailing comma. The classifier is optional independently
+for each label. The field introduces no lexical binding. Constructor,
+reconstruction and Map contexts retain their existing association rules.
+In the absence of a supplying context, apply `TOPAL-TYPE-PRODUCT-001`
+to construct an anonymous Record.
 
 When semantic checking establishes that the accumulated left value is a
 record, the next identifier primary is its static field label rather than a

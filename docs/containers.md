@@ -93,7 +93,10 @@ name : String
 name is ada name
 ```
 
-An anonymous record declares and initializes its fields together:
+An anonymous record declares and initializes its fields together.
+It can infer each field's classifier from its initializer. An explicit
+classifier checks the initializer against the stated type. For example,
+`(age is 36)` and `(age : Int is 36)` have the same type and value.
 
 ```topal
 point is (

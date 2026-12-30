@@ -224,3 +224,15 @@ then migrate helpers and retire the superseded code as specified by
   redeclaration with `E-DUPLICATE-BINDING`. Split overload sets, Scope
   parameters, structured diagnostics and debugger evidence remain open.
   The compiler emits 1,010,085 bytes of LLVM for its own source.
+* **Step 2, local Records.** The [reconstruction example](../../examples/language/record-reconstruction.t)
+  brings the total to 96 of 322, including 92 of the original 306.
+  [Record checks](../topal-bootstrap/src/stages/products.rs) exercise
+  `TOPAL-SYN-GRAMMAR-001`, `TOPAL-TYPE-PRODUCT-001`,
+  `TOPAL-COMPILER-RECORD-001` and `TOPAL-COMPILER-RECONSTRUCT-001`.
+  Equivalent inferred and explicit fields produce identical LLVM.
+  Check type errors even in unused bindings, exact evaluation order,
+  immutable updates and display order. The legacy interpreter needs
+  parentheses around some selected arguments and rejects explicit
+  classifiers. Keep those comparisons open alongside general Record
+  expressions, equality, boundaries and diagnostics. The compiler
+  emits 1,039,706 LLVM bytes, leaving 8,870 under revision 3.

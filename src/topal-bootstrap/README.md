@@ -126,6 +126,16 @@ keeping abandoned operands and unreachable tails out of the module.
   decomposition, calls and results preserve both field types without
   allocating a pair. Wider positional results preserve the one-byte
   field in the nested prefix, including after a pointer-only prefix.
+* Local and root Record bindings can [infer or check each field](tests/fixtures/record-classifiers.t)
+  of type Int, String, Boolean, Unit, Completed or empty Effect.
+  Selection reuses the initializer's value. [Reconstruction](../../examples/language/record-reconstruction.t)
+  evaluates replacements in source order using the original scope.
+  The new value keeps the original [display order](tests/fixtures/record-display.t).
+  Field values stay separate. Nested Records, passing Records across
+  function boundaries, general expressions and source diagnostics remain
+  open. The reference interpreter currently rejects the explicit field
+  classifier with `E-EXPECTED-EXPRESSION`. Compare its inferred spelling
+  and check equal native IR for both forms.
 * [Two-field products](tests/fixtures/pair-equality.t) of Int, String,
   Boolean, Unit, enum, Optional Int or Optional String fields use
   unpacked LLVM structs. The compiler constructs and unpacks both
