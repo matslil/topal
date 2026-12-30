@@ -5,6 +5,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    computed_folds(compiler, application);
     bound(compiler, application);
     let direct = include_str!("../../../../examples/language/anonymous-list-functions.t");
     check_closed(
@@ -62,6 +63,36 @@ z is ((input 22) fold (seed ()) { prior, x } prior + x)
         "(one false) map { x } 0",
     ] {
         let output = run(compiler, format!("{HEADER}xs is one 1\n{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+fn computed_folds(compiler: &Path, application: &Path) {
+    let source = include_str!("../../tests/fixtures/computed-folds.t");
+    let ir = translate(compiler, source);
+    let first = ir.find("call ptr @f.words(").unwrap();
+    let seed = ir.find("call ptr @f.start(").unwrap();
+    assert!(first < seed);
+    assert_eq!(ir.matches("call ptr @f.words(").count(), 2);
+    assert_eq!(ir.matches("call ptr @f.start(").count(), 1);
+    assert_eq!(ir.matches("call ptr @f.none(").count(), 1);
+    assert!(ir.contains("phi {ptr,ptr}"));
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(\"start:firstlast\", \"lastfirst\", true, true, (42, \"abc\"))\n",
+    );
+    for bad in [
+        "(one true) fold 0 { n, item } item",
+        "(empty List String) fold true { x, y } unknown",
+        "(one \"x\") fold \"\" { x, x } x",
+        "(one 2) fold (0, \"x\") { prior, item } (item, false)",
+        "(one true) fold false { prior, item } prior or item\nitem",
+        "(true) fold 0 { n, item } n",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

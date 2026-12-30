@@ -1552,8 +1552,7 @@ tree-path-list is fn ((pending : List String, paths : List String)) -> List Stri
 tree-paths is fn (tokens : List String) -> List String
   nil is Empty String
   initial is (nil prepend "", nil)
-  forward is ordered tokens
-  final is forward fold initial { state, token } state tree-path token
+  final is (ordered tokens) fold initial { state, token } state tree-path token
   tree-path-list final
 
 tree-test is fn ((paths : List String, left : String, right : String, code : String, prior : String, mark : String), token : String) -> (List String, String, String, String, String, String)
@@ -2709,16 +2708,15 @@ fold-form is fn ((ty : String, separator : String, valid : String)) -> String
     = "j{" then "bound"
     otherwise valid
 
-fold-code is fn ((env : List String, stream : String, ty : String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
-  nil is Empty String
-  initial is ("{", nil, nil)
-  parts is xs fold initial { state, x } state split-tokens x
+# TOPAL-COLLECTION-FOLD-001. Both a named List and a computed List
+# supply one checked operand. The seed follows the receiver's code.
+fold-code is fn ((env : List String, ref : String, ty : String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  parts is cut-at (xs, "{")
   seed is simple-expr (env, before-tokens parts, body, globals, stamp)
-  check is fold-check (find-name (env, stream), ty, "ok")
-  valid is fold-form (ty, split-remaining parts, usable (expr-value seed, check))
+  valid is fold-form (ty, split-remaining parts, usable (expr-value seed, "ok"))
   valid
-    = "bound" then bound-fold (env, local-reference (env, stream), xs, body, globals, stamp)
-    = "ok" then fold-action (env, local-reference (env, stream), ty, after-tokens parts, expr-type seed, expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
+    = "bound" then bound-fold (env, ref, xs, body, globals, stamp)
+    = "ok" then fold-action (env, ref, ty, after-tokens parts, expr-type seed, expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
     otherwise ("bad", "", "", "", "")
 
 list-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
@@ -2726,15 +2724,15 @@ list-fold is fn ((env : List String, xs : List String, body : String, globals : 
   item is element-of ty
   item
     = "" then ("bad", "", "", "", "")
-    otherwise fold-code (env, hd xs, ty, skip-two xs, body, globals, stamp)
+    otherwise fold-code (env, local-reference (env, hd xs), ty, skip-two xs, body, globals, stamp)
 
 text-fold is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   rest is more xs
   a is fold-check (hd xs, "(", "ok")
   b is fold-check (hd rest, ")", a)
-  valid is fold-check (second rest, "fold", b)
+  valid is fold-check (find-name (env, third xs), "s", fold-check (second rest, "fold", b))
   valid
-    = "ok" then fold-code (env, third xs, "s", skip-two rest, body, globals, stamp)
+    = "ok" then fold-code (env, local-reference (env, third xs), "s", skip-two rest, body, globals, stamp)
     otherwise ("bad", "", "", "", "")
 
 # TOPAL-COMPILER-LIST-INT-FUNCTIONS-001. Reuse the fold loop, with
@@ -2772,15 +2770,6 @@ unary-traversal is fn ((env : List String, ref : String, body : String, globals 
   step is simple-expr (scope, more tokens, prefix, globals, increment mark)
   traversal-end (expr-type step, expr-value step, expr-code step, expr-data step, expr-stamp step, op, mark, valid)
 
-int-fold is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, tokens : List String)) -> (String, String, String, String, String)
-  parts is cut-at (tokens, "{")
-  seed is simple-expr (env, before-tokens parts, body, globals, stamp)
-  valid is fold-form ("j", split-remaining parts, usable (expr-value seed, expr-type seed))
-  valid
-    = "bound" then bound-fold (env, ref, tokens, body, globals, stamp)
-    = "i" then fold-action (env, ref, "j", after-tokens parts, "i", expr-value seed, expr-code seed, expr-data seed, expr-stamp seed)
-    otherwise ("bad", "", "", "", "")
-
 bound-traversal is fn ((env : List String, name : String, ref : String, body : String, globals : String, stamp : String, op : String)) -> (String, String, String, String, String)
   info is anonymous-record (env, function-reference (env, name))
   unary-traversal (after-tokens info, ref, body, globals, stamp, op, before-tokens info)
@@ -2792,9 +2781,9 @@ apply-traversal is fn ((env : List String, ref : String, body : String, globals 
     = "f" then bound-traversal (env, name, ref, body, globals, stamp, op)
     otherwise unary-traversal (env, ref, body, globals, stamp, op, tokens)
 
-traverse is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+traverse is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
   op
-    = "fold" then int-fold (env, ref, body, globals, stamp, tokens)
+    = "fold" then fold-code (env, ref, kind, tokens, body, globals, stamp)
     otherwise apply-traversal (env, ref, body, globals, stamp, op, tokens)
 
 # Inside a product or parenthesized call, consume the whole anonymous
@@ -2805,7 +2794,7 @@ resume-expression is fn ((env : List String, stack : List String, kind : String,
   (env, stack, kind, value, body, globals, stamp, "", nil, nil)
 
 traversal-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, pending : List String, closers : List String)) -> (List String, List String, String, String, String, String, String)
-  answer is traverse (env, value, body, globals, stamp, op, ordered pending)
+  answer is traverse (env, kind, value, body, globals, stamp, op, ordered pending)
   ref is expr-value answer
   ref
     = "" then bad-expr env
@@ -2824,10 +2813,21 @@ unbound-op is fn ((env : List String, x : String)) -> String
     = "" then traversal-op x
     otherwise ""
 
-traversal-start is fn ((env : List String, kind : String, x : String)) -> String
+list-traversal is fn ((env : List String, kind : String, x : String)) -> String
+  item is element-of kind
+  item
+    = "" then ""
+    otherwise unbound-op (env, x)
+
+int-traversal is fn ((env : List String, kind : String, x : String)) -> String
   kind
     = "j" then unbound-op (env, x)
     otherwise ""
+
+traversal-start is fn ((env : List String, kind : String, x : String)) -> String
+  x
+    = "fold" then list-traversal (env, kind, x)
+    otherwise int-traversal (env, kind, x)
 
 traversal-stack is fn ((closers : List String, x : String)) -> List String
   x

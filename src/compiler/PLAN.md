@@ -143,3 +143,11 @@ then migrate helpers and retire the superseded code as specified by
   products, Records, nested patterns, Tuple decision joins and debug
   descriptions remain open. The self-build also exposed a difference
   between folding a named List and folding a computed List.
+* **Step 2, computed List folds.** The compiler now folds the
+  computed field order directly when assigning nested projection
+  paths. This previously triggered a second compilation attempt
+  and exit 71 on the complete compiler source. Keep the revision 3
+  resource limits. The [fold fixture](../topal-bootstrap/tests/fixtures/computed-folds.t)
+  checks receiver and seed order, empty input, typed state and a
+  product result under `TOPAL-COLLECTION-FOLD-001`. The shared count
+  is unchanged. Continue with anonymous product patterns.
