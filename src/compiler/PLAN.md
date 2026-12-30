@@ -381,3 +381,14 @@ then migrate helpers and retire the superseded code as specified by
   preservation of List nodes alongside ordinary operands. The rebuilt
   438,592-byte Topal compiler is byte-identical to the preceding build.
   The profile and 128 MiB arena are unchanged.
+* **Step 2, Tuples containing Lists and Optionals.** The
+  [container fixture](../topal-bootstrap/tests/fixtures/tuple-containers.t)
+  checks `TOPAL-COMPILER-TUPLE-PARAMETER-001`,
+  `TOPAL-COMPILER-TUPLE-RESULT-001`, `TOPAL-LIST-UNCONS-001` and
+  `TOPAL-COMPILER-ANONYMOUS-PRODUCT-001`. Compare both native stages
+  with the interpreter for nested display, explicit Some and uncons
+  payloads and a heterogeneous forwarding pattern. Reject mismatched
+  List elements, Optional payloads and invalid unused bodies. The
+  [product checks](../topal-bootstrap/src/stages/products.rs) inspect
+  the private struct and projected parameters. The shared example
+  count remains 117 of 322. General pattern inference remains open.

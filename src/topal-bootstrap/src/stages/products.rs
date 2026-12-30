@@ -4,6 +4,7 @@ use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    tuple_containers(compiler, application);
     records(compiler, application);
     repeated(compiler, application);
     patterns(compiler, application);
@@ -83,6 +84,45 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "A is Variant (Int, (Int, (String, Int))\n42",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-TUPLE-PARAMETER-001, TOPAL-COMPILER-TUPLE-RESULT-001,
+// TOPAL-COMPILER-ANONYMOUS-PRODUCT-001 and TOPAL-LIST-UNCONS-001.
+fn tuple_containers(compiler: &Path, application: &Path) {
+    let source = include_str!("../../tests/fixtures/tuple-containers.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(true, (Some true, Entry ( \"Ada\", Empty )), (3, Empty), (1, Entry ( 2, Empty )))\n",
+    );
+    let ir = translate(compiler, source);
+    for name in ["retain", "carry"] {
+        assert!(ir.contains(&format!(
+            "define internal fastcc {{ptr,ptr}} @f.{name}({{ptr,ptr}} %arg)"
+        )));
+        assert_eq!(
+            ir.matches(&format!("call fastcc {{ptr,ptr}} @f.{name}("))
+                .count(),
+            1
+        );
+    }
+    assert!(ir.contains("ptr %x.items, ptr %x.fallback)"));
+    assert!(ir.contains("%entry.pair.pair = call ptr @left("));
+    for bad in [
+        source.replace("retain (flags, false)", "retain (flags, 1)"),
+        source.replace("apply pair", "apply (false, flags)"),
+        source.replace("carry (Some true", "carry (Some 1"),
+        source.replace("List Boolean, Boolean", "List Unknown, Boolean"),
+        source.replace("Optional Boolean, List", "Optional Boolean List"),
+        source
+            .replace("choose (items, fallback)", "choose (items, missing)")
+            .replace("apply pair", "true"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
     }

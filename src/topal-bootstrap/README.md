@@ -158,13 +158,16 @@ lexical contexts remain open.
   classifier with `E-EXPECTED-EXPRESSION`. Compare its inferred spelling
   and check equal native IR for both forms.
 * [Two-field products](tests/fixtures/pair-equality.t) of Int, String,
-  Boolean, Unit, enum, Optional Int or Optional String fields use
+  Boolean, Unit, enum and [List or Optional fields](tests/fixtures/tuple-containers.t) use
   unpacked LLVM structs. The compiler constructs and unpacks both
   fields directly. Pair equality evaluates both operands before
   comparing corresponding fields. It also handles Completed and
   supported nominal sums, including a different active tag on either
   side. A Function field has no such comparison. Longer products
   of pointer fields still use private bootstrap cells.
+  An anonymous pair pattern forwarding to a named function can bind
+  different field classifiers. The compiler checks the body at its
+  definition and specializes again against the actual argument.
 * [Nested pairs](tests/fixtures/nested-products.t) with Int, String,
   Boolean, Unit, Completed and empty Effect leaves preserve each
   boundary as a nested LLVM struct. The same field description drives

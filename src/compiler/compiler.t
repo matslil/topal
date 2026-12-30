@@ -769,6 +769,8 @@ pair-scalar is fn ((stack : List String, code : String, next : String, leaf : St
 pair-member is fn ((stack : List String, code : String, next : String, x : String)) -> (List String, String, String)
   leaf is pair-leaf x
   x
+    = "List" then (stack prepend next, code, "list")
+    = "Optional" then (stack prepend next, code, "optional")
     = "(" then (stack prepend next, code concat "Q", "left")
     otherwise pair-scalar (stack, code, next, leaf)
 
@@ -776,6 +778,8 @@ pair-read is fn ((stack : List String, code : String, phase : String), x : Strin
   phase
     = "left" then pair-member (stack, code, "comma", x)
     = "right" then pair-member (stack, code, "close", x)
+    = "list" then pair-scalar (tl stack, code, hd stack, list-name x)
+    = "optional" then pair-scalar (tl stack, code, hd stack, optional-name x)
     = "comma" then (stack, code, fold-check (x, ",", "right"))
     = "close" then (tl stack, code, fold-check (x, ")", hd stack))
     otherwise (stack, code, "bad")
@@ -1115,6 +1119,16 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "u" then (data-field shape, "")
     = "I" then (data-field shape, "")
     = "S" then (data-field shape, "")
+    = "l" then (data-field shape, "")
+    = "j" then (data-field shape, "")
+    = "k" then (data-field shape, "")
+    = "m" then (data-field shape, "")
+    = "g" then (data-field shape, "")
+    = "h" then (data-field shape, "")
+    = "B" then (data-field shape, "")
+    = "U" then (data-field shape, "")
+    = "J" then (data-field shape, "")
+    = "P" then (data-field shape, "")
     otherwise (pointer-field shape, "")
 
 machine-enum is fn ((shape : String, ch : String)) -> (String, String)
@@ -1920,11 +1934,23 @@ list-value is fn ((env : List String, stack : List String, kind : String, value 
     otherwise bad-expr env
 
 # A non-null cell marks presence even when its payload is false.
+# TOPAL-LIST-UNCONS-001. A boxed integer and tail share the
+# representation of an entry. Outside the box the pair is an SSA
+# aggregate, including when a Some was constructed explicitly.
+box-payload is fn ((kind : String, value : String, tmp : String)) -> String
+  item is tmp concat ".item"
+  tail is tmp concat ".tail"
+  kind
+    = "ij" then (extract-pair (carrier kind, value, item, tail)) concat tmp concat ".cell = call ptr @cons(ptr " concat item concat ", ptr " concat tail concat ")
+" concat tmp concat " = call ptr @cons(ptr " concat tmp concat ".cell, ptr null)
+"
+    otherwise tmp concat " = call ptr @cons(ptr " concat value concat ", ptr null)
+"
+
 present-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is optional-of kind
   tmp is "%r." concat stamp
-  code is body concat tmp concat " = call ptr @cons(ptr " concat value concat ", ptr null)
-"
+  code is body concat (box-payload (kind, value, tmp))
   ty
     = "" then bad-expr env
     otherwise (env, tl stack, ty, tmp, code, globals, increment stamp)
@@ -2034,6 +2060,18 @@ product-kind is fn ((env : List String, ty : String)) -> String
 
 pair-letter is fn (prior : String, token : String) -> String
   token
+    = "l" then prior
+    = "j" then prior
+    = "k" then prior
+    = "m" then prior
+    = "g" then prior
+    = "h" then prior
+    = "B" then prior
+    = "U" then prior
+    = "J" then prior
+    = "P" then prior
+    = "I" then prior
+    = "S" then prior
     = "Q" then prior
     = "i" then prior
     = "s" then prior
@@ -4459,10 +4497,33 @@ probe-parameters is fn ((env : List String, pattern : List String, arity : Strin
   answer is simple-expr (scope, tokens, "", "", "0")
   usable (expr-value answer, arity)
 
+# A forwarding pattern can bind two different classifiers. Use the
+# leading callee's checked input fields as a candidate, then check the
+# entire body. This probe cannot select an overload for a later call.
+probe-forward is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
+  inputs is find-name (env, (hd tokens) concat "/first")
+  fields is reversed-fields inputs
+  left is second pattern
+  right is third pattern
+  head is field-scope (env, left, second fields)
+  scope is field-scope (head, right, hd fields)
+  answer is simple-expr (scope, tokens, "", "", "0")
+  count is fold-check (third fields, "", usable (second fields, arity))
+  shape is fold-check (hd pattern, "Q", fold-check (hd (more pattern), "", usable (right, count)))
+  left
+    = right then "bad"
+    otherwise usable (expr-value answer, shape)
+
+probe-logical is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
+  result is probe-parameters (env, pattern, arity, tokens, "b")
+  result
+    = "bad" then probe-forward (env, pattern, arity, tokens)
+    otherwise result
+
 probe-other is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
   text is probe-parameters (env, pattern, arity, tokens, "s")
   text
-    = "bad" then probe-parameters (env, pattern, arity, tokens, "b")
+    = "bad" then probe-logical (env, pattern, arity, tokens)
     otherwise text
 
 anonymous-arity is fn ((env : List String, tokens : List String)) -> String
@@ -5748,11 +5809,21 @@ payload-code is fn ((name : String, slot : String)) -> String
     = "_" then ""
     otherwise slot
 
+unbox-payload is fn ((ty : String, name : String, value : String)) -> String
+  tmp is "%x." concat name
+  cell is "%entry.pair." concat name
+  item is cell concat ".item"
+  tail is cell concat ".tail"
+  ty
+    = "P" then cell concat " = call ptr @left(ptr " concat value concat ")
+" concat (extract-pair ("ptr", cell, item, tail)) concat (pair-code (carrier "ij", tmp, item, tail, "i", "j"))
+    otherwise tmp concat " = call ptr @left(ptr " concat value concat ")
+"
+
 present-arm is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is second line
   scope is field-scope (env, name, payload-of subject-ty)
-  slot is "%x." concat name concat " = call ptr @left(ptr " concat value concat ")
-"
+  slot is unbox-payload (subject-ty, name, value)
   projection is payload-code (name, slot)
   mode
     = "value" then branch-in (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, more line, "icmp ne ptr " concat value concat ", null", "none-arm", scope, projection)
@@ -6876,6 +6947,12 @@ plain-display is fn ((ty : String, value : String, mark : String)) -> String
     otherwise "%show." concat mark concat " = call ptr @list.text(ptr " concat value concat ", ptr " concat (list-renderer item) concat ")
 "
 
+ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
+  inner is payload-of ty
+  inner
+    = "" then plain-display (ty, value, mark)
+    otherwise show-option (inner, value, mark)
+
 tree-join is fn ((stack : List String, mark : String)) -> String
   prefix is "%join." concat mark
   prefix concat ".a = call ptr @join(ptr @opening, ptr " concat (hd stack) concat ")
@@ -6891,7 +6968,7 @@ tree-show is fn ((paths : List String, value : String, stack : List String, code
   token
     = "Q" then (tl paths, value, (skip-two stack) prepend text, code concat (tree-join (stack, mark)), next)
     otherwise (tl paths, value, stack prepend text, code concat item concat " = extractvalue " concat value concat (hd paths) concat "
-" concat (scalar-display (token, item, mark)), next)
+" concat (ordinary-display (token, item, mark)), next)
 
 tree-text is fn ((paths : List String, value : String, stack : List String, code : String, mark : String), result : String) -> String
   code concat "%show." concat result concat " = freeze ptr " concat (hd stack) concat "
@@ -6999,12 +7076,6 @@ require-renderer is fn ((env : List String, code : String), ty : String) -> (Lis
 
 renderer-code is fn ((env : List String, code : String)) -> String
   code
-
-ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
-  inner is payload-of ty
-  inner
-    = "" then plain-display (ty, value, mark)
-    otherwise show-option (inner, value, mark)
 
 field-display is fn ((ty : String, value : String, mark : String)) -> String
   shape is product-shape ty
