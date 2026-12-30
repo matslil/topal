@@ -252,6 +252,15 @@ keeping abandoned operands and unreachable tails out of the module.
   The private `i32` parameter records identity and never selects an
   operation. General higher-order bodies and mixed Function and data
   parameters remain unsupported.
+* At source root, [qualified calls](../../examples/language/root-namespace.t)
+  use the ordinary direct call machinery. [Aliases](../../examples/language/namespace-alias-chain.t),
+  including bindings with [Scope](../../examples/language/scope-classifier.t)
+  and [use](../../examples/language/use-namespace.t), retain the earlier
+  declaration snapshot. They can select [published data](../../examples/language/published-root-member.t)
+  and [overloads](../../examples/language/namespace-overloads.t).
+  An alias cannot yet select an overload set split across its binding.
+  Scope parameters, nested namespaces, library interfaces and Scope
+  debug information remain open.
 * [Root data](../../examples/language/function-root-data.t) selections
   pass already initialized values to ordinary root functions in
   declaration order. The compiler checks the root bindings before

@@ -212,3 +212,15 @@ then migrate helpers and retire the superseded code as specified by
   bytes from 1,028,892 and 378,736 respectively. This still leaves
   wider native Tuple boundaries under `TOPAL-COMPILER-TUPLE-PARAMETER-001`
   open. They require non-packed structs in place of product cells.
+* **Step 2, root namespace values.** The [namespace checks](../topal-bootstrap/src/stages/roots.rs)
+  add eight programs for a total of 95 of 322, including 91 of the
+  original 306. They exercise `TOPAL-COMPILER-ROOT-NAMESPACE-001`,
+  `TOPAL-COMPILER-NAMESPACE-FUNCTION-ALIAS-001`,
+  `TOPAL-COMPILER-NAMESPACE-DATA-001` and `TOPAL-COMPILER-NAMESPACE-USE-001`.
+  The [snapshot fixture](../topal-bootstrap/tests/fixtures/root-snapshots.t)
+  checks one initializer, a typed alias, a chain and a direct static
+  call. A separate native block-shadowing check uses the specified
+  qualified identity. The reference interpreter rejected that local
+  redeclaration with `E-DUPLICATE-BINDING`. Split overload sets, Scope
+  parameters, structured diagnostics and debugger evidence remain open.
+  The compiler emits 1,010,085 bytes of LLVM for its own source.

@@ -1071,6 +1071,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "d" then (byte-field shape, "")
     = "e" then (byte-field shape, "")
     = "E" then (data-field shape, "enum")
+    = "w" then (data-field shape, "")
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
     = "b" then (data-field shape, "")
@@ -1948,6 +1949,7 @@ single-field is fn ((env : List String, ty : String)) -> String
 
 product-kind is fn ((env : List String, ty : String)) -> String
   ty
+    = "w" then "ok"
     = "f" then "ok"
     = "d" then "ok"
     = "e" then "ok"
@@ -2435,7 +2437,7 @@ enum-literal is fn ((env : List String, stack : List String, kind : String, valu
 
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
-    = "root" then (env, stack, "qualified-root", "", body, globals, stamp)
+    = "root" then (env, stack, "qualified-root", "root", body, globals, stamp)
     = "first" then (env, stack prepend x, "", "", body, globals, stamp)
     = "rest" then (env, stack prepend x, "", "", body, globals, stamp)
     = "uncons" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -2467,6 +2469,7 @@ sum-literal is fn ((env : List String, stack : List String, body : String, globa
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
+    = "scope" then (env, stack, "qualified-root", find-name (env, "/snapshot/" concat x), body, globals, stamp)
     = "variant" then (env, stack prepend "variant", "variant-at", x, body, globals, stamp)
     = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
@@ -2558,12 +2561,43 @@ function-operand is fn ((env : List String, stack : List String, kind : String, 
     = ")" then boundary (env, stack, kind, value, body, globals, stamp, x)
     otherwise primary (env, stack prepend value prepend "apply", "", "", body, globals, stamp, x)
 
-live-member is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, member : String)) -> (List String, List String, String, String, String, String, String)
-  owner is find-name (env, "/function")
-  ty is find-name (env, live-key (owner, member))
-  ty
+# TOPAL-COMPILER-NAMESPACE-DATA-001. A snapshot marker points at
+# the immutable scope before its binding. Alias chains share the same
+# marker. A live selection uses the current declarations instead.
+member-scope is fn ((env : List String, origin : String)) -> List String
+  origin
+    = "root" then env
+    otherwise after-tokens (cut-at (env, "//snapshot/" concat origin))
+
+# A dependency pass can move a declaration before an earlier alias.
+# Never merge a later overload into a captured function set. A set
+# split across the binding is unsupported until separately retained.
+visible-header is fn ((scope : List String, origin : String, member : String)) -> String
+  following is after-tokens (cut-at (scope, "//position/" concat origin))
+  later is split-remaining (cut-at (following, "//function/" concat member))
+  later
+    = "" then ""
+    otherwise find-name (scope, member concat "/first")
+
+qualified-call is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, member : String, scope : List String)) -> (List String, List String, String, String, String, String, String)
+  header is visible-header (scope, value, member)
+  header
     = "" then bad-expr env
+    otherwise pending-call (env, stack, kind, value, body, globals, stamp, member)
+
+live-member is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, member : String)) -> (List String, List String, String, String, String, String, String)
+  owner is find-name (env, "/function")
+  scope is member-scope (env, value)
+  ty is find-name (scope, live-key (owner, member))
+  ty
+    = "" then qualified-call (env, stack, kind, value, body, globals, stamp, member, scope)
     otherwise accept-value (env, stack, ty, live-ref (owner, member), body, globals, stamp)
+
+scope-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "," then boundary (env, stack, "w", "@root.scope", body, globals, stamp, x)
+    = ")" then boundary (env, stack, "w", "@root.scope", body, globals, stamp, x)
+    otherwise live-member (env, stack, kind, value, body, globals, stamp, x)
 
 # TOPAL-TYPE-VARIANT-001. A position is a literal selector belonging
 # to this declaration. Equal classifiers do not collapse positions.
@@ -2593,7 +2627,7 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "" then primary (env, stack, kind, value, body, globals, stamp, x)
     = "f" then function-operand (env, stack, kind, value, body, globals, stamp, x)
     = "function-input" then (env, stack prepend "parameter", "argument", x, body, globals, stamp)
-    = "qualified-root" then live-member (env, stack, body, globals, stamp, x)
+    = "qualified-root" then scope-step (env, stack, kind, value, body, globals, stamp, x)
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
@@ -2609,9 +2643,14 @@ expression-step is fn ((env : List String, stack : List String, kind : String, v
     = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
+observed-value is fn ((kind : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  kind
+    = "qualified-root" then ("w", "@root.scope", body, globals, stamp)
+    otherwise (kind, value, body, globals, stamp)
+
 end-expr is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   stack
-    Empty then (kind, value, body, globals, stamp)
+    Empty then observed-value (kind, value, body, globals, stamp)
     Entry (one, others) then ("bad", "", "", "", "")
 
 simple-expr is fn ((env : List String, tokens : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
@@ -5334,6 +5373,86 @@ decision-line is fn ((pubs : List String, env : List String, mode : String, resu
     = "cases" then initial-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise bad-file line
 
+# TOPAL-COMPILER-NAMESPACE-FUNCTION-ALIAS-001 and
+# TOPAL-COMPILER-NAMESPACE-USE-001. A Scope binding at source root
+# retains a marker in the compiler's environment. It emits no code.
+snapshot-key is fn (name : String) -> String
+  "scope." concat name
+
+scope-origin is fn ((name : String, source : String)) -> String
+  source
+    = "root" then snapshot-key name
+    otherwise source
+
+scope-binding is fn ((pubs : List String, env : List String, name : String, source : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  origin is scope-origin (name, source)
+  valid is usable (origin, vacant (env, name))
+  snapshot is env prepend ("//snapshot/" concat (snapshot-key name)) prepend origin prepend (key-for ("/snapshot/" concat name))
+  next is snapshot prepend "scope" prepend (key-for name)
+  valid
+    = "ok" then (pubs, next, "root", "root", "", "", body, globals, stamp, Empty String)
+    otherwise bad-file env
+
+scope-input is fn (xs : List String) -> List String
+  token is hd xs
+  token
+    = "use" then tl xs
+    otherwise xs
+
+scope-reference is fn ((env : List String, source : String)) -> String
+  source
+    = "root" then source
+    otherwise find-name (env, "/snapshot/" concat source)
+
+scope-source is fn ((env : List String, xs : List String)) -> String
+  tokens is scope-input xs
+  origin is scope-reference (env, hd tokens)
+  fold-check (second tokens, "", usable (origin, origin))
+
+root-action is fn ((env : List String, line : List String)) -> String
+  form is second line
+  tail is more line
+  form
+    = "is" then scope-source (env, skip-two line)
+    = ":" then fold-check (third line, "Scope", fold-check (hd tail, "is", scope-source (env, tl tail)))
+    otherwise "bad"
+
+published-line is fn (line : List String) -> List String
+  form is third line
+  form
+    = "is" then tl line
+    = ":" then tl line
+    otherwise Empty String
+
+root-tokens is fn (line : List String) -> List String
+  first is hd line
+  first
+    = "pub" then published-line line
+    otherwise line
+
+use-scope is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  source is scope-source (env, line)
+  source
+    = "bad" then bad-file line
+    otherwise (pubs, env, "value", "root", "w", "@root.scope", body, globals, stamp, Empty String)
+
+root-form is fn ((name : String, source : String)) -> String
+  name
+    = "use" then "use"
+    = "" then "invalid"
+    otherwise source
+
+root-statement is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  line is root-tokens tokens
+  source is root-action (env, line)
+  name is hd line
+  form is root-form (name, source)
+  form
+    = "invalid" then bad-file tokens
+    = "use" then use-scope (pubs, env, body, globals, stamp, line)
+    = "bad" then statement-line (pubs, env, "root", "root", "", "", body, globals, stamp, line)
+    otherwise scope-binding (pubs, env, name, source, body, globals, stamp)
+
 # Root expressions use the same locals, calls and checked operators
 # as any function. Keep display formatting at the module boundary.
 root-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -5341,7 +5460,7 @@ root-line is fn ((pubs : List String, env : List String, mode : String, result-t
   prior is close-function (mode, result-ty, subject-ty, value, body)
   prior
     = "" then bad-file line
-    otherwise statement-line (pubs, bindings, "root", "root", "", "", "", globals concat prior, "0", line)
+    otherwise root-statement (pubs, bindings, "", globals concat prior, "0", line)
 
 enum-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   next is enum-declaration (pubs, line)
@@ -5369,7 +5488,7 @@ after-sum is fn ((pubs : List String, env : List String, mode : String, result-t
 unindented is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
     = "union" then after-sum (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    = "root" then statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "root" then root-statement (pubs, env, body, globals, stamp, line)
     otherwise top-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 read-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -6230,6 +6349,7 @@ skip-type is fn ((out : String, ch : String)) -> (String, String)
 
 start-type is fn ((out : String, ch : String)) -> (String, String)
   ch
+    = "w" then (out concat "i", "")
     = "f" then (out concat "i", "")
     = "E" then (out concat "i", "enum")
     = "N" then (out concat ch, "slots")
@@ -6823,14 +6943,28 @@ live-scope is fn ((phase : String, name : String, out : List String, functions :
   final is blocks fold initial { state, x } state dependency-step x
   dependencies final
 
+root-token is fn (status : String, token : String) -> String
+  token
+    = "root" then "live"
+    otherwise status
+
+# Only functions that refer to root need the hidden-argument pass.
+# Entry-only qualification can use ordinary static and overload rules.
+plan-live is fn ((phase : String, name : String, out : List String, functions : List String, entries : List String), scope : List String) -> List String
+  needs is out fold "" { state, x } state root-token x
+  needs
+    = "live" then (phase, name, out, functions, entries) live-scope scope
+    otherwise scope
+
 live-file is fn ((scope : List String, support : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("line", "", nil, nil, nil)
   marked is tokens fold initial { state, x } state mark-step x
-  planned is marked live-scope scope
+  planned is marked plan-live scope
+  data is support concat "@root.scope = " concat (encode "<namespace root>")
   planned
     Empty then bad-file nil
-    Entry (one, rest) then (planned, planned, "initial", "", "", "", "", support, "", nil)
+    Entry (one, rest) then (planned, planned, "initial", "", "", "", "", data, "", nil)
 
 # Give source identities private observation tags independently of
 # which specialized calls are later needed. Only sources mentioning
@@ -6901,17 +7035,46 @@ initial-file is fn ((scope : List String, support : String, tokens : List String
     = "named" then (scope, scope, "initial", "", "", "", "", support, "", Empty String)
     otherwise (direct, direct, "initial", "", "", "", "", support, "", Empty String)
 
-lower-unit is fn ((tokens : List String, support : String, revision : String)) -> String
+# Preserve source order separately from dependency order. Only the
+# retry for a source containing root needs this visibility sequence.
+source-notice is fn ((out : List String, line : List String)) -> List String
+  tokens is root-tokens line
+  name is hd tokens
+  form is fold-check (second tokens, "is", third tokens)
+  form
+    = "fn" then out prepend ("//function/" concat name)
+    otherwise out prepend ("//position/" concat (snapshot-key name))
+
+source-order-step is fn ((out : List String, line : List String), x : String) -> (List String, List String)
+  x
+    = "
+" then (source-notice (out, ordered line), Empty String)
+    otherwise (out, line prepend x)
+
+source-order-end is fn ((out : List String, line : List String)) -> List String
+  ordered out
+
+source-order is fn (tokens : List String) -> List String
   nil is Empty String
-  scope is comparison-scope (nil prepend revision prepend (key-for "/revision"))
+  final is tokens fold (nil, nil) { state, x } state source-order-step x
+  source-order-end final
+
+retry-scope is fn (tokens : List String) -> List String
+  needs is tokens fold "" { state, x } state root-token x
+  needs
+    = "live" then source-order tokens
+    otherwise Empty String
+
+lower-unit is fn ((tokens : List String, support : String, revision : String, order : List String)) -> String
+  scope is comparison-scope (order prepend revision prepend (key-for "/revision"))
   start is initial-file (scope, support, tokens)
   final is tokens fold start { state, x } state file-step x
   file-end final
 
 ordered-unit is fn ((tokens : List String, support : String, revision : String)) -> String
-  module is lower-unit (tokens, support, revision)
+  module is lower-unit (tokens, support, revision, Empty String)
   module
-    = "" then lower-unit (declaration-order tokens, support, revision)
+    = "" then lower-unit (declaration-order tokens, support, revision, retry-scope tokens)
     otherwise module
 
 # Share identical immutable String data across functions and matchers.
