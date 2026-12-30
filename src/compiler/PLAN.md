@@ -33,7 +33,7 @@ never increase the count of successful shared programs.
 1. **Keep the self-build reproducible as it grows.** Measure compiler
    source and emitted module size, avoid retaining temporary comparisons
    and redundant LLVM values, and test the resource boundaries in
-   [TOPAL-BOOT-PROFILE-003](../../spec/compiler-bootstrap.md). Rebuild
+   [TOPAL-BOOT-PROFILE-004](../../spec/compiler-bootstrap.md). Rebuild
    twice after stage one and compare both outputs. Before exceeding a
    private limit, assess a smaller encoding or separate compilation.
    Record a concrete need and compatibility tests for any profile change.
@@ -236,3 +236,16 @@ then migrate helpers and retire the superseded code as specified by
   classifiers. Keep those comparisons open alongside general Record
   expressions, equality, boundaries and diagnostics. The compiler
   emits 1,039,706 LLVM bytes, leaving 8,870 under revision 3.
+* **Step 1, compiler output capacity.** The previous prefix reduction
+  saved 38,141 bytes. The namespace and Record changes then used
+  48,955 bytes. Further shortening private names would buy limited
+  space. Separate compilation still requires the checked interfaces
+  of step 3. [Revision 4](../../spec/compiler-bootstrap.md#topal-boot-profile-004--bootstrap-compiler4-provisional)
+  keeps the same source subset, input and arena. Its private entry
+  allows a 2 MiB module. Both revisions rebuilt the 357,793-byte
+  compiler source with a 1,039,921-byte revision 4 module.
+  [Stage checks](../topal-bootstrap/src/stages.rs) exercise exact
+  output bounds and rejection one byte over for both emitters and
+  all four compiler entries, including the 1 MiB transform boundary.
+  The Rust-built stage now checks the output length before flattening
+  too. Previously only the Topal-generated adapter enforced that limit.

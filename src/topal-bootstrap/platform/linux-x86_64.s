@@ -1,5 +1,19 @@
 # TOPAL-BOOT-NATIVE-001. Caller of the Topal solve(String) -> String entry.
 # Linux x86-64, standard streams only. No path or command interpretation.
+# TOPAL-BOOT-PROFILE-004. Both emitters check this private byte limit
+# before flattening the result. The input buffer is unchanged.
+.section .rodata
+.balign 8
+.global topal_output_limit
+.hidden topal_output_limit
+.type topal_output_limit,@object
+topal_output_limit:
+.ifdef WIDE_MODULE
+    .quad 2097152
+.else
+    .quad 1048576
+.endif
+.size topal_output_limit, .-topal_output_limit
 .section .bss
 .balign 8
 input:

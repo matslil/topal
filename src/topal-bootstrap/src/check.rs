@@ -20,6 +20,13 @@ pub enum Revision {
     One,
     Two,
     Three,
+    Four,
+}
+
+impl Revision {
+    pub fn utf8(self) -> bool {
+        matches!(self, Self::Three | Self::Four)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -299,7 +306,7 @@ impl Checker<'_> {
     // TOPAL-BOOT-PROFILE-003. The only numeric use is a decision on
     // prospective UTF-8 size. No general Int values enter the builder.
     fn width_subject<'a>(&self, subject: &'a E) -> Option<&'a E> {
-        if self.revision == Revision::Three
+        if self.revision.utf8()
             && let E::Application { items, .. } = subject
             && let [value, E::Identifier(op), E::Identifier(encoding)] = &items[..]
             && self.source.slice(*op) == "byte-count"

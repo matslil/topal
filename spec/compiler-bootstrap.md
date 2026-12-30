@@ -71,3 +71,19 @@ Revision 1 and 2 builders retain their original input restrictions.
 The [source selection](syntax.md#topal-syn-context-001--source-language-selection)
 of programs compiled by the resulting compiler is independent of this
 private revision.
+
+## TOPAL-BOOT-PROFILE-004 — bootstrap-compiler/4 (provisional)
+
+Revision 4 SHALL accept exactly the compiler source subset of revision 3.
+It retains the 1 MiB source input limit, UTF-8 validation, normalization
+and 128 MiB private arena. Only the private compiler's returned LLVM
+module gains space. Its maximum length SHALL be 2 MiB (2,097,152 bytes).
+Check the byte length before flattening and writing the result. A larger
+module SHALL terminate with status 71 and empty standard output. An empty
+module still denotes rejection with status 65.
+
+The bootstrap entry selects this bound at link time. Revisions 1 through
+3 retain the 1 MiB module bound. A program compiled as a text transform
+keeps its 1 MiB output bound even if revision 4 built its compiler.
+Profile selection SHALL NOT change application syntax, introduce a
+source operation or make the bound selectable by the input program.

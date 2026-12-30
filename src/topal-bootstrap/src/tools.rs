@@ -174,8 +174,11 @@ pub fn publish(module: &str, output: &Path, entry: Entry) -> Result<(), String> 
     match entry {
         Entry::Compiler(revision) => {
             assemble.args(["--defsym", "TEXT_INPUT=1"]);
-            if revision == crate::check::Revision::Three {
+            if revision.utf8() {
                 assemble.args(["--defsym", "UTF8_INPUT=1"]);
+            }
+            if revision == crate::check::Revision::Four {
+                assemble.args(["--defsym", "WIDE_MODULE=1"]);
             }
         }
         #[cfg(test)]

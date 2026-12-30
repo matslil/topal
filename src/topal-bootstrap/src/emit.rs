@@ -29,7 +29,24 @@ pub fn module(program: &Program) -> String {
         emitter.code.clear();
     }
     format!(
-        "{TARGET}{}\n{}\n{functions}\ndefine ptr @solve(ptr %input) {{\n  %result = call ptr @f{}(ptr %input)\n  %text = call ptr @flat(ptr %result)\n  ret ptr %text\n}}\n",
+        "{TARGET}{}
+{}
+{functions}
+@topal_output_limit = external hidden constant i64
+define ptr @solve(ptr %input) {{
+  %result = call ptr @f{}(ptr %input)
+  %bytes = call i64 @size(ptr %result)
+  %limit = load i64, ptr @topal_output_limit, align 8
+  %fits = icmp ule i64 %bytes, %limit
+  br i1 %fits, label %ok, label %fail
+fail:
+  call void @exhausted()
+  unreachable
+ok:
+  %text = call ptr @flat(ptr %result)
+  ret ptr %text
+}}
+",
         emitter.constants,
         crate::runtime::SUPPORT,
         program.entry

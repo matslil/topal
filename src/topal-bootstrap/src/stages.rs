@@ -1,4 +1,4 @@
-//! TOPAL-BOOT-PROFILE-001 through 003 and TOPAL-BOOT-NATIVE-001.
+//! TOPAL-BOOT-PROFILE-001 through 004 and TOPAL-BOOT-NATIVE-001.
 //! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
@@ -21,7 +21,7 @@ mod unions;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
-const PROFILE: check::Revision = check::Revision::Three;
+const PROFILE: check::Revision = check::Revision::Four;
 const COMPILER: Entry = Entry::Compiler(PROFILE);
 
 fn compiler_program() -> check::Program {
@@ -227,6 +227,8 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let compiler = work.0.join("compiler");
     let application = work.0.join("application");
     assert!(check::for_revision(SOURCE, check::Revision::Two).is_err());
+    // Revision 4 adds no compiler source operations.
+    check::for_revision(SOURCE, check::Revision::Three).unwrap();
     let program = compiler_program();
     let first = emit::module(&program);
     publish(&first, &compiler, COMPILER).unwrap();
@@ -1486,6 +1488,7 @@ fn profile_three_counts_complete_scalars() {
         source.replace("= 1 then \"1\"", "= 1 then text byte-count Utf8"),
     ] {
         assert!(check::for_revision(&bad, revision).is_err(), "{bad}");
+        assert!(check::for_revision(&bad, PROFILE).is_err(), "{bad}");
     }
     let work = work();
     let compiler = work.0.join("compiler");
@@ -1509,6 +1512,56 @@ fn profile_three_counts_complete_scalars() {
         assert_eq!(output.stdout, expected.as_bytes());
     }
     reject_encoding(&compiler);
+}
+
+// TOPAL-BOOT-PROFILE-004. Compile one pure output producer using each
+// generator and select the bound only when linking the entry. Include
+// the exact last byte and the first rejected byte for each profile.
+#[test]
+fn module_bound_belongs_to_the_compiler_entry() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let app = work.0.join("application");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let mib = 1 << 20;
+    for (suffix, extra) in [("", 0), (" concat \"x\"", 1)] {
+        let source = format!(
+            "{HEADER}solve is fn (source : String) -> String\n  source concat source concat source concat source{suffix}\n"
+        );
+        let bootstrap = emit::module(&check::for_revision(&source, PROFILE).unwrap());
+        let native = translate(&compiler, &source);
+        for module in [&bootstrap, &native] {
+            for (entry, limit) in [
+                (Entry::Compiler(check::Revision::One), mib),
+                (Entry::Compiler(check::Revision::Two), mib),
+                (Entry::Compiler(check::Revision::Three), mib),
+                (COMPILER, 2 * mib),
+                (Entry::Transform, mib),
+            ] {
+                publish(module, &app, entry).unwrap();
+                let result = run(&app, &vec![b'a'; limit / 4]);
+                if extra == 0 {
+                    assert!(result.status.success());
+                    assert_eq!(result.stdout.len(), limit);
+                    assert!(result.stdout.iter().all(|b| *b == b'a'));
+                } else {
+                    assert_eq!(result.status.code(), Some(71));
+                    assert!(result.stdout.is_empty());
+                }
+            }
+        }
+    }
+    let identity = format!("{HEADER}solve is fn (text : String) -> String\n  text\n");
+    let module = translate(&compiler, &identity);
+    publish(&module, &app, COMPILER).unwrap();
+    let bytes = "é".repeat(mib / 2);
+    let full = run(&app, bytes.as_bytes());
+    assert!(full.status.success());
+    assert_eq!(full.stdout, bytes.as_bytes());
+    let oversized = run(&app, format!("{bytes}x").as_bytes());
+    assert_eq!(oversized.status.code(), Some(65));
+    assert!(oversized.stdout.is_empty());
+    reject_encoding(&app);
 }
 
 // Place invalid input after a valid prefix, including in an ignored

@@ -6138,10 +6138,12 @@ define internal ptr @right(ptr %p) {
   target (definitions concat "@pattern.message = " concat diagnostic concat program)
 
 text-module is fn ((program : String, entry : String)) -> String
-  adapter is llvm"define ptr @solve(ptr %input) {
+  adapter is llvm"@topal_output_limit = external hidden constant i64
+define ptr @solve(ptr %input) {
   %value = call ptr "llvm concat entry concat llvm"(ptr %input)
   %bytes = call i64 @size(ptr %value)
-  %fits = icmp ule i64 %bytes, 1048576
+  %limit = load i64, ptr @topal_output_limit, align 8
+  %fits = icmp ule i64 %bytes, %limit
   br i1 %fits, label %ok, label %fail
 fail:
   call void @exhausted()
