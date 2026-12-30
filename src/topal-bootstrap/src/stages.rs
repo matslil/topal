@@ -344,9 +344,51 @@ fn check_pair_equality(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-FUNCTION-LOCAL-SCOPE-001 and TOPAL-COLLECTION-FOLD-001.
+// Matchers, folds and individual decision arms must all see the same
+// initializer operand. Passing data to another frame still needs a name.
+fn check_binding_reuse(compiler: &Path, application: &Path) {
+    let source = include_str!("../tests/fixtures/binding-reuse.t");
+    let ir = translate(compiler, source);
+    let describe = ir
+        .split_once("@f.describe(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert_eq!(describe.matches("call ptr @f.label(").count(), 1);
+    for alias in ["%x.key", "%x.alias", "%x.words", "%x.result"] {
+        assert!(!describe.contains(alias), "{alias}");
+    }
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(\"Topal!\", \"none!\", \"firstnone!\")\n",
+    );
+    let capturing = r#"use language (version is v0.1)
+suffix is fn (item : String) -> String
+  ending is item concat "!"
+  add is { prefix } prefix concat ending
+  add "first"
+suffix "last""#;
+    check_closed(compiler, application, capturing, "\"firstlast!\"\n");
+    for bad in [
+        "f is fn (n : String) -> String\n  x is n\n  x is n\n  x\n1",
+        "f is fn (n : String) -> String\n  x is n\n  x\nx",
+        "f is fn (n : String) -> String\n  x is x\n  x\n1",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_binding_reuse(compiler, application);
     products::check(compiler, application);
     check_pair_equality(compiler, application);
     unions::check(compiler, application);

@@ -142,6 +142,11 @@ keeping abandoned operands and unreachable tails out of the module.
   as one argument stays intact. A selected binary function receives
   the two fields after one evaluation of the argument. Wider nested
   products, general leaf types and nested named parameter patterns remain open.
+* [Immutable local bindings](tests/fixtures/binding-reuse.t) of
+  String and List String can reuse an existing operand within a
+  function. This includes uses in String matchers, decision actions
+  and fold receivers. Preserve named operands in units with Function
+  values, braced initializers or root data selections.
 * [Finite Int values](tests/fixtures/integers.t) retain all decimal
   digits through bindings, products, calls and return values. The reader
   validates decimal, [binary, octal and hexadecimal](tests/fixtures/radix.t)

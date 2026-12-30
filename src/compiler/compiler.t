@@ -2117,19 +2117,25 @@ pending-call is fn ((env : List String, stack : List String, kind : String, valu
   pending is stack prepend x prepend "invoke"
   (env, pending, invocation argument, "", body, globals, stamp)
 
+binding-reference is fn ((env : List String, name : String)) -> String
+  ref is find-name (env, "/operand/" concat name)
+  ref
+    = "" then "%x." concat name
+    otherwise ref
+
 # A block can shadow any outer name. Its bindings reuse the actual SSA
 # value of the initializer, so no inner name can collide with an outer one.
 block-reference is fn ((env : List String, name : String)) -> String
   ref is find-name (env, "/local/" concat name)
   ref
-    = "" then "%x." concat name
+    = "" then binding-reference (env, name)
     otherwise ref
 
 plain-reference is fn ((env : List String, name : String)) -> String
   first is hd env
   first
     = "//block" then block-reference (env, name)
-    otherwise "%x." concat name
+    otherwise binding-reference (env, name)
 
 loop-reference is fn ((env : List String, name : String)) -> String
   mark is second env
@@ -3975,6 +3981,22 @@ local-binding is fn ((env : List String, name : String, ty : String, ref : Strin
     = "f" then local prepend ref prepend (key-for ("/source/%x." concat name)) prepend "yes" prepend (key-for "/callable")
     otherwise initialized-binding (local, mode, name, ty)
 
+# A checked immutable initializer already has an operand in this
+# frame. Keep the binding in scope and reuse its SSA value. Root and
+# captured values can cross frames, so retain their named transports.
+reusable-local is fn ((env : List String, valid : String)) -> String
+  status is (find-name (env, "/locals")) concat valid
+  status
+    = "reuseok" then "reuse"
+    otherwise valid
+
+binding-form is fn ((env : List String, mode : String, ty : String, valid : String)) -> String
+  combination is mode concat "." concat ty
+  combination
+    = "statements.s" then reusable-local (env, valid)
+    = "statements.l" then reusable-local (env, valid)
+    otherwise valid
+
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   name is hd line
@@ -3984,8 +4006,9 @@ ordinary-local is fn ((pubs : List String, env : List String, mode : String, res
   code is (expr-code answer) concat "%x." concat name concat " = " concat (alias-value (ty, ref)) concat "
 "
   check is binding-name (env, name)
-  valid is usable (ref, binding-check (subject-ty, ty, check))
+  valid is binding-form (env, mode, ty, usable (ref, binding-check (subject-ty, ty, check)))
   valid
+    = "reuse" then (pubs, env prepend ty prepend (key-for name) prepend ref prepend (key-for ("/operand/" concat name)), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
     = "discard" then (pubs, env prepend "yes" prepend (key-for "/statement"), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
     = "ok" then (pubs, local-binding (env, name, ty, ref, mode), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
@@ -4717,7 +4740,7 @@ bound-case is fn ((pubs : List String, env : List String, mode : String, result-
   name is second line
   ty is find-name (env, name)
   ty
-    = "s" then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, "%x." concat name)
+    = "s" then string-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, skip-two line, local-reference (env, name))
     otherwise bad-file line
 
 case-key is fn (line : List String) -> String
@@ -6701,11 +6724,26 @@ tag-mode is fn (mode : String) -> String
     = "live" then mode
     otherwise "yes"
 
+# A braced initializer can bind an anonymous function without any
+# Function classifier. Preserve named locals in such units as well.
+binding-mode is fn (mode : String, x : String) -> String
+  marker is mode concat x
+  marker
+    = "is" then "binding"
+    = "binding{" then "named"
+    otherwise ""
+
+retain-mode is fn (mode : String, x : String) -> String
+  mode
+    = "" then mode binding-mode x
+    = "binding" then mode binding-mode x
+    otherwise mode
+
 tag-required is fn (mode : String, x : String) -> String
   x
     = "root" then "live"
     = "Function" then tag-mode mode
-    otherwise mode
+    otherwise mode retain-mode x
 
 declaration-token is fn ((names : List String, prior : String, last : String), x : String) -> (List String, String, String)
   marker is fold-check (last, "is", x)
@@ -6740,10 +6778,12 @@ observation-table is fn ((env : List String, support : String, tokens : List Str
 
 initial-file is fn ((scope : List String, support : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode is tokens fold "" { state, x } state tag-required x
+  direct is scope prepend "reuse" prepend (key-for "/locals")
   mode
     = "live" then live-file (scope, support, tokens)
     = "yes" then observation-table (scope, support, tokens)
-    otherwise (scope, scope, "initial", "", "", "", "", support, "", Empty String)
+    = "named" then (scope, scope, "initial", "", "", "", "", support, "", Empty String)
+    otherwise (direct, direct, "initial", "", "", "", "", support, "", Empty String)
 
 lower-unit is fn ((tokens : List String, support : String, revision : String)) -> String
   nil is Empty String

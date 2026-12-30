@@ -181,3 +181,15 @@ then migrate helpers and retire the superseded code as specified by
   same factory, aliasing, local and static factories, arity display
   and immediate application. Multiple captures and transitive
   forwarding still need exact result and parameter representations.
+* **Step 1, remaining output capacity.** After the captured-result
+  increment the compiler emitted 1,034,105 bytes of LLVM. Reusing the
+  SSA operands of immutable local String and List String bindings
+  reduced this to 1,008,400 bytes, leaving 40,176 bytes in revision 3.
+  The executable grew from 370,512 to 371,912 bytes. The
+  [binding fixture](../topal-bootstrap/tests/fixtures/binding-reuse.t)
+  checks matching and folding across aliases under
+  `TOPAL-FUNCTION-LOCAL-SCOPE-001`. Keep explicit transports for
+  captures and root data. The next step 2 cases include multiple
+  returned captures, Records and Result/Error. Recheck module size
+  and the full reader for each increment. Neither the executable size
+  nor the module size alone measures compiler working memory.
