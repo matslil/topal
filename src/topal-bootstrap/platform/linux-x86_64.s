@@ -165,6 +165,10 @@ _start:
 .io:
     movl $74, %edi
     jmp .exit
+.global corrupt
+corrupt:
+    movl $70, %edi
+    jmp .exit
 .global exhausted
 exhausted:
     movl $71, %edi

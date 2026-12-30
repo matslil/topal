@@ -104,3 +104,10 @@ then migrate helpers and retire the superseded code as specified by
   naming the first product field and shortening immutable copies reduced
   the self-build IR from 889,839 to 844,513 bytes on the same runtime.
   The fixed point still holds. Continue measuring as step 2 adds code.
+* **Step 2, nominal Unions.** [Stage checks](../topal-bootstrap/src/stages/unions.rs)
+  add four shared programs for decisions, state transitions and early
+  return. The total is 80 of 322, including 79 of the original 306.
+  Check tag and slot order, active-only projection, distinct types and
+  arm-local names in addition to the interpreter results. Continue with
+  equality and positional Variants. General payloads, debug rendering
+  and structured diagnostics remain open.

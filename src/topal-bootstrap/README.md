@@ -229,6 +229,16 @@ keeping abandoned operands and unreachable tails out of the module.
   covers each alternative once or ends with a fallback. The built-in
   `Comparison` follows the same rules. On two finite Int operands
   `<=>` selects `Less`, `Equal` or `Greater` from their exact difference.
+* [Nominal Unions](../../examples/language/comment-layout.t) have
+  payload-free alternatives or one Int, String, Boolean or Unit payload.
+  Tags follow declaration order. Only payload-bearing labels consume
+  slots in private LLVM structs. [Decisions](../../examples/language/design-pattern-typestate-protocol.t)
+  cover every label once and bind only the selected payload. The
+  [state example](../../examples/language/design-pattern-algebraic-state.t)
+  passes and returns Unions and displays a product of them. A
+  [return](../../examples/language/function-return-unary-constructor.t)
+  may precede construction. An invalid runtime tag in a decision or
+  display exits with status 70. Nested payloads and DWARF remain open.
 * [Exact arithmetic](tests/fixtures/arithmetic.t) supports addition,
   subtraction, multiplication, unary minus, `negate`, `absolute` and
   the four ordering predicates on finite Int values. The compiler

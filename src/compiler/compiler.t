@@ -963,6 +963,7 @@ pointer-field is fn (shape : String) -> String
 
 machine-field is fn ((shape : String, ch : String)) -> (String, String)
   ch
+    = "N" then ("sum", "sum")
     = "d" then (byte-field shape, "")
     = "e" then (byte-field shape, "")
     = "E" then (pointer-field shape, "enum")
@@ -976,6 +977,7 @@ machine-enum is fn ((shape : String, ch : String)) -> (String, String)
 machine-step is fn ((shape : String, mode : String), ch : String) -> (String, String)
   mode
     = "" then machine-field (shape, ch)
+    = "sum" then (shape, mode)
     otherwise machine-enum (shape, ch)
 
 machine-end is fn ((shape : String, mode : String)) -> String
@@ -983,10 +985,89 @@ machine-end is fn ((shape : String, mode : String)) -> String
     = "many" then "ptr"
     otherwise shape
 
-product-machine is fn (ty : String) -> String
+product-shape is fn (ty : String) -> String
   initial is ("", "")
   final is (unicode-scalar-characters ty) fold initial { state, ch } state machine-step ("" concat ch)
   machine-end final
+
+# TOPAL-COMPILER-SUM-001. A nominal field has the form Nslots_Name_.
+# Only payload-bearing labels contribute slots. Keep both delimiters
+# so names cannot be mistaken for adjacent fields or overload keys.
+field-part is fn ((fields : List String, word : String, phase : String, ch : String)) -> (List String, String, String)
+  ch
+    = "N" then (fields, ch, "slots")
+    = "E" then (fields, ch, "name")
+    = "." then (fields, "", "")
+    otherwise (fields prepend ch, "", "")
+
+field-break is fn ((fields : List String, word : String, phase : String)) -> (List String, String, String)
+  phase
+    = "slots" then (fields, word concat "_", "name")
+    otherwise (fields prepend (word concat "_"), "", "")
+
+field-letter is fn ((fields : List String, word : String, phase : String, ch : String)) -> (List String, String, String)
+  ch
+    = "_" then field-break (fields, word, phase)
+    otherwise (fields, word concat ch, phase)
+
+field-step is fn ((fields : List String, word : String, phase : String), ch : String) -> (List String, String, String)
+  phase
+    = "" then field-part (fields, word, phase, ch)
+    otherwise field-letter (fields, word, phase, ch)
+
+field-list is fn ((fields : List String, word : String, phase : String)) -> List String
+  fields
+
+reversed-fields is fn (ty : String) -> List String
+  initial is (Empty String, "", "")
+  final is (unicode-scalar-characters ty) fold initial { state, ch } state field-step ("" concat ch)
+  field-list final
+
+slot-step is fn ((out : String, phase : String), ch : String) -> (String, String)
+  word is phase concat ch
+  word
+    = "N" then ("{i32", "slot")
+    = "slot_" then (out concat "}", "done")
+    = "sloti" then (out concat ",ptr", phase)
+    = "slots" then (out concat ",ptr", phase)
+    = "slotb" then (out concat ",ptr", phase)
+    = "slotu" then (out concat ",ptr", phase)
+    otherwise (out, "done")
+
+field-machine is fn (ty : String) -> String
+  final is (unicode-scalar-characters ty) fold ("ptr", "") { state, ch } state slot-step ("" concat ch)
+  ty
+    = "d" then "i8"
+    = "e" then "i8"
+    otherwise machine-end final
+
+combine-machine is fn ((left : String, right : String)) -> String
+  pair is left concat right
+  pair
+    = "ptrptr" then "ptr"
+    otherwise "{" concat left concat "," concat right concat "}"
+
+append-machine is fn (prior : String, ty : String) -> String
+  machine is field-machine ty
+  prior
+    = "" then machine
+    otherwise combine-machine (prior, machine)
+
+fields-machine is fn (fields : List String) -> String
+  forward is ordered fields
+  forward fold "" { prior, ty } prior append-machine ty
+
+product-machine is fn (ty : String) -> String
+  shape is product-shape ty
+  shape
+    = "sum" then fields-machine (reversed-fields ty)
+    otherwise shape
+
+signature-convention is fn ((inputs : String, output : String)) -> String
+  shape is product-shape (inputs concat output)
+  shape
+    = "sum" then "fastcc "
+    otherwise ""
 
 # TOPAL-EXEC-COMPLETED-001 and TOPAL-COMPILER-EFFECT-EMPTY-001.
 # Completion evidence and the inert empty row share a machine carrier.
@@ -1146,7 +1227,7 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
   output is find-name (env, key concat "/" concat mode)
   symbol is qualified-symbol (env, name, inputs, mode)
   tmp is "%r." concat stamp
-  line is tmp concat " = call " concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
+  line is tmp concat " = call " concat (signature-convention (inputs, output)) concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
 "
   form is call-form (env, symbol, output)
   form
@@ -1172,11 +1253,14 @@ prefix-key is fn ((env : List String, name : String, ty : String)) -> String
     = "static" then pair-key (name, ty, "/static")
     otherwise pair-key (name, ty, "")
 
+project-inputs is fn ((fields : List String, left : String, right : String)) -> String
+  (typed-operand (second fields, left)) concat ", " concat (typed-operand (hd fields, right))
+
 project-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, inputs : String, value : String, machine : String)) -> (List String, List String, String, String, String, String, String)
   left is "%first." concat stamp
   right is "%last." concat stamp
   code is body concat (extract-pair (machine, value, left, right))
-  typed-call (env, stack, code, globals, stamp, name, inputs, project-args (machine, left, right))
+  typed-call (env, stack, code, globals, stamp, name, inputs, project-inputs (reversed-fields inputs, left, right))
 
 prefix-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, kind : String, value : String)) -> (List String, List String, String, String, String, String, String)
   inputs is find-name (env, prefix-key (env, name, kind))
@@ -1416,9 +1500,29 @@ query-value is fn ((env : List String, stack : List String, kind : String, value
     = expected then (env, skip-two rest, hd rest, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+# A tag is zero based. Field zero stores it, so payload slots start at
+# one. Initialize the entire struct before writing the active payload.
+tag-value is fn ((env : List String, tag : String, ty : String)) -> String
+  index is find-name (env, "/index/" concat tag)
+  "insertvalue " concat (carrier ty) concat " zeroinitializer, i32 " concat index concat ", 0"
+
+sum-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tag is second stack
+  ty is find-name (env, "/label/" concat tag)
+  expected is find-name (env, "/payload/" concat tag)
+  index is find-name (env, "/slot/" concat tag)
+  tmp is "%r." concat stamp
+  code is body concat tmp concat ".tag = " concat (tag-value (env, tag, ty)) concat "
+" concat tmp concat " = insertvalue " concat (carrier ty) concat " " concat tmp concat ".tag, " concat (typed-operand (kind, value)) concat ", " concat index concat "
+"
+  kind
+    = expected then (env, skip-two stack, ty, tmp, code, globals, increment stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "construct" then sum-value (env, stack, kind, value, body, globals, stamp)
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
     = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
     = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
@@ -1454,7 +1558,7 @@ continue-tuple is fn ((env : List String, stack : List String, kind : String, va
 # A nominal type can contribute exactly one field, regardless of
 # the length of its name. A nested product remains unsupported here.
 single-field is fn ((env : List String, ty : String)) -> String
-  size is (payload-of ty) concat (enum-size (env, ty))
+  size is (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
   size
     = "" then "bad"
     otherwise "ok"
@@ -1941,9 +2045,20 @@ function-reference is fn ((env : List String, name : String)) -> String
     = "" then ref
     otherwise original
 
+sum-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, tag : String)) -> (List String, List String, String, String, String, String, String)
+  ty is find-name (env, "/label/" concat tag)
+  payload is find-name (env, "/payload/" concat tag)
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = " concat (tag-value (env, tag, ty)) concat "
+"
+  payload
+    = "" then accept-value (env, stack, ty, tmp, code, globals, increment stamp)
+    otherwise (env, stack prepend tag prepend "construct", "", "", body, globals, stamp)
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
+    = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
     = "label" then enum-literal (env, stack, kind, value, body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
@@ -2414,6 +2529,7 @@ capture-name is fn ((env : List String, seen : List String, names : List String)
   ty
     = "" then (env, seen, names)
     = "label" then (env, seen, names)
+    = "constructor" then (env, seen, names)
     = "function" then (env, seen, names)
     otherwise include-capture (env, seen, names, unique, x)
 
@@ -2771,6 +2887,7 @@ enum-name is fn (name : String) -> String
     = "Unit" then "bad"
     = "List" then "bad"
     = "Enum" then "bad"
+    = "Union" then "bad"
     = "Empty" then "bad"
     = "Entry" then "bad"
     = "Rational" then "bad"
@@ -2870,12 +2987,18 @@ checked-output is fn ((output : String, phase : String)) -> String
     = "bad" then "bad"
     otherwise phase
 
+checked-input is fn ((arg : String, names : List String, phase : String)) -> String
+  rest is tl names
+  rest
+    Empty then phase
+    Entry (one, others) then fold-check (carrier arg, "ptr", phase)
+
 signature-ok is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> String
   input is carrier arg
   output is carrier out
   input
     = "bad" then "bad"
-    otherwise checked-output (output, phase)
+    otherwise checked-output (output, checked-input (arg, names, phase))
 
 prefix-step is fn ((env : List String, rest : List String, symbol : String, first : String, path : String), name : String) -> (List String, List String, String, String, String)
   next is path concat "p"
@@ -2947,12 +3070,23 @@ extract-parameter is fn ((machine : String, name : String, index : String)) -> S
     otherwise "%x." concat name concat " = extractvalue " concat machine concat " %arg, " concat index concat "
 "
 
+single-aggregate is fn ((machine : String, first : String)) -> String
+  first
+    = "_" then ""
+    otherwise "%x." concat first concat " = freeze " concat machine concat " %arg
+"
+
+aggregate-parameter is fn ((machine : String, first : String, names : List String)) -> String
+  names
+    Empty then single-aggregate (machine, first)
+    Entry (one, rest) then (extract-parameter (machine, first, "0")) concat (extract-parameter (machine, one, "1"))
+
 parameter-copy is fn ((arg : String, first : String, names : List String)) -> String
   machine is carrier arg
   machine
     = "i8" then completion-param first
     = "ptr" then parameters (first, names)
-    otherwise (extract-parameter (machine, first, "0")) concat (extract-parameter (machine, hd names, "1"))
+    otherwise aggregate-parameter (machine, first, names)
 
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), suffix : String) -> String
   prefix is parameter-copy (arg, first, names)
@@ -2978,6 +3112,10 @@ close-function is fn ((mode : String, expected : String, ty : String, ref : Stri
     = "initial" then "
 "
     = "value" then normal-close (expected, ty, ref, code)
+    = "sum-end" then code concat "call void @corrupt()
+unreachable
+}
+"
     = "factory-done" then code
     = "subject-exit" then code concat "}
 "
@@ -3087,7 +3225,8 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
   checked is direct-scope (bindings, inputs, name, signature-first final)
   suffix is find-name (pubs, "/hidden/" concat symbol)
-  head-code is code concat (definition-start suffix) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
+  convention is signature-convention (inputs, ty)
+  head-code is code concat (definition-start (suffix concat convention)) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
     = "template" then (declared, checked, "template", ty, "", signature-first final, code, data, "0", nil)
     = "factory" then (declared, checked, "factory", ty, "", "", code, data, "0", nil)
@@ -3804,8 +3943,63 @@ function-template is fn ((pubs : List String, env : List String, ty : String, na
     = "ok" then (scope, scope, "factory-done", ty, "", "", body, globals, "0", Empty String)
     otherwise bad-file line
 
+# TOPAL-TYPE-UNION-001. Collect labels before publishing the nominal
+# type. A nullary alternative advances the tag but consumes no slot.
+sum-start is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd line
+  prior is close-function (mode, result-ty, subject-ty, value, body)
+  syntax is fold-check (second line, "is", fold-check (hd (more line), "", available-label (pubs, name)))
+  valid is usable (prior, syntax)
+  scope is pubs prepend "pending" prepend (key-for ("/type/" concat name))
+  valid
+    = "ok" then (scope, Empty String, "union", name, "", "", "", globals concat prior, "", Empty String)
+    otherwise bad-file line
+
+sum-classifier is fn (name : String) -> String
+  name
+    = "Int" then "i"
+    = "String" then "s"
+    = "Boolean" then "b"
+    = "Unit" then "u"
+    otherwise "bad"
+
+sum-payload is fn (line : List String) -> String
+  marker is second line
+  marker
+    = "" then ""
+    = ":" then fold-check (hd (more line), "", sum-classifier (third line))
+    otherwise "bad"
+
+sum-alternative is fn ((pubs : List String, labels : List String, name : String, slots : String, index : String, count : String, globals : String, position : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is hd line
+  payload is fold-check (available-label (pubs, tag), "ok", sum-payload line)
+  scope is pubs prepend "constructor" prepend (key-for tag) prepend (decimal index) prepend (key-for ("/index/" concat tag))
+  next is increment position
+  slot is scope prepend payload prepend (key-for ("/payload/" concat tag)) prepend (decimal next) prepend (key-for ("/slot/" concat tag))
+  typed is slot prepend "unary" prepend (key-for ("/arity/" concat tag))
+  payload
+    = "bad" then bad-file line
+    = "" then (scope, labels prepend tag, "union", name, slots, increment index, count concat "x", globals, position, Empty String)
+    otherwise (typed, labels prepend tag, "union", name, slots concat payload, increment index, count concat "x", globals, next, Empty String)
+
+sum-owner is fn ((env : List String, ty : String), tag : String) -> (List String, String)
+  (env prepend ty prepend (key-for ("/label/" concat tag)), ty)
+
+sum-scope is fn ((env : List String, ty : String)) -> List String
+  env
+
+finish-sum is fn ((pubs : List String, labels : List String, name : String, slots : String, count : String)) -> List String
+  ty is "N" concat slots concat "_" concat name concat "_"
+  scope is pubs prepend ty prepend (key-for ("/type/" concat name)) prepend count prepend (key-for ("/sum/" concat ty))
+  initial is scope prepend "//end-options"
+  options is labels fold initial { state, x } state prepend x
+  named is options prepend ("//options/" concat ty)
+  final is labels fold (named, ty) { state, tag } state sum-owner tag
+  sum-scope final
+
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "union" then sum-alternative (pubs, env, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "factory" then factory-result (pubs, env, body, globals, tl line)
     = "template" then function-template (pubs, env, result-ty, value, body, globals, tl line)
     = "statements" then function-statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
@@ -4139,11 +4333,61 @@ optional-rest is fn ((pubs : List String, env : List String, mode : String, resu
     = "otherwise" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     otherwise optional-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
-nominal-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+# TOPAL-DECISION-UNION-001. A payload projection is dominated by
+# its tag match. Repeated binder spellings in different arms need
+# separate SSA operands and must never enter the following scope.
+sum-pattern is fn ((env : List String, payload : String, line : List String)) -> String
+  payload
+    = "" then fold-check (second line, "then", "ok")
+    otherwise fold-check (third line, "then", parameter-name (env, second line))
+
+sum-next is fn ((env : List String, ty : String, seen : String)) -> String
+  size is find-name (env, "/sum/" concat ty)
+  seen
+    = size then "sum-end"
+    otherwise "cases"
+
+sum-arm is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, tag : String, payload : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  seen is (find-name (env, "/matched")) concat "x"
+  next is sum-next (env, subject-ty, seen)
+  matched is env prepend seen prepend (key-for "/matched") prepend "yes" prepend (key-for ("/matched/" concat tag))
+  operand is typed-operand (subject-ty, value)
+  code is body concat "%tag." concat stamp concat " = extractvalue " concat operand concat ", 0
+"
+  test is "icmp eq i32 %tag." concat stamp concat ", " concat (find-name (env, "/index/" concat tag))
+  name is second line
+  ref is "%payload." concat stamp
+  slot is find-name (env, "/slot/" concat tag)
+  project is ref concat " = extractvalue " concat operand concat ", " concat slot concat "
+"
+  local is field-scope (env, name, payload)
+  scope is local prepend ref prepend (key-for ("/local/" concat name)) prepend "//block"
+  payload
+    = "" then branch (pubs, matched, mode, result-ty, subject-ty, value, code, globals, stamp, skip-two line, test, next)
+    otherwise branch-in (pubs, matched, mode, result-ty, subject-ty, value, code, globals, stamp, more line, test, next, scope, payload-code (name, project))
+
+sum-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  tag is hd line
+  owner is find-name (env, "/label/" concat tag)
+  prior is find-name (env, "/matched/" concat tag)
+  payload is find-name (env, "/payload/" concat tag)
+  distinct is fold-check (prior, "", fold-check (owner, subject-ty, "ok"))
+  valid is fold-check (distinct, "ok", sum-pattern (env, payload, line))
+  valid
+    = "ok" then sum-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line, tag, payload)
+    otherwise bad-file line
+
+enum-match is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   token is hd line
   token
     = "otherwise" then default-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise enum-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+nominal-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  size is find-name (env, "/sum/" concat subject-ty)
+  size
+    = "" then enum-match (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise sum-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 typed-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   inner is payload-of subject-ty
@@ -4283,12 +4527,20 @@ enum-line is fn ((pubs : List String, env : List String, mode : String, result-t
 top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   head is third line
   head
+    = "Union" then sum-start (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Enum" then enum-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "fn" then new-function (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise root-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+after-sum is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  scope is finish-sum (pubs, env, result-ty, subject-ty, body)
+  env
+    Empty then bad-file line
+    Entry (one, rest) then top-line (scope, scope, "initial", "", "", "", "", globals, "", line)
+
 unindented is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "union" then after-sum (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "root" then statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise top-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
@@ -4343,6 +4595,7 @@ runtime is fn (program : String) -> String
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 @used = internal global i64 0, align 8
 declare void @exhausted() noreturn
+declare void @corrupt() noreturn
 
 define internal ptr @reserve(i64 %bytes) {
   %before = load i64, ptr @used, align 8
@@ -4962,16 +5215,83 @@ plain-display is fn ((ty : String, value : String, mark : String)) -> String
     otherwise "%show." concat mark concat " = call ptr @list.text(ptr " concat value concat ", ptr " concat (list-renderer item) concat ")
 "
 
-field-display is fn ((ty : String, value : String, mark : String)) -> String
+# Emit one private display function per observed nominal type. A switch
+# reads the tag first and only the selected block reads a payload slot.
+show-alternative is fn ((env : List String, ty : String, tag : String, index : String, payload : String)) -> String
+  ref is "@alternative." concat tag
+  item is "%active." concat index
+  slot is find-name (env, "/slot/" concat tag)
+  prefix is item concat " = extractvalue " concat (carrier ty) concat " %value, " concat slot concat "
+"
+  payload
+    = "" then "ret ptr " concat ref concat "
+"
+    otherwise prefix concat (scalar-display (payload, item, index)) concat "%out." concat index concat " = call ptr @join(ptr " concat ref concat ", ptr %show." concat index concat ")
+ret ptr %out." concat index concat "
+"
+
+alternative-name is fn ((tag : String, payload : String)) -> String
+  payload
+    = "" then tag
+    otherwise tag concat " "
+
+show-label is fn ((env : List String, ty : String, constants : String, cases : String, blocks : String), tag : String) -> (List String, String, String, String, String)
+  index is find-name (env, "/index/" concat tag)
+  payload is find-name (env, "/payload/" concat tag)
+  label is constants concat "@alternative." concat tag concat " = " concat (encode (alternative-name (tag, payload)))
+  table is cases concat "i32 " concat index concat ", label %case." concat index concat "
+"
+  arm is blocks concat "case." concat index concat ":
+" concat (show-alternative (env, ty, tag, index, payload))
+  (env, ty, label, table, arm)
+
+show-definition is fn ((env : List String, ty : String, constants : String, cases : String, blocks : String)) -> String
+  machine is carrier ty
+  constants concat "define internal fastcc ptr @show." concat ty concat "(" concat machine concat " %value) {
+%tag = extractvalue " concat machine concat " %value, 0
+switch i32 %tag, label %invalid [
+" concat cases concat "]
+invalid:
+call void @corrupt()
+unreachable
+" concat blocks concat "}
+"
+
+sum-renderer is fn ((env : List String, ty : String)) -> String
+  rest is after-tokens (cut-at (env, "//options/" concat ty))
+  labels is before-tokens (cut-at (rest, "//end-options"))
+  initial is (env, ty, "", "", "")
+  final is labels fold initial { state, x } state show-label x
+  show-definition final
+
+require-renderer is fn ((env : List String, code : String), ty : String) -> (List String, String)
+  key is "/sum/" concat ty
+  size is find-name (env, key)
+  size
+    = "" then (env, code)
+    = "rendered" then (env, code)
+    otherwise (env prepend "rendered" prepend (key-for key), code concat (sum-renderer (env, ty)))
+
+renderer-code is fn ((env : List String, code : String)) -> String
+  code
+
+ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
   inner is payload-of ty
   inner
     = "" then plain-display (ty, value, mark)
     otherwise show-option (inner, value, mark)
 
-render-field is fn ((ty : String, path : String, suffix : String, code : String, mark : String, next : String)) -> (String, String, String, String, String)
+field-display is fn ((ty : String, value : String, mark : String)) -> String
+  shape is product-shape ty
+  shape
+    = "sum" then "%show." concat mark concat " = call fastcc ptr @show." concat ty concat "(" concat (typed-operand (ty, value)) concat ")
+"
+    otherwise ordinary-display (ty, value, mark)
+
+render-field is fn ((fields : List String, path : String, suffix : String, code : String, mark : String, ty : String)) -> (List String, String, String, String, String)
   item is "%item." concat mark
   parent is "%rest." concat mark
-  project is extract-pair (carrier (next concat ty), path, parent, item)
+  project is extract-pair (fields-machine fields, path, parent, item)
   show is field-display (ty, item, mark)
   joined is "%joined." concat mark
   more-text is "%tail." concat mark
@@ -4979,17 +5299,17 @@ render-field is fn ((ty : String, path : String, suffix : String, code : String,
 " concat more-text concat " = call ptr @join(ptr @separator, ptr " concat joined concat ")
 "
   show
-    = "" then ("bad", "", "", "", "")
-    otherwise (next, parent, more-text, code concat project concat show concat rendered, mark concat "v")
+    = "" then (Empty String, "", "", "", "")
+    otherwise (tl fields, parent, more-text, code concat project concat show concat rendered, mark concat "v")
 
-display-step is fn ((ty : String, path : String, suffix : String, code : String, mark : String), next : String) -> (String, String, String, String, String)
-  ty
-    = "" then (next, path, suffix, code, mark)
-    = "bad" then ("bad", "", "", "", "")
-    otherwise render-field (ty, path, suffix, code, mark, next)
+display-step is fn ((fields : List String, path : String, suffix : String, code : String, mark : String), ty : String) -> (List String, String, String, String, String)
+  remaining is tl fields
+  remaining
+    Empty then (fields, path, suffix, code, mark)
+    Entry (one, rest) then render-field (fields, path, suffix, code, mark, ty)
 
-display-end is fn ((ty : String, path : String, suffix : String, code : String, mark : String)) -> String
-  show is field-display (ty, path, mark)
+display-end is fn ((fields : List String, path : String, suffix : String, code : String, mark : String)) -> String
+  show is field-display (hd fields, path, mark)
   ending is "%fields = call ptr @join(ptr %show." concat mark concat ", ptr " concat suffix concat ")
 %product = call ptr @join(ptr @opening, ptr %fields)
 "
@@ -4997,20 +5317,20 @@ display-end is fn ((ty : String, path : String, suffix : String, code : String, 
     = "" then ""
     otherwise code concat show concat ending
 
-product-result is fn ((ty : String, value : String, body : String, globals : String)) -> String
-  fields is reverse-text ty
-  initial is ("", value, "@closing", body, "v")
-  final is (unicode-scalar-characters fields) fold initial { state, ch } state display-step ("" concat ch)
+product-result is fn ((fields : List String, value : String, body : String, globals : String)) -> String
+  initial is (fields, value, "@closing", body, "v")
+  final is fields fold initial { state, ty } state display-step ty
   code is display-end final
   code
     = "" then ""
     otherwise text-result ("%product", code, globals)
 
 aggregate-result is fn ((ty : String, value : String, body : String, globals : String)) -> String
-  inner is (payload-of ty) concat (element-of ty)
-  inner
-    = "" then product-result (ty, value, body, globals)
-    otherwise text-result ("%show.v", body concat (field-display (ty, value, "v")), globals)
+  fields is reversed-fields ty
+  remaining is tl fields
+  remaining
+    Empty then text-result ("%show.v", body concat (field-display (ty, value, "v")), globals)
+    Entry (one, rest) then product-result (fields, value, body, globals)
 
 closed-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
   valid is fold-check (mode, "value", ty)
@@ -5036,27 +5356,37 @@ start-type is fn ((out : String, ch : String)) -> (String, String)
   ch
     = "f" then (out concat "i", "")
     = "E" then (out concat "i", "enum")
+    = "N" then (out concat ch, "slots")
     otherwise (out concat ch, "")
+
+keep-type is fn ((out : String, state : String, next : String, ch : String)) -> (String, String)
+  ch
+    = "_" then (out concat ch, next)
+    otherwise (out concat ch, state)
 
 display-type is fn ((out : String, state : String), ch : String) -> (String, String)
   state
     = "enum" then skip-type (out, ch)
+    = "slots" then keep-type (out, state, "name", ch)
+    = "name" then keep-type (out, state, "", ch)
     otherwise start-type (out, ch)
 
 display-types is fn ((out : String, state : String)) -> String
   out
 
-root-result is fn ((mode : String, ty : String, value : String, body : String, globals : String)) -> String
+root-result is fn ((env : List String, mode : String, ty : String, value : String, body : String, globals : String)) -> String
   result is (unicode-scalar-characters ty) fold ("", "") { state, ch } state display-type ("" concat ch)
   types is display-types result
   support is display-library types
+  fields is reversed-fields types
+  final is fields fold (env, globals) { state, field } state require-renderer field
   support
     = "" then ""
-    otherwise closed-result (mode, types, value, body, globals concat support)
+    otherwise closed-result (mode, types, value, body, (renderer-code final) concat support)
 
 file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   result-ty
-    = "root" then root-result (mode, subject-ty, value, body, globals)
+    = "root" then root-result (env, mode, subject-ty, value, body, globals)
     otherwise function-end (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 # TOPAL-NUM-INT-001. Compile this private Topal source through the

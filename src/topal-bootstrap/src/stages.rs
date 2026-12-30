@@ -16,6 +16,7 @@ mod reader;
 mod roots;
 mod singletons;
 mod traversals;
+mod unions;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
@@ -305,6 +306,7 @@ swap (20, 22)",
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    unions::check(compiler, application);
     roots::check(compiler, application);
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
