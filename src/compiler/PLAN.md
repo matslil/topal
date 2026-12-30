@@ -463,3 +463,13 @@ then migrate helpers and retire the superseded code as specified by
   test](../topal-bootstrap/src/stages.rs) checks one new cell per
   transition. With unchanged limits the 453,380-byte source produces
   1,365,392 bytes of LLVM and a 481,560-byte executable.
+* **Step 2, captures across packaged and Record calls.** Follow
+  `TOPAL-COMPILER-CONTEXT-CAPTURE-001` and
+  `TOPAL-COMPILER-FUNCTION-ROOT-DATA-001` for direct calls with
+  flattened parameters or one structural Record. The
+  [combined example](../topal-bootstrap/tests/fixtures/aggregate-captures.t)
+  returns 42 in the interpreter and native code. [Stage checks](../topal-bootstrap/src/stages/roots.rs)
+  inspect each hidden parameter and argument, initializer count and
+  rejection of unavailable values. Reject unsupported mixed overload
+  sets before emitting duplicate symbols in either declaration order.
+  Full overload selection and debugger observations remain open.

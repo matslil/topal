@@ -7,6 +7,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     namespaces(compiler, application);
     scope_parameters(compiler, application);
     defining_context(compiler, application);
+    aggregate_captures(compiler, application);
     let direct = include_str!("../../../../examples/language/function-root-data.t");
     let forwarded = include_str!("../../../../examples/language/function-root-data-forwarding.t");
     for source in [direct, forwarded] {
@@ -60,6 +61,55 @@ x is true
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-CONTEXT-CAPTURE-001, TOPAL-COMPILER-FUNCTION-ROOT-DATA-001.
+// The two input forms have different argument layouts. The result of
+// each call supplies a later capture without re-running its initializer.
+fn aggregate_captures(compiler: &Path, application: &Path) {
+    let source = include_str!("../../tests/fixtures/aggregate-captures.t");
+    check_closed(compiler, application, source, "42\n");
+    let ir = translate(compiler, source);
+    for (name, slot, argument) in [
+        ("add", "context.offset", "offset"),
+        ("read", "extra", "extra"),
+        ("answer", "total", "total"),
+    ] {
+        let signature = format!("define internal fastcc ptr @f.{name}(");
+        let definition = ir.split_once(&signature).unwrap().1.lines().next().unwrap();
+        assert!(
+            definition.ends_with(&format!(", ptr %root.{slot}) {{")),
+            "{definition}"
+        );
+        let call = format!("call fastcc ptr @f.{name}(");
+        assert_eq!(ir.matches(&call).count(), 1);
+        let args = ir.split_once(&call).unwrap().1.lines().next().unwrap();
+        assert!(args.ends_with(&format!(", ptr %x.{argument})")), "{args}");
+    }
+
+    for (header, body, call) in [
+        ("((x : Int, n : Int default 1))", "x", "f (x is 1)"),
+        (
+            "(item : Record (value : Int, flag : Boolean))",
+            "(item value)",
+            "f (flag is true, value is 1)",
+        ),
+    ] {
+        let function = format!("f is fn {header} -> Int\n  {body}");
+        for program in [
+            format!("{function} + (root offset)\nearly is {call}\noffset is 41\nearly"),
+            format!("{function} + (@ offset)\noffset is 41\n{call}"),
+            format!("{function}\ng is fn static () -> Int\n  {call}\ng ()"),
+            // TOPAL-FUNCTION-OVERLOAD-001 permits different input classifiers.
+            // Until mixed sets are supported, never emit duplicate symbols.
+            format!("{function}\nf is fn (n : Int) -> Int\n  n\n42"),
+            format!("f is fn (n : Int) -> Int\n  n\n{function}\n42"),
+        ] {
+            let output = run(compiler, format!("{HEADER}{program}").as_bytes());
+            assert_eq!(output.status.code(), Some(65), "{program}");
+            assert!(output.stdout.is_empty(), "{program}");
+        }
     }
 }
 

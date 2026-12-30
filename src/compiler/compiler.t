@@ -1525,12 +1525,37 @@ live-arguments is fn ((env : List String, caller : String, args : String, status
     = "bad" then ""
     otherwise args
 
-live-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String, output : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
+live-suffix is fn ((env : List String, symbol : String)) -> String
   rest is after-tokens (cut-at (env, "//members/" concat symbol))
   members is before-tokens (cut-at (rest, "//end-members"))
   initial is (env, find-name (env, "/function"), "", "ok")
   final is members fold initial { state, x } state live-argument x
-  suffix is live-arguments final
+  live-arguments final
+
+# These forms have one ordinary definition. Distinguish no hidden
+# parameters from a missing argument for a required capture.
+required-suffix is fn (args : String) -> String
+  usable (args, args)
+
+capture-suffix is fn ((env : List String, symbol : String)) -> String
+  params is find-name (env, "/hidden/" concat symbol)
+  params
+    = "" then ""
+    otherwise required-suffix (live-suffix (env, symbol))
+
+ordinary-suffix is fn ((env : List String, symbol : String)) -> String
+  context is find-name (env, "/context")
+  context
+    = "static" then "bad"
+    otherwise capture-suffix (env, symbol)
+
+suffix-check is fn ((suffix : String, valid : String)) -> String
+  suffix
+    = "bad" then "bad"
+    otherwise valid
+
+live-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String, output : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
+  suffix is live-suffix (env, symbol)
   tmp is "%r." concat stamp
   line is tmp concat " = call fastcc " concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat suffix concat ")
 "
@@ -2233,9 +2258,11 @@ package-argument is fn ((env : List String, fields : List String, name : String,
 package-invoke is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String), tail : List String) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, package-key (name, "/result"))
   ref is "%r." concat stamp
-  line is ref concat " = call fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat args concat ")
+  suffix is ordinary-suffix (env, name)
+  line is ref concat " = call fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat args concat suffix concat ")
 "
-  valid
+  checked is suffix-check (suffix, valid)
+  checked
     = "ok" then accept-value (env, tl tail, ty, ref, body concat line, hd tail, increment stamp)
     otherwise bad-expr env
 
@@ -4321,7 +4348,7 @@ nonempty-overload is fn ((pubs : List String, name : String, inputs : String, mo
 overload-key is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
   first is find-name (pubs, name concat "/first")
   first
-    = "" then "ok"
+    = "" then fold-check (find-name (pubs, name), "", "ok")
     = "ns." then "bad"
     = "param." then "bad"
     = inputs then unique-inputs (pubs, name, inputs, mode)
@@ -4597,7 +4624,8 @@ package-head is fn ((scope : List String, name : String, params : String, local 
   ty is hd frame
   code is second frame
   data is third frame
-  header is code concat "define internal fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat params concat ") {
+  suffix is find-name (scope, "/hidden/" concat name)
+  header is code concat "define internal fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat params concat suffix concat ") {
 "
   bindings is local prepend name prepend (key-for "/function") prepend "//function-start"
   valid
@@ -4728,7 +4756,8 @@ record-declaration is fn ((pubs : List String, name : String, tokens : List Stri
   machine is record-machine (schema, name)
   ty is record-output (pubs, schema, name, after-tokens parts)
   result is record-carrier (ty, machine)
-  header is code concat "define internal fastcc " concat result concat " @f." concat name concat "(" concat machine concat " %arg) {
+  suffix is find-name (pubs, "/hidden/" concat name)
+  header is code concat "define internal fastcc " concat result concat " @f." concat name concat "(" concat machine concat " %arg" concat suffix concat ") {
 "
   signature is schema prepend ty prepend (key-for (package-key (name, "/result")))
   declared is signature prepend "record-function" prepend (key-for name)
@@ -5210,10 +5239,12 @@ record-scalar-result is fn ((env : List String, code : String, ty : String, ref 
   data is hd rest
   stamp is second rest
   pubs is skip-two rest
-  local is record-store (env, name, ty, ref)
+  local is local-binding (env, name, ty, ref, mode)
+  bound is code concat "%x." concat name concat " = " concat (alias-value (ty, ref)) concat "
+"
   name
     = "/answer" then (pubs, env, "value", result-ty, ty, ref, code, data, stamp, Empty String)
-    otherwise (pubs, local, mode, result-ty, "", "", code, data, stamp, Empty String)
+    otherwise (pubs, local, mode, result-ty, "", "", bound, data, stamp, Empty String)
 
 record-destination is fn ((env : List String, name : String)) -> String
   name
@@ -5225,11 +5256,12 @@ finish-record-call is fn ((scope : List String, env : List String, remaining : L
   ty is find-name (scope, package-key (name, "/result"))
   result is record-carrier (ty, machine)
   ref is "%received." concat stamp
-  code is body concat ref concat " = call fastcc " concat result concat " @f." concat name concat "(" concat machine concat " " concat prior concat ")
+  suffix is ordinary-suffix (env, name)
+  code is body concat ref concat " = call fastcc " concat result concat " @f." concat name concat "(" concat machine concat " " concat prior concat suffix concat ")
 "
   local is remember-body (env, "/labels/" concat destination, record-labels (scope, source))
   complete is fold-check (hd remaining, "", fold-check (record-destination (env, destination), "ok", valid))
-  check is fold-check (complete, "ok", ty)
+  check is suffix-check (suffix, fold-check (complete, "ok", ty))
   check
     = "bad" then bad-file frame
     = "record" then (project-record (scope, local, name, destination, ref, code)) record-local-result frame

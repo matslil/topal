@@ -324,6 +324,10 @@ lexical contexts remain open.
   function was declared. Direct calls [forward the capture](../../examples/language/defining-context-forwarding.t)
   through intervening functions. Separate hidden arguments carry live
   root selections even when both refer to the same entry value.
+  [Packaged and Record calls](tests/fixtures/aggregate-captures.t)
+  append these arguments after the explicit operands. A scalar result
+  bound at the root can supply a later capture. Static callers and
+  mixed overload sets with these input forms remain unsupported.
 * For `List Int`, [containment](../../examples/language/list-containment.t)
   distinguishes a matching entry, a consecutive sequence and an ordered
   subsequence with gaps. An empty pattern always matches.
