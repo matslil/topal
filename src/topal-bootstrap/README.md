@@ -408,8 +408,11 @@ lexical contexts remain open.
   [consumer](../../examples/language/custom-generator-generic-function-boundaries.t)
   can receive it and bind its final result. The private calls use
   an ownership token and pass the retained input as a hidden operand.
-  General grapheme segmentation, close delivery, captures, further
-  function shapes and debugger inspection remain open.
+  An abandoned Character suspension can close locally or at a
+  parameter boundary. A [local handler](../../examples/language/custom-generator-close-code-pattern.t)
+  receives the structured close error at the original yield site.
+  General grapheme segmentation, captures, further function shapes
+  and debugger inspection remain open.
 * [Lazy Int generators](../../examples/language/iterate-generator.t)
   check the next operation and optional `take-while` predicate
   without executing them during construction. Direct bounded

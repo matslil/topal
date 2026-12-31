@@ -781,3 +781,12 @@ then migrate helpers and retire the superseded code as specified by
   bring coverage to 216 of 322, including 211 of the original 306.
   Full ABI and debugger qualification and more general transfers
   remain open.
+* **Step 2, closing a suspension.** Under
+  `TOPAL-COMPILER-GENERATOR-CLOSE-001`, the close handler and
+  qualified code pattern rules, and
+  `TOPAL-COMPILER-CUSTOM-GENERATOR-PARAMETER-CLOSE-001`, close a
+  Character suspension on function exit. Check the dormant arms
+  and preserve the original yield position in an observed Error.
+  [Stage comparisons](../topal-bootstrap/src/stages/generators.rs)
+  now exercise 220 of 322, including 215 of the original 306.
+  Local declarations and debug information remain open.

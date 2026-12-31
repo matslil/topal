@@ -12567,10 +12567,125 @@ transfer-plan is fn ((name : String, param : String, input : List String, ty : L
     = "ok" then plan prepend consumer prepend factory prepend "//transfer"
     otherwise Empty String
 
+# TOPAL-COMPILER-GENERATOR-CLOSE-001. Validate an entire Unit
+# action, including its indentation and the end of its expression.
+unit-action is fn ((tokens : List String, indent : String)) -> String
+  actual is fold-check (hd tokens, indent, row-key (tl tokens))
+  fold-check (actual, " ( )", "ok")
+
+close-arm is fn ((line : List String, kind : String)) -> String
+  binder is third line
+  a is fold-check (hd line, "    ", fold-check (second line, kind, id-name binder))
+  b is fold-check (row-key (more line), " then ( )", a)
+  b
+
+close-fallback is fn (rows : List String) -> String
+  rest is later-rows rows
+  error is close-arm (first-row rows, "Error")
+  success is close-arm (first-row rest, "Ok")
+  fold-check (hd (later-rows rest), "", fold-check (error, "ok", success))
+
+# TOPAL-COMPILER-GENERATOR-CLOSE-CODE-PATTERN-001. Match only
+# the nominal generator code. Still check the dormant fallback and
+# the successful resumption, neither of which executes on this edge.
+handler-choice is fn (rows : List String) -> String
+  first is first-row rows
+  pattern is fold-check (hd first, "    ", row-key (tl first))
+  pattern
+    = " Error ( code is lang generator generator-closed ) then ( )" then fold-check (close-fallback (later-rows rows), "ok", "code")
+    otherwise fold-check (close-fallback rows, "ok", "error")
+
+handler-site is fn ((name : String, param : String, line : List String, rows : List String)) -> List String
+  subject is first-row rows
+  binding is second line
+  tail is more line
+  site is skip-two tail
+  a is fold-check (hd line, "  ", fold-check (third line, "is", hd tail))
+  b is fold-check (a, "yield", fold-check (second tail, param, hd site))
+  c is fold-check (b, "/yield-site", fold-check (hd (more site), "", generator-owner (param, binding)))
+  d is fold-check (hd subject, "  ", fold-check (second subject, binding, fold-check (third subject, "", c)))
+  choice is fold-check (d, "ok", handler-choice (later-rows rows))
+  choice
+    = "bad" then Empty String
+    otherwise (single-word (third site)) prepend (second site) prepend choice prepend name
+
+close-behavior is fn ((name : String, param : String, actions : List String)) -> List String
+  line is first-row actions
+  rest is later-rows actions
+  plain is fold-check (suspension (param, actions), "ok", unit-action (first-row rest, "  "))
+  plain
+    = "ok" then (single-word "discard") prepend name
+    otherwise handler-site (name, param, line, rest)
+
+# Only a function boundary can abandon the sole suspended instance.
+# The transfer form consumes the caller binding. The local form
+# creates its instance inside the function from the caller argument.
+close-parameter is fn ((generator-name : String, callee : String, rows : List String)) -> List String
+  call is first-row rows
+  use-site is later-rows rows
+  last is first-row use-site
+  owner is hd call
+  arg is more call
+  a is fold-check (second call, "is", fold-check (third call, generator-name, generator-owner (generator-name, owner)))
+  b is fold-check (hd last, callee, fold-check (second last, owner, fold-check (third last, "", a)))
+  c is fold-check (hd (later-rows use-site), "", fold-check (generator-owner (callee, owner), "ok", b))
+  valid is fold-check (c, "ok", one-character arg)
+  valid
+    = "ok" then (single-word (second arg)) prepend "parameter"
+    otherwise Empty String
+
+close-local is fn ((generator-name : String, callee : String, param : String, rows : List String)) -> List String
+  start is first-row rows
+  owner is second start
+  rest is later-rows rows
+  call is later-rows rest
+  argument is tl (first-row call)
+  a is fold-check (hd start, "  ", fold-check (third start, "is", hd (more start)))
+  b is fold-check (a, generator-name, fold-check (second (more start), param, third (more start)))
+  c is fold-check (b, "", fold-check (generator-owner (param, owner), "ok", unit-action (first-row rest, "  ")))
+  d is fold-check (hd call, callee, fold-check (hd (later-rows call), "", c))
+  valid is fold-check (d, "ok", one-character argument)
+  valid
+    = "ok" then (single-word (second argument)) prepend "local"
+    otherwise Empty String
+
+parameter-abandonment is fn ((mode : String, name : String, callee : String, rows : List String)) -> List String
+  mode
+    = "discard" then close-parameter (name, callee, rows)
+    otherwise Empty String
+
+close-binding is fn ((name : String, callee : String, header : List String, rest : List String, behavior : List String)) -> List String
+  param is transfer-parameter header
+  signature is row-key (more (more header))
+  a is fold-check (generator-owner (name, callee), "ok", id-name param)
+  simple is fold-check (unit-action (first-row rest, "  "), "ok", second behavior)
+  shape is fold-check (a, "ok", signature)
+  shape
+    = " Character ) -> Unit" then close-local (name, callee, param, rest)
+    = " Generator Character Unit Unit ) -> Unit" then parameter-abandonment (simple, name, callee, later-rows rest)
+    otherwise Empty String
+
+close-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+  callee is hd rows
+  directions is (row-key input) concat "." concat (row-key ty) concat "." concat (row-key result)
+  behavior is close-behavior (name, param, actions)
+  binding is close-binding (name, callee, first-row rows, later-rows rows, behavior)
+  a is fold-check (id-name param, "ok", fold-check (id-name name, "ok", directions))
+  valid is usable (hd binding, usable (hd behavior, a))
+  valid
+    = " Character. Character. Unit" then (put-tokens (behavior, ordered binding)) prepend callee prepend "//abandon"
+    otherwise Empty String
+
+function-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+  owned is transfer-plan (name, param, input, ty, result, actions, rows)
+  owned
+    Empty then close-plan (name, param, input, ty, result, actions, rows)
+    Entry (one, rest) then owned
+
 generator-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
   form is third rows
   form
-    = "fn" then transfer-plan (name, param, input, ty, result, actions, rows)
+    = "fn" then function-plan (name, param, input, ty, result, actions, rows)
     otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
 
 custom-sequence is fn ((header : List String, rows : List String)) -> List String
@@ -12921,10 +13036,51 @@ generation-body is fn ((tokens : List String, context : List String)) -> String
     = "list" then unfold-source (tokens, context)
     otherwise program-source (tokens, context)
 
+# TOPAL-COMPILER-GENERATOR-CLOSE-HANDLER-001. The lexical Error
+# domain is root. Keep the declaration on the plan independently.
+# Only a named handler observes the failure, so an effect-free
+# discarded close needs no Error storage.
+close-action is fn ((choice : String, row : String, column : String)) -> String
+  choice
+    = "discard" then ""
+    otherwise "%closed = call ptr @result.error(ptr @generator.domain, i32 0, i64 " concat row concat ", i64 " concat column concat ")
+%failure = call ptr @right(ptr %closed)
+%code = getelementptr %topal.ErrorStorage, ptr %failure, i32 0, i32 1
+%generator.closed = load i32, ptr %code, align 4
+"
+
+close-support is fn (choice : String) -> String
+  choice
+    = "discard" then ""
+    otherwise (arithmetic-failures "") concat "@generator.domain = " concat (encode "root")
+
+abandon-module is fn (tokens : List String) -> String
+  function is "@f." concat (second tokens)
+  kind is third tokens
+  parts is more tokens
+  provenance is tl parts
+  choice is second provenance
+  action is close-action (choice, third provenance, hd (more provenance))
+  support is "@initial = " concat (hd parts) concat (close-support choice)
+  body is "define internal fastcc void " concat function
+  end is ") {
+" concat action concat "ret void
+}
+"
+  caller is "call fastcc void " concat function
+  kind
+    = "local" then text-result ("@unit", caller concat "(ptr @initial)
+", support concat body concat "(ptr %initial" concat end)
+    = "parameter" then text-result ("@unit", "%initial = freeze ptr @initial
+" concat caller concat "(i32 0)
+", support concat body concat "(i32 %owned" concat end)
+    otherwise ""
+
 generation-source is fn ((tokens : List String, context : List String)) -> String
   first is hd tokens
   first
     = "//transfer" then transfer-module (tokens, context)
+    = "//abandon" then abandon-module tokens
     otherwise generation-body (tokens, context)
 
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
@@ -13162,6 +13318,7 @@ initializer-position is fn ((out : List String, token : String, row : String, co
 positioned-token is fn ((out : List String, token : String, row : String, col : String, prior : List String)) -> List String
   before is hd out
   before
+    = "yield" then out prepend token prepend "/yield-site" prepend (second prior) prepend (third prior)
     = "is" then initializer-position (out, token, row, col)
     = "Int" then checked-position (out, token, row, col, "/check")
     = "Nat" then checked-position (out, token, row, col, "/check")
@@ -13191,8 +13348,20 @@ located-source is fn (source : String, tokens : List String) -> List String
   paired is tokens fold (position-list final, nil, nil) { state, token } state position-step token
   position-end paired
 
+location-yield is fn (prior : String) -> String
+  prior
+    = "yes" then prior
+    otherwise "suspended"
+
+location-handler is fn (prior : String) -> String
+  prior
+    = "suspended" then "yes"
+    otherwise prior
+
 location-need is fn (prior : String, token : String) -> String
   token
+    = "yield" then location-yield prior
+    = "Error" then location-handler prior
     = "Result" then "yes"
     otherwise prior
 

@@ -20,6 +20,64 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     namespaces(compiler, application);
     final_decision(compiler, application);
     transfers(compiler, application);
+    close(compiler, application);
+}
+
+// TOPAL-COMPILER-GENERATOR-CLOSE-001, CLOSE-HANDLER-001,
+// CLOSE-CODE-PATTERN-001 and CUSTOM-GENERATOR-PARAMETER-CLOSE-001.
+fn close(compiler: &Path, application: &Path) {
+    let local = include_str!("../../../../examples/language/custom-generator-close.t");
+    let parameter =
+        include_str!("../../../../examples/language/custom-generator-parameter-close.t");
+    let handler = include_str!("../../../../examples/language/custom-generator-close-handler.t");
+    let qualified =
+        include_str!("../../../../examples/language/custom-generator-close-code-pattern.t");
+    for source in [local, parameter, handler, qualified] {
+        check_closed(compiler, application, source, "()\n");
+    }
+    for source in [local, parameter] {
+        let ir = translate(compiler, source);
+        assert!(!ir.contains("call ptr @result.error("));
+    }
+    for source in [handler, qualified] {
+        let ir = translate(compiler, source);
+        let edge = ir
+            .split_once("define internal fastcc void @f.abandon(")
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        assert_eq!(edge.matches("call ptr @result.error(").count(), 1);
+        assert!(edge.contains("ptr @generator.domain, i32 0"));
+        let error = edge.find("call ptr @right(ptr %closed)").unwrap();
+        let code = edge.find("load i32, ptr %code").unwrap();
+        assert!(error < code && code < edge.find("ret void").unwrap());
+    }
+    let located = translate(
+        compiler,
+        &handler.replace("  resume-result is yield", "\n  resume-result is yield"),
+    );
+    assert!(located.contains("i32 0, i64 13, i64 20)"));
+    for bad in [
+        local.replace(
+            "  _ is yield initial",
+            "  _ is yield initial\n  _ is yield initial",
+        ),
+        local.replace("pause-once initial", "pause-once missing"),
+        local.replace("abandon \"T\"", "abandon \"many\""),
+        format!("{parameter}ignore generated\n"),
+        handler.replace("    Ok resumed then ()\n", ""),
+        handler.replace("Error problem then ()", "Error problem then false"),
+        handler.replace("resume-result\n", "wrong\n"),
+        qualified.replace("lang generator", "lang arithmetic"),
+        qualified.replace("    Error problem then ()\n", ""),
+        qualified.replace("generator-closed", "division-by-zero"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-CUSTOM-GENERATOR-RESULT-001,
