@@ -441,8 +441,13 @@ lexical contexts remain open.
   In the fallback, [every call](../../examples/language/multiple-recursive-calls.t)
   must add or subtract a [positive literal](../../examples/language/positive-recursion-steps.t)
   toward that bound. The compiler checks all edges before exposing the
-  recursive binding. Mutual recursion and general measures remain
-  unsupported. Termination does not guarantee enough stack or arena space.
+  recursive binding. For [mutual recursion](../../examples/language/mutual-int-recursion.t)
+  the compiler follows the next function from each candidate until it
+  returns to that declaration. All members must agree on direction.
+  Each fallback can call its successor [more than once](../../examples/language/mutual-multiple-recursive-calls.t).
+  The current cycle check requires distinct names, no other function
+  dependencies in the group and no root captures. General measures
+  remain open. Termination does not guarantee enough stack or arena space.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter
   name or result type cannot introduce a new overload. A runtime call

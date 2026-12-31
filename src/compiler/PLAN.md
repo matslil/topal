@@ -519,3 +519,17 @@ then migrate helpers and retire the superseded code as specified by
   coverage to 135 of 322, including 131 of the original 306. Keep
   wider row classifiers, destructured folds, other recursive shapes
   and debugger observations open.
+* **Step 2, mutually recursive Int functions.** Under
+  `TOPAL-COMPILER-RECURSION-INT-MUTUAL-001`, check every call in a
+  two-arm decision, then follow the selected successors back to the
+  starting function. Require one direction throughout. Reserve the
+  private signatures of proven members before ordering their callers.
+  [Stage checks](../topal-bootstrap/src/stages/recursion.rs) exercise
+  [decreasing](../../examples/language/mutual-int-recursion.t),
+  [increasing](../../examples/language/mutual-increasing-int-recursion.t)
+  and [repeated calls](../../examples/language/mutual-multiple-recursive-calls.t)
+  against the interpreter, plus three members in different declaration
+  orders. Reject incomplete cycles, a second target and a bad step even
+  in an unused group. This brings coverage to 138 of 322, including 134
+  of the original 306. Overloaded groups, captures, external dependencies
+  in a cycle and debugger evidence remain open.

@@ -4603,11 +4603,16 @@ parameter-copy is fn ((arg : String, first : String, names : List String)) -> St
     = "ptr" then parameters (first, names)
     otherwise aggregate-parameter (arg, machine, first, names)
 
+unary-close is fn (arg : String) -> String
+  arg
+    = "i" then ") noinline"
+    otherwise ")"
+
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), suffix : String) -> String
   prefix is parameter-copy (arg, first, names)
   start is "(" concat (typed-operand (arg, "%arg"))
   right
-    = "" then start concat suffix concat ") {
+    = "" then start concat suffix concat (unary-close arg) concat " {
 " concat prefix
     otherwise start concat ", " concat (typed-operand (find-name (env, parameter-slot right), "%x." concat right)) concat suffix concat ") {
 " concat prefix
@@ -4684,11 +4689,17 @@ body-context is fn ((env : List String, mode : String)) -> List String
 
 # Remember a possible direct edge without making the function visible.
 # The binding is introduced only after checking the entire fallback.
+edge-name is fn ((env : List String, name : String)) -> String
+  callee is find-name (env, "/next/" concat name)
+  callee
+    = "" then name
+    otherwise callee
+
 direct-candidate is fn ((env : List String, name : String, param : String)) -> List String
   prior is find-name (env, name)
   valid is fold-check (prior, "", id-name param)
   valid
-    = "ok" then env prepend param prepend (key-for "/parameter") prepend name prepend (key-for "/direct")
+    = "ok" then env prepend param prepend (key-for "/parameter") prepend (edge-name (env, name)) prepend (key-for "/direct")
     otherwise env
 
 direct-scope is fn ((env : List String, inputs : String, name : String, param : String)) -> List String
@@ -4731,6 +4742,12 @@ definition-start is fn (suffix : String) -> String
     = "" then "define internal "
     otherwise "define internal fastcc "
 
+private-convention is fn ((pubs : List String, symbol : String, inputs : String, ordinary : String)) -> String
+  mode is inputs concat ordinary
+  mode
+    = "i." then find-name (pubs, "/convention/" concat symbol)
+    otherwise ordinary
+
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   initial is ("open", pubs, "", nil, "", "", "", "", "")
@@ -4749,7 +4766,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
   checked is direct-scope (bindings, inputs, name, signature-first final)
   suffix is find-name (pubs, "/hidden/" concat symbol)
-  convention is signature-convention (left, right, ty)
+  convention is private-convention (pubs, symbol, inputs, signature-convention (left, right, ty))
   declared is register-convention (header, symbol, convention)
   head-code is code concat (definition-start (suffix concat convention)) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
@@ -6537,6 +6554,18 @@ proof-step is fn ((name : String, param : String, op : String, phase : String), 
 proof-end is fn ((name : String, param : String, op : String, phase : String)) -> String
   phase
 
+edge-result is fn ((env : List String, name : String, ty : String)) -> String
+  result is find-name (env, "/result/" concat name)
+  result
+    = "" then ty
+    otherwise result
+
+edge-scope is fn ((env : List String, name : String, ty : String)) -> List String
+  prior is find-name (env, name)
+  prior
+    = "" then register-header (declare-name (env, name, "i."), call-key (name, "i."), function-context env, edge-result (env, name, ty))
+    otherwise env
+
 check-edges is fn ((env : List String, ty : String, line : List String, op : String)) -> List String
   name is find-name (env, "/direct")
   param is find-name (env, "/parameter")
@@ -6544,7 +6573,7 @@ check-edges is fn ((env : List String, ty : String, line : List String, op : Str
   final is line fold initial { state, x } state proof-step x
   valid is proof-end final
   valid
-    = "scan" then register-header (declare-name (env, name, "i."), call-key (name, "i."), function-context env, ty)
+    = "scan" then edge-scope (env, name, ty)
     otherwise env
 
 fallback-scope is fn ((env : List String, ty : String, line : List String)) -> List String
@@ -8603,20 +8632,162 @@ complete-order is fn ((names : List String, ready : List String, pending : List 
     Empty then ready
     Entry (one, rest) then Empty String
 
-order-functions is fn ((phase : String, name : String, out : List String, names : List String, entry-tokens : List String)) -> List String
-  nil is Empty String
-  initial is (names, nil, ordered (out prepend "/end"))
+order-functions is fn ((names : List String, prefix : List String, blocks : List String, entry-tokens : List String)) -> List String
+  initial is (names, prefix, blocks)
   final is names fold initial { state, x } state order-pass x
   ready is complete-order final
   ready
-    Empty then nil
+    Empty then Empty String
     Entry (one, rest) then ordered (prepend-all (ready, ordered entry-tokens))
 
-declaration-order is fn (tokens : List String) -> List String
+# TOPAL-COMPILER-RECURSION-INT-MUTUAL-001. A candidate has one
+# successor. Count distinct names separately from checking every call.
+member-name is fn ((member : String, x : String)) -> String
+  member
+    = "yes" then x
+    otherwise ""
+
+same-member is fn ((member : String, prior : String)) -> String
+  member
+    = "yes" then "/invalid"
+    otherwise prior
+
+next-member is fn ((names : List String, prior : String, x : String)) -> String
+  member is mentions (names, "no", x)
+  prior
+    = "" then member-name (member, x)
+    = x then prior
+    otherwise same-member (member, prior)
+
+candidate-edge is fn ((names : List String, param : String, lines : List String)) -> (String, String)
+  subject is fold-check (hd lines, "  ", fold-check (second lines, param, third lines))
+  split is cut-at (more lines, "
+")
+  guard is before-tokens split
+  action is after-tokens split
+  bound is usable (integer-value (third guard), hd (more guard))
+  base is fold-check (bound, "then", depends (names, guard))
+  op is fold-check (base, "no", progress-op (second guard))
+  body is fold-check (hd guard, "    ", fold-check (hd action, "    ", second action))
+  first is fold-check (subject, "
+", fold-check (body, "otherwise", op))
+  rest is cut-at (skip-two action, "
+")
+  line is before-tokens rest
+  callee is line fold "" { state, x } next-member (names, state, x)
+  steps is line fold (callee, param, first, "scan") { state, x } state proof-step x
+  single is fold-check (hd (after-tokens rest), "", proof-end steps)
+  (callee, fold-check (single, "scan", first))
+
+# An invalid header or absent edge never contributes an empty table slot.
+candidate-value is fn (value : String) -> String
+  value
+    = "" then "/invalid"
+    otherwise value
+
+save-candidate is fn ((callee : String, op : String), info : List String) -> List String
+  name is hd info
+  output is second info
+  input is third info
+  table is more info
+  prior is find-name (table, "/candidate/" concat name)
+  distinct is fold-check (prior, "", input)
+  edge is table prepend (candidate-value callee) prepend (key-for ("/successor/" concat name))
+  typed is edge prepend (candidate-value output) prepend (key-for ("/output/" concat name))
+  typed prepend (distinct concat op) prepend (key-for ("/candidate/" concat name))
+
+candidate is fn ((names : List String, table : List String, block : List String)) -> List String
+  nil is Empty String
+  parts is cut-at (more block, "
+")
+  header is before-tokens parts
+  initial is ("open", nil, "", nil, "", "", "", "", "")
+  final is header fold initial { state, x } state sig-step x
+  param is signature-first final
+  fresh is fold-check (mentions (names, "no", param), "no", id-name param)
+  unary is fold-check (signature-right final, "", fold-check (signature-ok final, "done", fresh))
+  input is fold-check (unary, "ok", signature-input final)
+  info is table prepend input prepend (signature-output final) prepend (hd block)
+  (candidate-edge (names, param, after-tokens parts)) save-candidate info
+
+candidate-step is fn ((names : List String, table : List String, block : List String), x : String) -> (List String, List String, List String)
+  x
+    = "/end" then (names, candidate (names, table, ordered block), Empty String)
+    otherwise (names, table, block prepend x)
+
+# Follow at most the number of declarations. Success means a return
+# to this start with one classifier and direction on the entire path.
+close-edge is fn ((start : String, next : String)) -> String
+  next
+    = start then "/closed"
+    = "" then "/invalid"
+    otherwise next
+
+follow-member is fn ((table : List String, kind : String, start : String, current : String)) -> String
+  next is find-name (table, "/successor/" concat current)
+  actual is find-name (table, "/candidate/" concat current)
+  actual
+    = kind then close-edge (start, next)
+    otherwise "/invalid"
+
+cycle-step is fn ((table : List String, kind : String, start : String, current : String), unused : String) -> (List String, String, String, String)
+  current
+    = "/closed" then (table, kind, start, current)
+    = "/invalid" then (table, kind, start, current)
+    otherwise (table, kind, start, follow-member (table, kind, start, current))
+
+cycle-end is fn ((table : List String, kind : String, start : String, current : String)) -> String
+  kind
+    = "i-" then current
+    = "i+" then current
+    otherwise "/invalid"
+
+cycle-scope is fn ((proofs : List String, table : List String, name : String)) -> List String
+  callee is find-name (table, "/successor/" concat name)
+  output is find-name (table, "/output/" concat name)
+  edge is proofs prepend callee prepend (key-for ("/next/" concat name))
+  typed is edge prepend output prepend (key-for ("/result/" concat name))
+  register-convention (typed, name, "fastcc ")
+
+# Reserve only certified members. Sort remaining functions as usual,
+# including consumers declared before the mutually recursive group.
+partition-block is fn ((names : List String, table : List String, proofs : List String, ready : List String, later : List String, pending : List String, block : List String)) -> (List String, List String, List String, List String, List String, List String, List String)
+  nil is Empty String
+  name is hd block
+  kind is find-name (table, "/candidate/" concat name)
+  initial is (table, kind, name, name)
+  final is names fold initial { state, x } state cycle-step x
+  status is cycle-end final
+  status
+    = "/closed" then (names, table, cycle-scope (proofs, table, name), prepend-all (ready, block), later, pending, nil)
+    otherwise (names, table, proofs, ready, later prepend name, (prepend-all (pending, block)) prepend "/end", nil)
+
+partition-step is fn ((names : List String, table : List String, proofs : List String, ready : List String, later : List String, pending : List String, block : List String), x : String) -> (List String, List String, List String, List String, List String, List String, List String)
+  x
+    = "/end" then partition-block (names, table, proofs, ready, later, pending, ordered block)
+    otherwise (names, table, proofs, ready, later, pending, block prepend x)
+
+partition-end is fn ((names : List String, table : List String, proofs : List String, ready : List String, later : List String, pending : List String, block : List String), entries : List String) -> (List String, List String)
+  (order-functions (later, ready, ordered pending, entries), proofs)
+
+order-cycles is fn ((names : List String, table : List String, block : List String), blocks : List String) -> (List String, List String, List String, List String, List String, List String, List String)
+  nil is Empty String
+  initial is (names, table, nil, nil, nil, nil, nil)
+  blocks fold initial { state, x } state partition-step x
+
+order-declarations is fn ((phase : String, name : String, out : List String, names : List String, entries : List String), scope : List String) -> (List String, List String)
+  nil is Empty String
+  blocks is tl (ordered (out prepend "/end"))
+  initial is (names, nil, nil)
+  scope
+    Empty then ((blocks fold initial { state, x } state candidate-step x) order-cycles blocks) partition-end entries
+    Entry (one, rest) then (order-functions (names, nil, blocks, entries), scope)
+
+declaration-order is fn ((tokens : List String, scope : List String)) -> (List String, List String)
   nil is Empty String
   initial is ("line", "", nil, nil, nil)
   final is tokens fold initial { state, x } state mark-step x
-  order-functions final
+  final order-declarations scope
 
 # TOPAL-COMPILER-FUNCTION-ROOT-DATA-FORWARD-001. Check the headers
 # and infer the entry bindings in order before emitting any callable
@@ -8920,10 +9091,13 @@ lower-unit is fn ((tokens : List String, support : String, context : List String
   final is tokens fold start { state, x } state file-step x
   file-end final
 
+ordered-retry is fn ((tokens : List String, scope : List String), context : List String) -> String
+  lower-unit (tokens, hd context, tl context, scope)
+
 ordered-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   module is lower-unit (tokens, support, context, Empty String)
   module
-    = "" then lower-unit (declaration-order tokens, support, context, retry-scope tokens)
+    = "" then (declaration-order (tokens, retry-scope tokens)) ordered-retry (context prepend support)
     otherwise module
 
 # Share identical immutable String data across functions and matchers.

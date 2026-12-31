@@ -14,6 +14,7 @@ mod exits;
 mod list_queries;
 mod products;
 mod reader;
+mod recursion;
 mod roots;
 mod singletons;
 mod traversals;
@@ -316,6 +317,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         "published compiler did not reproduce the module"
     );
     check_programs(&compiler, &application);
+    recursion::check(&compiler, &application);
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
     publish(&ir, &application, Entry::Transform).unwrap();
     let value = run(&application, b"fresh");
