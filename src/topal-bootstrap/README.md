@@ -488,6 +488,12 @@ lexical contexts remain open.
   A decimal `e` or `E` exponent shifts the numerator or denominator
   by an exact power of ten. A zero significand needs no expansion.
   The existing arena limits apply to materialized digit strings.
+  [Exact narrowing](../../examples/language/exact-rational-int-narrowing.t)
+  into a binding classified as Int requires a compile-time proof of
+  divisibility. The current proof accepts decimal literals, literal
+  Rational constructors and divisions of two integer literals.
+  Unclassified division still produces a Rational. An Int value can
+  also enter a Rational binding or function result with denominator one.
 * [Exact powers](../../examples/language/exact-arithmetic.t) take a
   Nat or a nonnegative literal exponent. Repeated squaring consumes
   one binary digit of the decimal exponent magnitude at a time.

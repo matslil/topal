@@ -14,6 +14,7 @@ fn check_first_stage() {
 pub(super) fn check(compiler: &Path, application: &Path) {
     powers(compiler, application);
     decimal_literals(compiler, application);
+    narrowing(compiler, application);
     check_closed(
         compiler,
         application,
@@ -80,7 +81,20 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     );
     let quoted = translate(compiler, &format!("{HEADER}\"Rational 1.0\"\n"));
     assert!(!quoted.contains("@ratio.new"));
+    invalid_operations(compiler);
+}
+
+fn reject(compiler: &Path, bad: &str) {
+    let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
+    assert_eq!(output.status.code(), Some(65), "{bad}");
+    assert!(output.stdout.is_empty(), "{bad}");
+}
+
+fn invalid_operations(compiler: &Path) {
     for bad in [
+        "x : Rational is true\nx",
+        "v is 0.5\nx : Int is v\nx",
+        "f is fn (x : Rational) -> Int\n  n : Int is x\n  n\nf 0.5",
         "1.",
         ".5",
         "00.7",
@@ -108,9 +122,68 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "x is 2\nRational (1, x)",
         "x is 2.0\n1 / x",
     ] {
-        let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
-        assert_eq!(output.status.code(), Some(65), "{bad}");
-        assert!(output.stdout.is_empty(), "{bad}");
+        reject(compiler, bad);
+    }
+}
+
+// TOPAL-NUM-RATIONAL-INT-EXACT-001. A proof on one initializer
+// must not change the result type of ordinary division.
+fn narrowing(compiler: &Path, application: &Path) {
+    // TOPAL-NUM-INT-RATIONAL-CONVERT-001. A named Int needs no
+    // divisor check. Exercise both explicit and contextual embedding.
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}n is -80\nRational n\n"),
+        "Rational ( -80, 1 )\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}embed is fn (n : Int) -> Rational\n  n\nexplicit is fn (n : Nat) -> Rational\n  Rational n\nr : Rational is 123456789012345678901234567890\n(embed -12, explicit 42, r)\n"
+        ),
+        "(Rational ( -12, 1 ), Rational ( 42, 1 ), Rational ( 123456789012345678901234567890, 1 ))\n",
+    );
+    let shared = include_str!("../../../../examples/language/exact-rational-int-narrowing.t");
+    check_closed(compiler, application, shared, "(50, -3)\n");
+    let ir = translate(compiler, shared);
+    assert_eq!(ir.matches("call ptr @ratio.new(").count(), 2);
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}a : Int is 0 / -3\nb : Int is 0xFF / -0b11\nc : Int is Rational (-123_210, -111)\nd : Int is -3.50e1\ne : Int is 123456789012345678901234567890 / 10\nf : Int is 999_999 / 9\ng : Int is Rational -12\n(a, b, c, d, e, f, g, 9 / 3)\n"
+        ),
+        "(0, -85, 1110, -35, 12345678901234567890123456789, 111111, -12, Rational ( 3, 1 ))\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}f is fn (x : Int) -> Int\n  n : Int is 4.00\n  x + n\nf 2\n"),
+        "6\n",
+    );
+    for bad in [
+        "1 / 3",
+        "-9 / 2",
+        "1 / 100",
+        "9 / 0",
+        "999_998 / 9",
+        "123_211 / 111",
+        "0.001",
+        "-0.1",
+        "12e-1",
+        "Rational (7, 3)",
+        "Rational (2, 1) + 0.5",
+        "Rational 1 + 0.5",
+        "10 / 2 + 0.5",
+        "123456789012345678901234567891 / 10",
+        "999999999999999999999999999999 / 1000000000000000000000000000000",
+        "1 / 2 + 1",
+        "3e-1",
+        "Rational (99, 100)",
+    ] {
+        reject(compiler, &format!("a : Int is 10 / 2\nb : Int is {bad}\nb"));
     }
 }
 
@@ -158,9 +231,7 @@ fn decimal_literals(compiler: &Path, application: &Path) {
         "1.1_2e1",
         "3 / 0.000e2",
     ] {
-        let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
-        assert_eq!(output.status.code(), Some(65), "{bad}");
-        assert!(output.stdout.is_empty(), "{bad}");
+        reject(compiler, bad);
     }
 }
 
@@ -228,8 +299,6 @@ fn powers(compiler: &Path, application: &Path) {
         "f is fn (x : Rational) -> Rational\n  x ^ -1\nf 0.0",
         "1.5 ^ true",
     ] {
-        let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
-        assert_eq!(output.status.code(), Some(65), "{bad}");
-        assert!(output.stdout.is_empty(), "{bad}");
+        reject(compiler, bad);
     }
 }

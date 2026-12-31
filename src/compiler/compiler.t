@@ -3387,17 +3387,31 @@ exponent-parts is fn ((phase : String, base : String, sign : String, digits : St
     = "sign" then Empty String
     otherwise scaled-parts (parts, sign, decimal-value digits)
 
-fraction-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+decimal-parts is fn (x : String) -> List String
   initial is ("base", "", "", "0")
   final is (unicode-scalar-characters x) fold initial { state, ch } state exponent-step ("" concat ch)
-  parts is exponent-parts final
+  exponent-parts final
+
+fraction-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  parts is decimal-parts x
   fraction-constant (env, stack, body, globals, stamp, hd parts, second parts)
 
-# Only a closed pair can use this total constructor. A dynamic
-# denominator needs a Result including the source of the failure.
+# TOPAL-NUM-INT-RATIONAL-CONVERT-001. A finite Int is already
+# reduced when paired with denominator one. Only the two-input
+# constructor needs separate evidence for its denominator.
+embed-integer is fn ((tmp : String, value : String)) -> String
+  numeric-call (tmp, "q", "cons", value, "@ratio.one")
+
+ratio-name is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  base is integer-base (find-name (env, x))
+  tmp is "%r." concat stamp
+  base
+    = "i" then accept-value (env, stack, "q", tmp, body concat (embed-integer (tmp, local-reference (env, x))), globals, increment stamp)
+    otherwise after-value (env, stack, "t", "3", body, globals, stamp, x)
+
 ratio-argument is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String, digits : String)) -> (List String, List String, String, String, String, String, String)
   digits
-    = "" then after-value (env, stack, "t", "3", body, globals, stamp, x)
+    = "" then ratio-name (env, stack, body, globals, stamp, x)
     otherwise fraction-constant (env, stack, body, globals, stamp, digits, "1")
 
 ratio-type is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -5835,8 +5849,16 @@ natural-value is fn ((ty : String, value : String, body : String, globals : Stri
     = "yes" then ("n", value, body, globals, stamp)
     otherwise (ty, value, body, globals, stamp)
 
+ratio-context is fn ((ty : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  base is integer-base ty
+  tmp is "%r." concat stamp
+  base
+    = "i" then ("q", tmp, body concat (embed-integer (tmp, value)), globals, increment stamp)
+    otherwise (ty, value, body, globals, stamp)
+
 scalar-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String, token : String)) -> (String, String, String, String, String)
   expected
+    = "q" then ratio-context (expression (env, line, body, globals, stamp))
     = "n" then (expression (env, line, body, globals, stamp)) natural-value (natural-form (line, token))
     otherwise expression (env, line, body, globals, stamp)
 
@@ -5853,6 +5875,148 @@ plain-expression is fn ((env : List String, line : List String, body : String, g
     = "Entry" then expected-entry (env, line, body, globals, stamp, expected)
     otherwise contextual-value (env, line, body, globals, stamp, expected)
 
+# TOPAL-NUM-RATIONAL-INT-EXACT-001. Prove a zero remainder
+# before projecting the canonical numerator. Only the immediately
+# classified initializer can use this proof. Never use a machine
+# integer to decide divisibility or truncate a dynamic value.
+proof-digit is fn ((digit : String, borrow : String)) -> (String, String)
+  digit
+    = "0" then ("9", "0")
+    = "1" then ("0", borrow)
+    = "2" then ("1", borrow)
+    = "3" then ("2", borrow)
+    = "4" then ("3", borrow)
+    = "5" then ("4", borrow)
+    = "6" then ("5", borrow)
+    = "7" then ("6", borrow)
+    = "8" then ("7", borrow)
+    otherwise ("8", borrow)
+
+proof-place is fn ((digit : String, borrow : String), prior : String) -> (String, String)
+  (digit concat prior, borrow)
+
+proof-next is fn ((digits : String, borrow : String), remaining : List String) -> (List String, String, String)
+  (remaining, digits, borrow)
+
+proof-column is fn ((right : List String, prior : String, borrow : String), digit : String) -> (List String, String, String)
+  ticks is borrow concat (zero-run (hd right))
+  final is (unicode-scalar-characters ticks) fold (digit, "") { state, ch } proof-digit state
+  (final proof-place prior) proof-next (tl right)
+
+proof-difference is fn ((right : List String, digits : String, borrow : String)) -> String
+  extra is (hd right) concat borrow
+  extra
+    = "" then digits
+    otherwise ""
+
+proof-residue is fn ((right : List String, prior : String), smaller : String) -> (List String, String, String)
+  smaller
+    = "" then (right, prior, "done")
+    otherwise (right, smaller, "")
+
+proof-subtract is fn ((right : List String, prior : String, phase : String)) -> (List String, String, String)
+  reversed is reverse-text prior
+  final is (unicode-scalar-characters reversed) fold (right, "", "") { state, ch } state proof-column ("" concat ch)
+  (right, prior) proof-residue (proof-difference final)
+
+proof-attempt is fn ((right : List String, prior : String, phase : String)) -> (List String, String, String)
+  phase
+    = "done" then (right, prior, phase)
+    otherwise proof-subtract (right, prior, phase)
+
+proof-trim is fn (prior : String, digit : String) -> String
+  next is prior concat digit
+  next
+    = "0" then ""
+    otherwise next
+
+# Given 0 <= r < d, appending one digit gives 10*r + k < 10*d.
+# Stop on underflow or after nine successful subtractions.
+proof-reduce is fn ((right : List String, prior : String, phase : String), digit : String) -> (List String, String, String)
+  ticks is "123456789"
+  rest is (unicode-scalar-characters prior) fold "" { state, ch } state proof-trim ("" concat ch)
+  initial is (right, rest concat digit, "")
+  (unicode-scalar-characters ticks) fold initial { state, ch } proof-attempt state
+
+proof-remainder is fn ((right : List String, rest : String, phase : String)) -> String
+  nonzero is (unicode-scalar-characters rest) fold "0" { state, ch } state fraction-nonzero ("" concat ch)
+  fold-check (nonzero, "0", "ok")
+
+proof-magnitude is fn (digits : String, ch : String) -> String
+  ch
+    = "-" then digits
+    otherwise digits concat ch
+
+checked-remainder is fn (left : String, right : List String) -> String
+  initial is (right, "", "")
+  final is (unicode-scalar-characters left) fold initial { state, ch } state proof-reduce ("" concat ch)
+  proof-remainder final
+
+prove-divisible is fn (numerator : String, denominator : String) -> String
+  left is (unicode-scalar-characters numerator) fold "" { state, ch } state proof-magnitude ("" concat ch)
+  digits is (unicode-scalar-characters denominator) fold "" { state, ch } state proof-magnitude ("" concat ch)
+  right is (unicode-scalar-characters digits) fold (Empty String) { state, ch } state prepend ("" concat ch)
+  valid is usable (left, digits)
+  valid
+    = "" then "bad"
+    = "bad" then "bad"
+    = "0" then "bad"
+    otherwise left checked-remainder right
+
+prove-literal is fn (parts : List String) -> String
+  (hd parts) prove-divisible (second parts)
+
+prove-construction is fn ((line : List String, tail : List String)) -> String
+  finish is fold-check (third tail, ")", hd (more tail))
+  closed is fold-check (hd tail, ",", finish)
+  closed
+    = "" then (integer-value (third line)) prove-divisible (integer-value (second tail))
+    otherwise "bad"
+
+prove-ratio is fn (line : List String) -> String
+  start is second line
+  start
+    = "(" then prove-construction (line, more line)
+    otherwise fold-check (third line, "", usable (integer-value start, "ok"))
+
+prove-quotient is fn (line : List String) -> String
+  end is fold-check (second line, "/", hd (more line))
+  end
+    = "" then (integer-value (hd line)) prove-divisible (integer-value (third line))
+    otherwise "bad"
+
+prove-initializer is fn ((line : List String, single : String)) -> String
+  single
+    = "single" then prove-literal (decimal-parts (hd line))
+    otherwise prove-quotient line
+
+integer-proof is fn (line : List String) -> String
+  first is hd line
+  single is fold-check (second line, "", "single")
+  first
+    = "Rational" then prove-ratio line
+    otherwise prove-initializer (line, single)
+
+exact-binding is fn ((value : String, body : String, globals : String, stamp : String, line : List String)) -> (String, String, String, String, String)
+  proof is integer-proof line
+  tmp is "%r." concat stamp
+  code is body concat tmp concat " = call ptr @left(ptr " concat value concat ")
+"
+  proof
+    = "ok" then ("i", tmp, code, globals, increment stamp)
+    otherwise ("bad", "", "", "", "")
+
+int-initializer is fn ((ty : String, value : String, body : String, globals : String, stamp : String), line : List String) -> (String, String, String, String, String)
+  ty
+    = "q" then exact-binding (value, body, globals, stamp, line)
+    otherwise (ty, value, body, globals, stamp)
+
+binding-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  answer is plain-expression (env, line, body, globals, stamp, expected)
+  expected
+    = "i" then answer int-initializer line
+    otherwise answer
+
 # TOPAL-EXEC-BLOCK-001 and TOPAL-COMPILER-BLOCK-001. Compile each
 # initializer against its incoming scope. A child scope stores the
 # checked type and the SSA operand separately and is never exported.
@@ -5868,7 +6032,7 @@ block-check is fn ((kind : String, ty : String, expected : String)) -> String
     otherwise binding-check (expected, ty, kind)
 
 block-bind is fn ((env : List String, name : String, rhs : List String, body : String, globals : String, stamp : String, expected : String)) -> (List String, String, List String, String, String, String)
-  answer is plain-expression (env, rhs, body, globals, stamp, expected)
+  answer is binding-expression (env, rhs, body, globals, stamp, expected)
   ty is expr-type answer
   ref is expr-value answer
   valid is usable (ref, block-check (block-name (env, name), ty, expected))
@@ -5926,6 +6090,12 @@ expected-expression is fn ((env : List String, line : List String, body : String
     = "{" then block-value (env, line, body, globals, stamp, expected)
     otherwise plain-expression (env, line, body, globals, stamp, expected)
 
+local-initializer is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  first is hd line
+  first
+    = "{" then block-value (env, line, body, globals, stamp, expected)
+    otherwise binding-expression (env, line, body, globals, stamp, expected)
+
 initialized-binding is fn ((local : List String, mode : String, name : String, ty : String)) -> List String
   mode
     = "root" then local prepend ty prepend (key-for (live-key (".root", name))) prepend name prepend "//root-data"
@@ -5956,7 +6126,7 @@ binding-form is fn ((env : List String, mode : String, ty : String, valid : Stri
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   name is hd line
-  answer is expected-expression (env, tl line, body, globals, stamp, subject-ty)
+  answer is local-initializer (env, tl line, body, globals, stamp, subject-ty)
   ty is expr-type answer
   ref is expr-value answer
   code is (expr-code answer) concat "%x." concat name concat " = " concat (alias-value (ty, ref)) concat "
@@ -10415,14 +10585,21 @@ number-library is fn (needed : String, token : String) -> String
 
 # The name of a type in an introspection query needs no runtime.
 # Look for a constructor operand or a domain in a type position.
+named-use is fn (needed : String, token : String) -> String
+  valid is id-name token
+  valid
+    = "ok" then "fraction"
+    otherwise needed number-library token
+
 number-use is fn ((needed : String, token : String, number : String)) -> String
   number
-    = "" then needed number-library token
+    = "" then needed named-use token
     otherwise "fraction"
 
 constructor-library is fn (needed : String, token : String) -> String
   number is integer-value token
   token
+    = "lang" then needed
     = "(" then "fraction"
     otherwise number-use (needed, token, number)
 

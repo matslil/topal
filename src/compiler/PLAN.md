@@ -632,3 +632,17 @@ then migrate helpers and retire the superseded code as specified by
   digits, a zero with a very large exponent and malformed input.
   These synthetic checks leave the shared count at 157 of 322.
   Exact narrowing, dynamic arithmetic Results and inspection remain open.
+* **Step 2, exact integer conversions.** For
+  `TOPAL-NUM-RATIONAL-INT-EXACT-001` check divisibility at a classified
+  binding of a decimal literal, a closed literal constructor or a
+  quotient of integer literals. Keep division Rational until the
+  conversion projects its numerator. Compare the [shared narrowing
+  program](../../examples/language/exact-rational-int-narrowing.t) with
+  the interpreter. Under `TOPAL-NUM-INT-RATIONAL-CONVERT-001` use
+  denominator one for a named Int and in Rational bindings and
+  function results. The [stage tests](../topal-bootstrap/src/stages/rational.rs)
+  cover negative divisors, different bases, values beyond machine
+  width, failure on a remainder and rejection of dynamic narrowing.
+  Coverage reaches 158 of 322, including 153 of the original 306.
+  General constant expressions, dynamic conversion Results, source
+  diagnostics and debug inspection remain open.
