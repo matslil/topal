@@ -15,6 +15,105 @@ fn check_first_stage() {
 pub(super) fn check(compiler: &Path, application: &Path) {
     examples(compiler, application);
     ordering(compiler, application);
+    pipelines(compiler, application);
+}
+
+// TOPAL-COMPILER-GENERATOR-ITERATE-CONSTRUCT-001,
+// TOPAL-COMPILER-GENERATOR-UNFOLD-CONSTRUCT-001 and their consumers.
+fn pipelines(compiler: &Path, application: &Path) {
+    let iterate = include_str!("../../../../examples/language/iterate-generator.t");
+    let prefix = include_str!("../../../../examples/language/iterate-take-while.t");
+    let unfold = include_str!("../../../../examples/language/unfold-generator.t");
+    let collect = include_str!("../../../../examples/language/generated-collect.t");
+    let copy = include_str!("../../../../examples/language/unfold-collect.t");
+    let each = include_str!("../../../../examples/language/generated-foreach.t");
+    for source in [iterate, prefix, unfold] {
+        check_closed(compiler, application, source, "<Generator Int Unit Unit>\n");
+        let ir = translate(compiler, source);
+        assert!(!ir.contains("call ptr @f..int.add("));
+        assert!(!ir.contains("br label %iterate"));
+        assert!(!ir.contains("br label %unfold"));
+    }
+    check_closed(
+        compiler,
+        application,
+        collect,
+        "Entry ( 0, Entry ( 1, Entry ( 2, Entry ( 3, Entry ( 4, Empty ) ) ) ) )\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        copy,
+        "Entry ( 4, Entry ( 5, Entry ( 6, Empty ) ) )\n",
+    );
+    check_closed(compiler, application, each, "()\n");
+    let empty = copy.replace("Entry (4, Entry (5, Entry (6, Empty)))", "Empty");
+    check_closed(compiler, application, &empty, "Empty\n");
+    let computed = copy.replace("Entry (4,", "Entry (2 + 2,");
+    check_closed(
+        compiler,
+        application,
+        &computed,
+        "Entry ( 4, Entry ( 5, Entry ( 6, Empty ) ) )\n",
+    );
+    let action = each.replace("_ is digit", "_ is digit + 2");
+    check_closed(compiler, application, &action, "()\n");
+    let ir = translate(compiler, &action);
+    let body = ir
+        .split_once("visit:\n")
+        .unwrap()
+        .1
+        .split_once("advance:\n")
+        .unwrap()
+        .0;
+    assert_eq!(body.matches("call ptr @f..int.add(").count(), 1);
+    check_closed(
+        compiler,
+        application,
+        &collect.replace("value < 5", "value < 0"),
+        "Empty\n",
+    );
+    let descending = collect
+        .replace("value + 1", "value - 3")
+        .replace("value < 5", "value > -8");
+    check_closed(
+        compiler,
+        application,
+        &descending,
+        "Entry ( 0, Entry ( -3, Entry ( -6, Empty ) ) )\n",
+    );
+    for source in [each, collect] {
+        let ir = translate(compiler, source);
+        let loop_code = ir
+            .split_once("iterate:\n")
+            .unwrap()
+            .1
+            .split_once("finish:\n")
+            .unwrap()
+            .0;
+        let (predicate, accepted) = loop_code.split_once("visit:\n").unwrap();
+        assert!(predicate.contains("br i1 %accepted"));
+        let (body, next) = accepted.split_once("advance:\n").unwrap();
+        assert_eq!(body.contains("call ptr @cons("), source == collect);
+        assert_eq!(next.matches("call ptr @f..int.add(").count(), 1);
+    }
+    for bad in [
+        iterate.replace("value + 1", "value < 1"),
+        iterate.replace("numbers is", "_ is"),
+        format!("{iterate}numbers\n"),
+        prefix.replace("value < 10", "value + 10"),
+        collect.replace(" take-while ({ value } value < 5)", ""),
+        collect.replace("value + 1", "value + missing"),
+        each.replace("_ is digit", "_ is digits"),
+        each.replace("completed is digits", "completed is other"),
+        copy.replace("uncons remaining", "uncons values"),
+        copy.replace("List Int", "List String"),
+        format!("{copy}collect generated\n"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 fn examples(compiler: &Path, application: &Path) {

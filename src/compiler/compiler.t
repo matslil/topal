@@ -11570,10 +11570,10 @@ arithmetic-results is fn (tokens : List String) -> String
     = "" then fields
     otherwise fields concat (arithmetic-failures "") concat code
 
-with-libraries is fn ((tokens : List String, context : List String, arithmetic : String, search : String, removal : String)) -> String
+with-libraries is fn ((tokens : List String, arithmetic : String, search : String, removal : String)) -> String
   valid is usable (arithmetic, usable (search, usable (removal, "ok")))
   valid
-    = "ok" then compile-unit (tokens, arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens) concat (pair-list-library tokens) concat (arithmetic-results tokens), context)
+    = "ok" then arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens) concat (pair-list-library tokens) concat (arithmetic-results tokens)
     otherwise ""
 
 decimal-marker is fn (ch : String) -> String
@@ -11666,11 +11666,17 @@ arithmetic-library is fn (needed : String, token : String) -> String
     = "division-domain" then "division" domain-library token
     otherwise needed number-library token
 
-program-source is fn ((tokens : List String, context : List String)) -> String
+program-support is fn (tokens : List String) -> String
   numbers is tokens fold "no" { state, x } state arithmetic-library x
   queries is tokens fold "no" { state, x } state needs-search x
   changes is tokens fold "no" { state, x } state needs-removal x
-  with-libraries (tokens, context, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))
+  with-libraries (tokens, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))
+
+program-source is fn ((tokens : List String, context : List String)) -> String
+  support is program-support tokens
+  support
+    = "" then ""
+    otherwise compile-unit (tokens, support, context)
 
 # TOPAL-SYN-CONTEXT-001. The private builder remains a v0.1 subset.
 # Application input may select either revision of the shared grammar.
@@ -12288,8 +12294,259 @@ custom-source is fn (tokens : List String) -> List String
     = "Enum" then enum-sequence (tokens, later-rows tokens)
     otherwise tokens
 
+# TOPAL-COMPILER-GENERATOR-ITERATE-CONSTRUCT-001 and
+# TOPAL-COMPILER-GENERATOR-UNFOLD-CONSTRUCT-001. A construction
+# evaluates only the seed. The checked bodies are deliberately
+# absent from the returned module when no traversal follows.
+generator-display is fn ((body : String, globals : String)) -> String
+  descriptor is "@generator.description = " concat (encode "<Generator Int Unit Unit>")
+  text-result ("@generator.description", body, globals concat descriptor)
+
+# Only the private tail of a fresh result is updated. The seed List
+# is never used for storage. The empty path leaves the head null.
+collection-start is fn (prefix : String) -> String
+  prefix concat "%collection = alloca ptr, align 8
+store ptr null, ptr %collection, align 8
+"
+
+collection-tail is fn (prefix : String) -> String
+  prefix concat "%tail = phi ptr [%collection, %begin], [%link, %advance]
+"
+
+collection-entry is fn (prefix : String) -> String
+  prefix concat "%entry = call ptr @cons(ptr %candidate, ptr null)
+store ptr %entry, ptr %tail, align 8
+%link = getelementptr ptr, ptr %entry, i64 1
+"
+
+collection-result is fn ((env : List String, body : String, globals : String)) -> String
+  code is body concat "%list = load ptr, ptr %collection, align 8
+"
+  ordinary-result (env, "value", "j", "%list", code, globals)
+
+# TOPAL-COMPILER-GENERATOR-UNFOLD-COLLECT-001. Specialize exactly
+# the uncons step. Read a head and advance only after testing Empty.
+uncons-loop is fn ((env : List String, value : String, body : String, globals : String)) -> String
+  prefix is (collection-start body) concat "br label %begin
+begin:
+br label %unfold
+unfold:
+%seed = phi ptr [" concat value concat ", %begin], [%rest, %advance]
+"
+  loop is (collection-tail prefix) concat "%done = icmp eq ptr %seed, null
+br i1 %done, label %finish, label %advance
+advance:
+%candidate = call ptr @left(ptr %seed)
+"
+  code is (collection-entry loop) concat "%rest = call ptr @right(ptr %seed)
+br label %unfold
+finish:
+"
+  collection-result (env, code, globals)
+
+unfold-use is fn ((env : List String, name : String, consumer : List String, value : String, body : String, globals : String)) -> String
+  head is hd consumer
+  form is fold-check (second consumer, name, fold-check (third consumer, "", head))
+  observe is fold-check (second consumer, "", fold-check (head, name, "observe"))
+  choice is form concat "." concat observe
+  choice
+    = "collect.bad" then uncons-loop (env, value, body, globals)
+    = "bad.observe" then generator-display (body, globals)
+    otherwise ""
+
+uncons-step is fn ((source : String, line : List String)) -> String
+  suffix is more line
+  parameter is third suffix
+  tail is more suffix
+  a is fold-check (hd suffix, "unfold", fold-check (second suffix, "{", id-name parameter))
+  b is fold-check (hd tail, "}", fold-check (second tail, "uncons", a))
+  c is fold-check (third tail, parameter, fold-check (hd (more tail), "", b))
+  d is fold-check (third line, source, fold-check (second line, "is", c))
+  owner is hd line
+  owner
+    = source then "bad"
+    otherwise fold-check (id-name owner, "ok", d)
+
+unfold-program is fn ((env : List String, seed : List String, rows : List String)) -> String
+  name is hd seed
+  line is first-row rows
+  rest is later-rows rows
+  valid is fold-check (second (more seed), "is", fold-check (id-name name, "ok", uncons-step (name, line)))
+  support is program-support seed
+  init is expected-expression (env, skip-two (more seed), "", support, "0", "j")
+  check is usable (support, fold-check (hd (later-rows rest), "", fold-check (expr-type init, "j", usable (expr-value init, valid))))
+  check
+    = "ok" then unfold-use (env, hd line, first-row rest, expr-value init, expr-code init, expr-data init)
+    otherwise ""
+
+# TOPAL-COMPILER-GENERATOR-ITERATE-COLLECT-001 and
+# TOPAL-COMPILER-GENERATOR-ITERATE-FOREACH-001. Typecheck each
+# operation in an independent scope. The next expression is placed
+# after the action, on the accepted edge only.
+iteration-expression is fn ((env : List String, tokens : List String, data : String, stamp : String, expected : String)) -> (String, String, String, String, String)
+  item is second tokens
+  valid is fold-check (hd tokens, "{", fold-check (third tokens, "}", id-name item))
+  scope is (map-field (env, item, "%candidate")) prepend "//block"
+  expr is simple-expr (scope, more tokens, "", data, stamp)
+  check is fold-check (expr-type expr, expected, usable (expr-value expr, valid))
+  check
+    = "ok" then expr
+    otherwise ("bad", "", "", "", "")
+
+iteration-header is fn ((kind : String, value : String, body : String)) -> String
+  start is "br label %begin
+begin:
+br label %iterate
+iterate:
+%candidate = phi ptr [" concat value concat ", %begin], [%successor, %advance]
+"
+  kind
+    = "collect" then collection-tail ((collection-start body) concat start)
+    otherwise body concat start
+
+iteration-output is fn ((env : List String, kind : String, code : String, globals : String)) -> String
+  kind
+    = "collect" then collection-result (env, code, globals)
+    = "foreach" then text-result ("@unit", code, globals)
+    otherwise ""
+
+iteration-code is fn ((env : List String, kind : String, prefix : String, predicate : String, action : String, next : String, value : String, data : String)) -> String
+  code is prefix concat "%accepted = icmp ne ptr " concat predicate concat ", null
+br i1 %accepted, label %visit, label %finish
+visit:
+" concat action concat "br label %advance
+advance:
+" concat next concat "%successor = freeze ptr " concat value concat "
+br label %iterate
+finish:
+"
+  iteration-output (env, kind, code, data)
+
+iteration-discard is fn ((ty : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  ty
+    = "i" then ("u", "@unit", body, globals, stamp)
+    otherwise ("bad", "", "", "", "")
+
+iteration-action is fn ((env : List String, kind : String, tokens : List String, data : String, stamp : String)) -> (String, String, String, String, String)
+  kind
+    = "collect" then ("u", "@unit", collection-entry "", data, stamp)
+    = "observe" then ("u", "@unit", "", data, stamp)
+    otherwise iteration-discard (iteration-expression (env, tokens, data, stamp, "i"))
+
+iteration-support is fn ((kind : String, next : List String, predicate : List String, action : List String)) -> String
+  steps is put-tokens (ordered next, predicate)
+  kind
+    = "observe" then "dormant"
+    otherwise program-support (ordered (put-tokens (steps, action)))
+
+iterate-prefix is fn ((env : List String, seed : String, kind : String, next : List String, predicate : List String, action : List String)) -> String
+  start is simple-expr (env, single-word seed, "", "", "0")
+  test is iteration-expression (env, predicate, expr-data start, expr-stamp start, "b")
+  visit is iteration-action (env, kind, action, expr-data test, expr-stamp test)
+  step is iteration-expression (env, next, expr-data visit, expr-stamp visit, "i")
+  prefix is iteration-header (kind, expr-value start, expr-code start)
+  check is (expr-type start) concat (expr-type test) concat (expr-type visit) concat (expr-type step)
+  support is iteration-support (kind, next, predicate, action)
+  valid is usable (support, fold-check (check, "ibui", kind))
+  valid
+    = "observe" then generator-display (expr-code start, expr-data start)
+    = "bad" then ""
+    otherwise iteration-code (env, kind, prefix concat (expr-code test), expr-value test, expr-code visit, expr-code step, expr-value step, support concat (expr-data step))
+
+iterate-open is fn ((env : List String, seed : String, next : List String)) -> String
+  start is simple-expr (env, single-word seed, "", "", "0")
+  step is iteration-expression (env, next, expr-data start, expr-stamp start, "i")
+  valid is (expr-type start) concat (expr-type step)
+  valid
+    = "ii" then generator-display (expr-code start, expr-data start)
+    otherwise ""
+
+# Grouping belongs to the source pipeline, not the anonymous body.
+ungroup is fn (tokens : List String) -> List String
+  reversed is ordered tokens
+  pair is fold-check (hd tokens, "(", hd reversed)
+  pair
+    = ")" then tl (ordered (tl reversed))
+    otherwise Empty String
+
+bounded-iteration is fn ((env : List String, kind : String, pipeline : List String, action : List String)) -> String
+  seed is hd pipeline
+  parts is cut-at (skip-two pipeline, "take-while")
+  first is before-tokens parts
+  steps is ungroup first
+  predicate is ungroup (after-tokens parts)
+  checked is fold-check (second pipeline, "iterate", usable (integer-value seed, kind))
+  select is (split-remaining parts) concat "." concat checked
+  select
+    = "take-while.observe" then iterate-open (env, seed, first)
+    = ".observe" then iterate-prefix (env, seed, kind, steps, predicate, action)
+    = ".collect" then iterate-prefix (env, seed, kind, steps, predicate, action)
+    = ".foreach" then iterate-prefix (env, seed, kind, steps, predicate, action)
+    otherwise ""
+
+iteration-consumer is fn ((env : List String, owner : String, pipeline : List String, rows : List String)) -> String
+  line is first-row rows
+  rest is later-rows rows
+  body is first-row rest
+  tail is later-rows rest
+  result is hd line
+  loop is tl (more line)
+  item is second loop
+  a is fold-check (second line, "is", fold-check (third line, owner, generator-owner (owner, result)))
+  b is fold-check (hd (more line), "foreach", fold-check (hd loop, "{", fold-check (third loop, "}", a)))
+  c is fold-check (hd (more loop), "", fold-check (hd body, "  ", fold-check (second body, "_", b)))
+  d is fold-check (third body, "is", fold-check (row-key (first-row tail), " " concat result, c))
+  valid is fold-check (hd (later-rows tail), "", d)
+  action is (more body) prepend "}" prepend item prepend "{"
+  valid
+    = "ok" then bounded-iteration (env, "foreach", pipeline, action)
+    otherwise ""
+
+iterate-result is fn ((env : List String, head : String, tokens : List String)) -> String
+  head
+    = "collect" then bounded-iteration (env, "collect", ungroup (tl tokens), Empty String)
+    otherwise bounded-iteration (env, "observe", tokens, Empty String)
+
+iterate-program is fn ((env : List String, line : List String, rows : List String)) -> String
+  name is hd line
+  first is third line
+  valid is fold-check (second line, "is", id-name name)
+  same is fold-check (row-key (first-row rows), " " concat name, hd (later-rows rows))
+  shape is valid concat "." concat same
+  shape
+    = "ok." then iterate-result (env, first, skip-two line)
+    = "ok.bad" then iteration-consumer (env, name, skip-two line, rows)
+    otherwise ""
+
+generation-env is fn (context : List String) -> List String
+  scope is builtin-scope (language-scope (Empty String, context))
+  scope prepend ".root" prepend (key-for "/function")
+
+unfold-source is fn ((tokens : List String, context : List String)) -> String
+  rest is later-rows tokens
+  shape is fold-check (hd (more tokens), "Int", hd (more rest))
+  shape
+    = "unfold" then unfold-program (generation-env context, first-row tokens, rest)
+    otherwise program-source (tokens, context)
+
+generation-mode is fn ((second-word : String, head : String, next : String, tail : String)) -> String
+  collected is fold-check (head, "collect", fold-check (next, "(", tail))
+  shape is second-word concat head
+  shape
+    = ":List" then "list"
+    = "iscollect" then collected
+    otherwise fold-check (second-word, "is", next)
+
+generation-source is fn ((tokens : List String, context : List String)) -> String
+  rest is more tokens
+  mode is generation-mode (second tokens, third tokens, hd rest, third rest)
+  mode
+    = "iterate" then iterate-program (generation-env context, first-row tokens, later-rows tokens)
+    = "list" then unfold-source (tokens, context)
+    otherwise program-source (tokens, context)
+
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
-  module is program-source (tokens, context)
+  module is generation-source (tokens, context)
   module
     = "" then ""
     otherwise module concat "

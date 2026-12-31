@@ -740,3 +740,13 @@ then migrate helpers and retire the superseded code as specified by
   of ordinary mixed arithmetic. Coverage reaches 199 of 322, including
   194 of the original 306. Function transfers, abandonment, nested
   classifiers, full Character support and debug evidence remain open.
+* **Step 2, lazy Int generators.** Under the
+  [iterate and unfold rules](../../spec/compiler.md#topal-compiler-generator-iterate-construct-001--lazy-iterate-construction)
+  keep checked dormant operations out of the construction module.
+  Specialize direct bounded iterate collection and foreach and
+  collection over an uncons unfold. The [stage tests](../topal-bootstrap/src/stages/generators.rs)
+  cover the six shared sources, empty results, negative steps, a
+  computed seed, emitted action order and rejection of captured
+  steps, repeat consumption and unbounded collection. This brings
+  the inventory to 205 of 322, including 200 of the original 306.
+  General expressions, indirect transfers and debugging remain open.

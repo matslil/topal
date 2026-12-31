@@ -402,6 +402,16 @@ lexical contexts remain open.
   products. A successful Unit resumption can introduce its own local.
   General grapheme segmentation, close delivery, captures, transfers
   through functions and debugger inspection remain open.
+* [Lazy Int generators](../../examples/language/iterate-generator.t)
+  check the next operation and optional `take-while` predicate
+  without executing them during construction. Direct bounded
+  [collection](../../examples/language/generated-collect.t) and
+  [traversal](../../examples/language/generated-foreach.t) use a
+  candidate loop. The rejected candidate reaches neither the body
+  nor the next operation. [Unfold](../../examples/language/unfold-collect.t)
+  with an exact `uncons` step reads each seed node once and appends
+  to a fresh List. These paths currently require a closed root
+  composition and capture-free operations.
 * [Arithmetic Results](src/stages/results.rs) support explicit Int,
   Nat, Rational and `(Int, Int)` success types with `lang arithmetic ArithmeticErrorCode`.
   A [successful value](../../examples/language/result-success.t) enters
