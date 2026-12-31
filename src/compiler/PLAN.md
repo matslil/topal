@@ -609,3 +609,17 @@ then migrate helpers and retire the superseded code as specified by
   Coverage reaches 154 of 322, including 149 of the original 306.
   Decimal exponents, powers, dynamic arithmetic Results, general
   conversions, source diagnostics and debug inspection remain open.
+* **Step 2, exact powers and numeric calls.** For
+  `TOPAL-NUM-POW-001`, `TOPAL-NUM-RAT-POW-001` and
+  `TOPAL-NUM-RAT-NEG-POW-001` halve the exponent magnitude by
+  Euclidean division and square the factor. Check the original
+  base before accepting a negative Rational power. Compare
+  [Int](../../examples/language/exact-arithmetic.t),
+  [Rational](../../examples/language/rational-exponentiation.t)
+  and [reciprocal](../../examples/language/rational-negative-exponent.t)
+  powers with the interpreter. The [stage tests](../topal-bootstrap/src/stages/rational.rs)
+  cover the empty product, signs, source grouping, exponents beyond
+  machine width, both argument positions and both declaration orders
+  for competing Int and Nat binary functions under `TOPAL-SYN-ORDER-001`.
+  Coverage reaches 157 of 322, including 152 of the original 306.
+  Dynamic negative powers still require arithmetic Results.

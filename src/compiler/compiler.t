@@ -1318,13 +1318,59 @@ number-domain is fn (frame : String, base : String) -> String
     = "q" then "ratio"
     otherwise "bad"
 
-integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+binary-number is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   base is integer-operand (env, kind, value, second stack)
   domain is (hd stack) number-domain base
   domain
     = "integer" then integral-right (env, stack, kind, value, body, globals, stamp)
     = "ratio" then ratio-op (env, stack, kind, value, body, globals, stamp)
     otherwise bad-expr env
+
+# TOPAL-NUM-POW-001 and TOPAL-NUM-RAT-POW-001. A Nat or
+# a literal with nonnegative evidence selects the total overload.
+# For a negative exponent only a proven nonzero Rational can use
+# the reciprocal path without needing an arithmetic Result.
+power-direction is fn ((env : List String, frame : String, left : String, fact : String)) -> String
+  fact
+    = "yes" then frame
+    = "zero" then frame
+    = "negative" then fold-check (frame, "ratio", fold-check (known-divisor (env, "q", left), "q", "inverse"))
+    otherwise "bad"
+
+power-domain is fn ((env : List String, stack : List String, kind : String, value : String)) -> String
+  frame is hd stack
+  kind
+    = "n" then frame
+    = "i" then power-direction (env, frame, hd (more stack), find-name (env, "/natural/" concat value))
+    otherwise "bad"
+
+ratio-power is fn ((tmp : String, base : String, exponent : String, direction : String)) -> String
+  a is tmp concat ".a"
+  b is tmp concat ".b"
+  n is tmp concat ".n"
+  d is tmp concat ".d"
+  fields is ratio-fields ("ratio", base, a, b)
+  first is numeric-call (n, "i", "f..int.power", a, exponent)
+  last is numeric-call (d, "i", "f..int.power", b, exponent)
+  code is fields concat first concat last
+  direction
+    = "inverse" then code concat (numeric-call (tmp, "q", "ratio.new", d, n))
+    otherwise code concat (numeric-call (tmp, "q", "ratio.new", n, d))
+
+power-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  rest is more stack
+  tmp is "%r." concat stamp
+  direction is power-domain (env, stack, kind, value)
+  direction
+    = "bad" then bad-expr env
+    = "integer" then integral-right (env, stack, kind, value, body, globals, stamp)
+    otherwise (env, tl rest, "q", tmp, body concat (ratio-power (tmp, hd rest, value, direction)), globals, increment stamp)
+
+integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  op is second stack
+  op
+    = "power" then power-op (env, stack, kind, value, body, globals, stamp)
+    otherwise binary-number (env, stack, kind, value, body, globals, stamp)
 
 ratio-unary is fn ((env : List String, stack : List String, value : String, body : String, globals : String, stamp : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
@@ -1356,8 +1402,7 @@ string-op is fn ((env : List String, stack : List String, kind : String, value :
     = "c" then make-op (env, skip-two stack, kind, value, body, globals, stamp, "join", second stack)
     otherwise bad-expr env
 
-# TOPAL-FUNCTION-OVERLOAD-001. Within this subset all classifiers are
-# exact and disjoint. The first header keeps the original symbol.
+# TOPAL-FUNCTION-OVERLOAD-001. The first header keeps the original symbol.
 # A candidate key contains only the input types and operand boundary.
 call-key is fn ((name : String, inputs : String)) -> String
   name concat "/call/" concat inputs
@@ -1874,12 +1919,6 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
     = "r" then returned-call (env, stack, body, globals, stamp, symbol, arguments)
     otherwise (env, stack, output, tmp, body concat line, globals, increment stamp)
 
-accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  inputs is (third stack) concat "." concat kind
-  rest is more stack
-  arguments is (typed-operand (third stack, hd rest)) concat ", " concat (typed-operand (kind, value))
-  typed-call (env, tl rest, body, globals, stamp, second stack, inputs, arguments)
-
 # A single two-field product can supply a binary function. Evaluate
 # the argument once before projecting either of its already typed fields.
 pair-key is fn ((name : String, ty : String, suffix : String)) -> String
@@ -1920,6 +1959,55 @@ integer-argument is fn ((env : List String, name : String, kind : String, value 
     = "in." then natural-argument (env, name, value)
     = "ni." then "i"
     otherwise kind
+
+# TOPAL-COMPILER-FUNCTION-DECREASES-001. A proof for one argument
+# must never validate an Int expression in another position.
+package-natural is fn ((env : List String, name : String, position : String, value : String)) -> String
+  key is position concat "/" concat name
+  expected is find-name (env, "/nat-parameter/" concat key)
+  expected
+    = "n" then natural-argument (env, key, value)
+    otherwise "i"
+
+refined-input is fn ((env : List String, name : String, position : String, kind : String, value : String)) -> String
+  kind
+    = "i" then package-natural (env, name, position, value)
+    otherwise kind
+
+infix-key is fn ((name : String, left : String, right : String, suffix : String)) -> String
+  name concat "/infix/" concat left concat "." concat right concat suffix
+
+infix-suffix is fn (context : String) -> String
+  context
+    = "static" then "/static"
+    otherwise ""
+
+infix-inputs is fn ((env : List String, name : String, left : String, right : String, inputs : String)) -> String
+  suffix is infix-suffix (find-name (env, "/context"))
+  selected is find-name (env, infix-key (name, left, right, suffix))
+  selected
+    = "" then inputs
+    otherwise selected
+
+select-right is fn ((env : List String, name : String, left : String, right : String, inputs : String)) -> String
+  right
+    = "n" then infix-inputs (env, name, left, right, inputs)
+    otherwise inputs
+
+infix-selection is fn ((env : List String, name : String, left : String, right : String, inputs : String)) -> String
+  left
+    = "n" then infix-inputs (env, name, left, right, inputs)
+    otherwise select-right (env, name, left, right, inputs)
+
+accept-binary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  inputs is (third stack) concat "." concat kind
+  rest is more stack
+  name is second stack
+  left is refined-input (env, name, "left", third stack, hd rest)
+  right is refined-input (env, name, "right", kind, value)
+  selected is infix-selection (env, name, left, right, inputs)
+  arguments is (typed-operand (third stack, hd rest)) concat ", " concat (typed-operand (kind, value))
+  typed-call (env, tl rest, body, globals, stamp, name, selected, arguments)
 
 argument-type is fn ((env : List String, name : String, kind : String, value : String)) -> String
   base is integer-base kind
@@ -2591,19 +2679,10 @@ member-code is fn ((env : List String, ty : String)) -> String
     = "ok" then ty
     otherwise pair-member-code ty
 
-# TOPAL-COMPILER-FUNCTION-DECREASES-001. A proof for one argument
-# must never validate an Int expression in another position.
-package-natural is fn ((env : List String, name : String, position : String, value : String)) -> String
-  key is position concat "/" concat name
-  expected is find-name (env, "/nat-parameter/" concat key)
-  expected
-    = "n" then natural-argument (env, key, value)
-    otherwise "i"
-
 call-member is fn ((env : List String, stack : List String, kind : String, value : String, position : String)) -> String
   context is fold-check (kind, "i", hd stack)
   context
-    = "invoke" then package-natural (env, second stack, position, value)
+    = "invoke" then refined-input (env, second stack, position, kind, value)
     otherwise member-code (env, kind)
 
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
@@ -2809,6 +2888,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "%" then integer-frame (env, stack, kind, value, body, globals, stamp, "modulo", "i")
     = "/%" then integer-frame (env, stack, kind, value, body, globals, stamp, "quotient-modulo", "ii")
     = "/" then integer-frame (env, stack, kind, value, body, globals, stamp, "divide", "q")
+    = "^" then integer-frame (env, stack, kind, value, body, globals, stamp, "power", "i")
     = "<=>" then integer-frame (env, stack, kind, value, body, globals, stamp, "compare", "C")
     = "<" then integer-frame (env, stack, kind, value, body, globals, stamp, "less", "b")
     = ">" then integer-frame (env, stack, kind, value, body, globals, stamp, "greater", "b")
@@ -5107,7 +5187,7 @@ register-header is fn ((pubs : List String, key : String, mode : String, ty : St
 # declaration applies in that context. Infix calls still use two inputs.
 pair-alias is fn ((env : List String, name : String, ty : String, inputs : String, suffix : String)) -> List String
   unary is (call-key (name, ty concat ".")) concat suffix
-  prior is find-name (env, unary)
+  prior is (find-name (env, unary)) concat (find-name (env, pair-key (name, ty, suffix)))
   prior
     = "" then env prepend inputs prepend (key-for (pair-key (name, ty, suffix)))
     otherwise env
@@ -5133,10 +5213,45 @@ natural-parameter is fn ((env : List String, name : String, position : String, t
     = "n" then env prepend ty prepend (key-for ("/nat-parameter/" concat position concat "/" concat name))
     otherwise env
 
+# TOPAL-SYN-ORDER-001. A Nat argument can also use an Int
+# parameter. Record each applicable shape on its first declaration
+# so conversion quality cannot reorder the candidates.
+infix-alias is fn ((env : List String, name : String, left : String, right : String, inputs : String, suffix : String)) -> List String
+  key is infix-key (name, left, right, suffix)
+  prior is find-name (env, key)
+  prior
+    = "" then env prepend inputs prepend (key-for key)
+    otherwise env
+
+numeric-alias is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  pairs is pair-header (env, name, member-code (env, left), member-code (env, right), inputs, mode)
+  shared is infix-alias (pairs, name, left, right, inputs, "")
+  mode
+    = "static" then infix-alias (shared, name, left, right, inputs, "/static")
+    otherwise shared
+
+right-aliases is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  exact is numeric-alias (env, name, left, right, inputs, mode)
+  right
+    = "i" then numeric-alias (exact, name, left, "n", inputs, mode)
+    otherwise exact
+
+right-numeric is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  right
+    = "i" then right-aliases (env, name, left, right, inputs, mode)
+    = "n" then right-aliases (env, name, left, right, inputs, mode)
+    otherwise pair-header (env, name, member-code (env, left), member-code (env, right), inputs, mode)
+
+binary-aliases is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  left
+    = "i" then right-aliases (right-aliases (env, name, left, right, inputs, mode), name, "n", right, inputs, mode)
+    = "n" then right-aliases (env, name, left, right, inputs, mode)
+    otherwise right-numeric (env, name, left, right, inputs, mode)
+
 binary-header is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
   first is natural-parameter (env, name, "left", left)
   scope is natural-parameter (first, name, "right", right)
-  pair-header (scope, name, member-code (env, left), member-code (env, right), inputs, mode)
+  binary-aliases (scope, name, left, right, inputs, mode)
 
 register-call is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
   right
@@ -9164,6 +9279,36 @@ remainder is fn ((quotient : String, rest : String)) -> String
 
 modulo is fn (left : String, right : String) -> String
   remainder (left quotient-modulo right)
+
+# Maintain acc * factor^count. Each step consumes one binary
+# digit from the exact decimal magnitude. Stop before computing
+# an unused square when only the last factor remains.
+odd-factor is fn ((acc : String, factor : String, odd : String)) -> String
+  odd
+    = "0" then acc
+    otherwise acc multiply factor
+
+square-factor is fn ((acc : String, factor : String, count : String)) -> (String, String, String)
+  halves is count quotient-modulo "2"
+  next is odd-factor (acc, factor, remainder halves)
+  (next, factor multiply factor, place halves)
+
+power-step is fn ((acc : String, factor : String, count : String)) -> (String, String, String)
+  count
+    = "0" then (acc, factor, count)
+    = "1" then (acc multiply factor, factor, "0")
+    otherwise square-factor (acc, factor, count)
+
+power-answer is fn ((acc : String, factor : String, count : String)) -> String
+  acc
+
+power is fn (left : String, right : String) -> String
+  digits is magnitude right
+  twice is digits concat digits
+  ticks is twice concat twice
+  initial is ("1", left, digits)
+  final is (unicode-scalar-characters ticks) fold initial { state, ch } power-step state
+  power-answer final
 "division
 
 # TOPAL-COMPILER-EXACT-001. A positive d-digit denominator is
@@ -9340,6 +9485,7 @@ needs-integers is fn (needed : String, token : String) -> String
   token
     = "%" then "division"
     = "/%" then "division"
+    = "^" then "division"
     = "+" then "yes"
     = "-" then "yes"
     = "*" then "yes"

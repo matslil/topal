@@ -485,6 +485,14 @@ lexical contexts remain open.
   `absolute`, `negate` and the numeric identities `zero` and `one`.
   Mixed comparisons use denominator one for Int and Nat, then compare
   exact cross-products. A type query alone needs no arithmetic code.
+* [Exact powers](../../examples/language/exact-arithmetic.t) take a
+  Nat or a nonnegative literal exponent. Repeated squaring consumes
+  one binary digit of the decimal exponent magnitude at a time.
+  A [negative literal exponent](../../examples/language/rational-negative-exponent.t)
+  takes the reciprocal when the Rational base is provably nonzero.
+  Binary functions can use nonnegative Int literals in Nat positions
+  in both infix and packaged calls. Overlapping Int and Nat signatures
+  retain declaration order.
 * Function selection follows the checked input types.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter
