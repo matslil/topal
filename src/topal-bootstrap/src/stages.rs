@@ -281,6 +281,20 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         }
     }
     assert_eq!(shared, 2);
+    // Both ordinary-token arms allocate just the new output list node
+    // and its final product cell. Keep the four-field prefix by identity.
+    for pass in ["layout-step", "intern-step"] {
+        let arm = second
+            .split_once(&format!("define internal ptr @f.{pass}("))
+            .unwrap()
+            .1
+            .split_once("ret ptr")
+            .unwrap()
+            .0;
+        assert!(arm.contains("@cons(ptr %x.x, ptr %x.out)"), "{pass}");
+        assert!(arm.contains("@cons(ptr %p,"), "{pass}");
+        assert_eq!(arm.matches("call ptr @cons(").count(), 2, "{pass}");
+    }
     // Prevent LLVM from inferring a stage-dependent source name from
     // the temporary IR path and retaining it in the ELF file table.
     assert!(

@@ -533,3 +533,11 @@ then migrate helpers and retire the superseded code as specified by
   in an unused group. This brings coverage to 138 of 322, including 134
   of the original 306. Overloaded groups, captures, external dependencies
   in a cycle and debugger evidence remain open.
+* **Step 1, token storage.** Under `TOPAL-BOOT-PROFILE-005` keep
+  the output List last in both layout and literal interning. Pass
+  only the mode and token to the classifier. For an ordinary token,
+  [check the emitted code](../topal-bootstrap/src/stages.rs) for
+  one List node and one cell referencing the unchanged prefix in
+  each pass. Previously each pass allocated nine cells on this path,
+  including the temporary argument. This leaves more space for the
+  compiler within the existing private arena.

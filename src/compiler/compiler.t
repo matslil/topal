@@ -385,26 +385,41 @@ encode-tokens is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state encode-step x
   encoded final
 
-layout-token is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+# TOPAL-BOOT-PROFILE-005. Classify control tokens without packaging
+# the four unchanged state fields for each ordinary source token.
+layout-symbol is fn (x : String) -> String
   x
-    = "/text" then ("raw", outer, inner, stack, out)
-    = "(" then ("code", outer, inner, stack prepend ")", out prepend x)
-    = "{" then ("code", outer, inner, stack prepend "}", out prepend x)
-    = ")" then close-pair (outer, inner, stack, out, x)
-    = "}" then close-pair (outer, inner, stack, strip-break out, x)
-    = "," then ("code", outer, inner, stack, (strip-break out) prepend x)
-    = "/indent" then line-marker (outer, inner, stack, out, x)
+    = "/text" then x
+    = "(" then x
+    = "{" then x
+    = ")" then x
+    = "}" then x
+    = "," then x
+    = "/indent" then "line"
     = "
-" then line-marker (outer, inner, stack, out, x)
-    otherwise ("code", outer, inner, stack, out prepend x)
+" then "line"
+    otherwise ""
+
+layout-action is fn (mode : String, x : String) -> String
+  mode
+    = "code" then layout-symbol x
+    otherwise mode
 
 layout-step is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String), x : String) -> (String, String, String, List String, List String)
-  mode
-    = "bad" then ("bad", "", "", stack, out)
+  action is mode layout-action x
+  action
+    = "" then (mode, outer, inner, stack, out prepend x)
+    = "/text" then ("raw", outer, inner, stack, out)
+    = "(" then (mode, outer, inner, stack prepend ")", out prepend x)
+    = "{" then (mode, outer, inner, stack prepend "}", out prepend x)
+    = ")" then close-pair (outer, inner, stack, out, x)
+    = "}" then close-pair (outer, inner, stack, strip-break out, x)
+    = "," then (mode, outer, inner, stack, (strip-break out) prepend x)
+    = "line" then line-marker (outer, inner, stack, out, x)
     = "raw" then ("code", outer, inner, stack, literal-token (out, x))
     = "skip" then ("code", outer, inner, stack, out)
     = "width" then width (outer, inner, stack, out, x)
-    otherwise layout-token (outer, inner, stack, out, x)
+    otherwise ("bad", "", "", stack, out)
 
 balanced is fn ((expected : String, out : List String)) -> List String
   expected
@@ -9103,31 +9118,35 @@ ordered-unit is fn ((tokens : List String, support : String, context : List Stri
 # Share identical immutable String data across functions and matchers.
 # Only the lexer can produce a quotation marker. The internal marker
 # and its generated name are never derived from source identifiers.
-intern-text is fn ((seen : List String, out : List String, data : String, stamp : String, text : String)) -> (String, List String, List String, String, String)
+intern-text is fn ((seen : List String, out : List String, data : String, stamp : String, text : String)) -> (String, List String, String, String, List String)
   existing is find-name (seen, text)
   label is "@s." concat stamp
   existing
-    = "" then ("", seen prepend label prepend (key-for text), out prepend label, data concat label concat " = " concat text, increment stamp)
-    otherwise ("", seen, out prepend existing, data, stamp)
+    = "" then ("", seen prepend label prepend (key-for text), data concat label concat " = " concat text, increment stamp, out prepend label)
+    otherwise ("", seen, data, stamp, out prepend existing)
 
-intern-token is fn ((seen : List String, out : List String, data : String, stamp : String, x : String)) -> (String, List String, List String, String, String)
+intern-action is fn (mode : String, x : String) -> String
   x
-    = q"""q then ("quote", seen, out prepend "/intern", data, stamp)
-    otherwise ("", seen, out prepend x, data, stamp)
+    = q"""q then "marker"
+    otherwise mode
 
-intern-step is fn ((mode : String, seen : List String, out : List String, data : String, stamp : String), x : String) -> (String, List String, List String, String, String)
-  mode
+# Keep the reversed output last so the common transition can reuse
+# the complete input prefix, including the pool and constant data.
+intern-step is fn ((mode : String, seen : List String, data : String, stamp : String, out : List String), x : String) -> (String, List String, String, String, List String)
+  action is mode intern-action x
+  action
+    = "" then (mode, seen, data, stamp, out prepend x)
     = "quote" then intern-text (seen, out, data, stamp, x)
-    otherwise intern-token (seen, out, data, stamp, x)
+    otherwise ("quote", seen, data, stamp, out prepend "/intern")
 
-intern-end is fn ((mode : String, seen : List String, out : List String, data : String, stamp : String), context : List String) -> String
+intern-end is fn ((mode : String, seen : List String, data : String, stamp : String, out : List String), context : List String) -> String
   mode
     = "" then ordered-unit (ordered out, data, context)
     otherwise ""
 
 intern-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   nil is Empty String
-  initial is ("", nil prepend "@empty" prepend (key-for "/empty-string"), nil, support, "0")
+  initial is ("", nil prepend "@empty" prepend (key-for "/empty-string"), support, "0", nil)
   final is tokens fold initial { state, x } state intern-step x
   final intern-end context
 
