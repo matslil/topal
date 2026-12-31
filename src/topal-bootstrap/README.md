@@ -382,8 +382,20 @@ lexical contexts remain open.
   Other List transforms for these classifiers remain unsupported.
   The [generator code](../../examples/language/generator-error-codes.t)
   has its own identity and can occur in an immutable binding or product.
-  Qualify each code with its namespace. Structured Errors, Result
-  handling and generator execution are separate work.
+  Qualify each code with its namespace. Generator execution remains open.
+* [Arithmetic Results](src/stages/results.rs) support explicit Int,
+  Nat and Rational success types with `lang arithmetic ArithmeticErrorCode`.
+  A [successful value](../../examples/language/result-success.t) enters
+  the contract once. Passing or returning an existing Result preserves
+  its tag and payload. Dividing a Rational by a Rational parameter in
+  a function returning that Result can produce a structured Error with
+  the reporting domain, code and one-based divisor position in `<stdin>`.
+  A [classified binding](../../examples/language/result-success-projection.t)
+  returns the original failure from a compatible enclosing function.
+  A [decision](../../examples/language/result-decisions.t) checks one
+  `Ok` and either a whole Error fallback or [all four codes](../../examples/language/exhaustive-error-code-decisions.t).
+  A selected whole Error exposes its stored `code` and `domain`.
+  Nested decisions, optional fields and debug views remain open.
 * In v0.1 the [static queries](../../examples/language/static-introspection.t)
   cover the context, directly named fundamental types and comparisons
   of their identities. The numeric Version has four components.
@@ -474,8 +486,8 @@ lexical contexts remain open.
   `(right, left % right)` call can rely on the nonzero divisor.
   The compiler also accepts `%` and `/%` with finite nonzero integer
   literals as divisors. Decimal long division returns a nonnegative
-  remainder for either divisor sign. Other dynamic divisors still
-  need structured arithmetic Results.
+  remainder for either divisor sign. Dynamic zero divisors for these
+  two Int operations still need structured arithmetic Results.
 * [Finite Rational values](src/stages/rational.rs) use a pair of
   immutable integer strings. The compiler constructs the pair at
   runtime from exact decimal fractions, single integer literals and
@@ -522,8 +534,7 @@ lexical contexts remain open.
   is a block that returns from the function, the compiler checks the
   table shape without emitting matcher or action instructions. It
   recognizes complementary Boolean, Optional, Result and List patterns
-  and tables with a final fallback. This does not add Result values
-  to the set of supported runtime representations.
+  and tables with a final fallback.
   A returning block can also be a direct
   [operator operand](../../examples/language/function-return-operator-operand.t),
   [argument of a single flat function](../../examples/language/function-return-call-argument.t)

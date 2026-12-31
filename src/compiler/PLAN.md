@@ -646,3 +646,17 @@ then migrate helpers and retire the superseded code as specified by
   Coverage reaches 158 of 322, including 153 of the original 306.
   General constant expressions, dynamic conversion Results, source
   diagnostics and debug inspection remain open.
+* **Step 2, arithmetic Results.** For `TOPAL-TYPE-RESULT-001` and
+  `TOPAL-COMPILER-RESULT-001` tag a successful Int, Nat or Rational
+  once at its declared boundary. Check [Rational division](../../examples/language/result-division-error.t)
+  by a parameter before dividing. Preserve its domain, code and divisor
+  position on [propagation](../../examples/language/result-error-propagation.t)
+  and [contextual projection](../../examples/language/result-success-projection.t).
+  Check one subject evaluation, arm-local payloads and coverage under
+  `TOPAL-DECISION-RESULT-001` and `TOPAL-DECISION-ERROR-CODE-001`.
+  The [stage tests](../topal-bootstrap/src/stages/results.rs) compare
+  eight programs with the interpreter and check a single typed join
+  for [returning actions](../../examples/language/function-return-result-decision-actions.t).
+  Coverage reaches 166 of 322, including 161 of the original 306.
+  Other fallible operations, nested decisions, optional Error fields,
+  structured diagnostics and debugger qualification remain open.
