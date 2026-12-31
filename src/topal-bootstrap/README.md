@@ -173,6 +173,12 @@ lexical contexts remain open.
   of pointer fields still use private bootstrap cells. A longer mixed
   parameter can have a pointer prefix followed by typed fields.
   Decomposition follows each intermediate layout, including discards.
+  A [List of pairs](../../examples/language/list-int-string-pair-values.t)
+  accepts Int and String in either field. The node stores both fields
+  inline followed by the remaining List. Equality examines the first
+  field before touching the second. The [pair List tests](src/stages/products.rs)
+  also exercise an empty List, decisions, counting, display, labeled
+  and anonymous calls, Tuple results and Record forwarding.
   An anonymous pair pattern forwarding to a named function can bind
   different field classifiers. The compiler checks the body at its
   definition and specializes again against the actual argument.

@@ -4,6 +4,7 @@ use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    pair_lists(compiler, application);
     list_boundaries(compiler, application);
     record_boundaries(compiler, application);
     packages(compiler, application);
@@ -89,6 +90,80 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-LIST-INT-PAIR-CORE-001, TOPAL-COMPILER-LIST-STRING-PAIR-CORE-001,
+// TOPAL-COMPILER-LIST-INT-STRING-PAIR-CORE-001, TOPAL-COMPILER-LIST-STRING-INT-PAIR-CORE-001.
+fn pair_lists(compiler: &Path, application: &Path) {
+    for (source, expected) in [
+        (
+            include_str!("../../../../examples/language/list-int-pair-values.t"),
+            "((1, 2), (3, -4), true, true, true, 3, true, (7, 8), (1, 2), (11, 12), Entry ( (1, 2), Entry ( (3, -4), Entry ( (340282366920938463463374607431768211456, -170141183460469231731687303715884105728), Empty ) ) ))",
+        ),
+        (
+            include_str!("../../../../examples/language/list-int-string-pair-values.t"),
+            r#"((1, "one"), (-4, "räv"), true, true, true, true, 3, true, (7, "seven"), (1, "one"), (11, "eleven"), Entry ( (1, "one"), Entry ( (-4, "räv"), Entry ( (340282366920938463463374607431768211456, ""), Empty ) ) ))"#,
+        ),
+        (
+            include_str!("../../../../examples/language/list-string-int-pair-values.t"),
+            r#"(("one", 1), ("räv", -4), true, true, true, true, 3, true, ("seven", 7), ("one", 1), ("eleven", 11), Entry ( ("one", 1), Entry ( ("räv", -4), Entry ( ("", 340282366920938463463374607431768211456), Empty ) ) ))"#,
+        ),
+        (
+            include_str!("../../../../examples/language/list-string-pair-values.t"),
+            r#"(("one", "first"), ("räv", "andra"), true, true, true, true, 3, true, ("seven", "seventh"), ("one", "first"), ("eleven", "elfte"), Entry ( ("one", "first"), Entry ( ("räv", "andra"), Entry ( ("", "最後"), Empty ) ) ))"#,
+        ),
+    ] {
+        check_closed(compiler, application, source, &format!("{expected}\n"));
+        let ir = translate(compiler, source);
+        let node = ir
+            .split_once("define internal ptr @pair.cons(")
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        assert_eq!(node.matches("call ptr @reserve(i64 24)").count(), 1);
+        assert!(node.contains("store {ptr,ptr} %fields, ptr %node"));
+        assert!(node.contains("getelementptr ptr, ptr %node, i64 2"));
+        assert!(ir.contains("call ptr @pair.tail(ptr %x.candidate)"));
+        assert!(ir.contains("call ptr @pair.count(ptr %x.values)"));
+        assert!(ir.contains("br i1 %first, label %second, label %different"));
+        assert!(ir.contains("call fastcc {ptr,{ptr,ptr}} @f.return-pair("));
+        assert!(ir.contains("call fastcc {ptr, {ptr,ptr}, i32, i32} @f.return-record("));
+        assert!(ir.contains("ptr %x.candidate, {ptr,ptr} %x.fallback"));
+    }
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}(Empty (Int, Int), Empty (String, Int), Empty (Int, String), Empty (String, String))"
+        ),
+        "(Empty, Empty, Empty, Empty)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}xs : List (Int, String) is Entry ((42, \"one\"), Empty)\nrecorded is (a is (7, \"two\"), ap is xs)\nrecorded"
+        ),
+        "(a is (7, \"two\"), ap is Entry ( (42, \"one\"), Empty ))\n",
+    );
+    for bad in [
+        "(Empty (Int, String)) = (Empty (String, Int))",
+        "xs : List (Int, Int) is Entry ((42, false), Empty)\nxs",
+        "xs : List (Int, String) is Entry ((\"x\", 42), Empty)\nxs",
+        "xs : List (String, Int) is Empty (String, String)\nxs",
+        "xs : List (Int, Int) is Empty\nxs reverse",
+        "xs : List (Int, String) is Empty\nxs append (1, \"x\")",
+        "xs : List (Int,) is Empty\n42",
+        "xs : List (Int String) is Empty\n42",
+        "xs : List (Int, String, Int) is Empty\n42",
+        "f is fn (xs : List (String, Int)) -> List (Int, String)\n  xs\n42",
+    ] {
+        let result = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty(), "{bad}");
     }
 }
 

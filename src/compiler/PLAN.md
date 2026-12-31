@@ -492,3 +492,20 @@ then migrate helpers and retire the superseded code as specified by
   argument and a result with the wrong classifier in an unused body.
   General nested aggregates, additional List operations and debugger
   coverage remain open.
+* **Step 2, Lists of two-field Tuples.** Check
+  `TOPAL-COMPILER-LIST-INT-PAIR-CORE-001`,
+  `TOPAL-COMPILER-LIST-INT-STRING-PAIR-CORE-001`,
+  `TOPAL-COMPILER-LIST-STRING-INT-PAIR-CORE-001` and
+  `TOPAL-COMPILER-LIST-STRING-PAIR-CORE-001`. Compare interpreter
+  output with the [native stages](../topal-bootstrap/src/stages/products.rs)
+  for [two Ints](../../examples/language/list-int-pair-values.t),
+  [Int and String](../../examples/language/list-int-string-pair-values.t),
+  [String and Int](../../examples/language/list-string-int-pair-values.t)
+  and [two Strings](../../examples/language/list-string-pair-values.t).
+  A single 24-byte allocation stores both immutable fields and the link.
+  Inspect field order, early comparison exit, count and tail access.
+  Preserve the inner Tuple when a pattern binds it as a whole and
+  when a Record returns it with a List. Reject mismatched classifiers
+  and unsupported transforms. This brings coverage to 134 of 322,
+  including 130 of the original 306. Recursive Lists, general row
+  patterns, additional transforms and debugging remain open.
