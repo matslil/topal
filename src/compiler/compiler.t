@@ -702,6 +702,8 @@ optional-of is fn (ty : String) -> String
 
 payload-of is fn (ty : String) -> String
   ty
+    = "c" then "Y"
+    = "o" then "x"
     = "W" then "G"
     = "J" then "j"
     = "P" then "ij"
@@ -713,6 +715,8 @@ payload-of is fn (ty : String) -> String
 
 optional-name is fn (name : String) -> String
   name
+    = "Error" then "c"
+    = "SourceLocation" then "o"
     = "Int" then "I"
     = "String" then "S"
     = "Boolean" then "B"
@@ -1609,6 +1613,10 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "z" then (data-field shape, "")
     = "v" then (data-field shape, "")
     = "p" then (data-field shape, "")
+    = "c" then (data-field shape, "")
+    = "o" then (data-field shape, "")
+    = "Y" then (data-field shape, "")
+    = "x" then (data-field shape, "")
     = "a" then (data-field shape, "")
     = "b" then (data-field shape, "")
     = "s" then (data-field shape, "")
@@ -2200,6 +2208,8 @@ equality-frame is fn ((env : List String, stack : List String, kind : String, va
   base is integer-base kind
   pending is stack prepend value prepend base prepend op
   base
+    = "c" then bad-expr env
+    = "o" then bad-expr env
     = "A" then (env, pending, "", "", body, globals, stamp)
     = "Z" then (env, pending, "", "", body, globals, stamp)
     = "t" then (env, pending, "", "", body, globals, stamp)
@@ -2733,6 +2743,8 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "a" then "ok"
     = "p" then "ok"
     = "b" then "ok"
+    = "c" then "ok"
+    = "o" then "ok"
     = "l" then "ok"
     = "j" then "ok"
     = "k" then "ok"
@@ -2783,6 +2795,8 @@ pair-letter is fn (prior : String, token : String) -> String
     = "v" then prior
     = "a" then prior
     = "p" then prior
+    = "c" then prior
+    = "o" then prior
     = "s" then prior
     = "b" then prior
     = "u" then prior
@@ -3928,6 +3942,12 @@ stored-code is fn (tmp : String, value : String) -> String
 " concat tmp concat " = load i32, ptr " concat tmp concat ".slot, align 4
 "
 
+optional-error-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, field : String, ty : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  read is tmp concat " = call ptr @error." concat field concat "(ptr " concat value concat ")
+"
+  accept-value (env, tl stack, ty, tmp, body concat read, globals, increment stamp)
+
 error-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   domain is tmp concat " = call ptr @left(ptr " concat value concat ")
@@ -3935,7 +3955,51 @@ error-field is fn ((env : List String, stack : List String, kind : String, value
   x
     = "domain" then accept-value (env, tl stack, "a", tmp, body concat domain, globals, increment stamp)
     = "code" then accept-value (env, tl stack, "A", tmp, body concat (tmp stored-code value), globals, increment stamp)
+    = "detail" then optional-error-field (env, stack, kind, value, body, globals, stamp, x, "S")
+    = "cause" then optional-error-field (env, stack, kind, value, body, globals, stamp, x, "c")
+    = "source" then optional-error-field (env, stack, kind, value, body, globals, stamp, x, "o")
     otherwise bad-expr env
+
+# Test the tag before selecting any field from a retained Result.
+# In a matched Error action the decision already proved the tag.
+field-selection is fn (x : String) -> String
+  x
+    = "detail" then "field"
+    = "cause" then "field"
+    = "source" then "field"
+    = "code" then "field"
+    = "domain" then "field"
+    otherwise ""
+
+checked-error is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  code is body concat tmp concat ".tag = load i64, ptr " concat value concat ", align 8
+" concat tmp concat ".failed = icmp eq i64 " concat tmp concat ".tag, 1
+br i1 " concat tmp concat ".failed, label %error.field." concat stamp concat ", label %error.invalid." concat stamp concat "
+error.invalid." concat stamp concat ":
+call void @corrupt()
+unreachable
+error.field." concat stamp concat ":
+" concat tmp concat " = call ptr @right(ptr " concat value concat ")
+"
+  error-field (env, stack prepend "select-error", kind, tmp, code, globals, increment stamp, x)
+
+result-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  field is field-selection x
+  field
+    = "field" then checked-error (env, stack, kind, value, body, globals, stamp, x)
+    otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
+
+location-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  row is tmp concat " = call ptr @left(ptr " concat value concat ")
+"
+  col is tmp concat " = call ptr @right(ptr " concat value concat ")
+"
+  x
+    = "line" then accept-value (env, stack, "i", tmp, body concat row, globals, increment stamp)
+    = "column" then accept-value (env, stack, "i", tmp, body concat col, globals, increment stamp)
+    otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
 generator-code is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
@@ -3982,6 +4046,12 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "language" then code-namespace (env, stack, kind, value, body, globals, stamp, x)
     = "arithmetic-code" then arithmetic-code (env, stack, kind, value, body, globals, stamp, x)
     = "error-field" then error-field (env, stack, kind, value, body, globals, stamp, x)
+    = "Y" then error-field (env, stack prepend "select-error", kind, value, body, globals, stamp, x)
+    = "x" then location-operand (env, stack, kind, value, body, globals, stamp, x)
+    = "p" then result-operand (env, stack, kind, value, body, globals, stamp, x)
+    = "v" then result-operand (env, stack, kind, value, body, globals, stamp, x)
+    = "y" then result-operand (env, stack, kind, value, body, globals, stamp, x)
+    = "z" then result-operand (env, stack, kind, value, body, globals, stamp, x)
     = "generator-code" then generator-code (env, stack, kind, value, body, globals, stamp, x)
     = "selection" then select-field (env, stack, kind, value, body, globals, stamp, x)
     = "variant-at" then variant-at (env, stack, value, body, globals, stamp, x)
@@ -9356,6 +9426,10 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
 "
     = "a" then slot concat " = getelementptr i8, ptr " concat value concat ", i64 0
 "
+    = "x" then slot concat " = call ptr @source.text(ptr " concat value concat ")
+"
+    = "Y" then slot concat " = call ptr @error.text(ptr " concat value concat ")
+"
     = "y" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @identity.text)
 "
     = "z" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @identity.text)
@@ -9561,6 +9635,10 @@ ok:
   %text = call ptr %render(ptr %payload)
   ret ptr %text
 error:
+  %problem = call ptr @error.text(ptr %payload)
+  ret ptr %problem
+}
+define internal ptr @error.text(ptr %payload) {
   %domain = call ptr @left(ptr %payload)
   %slot = getelementptr ptr, ptr %payload, i64 1
   %code = load i32, ptr %slot, align 4
@@ -9661,9 +9739,24 @@ extra-renderer is fn ((env : List String, code : String, key : String, ty : Stri
     = "" then enum-display (env, code, key, ty)
     otherwise (env prepend "rendered" prepend (key-for key), code concat (pair-list-display item))
 
+source-display is fn (prefix : String) -> String
+  first is prefix concat "@source.line = " concat (encode "(line is ")
+  labels is first concat "@source.column = " concat (encode ", column is ")
+  labels concat llvm"define internal ptr @source.text(ptr %location) {
+  %line = call ptr @left(ptr %location)
+  %column = call ptr @right(ptr %location)
+  %a = call ptr @join(ptr @source.line, ptr %line)
+  %b = call ptr @join(ptr %a, ptr @source.column)
+  %c = call ptr @join(ptr %b, ptr %column)
+  %text = call ptr @join(ptr %c, ptr @closing)
+  ret ptr %text
+}
+"llvm
+
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
+    = "o" then (next, source-display code)
     = "V" then (next, code concat "@version.text = " concat (encode "v0.1"))
     = "A" then (next, arithmetic-display code)
     = "t" then (next, identity-display ("fundamental", code, fundamental-names ""))
@@ -9683,6 +9776,9 @@ renderer-type is fn (field : String) -> String
     = "D" then "A"
     = "v" then "A"
     = "p" then "A"
+    = "Y" then "A"
+    = "c" then "A"
+    = "x" then "o"
     = "y" then "A"
     = "z" then "A"
     = "T" then "t"
@@ -9704,9 +9800,15 @@ result-renderer is fn ((env : List String, code : String)) -> (List String, Stri
     = "rendered" then (env, code)
     otherwise (env prepend "rendered" prepend (key-for key), result-display code)
 
+error-renderer is fn (field : String) -> String
+  field
+    = "Y" then "error"
+    = "c" then "error"
+    otherwise success-type field
+
 require-renderer is fn ((env : List String, code : String), field : String) -> (List String, String)
   base is (env, code) base-renderer field
-  payload is success-type field
+  payload is error-renderer field
   payload
     = "" then base
     otherwise result-renderer base
@@ -11293,8 +11395,53 @@ success:
 }
 "llvm
 
+# TOPAL-COMPILER-ERROR-OPTIONAL-FIELDS-001. Slots 2 and 3 hold
+# nullable detail and cause. Slot 4 proves the presence of the source
+# descriptor. Convert only present coordinates to canonical Int digits.
+provenance-runtime is fn (unused : String) -> String
+  llvm"define internal ptr @error.optional(ptr %error, i64 %index) {
+  %slot = getelementptr ptr, ptr %error, i64 %index
+  %value = load ptr, ptr %slot, align 8
+  %absent = icmp eq ptr %value, null
+  br i1 %absent, label %none, label %some
+none:
+  ret ptr null
+some:
+  %option = call ptr @cons(ptr %value, ptr null)
+  ret ptr %option
+}
+define internal ptr @error.detail(ptr %error) {
+  %value = call ptr @error.optional(ptr %error, i64 2)
+  ret ptr %value
+}
+define internal ptr @error.cause(ptr %error) {
+  %value = call ptr @error.optional(ptr %error, i64 3)
+  ret ptr %value
+}
+define internal ptr @error.source(ptr %error) {
+  %file.slot = getelementptr ptr, ptr %error, i64 4
+  %file = load ptr, ptr %file.slot, align 8
+  %absent = icmp eq ptr %file, null
+  br i1 %absent, label %none, label %some
+none:
+  ret ptr null
+some:
+  %line.slot = getelementptr ptr, ptr %error, i64 5
+  %column.slot = getelementptr ptr, ptr %error, i64 6
+  %line = load i64, ptr %line.slot, align 8
+  %column = load i64, ptr %column.slot, align 8
+  %row = call ptr @decimal(i64 %line)
+  %col = call ptr @decimal(i64 %column)
+  %source = call ptr @cons(ptr %row, ptr %col)
+  %option = call ptr @cons(ptr %source, ptr null)
+  ret ptr %option
+}
+"llvm
+
 arithmetic-site is fn (needed : List String, token : String) -> List String
   token
+    = "Result" then needed prepend "yes" prepend (key-for "/provenance")
+    = "Error" then needed prepend "yes" prepend (key-for "/provenance")
     = "/modulo" then needed prepend "yes" prepend (key-for token)
     = "/check" then needed prepend "yes" prepend (key-for "/check")
     = "/narrow" then needed prepend "yes" prepend (key-for "/check")
@@ -11328,6 +11475,11 @@ include-modulo is fn (needed : String) -> String
     = "yes" then modulo-runtime ""
     otherwise ""
 
+include-provenance is fn (needed : String) -> String
+  needed
+    = "yes" then provenance-runtime ""
+    otherwise ""
+
 arithmetic-results is fn (tokens : List String) -> String
   sites is tokens fold (Empty String) { state, x } state arithmetic-site x
   division is include-division (find-name (sites, "/site"))
@@ -11335,10 +11487,11 @@ arithmetic-results is fn (tokens : List String) -> String
   power is include-power (find-name (sites, "/power"))
   checks is include-validation (find-name (sites, "/check"))
   modulo is include-modulo (find-name (sites, "/modulo"))
+  fields is include-provenance (find-name (sites, "/provenance"))
   code is division concat make concat power concat checks concat modulo
   code
-    = "" then ""
-    otherwise (arithmetic-failures "") concat code
+    = "" then fields
+    otherwise fields concat (arithmetic-failures "") concat code
 
 with-libraries is fn ((tokens : List String, context : List String, arithmetic : String, search : String, removal : String)) -> String
   valid is usable (arithmetic, usable (search, usable (removal, "ok")))

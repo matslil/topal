@@ -693,3 +693,18 @@ then migrate helpers and retire the superseded code as specified by
   `TOPAL-ERROR-FIELD-001` and `TOPAL-COMPILER-ERROR-OPTIONAL-FIELDS-001`.
   The [composition example](../../examples/language/optional-result-composition.t)
   needs absent detail and cause and a present source location.
+* **Step 2, structured Error fields.** Check the tag before
+  [reading an arithmetic Error](../../examples/language/error-field-selection.t)
+  from a retained Result. Under `TOPAL-ERROR-FIELD-001` and
+  `TOPAL-COMPILER-ERROR-OPTIONAL-FIELDS-001` load stored fields and
+  retain the distinction between Optional String, Optional Error
+  and Optional SourceLocation. The [stage tests](../topal-bootstrap/src/stages/results.rs)
+  compare both shared examples with the interpreter. The propagated
+  location in the [composition example](../../examples/language/optional-result-composition.t)
+  stays at the divisor on line 14, column 10. Check both Optional
+  arm orders, function boundaries, invalid field selection and
+  exit 70 on direct field access through a success. Coverage reaches
+  175 of 322, including 170 of the original 306. Source construction
+  of arbitrary Errors, nested decisions, DWARF and debugger evidence
+  remain open. Next, carry the finite numeric classifiers through
+  Optional and List construction, observation and equality.

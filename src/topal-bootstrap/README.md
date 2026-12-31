@@ -394,8 +394,14 @@ lexical contexts remain open.
   returns the original failure from a compatible enclosing function.
   A [decision](../../examples/language/result-decisions.t) checks one
   `Ok` and either a whole Error fallback or [all four codes](../../examples/language/exhaustive-error-code-decisions.t).
-  A selected whole Error exposes its stored `code` and `domain`.
-  Nested decisions, optional fields and debug views remain open.
+  A [failed Result](../../examples/language/error-field-selection.t)
+  or selected whole Error exposes its stored `code` and `domain`.
+  Reading an Error field directly from a success stops with status 70.
+  [Optional fields](../../examples/language/optional-result-composition.t)
+  retain their distinct classifiers through calls and decisions.
+  Intrinsic arithmetic failures have absent `detail` and `cause`.
+  A present `source` exposes the original `line` and `column` as
+  canonical Int values. Nested decisions and debug views remain open.
   [Dynamic Rational construction](../../examples/language/dynamic-rational-construction.t)
   from two Int parameters distinguishes `indeterminate` for zero
   over zero from `division-by-zero` for other numerators over zero.

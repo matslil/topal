@@ -17,6 +17,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     powers(compiler, application);
     validation(compiler, application);
     modulo(compiler, application);
+    fields(compiler, application);
     decisions(compiler, application);
     let shared = include_str!("../../../../examples/language/result-success.t");
     check_closed(compiler, application, shared, "Rational ( 3, 2 )\n");
@@ -197,6 +198,68 @@ fn division(compiler: &Path, application: &Path) {
             "denominator : Rational) -> Rational",
         ),
         divide.replace("left / right", "left / 0.0"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty(), "{bad}");
+    }
+}
+
+// TOPAL-ERROR-FIELD-001 and TOPAL-COMPILER-ERROR-OPTIONAL-FIELDS-001.
+fn fields(compiler: &Path, application: &Path) {
+    let subject = include_str!("../../../../examples/language/error-field-selection.t");
+    let composition = include_str!("../../../../examples/language/optional-result-composition.t");
+    check_closed(
+        compiler,
+        application,
+        subject,
+        "(division-by-zero, root./(Rational,Rational))\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        composition,
+        "(4, 0, root./(Rational,Rational), division-by-zero, None, None, Some (line is 14, column is 10))\n",
+    );
+    let ir = translate(compiler, composition);
+    for field in ["detail", "cause", "source"] {
+        assert_eq!(ir.matches(&format!("call ptr @error.{field}(")).count(), 1);
+    }
+    let success = subject.replace("1.0 divide 0.0", "1.0 divide 1.0");
+    let ir = translate(compiler, &success);
+    super::publish(&ir, application, super::Entry::Closed).unwrap();
+    let output = run(application, b"");
+    assert_eq!(output.status.code(), Some(70));
+    assert!(output.stdout.is_empty());
+    let prefix = subject.split_once("problem is").unwrap().0;
+    let observations = format!("{prefix}position is fn (item : Optional SourceLocation) -> Int
+  item
+    Some point then point line
+    None then 0
+column-of is fn (item : Optional SourceLocation) -> Int
+  item
+    None then 0
+    Some point then point column
+previous is fn (item : Optional Error) -> Boolean
+  item
+    Some prior then (prior code) = (prior code)
+    None then false
+origin is fn (item : Result (Rational, lang arithmetic ArithmeticErrorCode)) -> Optional SourceLocation
+  item
+    Ok value then None SourceLocation
+    Error reason then reason source
+problem is 1.0 divide 0.0
+other is 1.0 divide 2.0
+(position (origin problem), column-of (origin problem), position (origin other), previous (problem cause))\n");
+    check_closed(compiler, application, &observations, "(8, 10, 0, false)\n");
+    for bad in [
+        subject.replace("problem domain", "problem other"),
+        subject.replace("problem code", "problem line"),
+        observations.replace("problem cause", "problem detail"),
+        observations.replace("point line", "point code"),
+        observations.replace("reason source", "reason cause"),
+        subject.replace("problem domain", "(problem cause) = (problem cause)"),
+        subject.replace("problem domain", "(problem source) = (problem source)"),
     ] {
         let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
