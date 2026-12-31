@@ -541,3 +541,19 @@ then migrate helpers and retire the superseded code as specified by
   each pass. Previously each pass allocated nine cells on this path,
   including the temporary argument. This leaves more space for the
   compiler within the existing private arena.
+* **Step 2, finite Nat and bounded progress.** Carry the nonnegative
+  evidence of `TOPAL-NUM-NAT-001` separately from the Int digits for
+  [calls](../../examples/language/nat-functions.t), comparisons and
+  arithmetic. For `TOPAL-COMPILER-RECURSION-NAT-001` and
+  `TOPAL-COMPILER-RECURSION-NAT-MUTUAL-001` use the caller's own
+  bound. Compare canonical step and limit lengths before digit order.
+  The [stage tests](../topal-bootstrap/src/stages/recursion.rs) check
+  [down](../../examples/language/nat-recursion.t),
+  [up](../../examples/language/nat-increasing-recursion.t),
+  [mutual down](../../examples/language/nat-mutual-recursion.t) and
+  [mutual up](../../examples/language/nat-mutual-increasing-recursion.t)
+  against the interpreter. Check a radix conversion, a carry beyond
+  machine width, mixed classifiers, unsafe overshoot and attempts to
+  reuse the proof at another call. Coverage reaches 143 of 322,
+  including 139 of the original 306. Dynamic validation, infinity,
+  general constraint inference and DWARF remain open.

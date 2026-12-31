@@ -879,6 +879,7 @@ pair-leaf is fn ((env : List String, token : String)) -> String
     = "ErrorCode" then "A"
     = "Type" then "t"
     = "Int" then "i"
+    = "Nat" then "n"
     = "String" then "s"
     = "Boolean" then "b"
     = "Unit" then "u"
@@ -961,6 +962,7 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     = "Scope" then special-input (env, first, names, name, pack, "ns")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
+    = "Nat" then add-field (phase, env, first, names, name, arg, right, out, pack, "n")
     = "Completed" then add-field (phase, env, first, names, name, arg, right, out, pack, "d")
     = "Effect" then add-field (phase, env, first, names, name, arg, right, out, pack, "e")
     = "Unit" then add-field (phase, env, first, names, name, arg, right, out, pack, "u")
@@ -986,6 +988,7 @@ output-type is fn ((phase : String, env : List String, first : String, names : L
     = "String" then (pack, env, first, names, "", arg, right, out concat "s", pack)
     = "Boolean" then (pack, env, first, names, "", arg, right, out concat "b", pack)
     = "Int" then (pack, env, first, names, "", arg, right, out concat "i", pack)
+    = "Nat" then (pack, env, first, names, "", arg, right, out concat "n", pack)
     = "Completed" then (pack, env, first, names, "", arg, right, out concat "d", pack)
     = "Effect" then (pack, env, first, names, "", arg, right, out concat "e", pack)
     = "Unit" then (pack, env, first, names, "", arg, right, out concat "u", pack)
@@ -1005,6 +1008,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "(" then start-classifier ("right-type", env, first, names, "", arg, right, out, pack)
     = "String" then ("right-close", env prepend "s" prepend key, first, names, "", arg, right, out, pack)
     = "Int" then ("right-close", env prepend "i" prepend key, first, names, "", arg, right, out, pack)
+    = "Nat" then ("right-close", env prepend "n" prepend key, first, names, "", arg, right, out, pack)
     = "Completed" then ("right-close", env prepend "d" prepend key, first, names, "", arg, right, out, pack)
     = "Effect" then ("right-close", env prepend "e" prepend key, first, names, "", arg, right, out, pack)
     = "Unit" then ("right-close", env prepend "u" prepend key, first, names, "", arg, right, out, pack)
@@ -1161,9 +1165,30 @@ bad-expr is fn (env : List String) -> (List String, List String, String, String,
 unit-name is fn ((env : List String, name : String)) -> String
   (find-name (env, "/unit")) concat name
 
-integer-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, output : String)) -> (List String, List String, String, String, String, String, String)
-  pending is stack prepend value prepend output prepend op prepend "integer"
+# TOPAL-COMPILER-NAT-ARITHMETIC-001. Constraint evidence is a
+# classifier on the same exact digits. Only two Nat inputs can
+# preserve it for addition and multiplication without a range proof.
+integer-base is fn (kind : String) -> String
   kind
+    = "n" then "i"
+    otherwise kind
+
+integer-output is fn ((kind : String, op : String, output : String)) -> String
+  key is kind concat op
+  key
+    = "nadd" then "n"
+    = "nmultiply" then "n"
+    otherwise output
+
+checked-integer is fn ((output : String, kind : String)) -> String
+  output
+    = "n" then kind
+    otherwise output
+
+integer-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, output : String)) -> (List String, List String, String, String, String, String, String)
+  pending is stack prepend value prepend (integer-output (kind, op, output)) prepend op prepend "integer"
+  base is integer-base kind
+  base
     = "i" then (env, pending, "", "", body, globals, stamp)
     otherwise bad-expr env
 
@@ -1171,7 +1196,8 @@ integer-frame is fn ((env : List String, stack : List String, kind : String, val
 # can then compare even computed integers without allocating in a loop.
 integer-result is fn ((env : List String, stack : List String, output : String, tmp : String, code : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ref is tmp concat ".digits"
-  output
+  base is integer-base output
+  base
     = "i" then (env, stack, output, ref, code concat ref concat " = call ptr @flat(ptr " concat tmp concat ")
 ", globals, increment stamp)
     otherwise (env, stack, output, tmp, code, globals, increment stamp)
@@ -1186,8 +1212,9 @@ integer-op is fn ((env : List String, stack : List String, kind : String, value 
   rest is more stack
   line is tmp concat " = call " concat (arithmetic-result (third stack)) concat " @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
 "
-  kind
-    = "i" then integer-result (env, tl rest, third stack, tmp, body concat line, globals, stamp)
+  base is integer-base kind
+  base
+    = "i" then integer-result (env, tl rest, checked-integer (third stack, kind), tmp, body concat line, globals, stamp)
     otherwise bad-expr env
 
 call-arg is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, expected : String, output : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
@@ -1298,6 +1325,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "V" then (data-field shape, "")
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
+    = "n" then (data-field shape, "")
     = "b" then (data-field shape, "")
     = "s" then (data-field shape, "")
     = "u" then (data-field shape, "")
@@ -1752,10 +1780,37 @@ project-call is fn ((env : List String, stack : List String, body : String, glob
   code is body concat (extract-pair (carrier kind, value, left, right))
   typed-call (env, stack, code, globals, stamp, name, inputs, project-inputs (reversed-fields kind, left, right))
 
+literal-kind is fn (literal : String) -> String
+  literal
+    = "yes" then "n"
+    otherwise "i"
+
+natural-argument is fn ((env : List String, name : String, value : String)) -> String
+  step is find-name (env, "/restore")
+  literal is find-name (env, "/natural/" concat value)
+  step
+    = name then "n"
+    otherwise literal-kind literal
+
+integer-argument is fn ((env : List String, name : String, kind : String, value : String)) -> String
+  first is find-name (env, name concat "/first")
+  selection is kind concat first
+  selection
+    = "in." then natural-argument (env, name, value)
+    = "ni." then "i"
+    otherwise kind
+
+argument-type is fn ((env : List String, name : String, kind : String, value : String)) -> String
+  base is integer-base kind
+  base
+    = "i" then integer-argument (env, name, kind, value)
+    otherwise kind
+
 prefix-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, name : String, kind : String, value : String)) -> (List String, List String, String, String, String, String, String)
   inputs is find-name (env, prefix-key (env, name, kind))
+  actual is argument-type (env, name, kind, value)
   inputs
-    = "" then typed-call (env, stack, body, globals, stamp, name, kind concat ".", typed-operand (kind, value))
+    = "" then typed-call (env, stack, body, globals, stamp, name, actual concat ".", typed-operand (actual, value))
     otherwise project-call (env, stack, body, globals, stamp, name, inputs, value, kind)
 
 # TOPAL-TYPE-BOOLEAN-LOGIC-001. Boolean values use the same private
@@ -1786,6 +1841,7 @@ comparable-member is fn ((env : List String, ty : String)) -> String
     = "Z" then "x"
     = "t" then "x"
     = "i" then "x"
+    = "n" then "x"
     = "s" then "x"
     = "u" then "x"
     = "b" then "x"
@@ -1817,8 +1873,9 @@ nominal-equality is fn ((env : List String, pending : List String, ty : String, 
     otherwise (env, pending, "", "", body, globals, stamp)
 
 equality-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
-  pending is stack prepend value prepend kind prepend op
-  kind
+  base is integer-base kind
+  pending is stack prepend value prepend base prepend op
+  base
     = "A" then (env, pending, "", "", body, globals, stamp)
     = "Z" then (env, pending, "", "", body, globals, stamp)
     = "t" then (env, pending, "", "", body, globals, stamp)
@@ -2017,12 +2074,13 @@ compare-operands is fn ((env : List String, stamp : String, kind : String, left 
 
 equality-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
-  test is compare-operands (env, stamp, kind, third stack, value)
+  base is integer-base kind
+  test is compare-operands (env, stamp, base, third stack, value)
   expected is second stack
   line is test concat "
 " concat tmp concat " = select i1 %same." concat stamp concat (equality-result (hd stack)) concat "
 "
-  kind
+  base
     = expected then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
@@ -2287,6 +2345,7 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "e" then "ok"
     = "s" then "ok"
     = "i" then "ok"
+    = "n" then "ok"
     = "u" then "ok"
     = "b" then "ok"
     = "l" then "ok"
@@ -2332,6 +2391,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "S" then prior
     = "Q" then prior
     = "i" then prior
+    = "n" then prior
     = "s" then prior
     = "b" then prior
     = "u" then prior
@@ -2876,12 +2936,36 @@ integer-value is fn (x : String) -> String
     = "" then based-value x
     otherwise digits
 
+natural-digit is fn (status : String, digit : String) -> String
+  fold-check (decimal-digit digit, "ok", status)
+
+natural-digits is fn (digits : String) -> String
+  digits
+    = "" then "bad"
+    otherwise (unicode-scalar-characters digits) fold "yes" { state, ch } state natural-digit ("" concat ch)
+
+# The active block and loop keep a positional prefix used by
+# local-reference. Insert facts outside it, including in a loop
+# nested inside a block. Other scopes allow constant-time extension.
+literal-scope is fn ((env : List String, global : String, digits : String)) -> List String
+  key is key-for ("/natural/" concat global)
+  evidence is natural-digits digits
+  outer is (Empty String) prepend evidence prepend key
+  first is hd env
+  first
+    = "//block" then (tl env) prepend evidence prepend key prepend first
+    = "//loop" then (ordered env) fold outer { state, x } state prepend x
+    otherwise env prepend evidence prepend key
+
+# Evidence belongs to this exact literal operand. Arithmetic
+# and other calls return fresh operands with their own classifiers.
 integer-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   digits is integer-value x
   global is constant-name (env, "@int.", stamp)
+  scope is literal-scope (env, global, digits)
   digits
     = "" then bad-expr env
-    otherwise accept-value (env, stack, "i", global, body, globals concat global concat " = " concat (encode digits), increment stamp)
+    otherwise accept-value (scope, stack, "i", global, body, globals concat global concat " = " concat (encode digits), increment stamp)
 
 # TOPAL-COMPILER-LIST-COMPARISON-CORE-001 and TOPAL-COMPILER-LIST-ENUM-CORE-001.
 # Literals, decision tests and display use the declaration order.
@@ -4621,6 +4705,7 @@ parameter-copy is fn ((arg : String, first : String, names : List String)) -> St
 unary-close is fn (arg : String) -> String
   arg
     = "i" then ") noinline"
+    = "n" then ") noinline"
     otherwise ")"
 
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), suffix : String) -> String
@@ -4720,6 +4805,7 @@ direct-candidate is fn ((env : List String, name : String, param : String)) -> L
 direct-scope is fn ((env : List String, inputs : String, name : String, param : String)) -> List String
   inputs
     = "i." then direct-candidate (env, name, param)
+    = "n." then direct-candidate (register-convention (env, find-name (env, "/function"), "fastcc "), name, param)
     otherwise env
 
 # Only an unambiguous flat declaration can abandon a direct operand
@@ -4761,6 +4847,7 @@ private-convention is fn ((pubs : List String, symbol : String, inputs : String,
   mode is inputs concat ordinary
   mode
     = "i." then find-name (pubs, "/convention/" concat symbol)
+    = "n." then "fastcc "
     otherwise ordinary
 
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -5086,12 +5173,23 @@ expected-entry is fn ((env : List String, line : List String, body : String, glo
     = "" then ("bad", "", "", "", "")
     otherwise end-expr final
 
+natural-value is fn ((ty : String, value : String, body : String, globals : String, stamp : String), token : String) -> (String, String, String, String, String)
+  evidence is fold-check (ty, "i", natural-digits (integer-value token))
+  evidence
+    = "yes" then ("n", value, body, globals, stamp)
+    otherwise (ty, value, body, globals, stamp)
+
+scalar-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String, token : String)) -> (String, String, String, String, String)
+  expected
+    = "n" then (expression (env, line, body, globals, stamp)) natural-value token
+    otherwise expression (env, line, body, globals, stamp)
+
 contextual-value is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
   only is fold-check (second line, "", hd line)
   only
     = "None" then absent-result (expected, payload-of expected, body, globals, stamp)
     = "Empty" then absent-result (expected, element-of expected, body, globals, stamp)
-    otherwise expression (env, line, body, globals, stamp)
+    otherwise scalar-expression (env, line, body, globals, stamp, expected, only)
 
 plain-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
   constructor is hd line
@@ -6539,15 +6637,36 @@ direct-rule is fn ((env : List String, mode : String, value : String, line : Lis
 
 # Recognize the whole argument (parameter +/- positive-literal) at
 # every occurrence. The base action never sees the recursive binding.
-unsigned-step is fn (state : String, digit : String) -> String
-  fold-check (decimal-digit digit, "ok", state)
+# TOPAL-COMPILER-RECURSION-NAT-001. Compare canonical decimal
+# lengths before digits. The limit can carry beyond any machine width.
+step-width is fn (digits : String) -> String
+  (unicode-scalar-characters digits) fold "" { state, ch } state concat "1"
 
-positive-step is fn (token : String) -> String
+within-limit is fn ((digits : String, limit : String)) -> String
+  a is step-width digits
+  b is step-width limit
+  a
+    = b then fold-check (name-order (digits, limit), "before", "close")
+    otherwise fold-check (name-order (a, b), "before", "close")
+
+step-limit is fn ((input : String, op : String, bound : String)) -> String
+  key is input concat op
+  key
+    = "n-" then fold-check (natural-digits bound, "yes", decimal (increment (reverse-text bound)))
+    otherwise "/unbounded"
+
+bounded-step is fn ((digits : String, limit : String)) -> String
+  limit
+    = "/unbounded" then "close"
+    = "bad" then "bad"
+    otherwise within-limit (digits, limit)
+
+positive-step is fn ((token : String, limit : String)) -> String
   literal is integer-value token
   literal
     = "" then "bad"
     = "0" then "bad"
-    otherwise (unicode-scalar-characters literal) fold "close" { state, ch } state unsigned-step ("" concat ch)
+    otherwise fold-check (natural-digits literal, "yes", bounded-step (literal, limit))
 
 step-start is fn ((name : String, token : String)) -> String
   token
@@ -6556,17 +6675,17 @@ step-start is fn ((name : String, token : String)) -> String
     = "return" then "bad"
     otherwise "scan"
 
-proof-step is fn ((name : String, param : String, op : String, phase : String), token : String) -> (String, String, String, String)
+proof-step is fn ((name : String, param : String, op : String, limit : String, phase : String), token : String) -> (String, String, String, String, String)
   phase
-    = "scan" then (name, param, op, step-start (name, token))
-    = "open" then (name, param, op, fold-check (token, "(", "parameter"))
-    = "parameter" then (name, param, op, fold-check (token, param, "operation"))
-    = "operation" then (name, param, op, fold-check (token, op, "literal"))
-    = "literal" then (name, param, op, positive-step token)
-    = "close" then (name, param, op, fold-check (token, ")", "scan"))
-    otherwise (name, param, op, "bad")
+    = "scan" then (name, param, op, limit, step-start (name, token))
+    = "open" then (name, param, op, limit, fold-check (token, "(", "parameter"))
+    = "parameter" then (name, param, op, limit, fold-check (token, param, "operation"))
+    = "operation" then (name, param, op, limit, fold-check (token, op, "literal"))
+    = "literal" then (name, param, op, limit, positive-step (token, limit))
+    = "close" then (name, param, op, limit, fold-check (token, ")", "scan"))
+    otherwise (name, param, op, limit, "bad")
 
-proof-end is fn ((name : String, param : String, op : String, phase : String)) -> String
+proof-end is fn ((name : String, param : String, op : String, limit : String, phase : String)) -> String
   phase
 
 edge-result is fn ((env : List String, name : String, ty : String)) -> String
@@ -6575,20 +6694,28 @@ edge-result is fn ((env : List String, name : String, ty : String)) -> String
     = "" then ty
     otherwise result
 
-edge-scope is fn ((env : List String, name : String, ty : String)) -> List String
+edge-scope is fn ((env : List String, name : String, ty : String, inputs : String)) -> List String
   prior is find-name (env, name)
   prior
-    = "" then register-header (declare-name (env, name, "i."), call-key (name, "i."), function-context env, edge-result (env, name, ty))
+    = "" then register-header (declare-name (env, name, inputs), call-key (name, inputs), function-context env, edge-result (env, name, ty))
     otherwise env
+
+# The syntax check covers every use of this one callee in the
+# fallback. No other function receives the proven Int to Nat step.
+checked-edge is fn ((env : List String, name : String, ty : String, input : String)) -> List String
+  input
+    = "n" then edge-scope (env prepend name prepend (key-for "/restore"), name, ty, "n.")
+    otherwise edge-scope (env, name, ty, "i.")
 
 check-edges is fn ((env : List String, ty : String, line : List String, op : String)) -> List String
   name is find-name (env, "/direct")
   param is find-name (env, "/parameter")
-  initial is (name, param, op, "scan")
+  input is find-name (env, param)
+  initial is (name, param, op, find-name (env, "/limit"), "scan")
   final is line fold initial { state, x } state proof-step x
   valid is proof-end final
   valid
-    = "scan" then edge-scope (env, name, ty)
+    = "scan" then checked-edge (env, name, ty, input)
     otherwise env
 
 fallback-scope is fn ((env : List String, ty : String, line : List String)) -> List String
@@ -6605,7 +6732,9 @@ integer-matcher is fn ((pubs : List String, env : List String, mode : String, re
   parts is rest fold initial { state, x } state split-tokens x
   operand is expression (env, before-tokens parts, body, globals, stamp)
   matched is test-integer (hd line, value, expr-type operand, expr-value operand, expr-code operand, expr-data operand, expr-stamp operand)
-  next is env prepend (direct-rule (env, mode, value, line)) prepend (key-for "/step")
+  direction is direct-rule (env, mode, value, line)
+  limit is step-limit (subject-ty, direction, integer-value (second line))
+  next is env prepend limit prepend (key-for "/limit") prepend direction prepend (key-for "/step")
   ty is expr-type matched
   test is "icmp ne ptr " concat (expr-value matched) concat ", null"
   ty
@@ -6779,6 +6908,7 @@ initial-case is fn ((pubs : List String, env : List String, mode : String, resul
   subject-ty
     = "b" then boolean-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "i" then integer-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "n" then integer-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "s" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise container-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
@@ -7776,6 +7906,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
 "
     = "i" then slot concat " = getelementptr i8, ptr " concat value concat ", i64 0
 "
+    = "n" then slot concat " = getelementptr i8, ptr " concat value concat ", i64 0
+"
     = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
 "
     = "u" then slot concat " = getelementptr i8, ptr @unit, i64 0
@@ -8148,6 +8280,7 @@ closed-result is fn ((mode : String, ty : String, value : String, body : String,
 # Keep nominal fields intact until their renderer has been selected.
 start-type is fn ((out : String, ch : String)) -> (String, String)
   ch
+    = "n" then (out concat "i", "")
     = "w" then (out concat "i", "")
     = "f" then (out concat "i", "")
     = "E" then (out concat ch, "name")
@@ -8674,7 +8807,7 @@ next-member is fn ((names : List String, prior : String, x : String)) -> String
     = x then prior
     otherwise same-member (member, prior)
 
-candidate-edge is fn ((names : List String, param : String, lines : List String)) -> (String, String)
+candidate-edge is fn ((names : List String, param : String, lines : List String, input : String)) -> (String, String)
   subject is fold-check (hd lines, "  ", fold-check (second lines, param, third lines))
   split is cut-at (more lines, "
 ")
@@ -8690,7 +8823,8 @@ candidate-edge is fn ((names : List String, param : String, lines : List String)
 ")
   line is before-tokens rest
   callee is line fold "" { state, x } next-member (names, state, x)
-  steps is line fold (callee, param, first, "scan") { state, x } state proof-step x
+  limit is step-limit (input, first, integer-value (third guard))
+  steps is line fold (callee, param, first, limit, "scan") { state, x } state proof-step x
   single is fold-check (hd (after-tokens rest), "", proof-end steps)
   (callee, fold-check (single, "scan", first))
 
@@ -8723,7 +8857,7 @@ candidate is fn ((names : List String, table : List String, block : List String)
   unary is fold-check (signature-right final, "", fold-check (signature-ok final, "done", fresh))
   input is fold-check (unary, "ok", signature-input final)
   info is table prepend input prepend (signature-output final) prepend (hd block)
-  (candidate-edge (names, param, after-tokens parts)) save-candidate info
+  (candidate-edge (names, param, after-tokens parts, input)) save-candidate info
 
 candidate-step is fn ((names : List String, table : List String, block : List String), x : String) -> (List String, List String, List String)
   x
@@ -8755,6 +8889,8 @@ cycle-end is fn ((table : List String, kind : String, start : String, current : 
   kind
     = "i-" then current
     = "i+" then current
+    = "n-" then current
+    = "n+" then current
     otherwise "/invalid"
 
 cycle-scope is fn ((proofs : List String, table : List String, name : String)) -> List String

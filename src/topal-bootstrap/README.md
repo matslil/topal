@@ -448,6 +448,18 @@ lexical contexts remain open.
   The current cycle check requires distinct names, no other function
   dependencies in the group and no root captures. General measures
   remain open. Termination does not guarantee enough stack or arena space.
+* [Finite Nat](../../examples/language/nat-functions.t) parameters
+  and results preserve the exact Int digits. Nonnegative literals can
+  initialize a Nat or supply a unary argument. Addition and multiplication
+  of two Nat values preserve Nat. Mixed arithmetic and subtraction
+  produce Int. Comparisons reuse the same digits. For a [decreasing
+  call](../../examples/language/nat-recursion.t) the compiler checks
+  every step against the nonnegative bound plus one. Only the proven
+  argument to the recursive function can recover Nat after subtraction.
+  The same restriction applies to [mutual recursion](../../examples/language/nat-mutual-recursion.t).
+  Infinity, dynamic validation, more general range proofs and full
+  numeric conversions remain open.
+* Function selection follows the checked input types.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter
   name or result type cannot introduce a new overload. A runtime call
