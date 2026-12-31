@@ -19,6 +19,7 @@ fn reject(compiler: &Path, bad: &str) {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    euclidean(compiler, application);
     measured(compiler, application);
     natural_numbers(compiler, application);
     let down = include_str!("../../../../examples/language/mutual-int-recursion.t");
@@ -83,6 +84,82 @@ read 10\n"
         three.replace("  c\n", "  _ is alpha c\n  c\n"),
     ] {
         reject(compiler, &bad);
+    }
+}
+
+// TOPAL-NUM-INT-MODULO-001, TOPAL-NUM-INT-QUOTIENT-MODULO-001.
+fn euclidean(compiler: &Path, application: &Path) {
+    // TOPAL-COMPILER-RECURSION-EUCLIDEAN-001. The complementary arm
+    // establishes a fact about this divisor only.
+    let gcd = include_str!("../../../../examples/language/euclidean-gcd.t");
+    check_closed(compiler, application, gcd, "6\n");
+    let ir = translate(compiler, gcd);
+    assert_eq!(
+        ir.matches("define internal fastcc ptr @f.gcd(ptr %arg, ptr %x.right) noinline")
+            .count(),
+        1
+    );
+    assert_eq!(ir.matches("call fastcc ptr @f.gcd(").count(), 2);
+    assert_eq!(ir.matches("call ptr @f..int.modulo(").count(), 1);
+    assert!(!ir.contains("try.to.nat"));
+    let signs = gcd.replace("gcd (84, -30)", "(gcd (-84, -30), gcd (0, 0), gcd (-37, 0), gcd (0, -13), gcd (123456789012345678901234567890, 90))");
+    check_closed(compiler, application, &signs, "(6, 0, 37, 13, 90)\n");
+    for bad in [
+        gcd.replace("absolute right", "absolute left"),
+        gcd.replace("absolute right", "right"),
+        gcd.replace("absolute right", "absolute right + 1"),
+        gcd.replace("= 0 then", "= 1 then"),
+        gcd.replace("= 0 then", "<= 0 then"),
+        gcd.replace("  right\n", "  left\n"),
+        gcd.replace("absolute left", "absolute left - 1"),
+        gcd.replace("absolute left", "gcd (right, left % right)"),
+        gcd.replace("left % right", "right % left"),
+        gcd.replace("left % right", "left % 0"),
+        gcd.replace("left % right", "right"),
+        gcd.replace("gcd (right,", "gcd (left,"),
+        gcd.replace("left % right", "left % right + 1")
+            .replace("gcd (84, -30)", "true"),
+    ] {
+        reject(compiler, &bad);
+    }
+    let simple = format!("{HEADER}17 % 5\n");
+    check_closed(compiler, application, &simple, "2\n");
+    for (a, b) in [
+        (17i64, 5),
+        (-17, 5),
+        (17, -5),
+        (-17, -5),
+        (-25, -5),
+        (0, -5),
+        (-1, 10),
+        (919, 1),
+    ] {
+        let source = format!("{HEADER}({a} % {b}, {a} /% {b})\n");
+        let r = a.rem_euclid(b);
+        let q = a.div_euclid(b);
+        check_closed(
+            compiler,
+            application,
+            &source,
+            &format!("({r}, ({q}, {r}))\n"),
+        );
+    }
+    let wide = format!("{HEADER}-10000000000000000000000000000000000000001 /% 10\n");
+    check_closed(
+        compiler,
+        application,
+        &wide,
+        "(-1000000000000000000000000000000000000001, 9)\n",
+    );
+    for bad in [
+        "12 % 0",
+        "33 /% 0x0",
+        "1 % -0",
+        "0 /% (2 - 2)",
+        "42 % true",
+        "f is fn (x : Int) -> Int\n  12 % x\nf 3",
+    ] {
+        reject(compiler, &format!("{HEADER}{bad}\n"));
     }
 }
 

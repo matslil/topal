@@ -464,6 +464,14 @@ lexical contexts remain open.
   The compiler checks the corresponding argument of every recursive
   call. A flat expression can update the other argument independently.
   Nested calls in that field and lexicographic measures remain open.
+* [Euclidean descent](../../examples/language/euclidean-gcd.t) uses
+  the absolute value of the second Int input. The zero branch returns
+  the absolute first input. In the other branch only the checked
+  `(right, left % right)` call can rely on the nonzero divisor.
+  The compiler also accepts `%` and `/%` with finite nonzero integer
+  literals as divisors. Decimal long division returns a nonnegative
+  remainder for either divisor sign. Other dynamic divisors still
+  need structured arithmetic Results.
 * Function selection follows the checked input types.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter

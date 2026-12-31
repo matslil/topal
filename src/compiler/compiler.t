@@ -142,6 +142,7 @@ word-end is fn ((pending : String, tokens : List String)) -> List String
 slash is fn ((pending : String, tokens : List String, symbol : String)) -> (List String, String, String, String, String)
   symbol
     = "=" then (tokens, "", "", "code", pending concat "/=")
+    = "%" then (tokens, "", "", "code", pending concat "/%")
     otherwise (tokens, "", "", "bad", "")
 
 # Literal contents and comments preserve Unicode. Tags are source
@@ -1205,14 +1206,36 @@ integer-result is fn ((env : List String, stack : List String, output : String, 
 arithmetic-result is fn (ty : String) -> String
   ty
     = "C" then "i32"
+    = "ii" then "fastcc {ptr,ptr}"
     otherwise "ptr"
+
+literal-divisor is fn ((fact : String, kind : String)) -> String
+  fact
+    = "yes" then integer-base kind
+    = "negative" then integer-base kind
+    otherwise "bad"
+
+# Require a fact about the actual right operand. Dynamic divisors
+# need a Result path and must not reach this total operation.
+known-divisor is fn ((env : List String, kind : String, value : String)) -> String
+  subject is find-name (env, "/nonzero")
+  fact is find-name (env, "/natural/" concat value)
+  value
+    = subject then fold-check (kind, "i", "i")
+    otherwise literal-divisor (fact, kind)
+
+integer-operand is fn ((env : List String, kind : String, value : String, op : String)) -> String
+  op
+    = "modulo" then known-divisor (env, kind, value)
+    = "quotient-modulo" then known-divisor (env, kind, value)
+    otherwise integer-base kind
 
 integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   rest is more stack
   line is tmp concat " = call " concat (arithmetic-result (third stack)) concat " @f..int." concat (second stack) concat "(ptr " concat (hd rest) concat ", ptr " concat value concat ")
 "
-  base is integer-base kind
+  base is integer-operand (env, kind, value, second stack)
   base
     = "i" then integer-result (env, tl rest, checked-integer (third stack, kind), tmp, body concat line, globals, stamp)
     otherwise bad-expr env
@@ -1783,6 +1806,7 @@ project-call is fn ((env : List String, stack : List String, body : String, glob
 literal-kind is fn (literal : String) -> String
   literal
     = "yes" then "n"
+    = "zero" then "n"
     otherwise "i"
 
 natural-argument is fn ((env : List String, name : String, value : String)) -> String
@@ -2628,6 +2652,8 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "+" then integer-frame (env, stack, kind, value, body, globals, stamp, "add", "i")
     = "-" then integer-frame (env, stack, kind, value, body, globals, stamp, "subtract", "i")
     = "*" then integer-frame (env, stack, kind, value, body, globals, stamp, "multiply", "i")
+    = "%" then integer-frame (env, stack, kind, value, body, globals, stamp, "modulo", "i")
+    = "/%" then integer-frame (env, stack, kind, value, body, globals, stamp, "quotient-modulo", "ii")
     = "<=>" then integer-frame (env, stack, kind, value, body, globals, stamp, "compare", "C")
     = "<" then integer-frame (env, stack, kind, value, body, globals, stamp, "less", "b")
     = ">" then integer-frame (env, stack, kind, value, body, globals, stamp, "greater", "b")
@@ -2959,12 +2985,22 @@ natural-digits is fn (digits : String) -> String
     = "" then "bad"
     otherwise (unicode-scalar-characters digits) fold "yes" { state, ch } state natural-digit ("" concat ch)
 
+nonzero-sign is fn (valid : String) -> String
+  valid
+    = "yes" then valid
+    otherwise "negative"
+
+literal-sign is fn (digits : String) -> String
+  digits
+    = "0" then "zero"
+    otherwise nonzero-sign (natural-digits digits)
+
 # The active block and loop keep a positional prefix used by
 # local-reference. Insert facts outside it, including in a loop
 # nested inside a block. Other scopes allow constant-time extension.
 literal-scope is fn ((env : List String, global : String, digits : String)) -> List String
   key is key-for ("/natural/" concat global)
-  evidence is natural-digits digits
+  evidence is literal-sign digits
   outer is (Empty String) prepend evidence prepend key
   first is hd env
   first
@@ -4894,11 +4930,13 @@ first-position is fn (right : String) -> String
     otherwise "left"
 
 measure-position is fn ((measure : String, first : String, second-name : String, left : String, right : String)) -> String
+  absolute-measure is "/absolute/" concat second-name
   measure
     = "" then ""
     = "_" then "bad"
     = first then fold-check (integer-base left, "i", first-position right)
     = second-name then fold-check (integer-base right, "i", "right")
+    = absolute-measure then fold-check (left, "i", fold-check (right, "i", "euclidean"))
     otherwise "bad"
 
 measure-check is fn ((position : String, valid : String)) -> String
@@ -4918,10 +4956,11 @@ binary-measure is fn ((env : List String, name : String, position : String, left
   inside is register-convention (indexed, find-name (env, "/function"), "fastcc ")
   direct-candidate (inside, name, find-name (env, "/measure"))
 
-measure-scope is fn ((env : List String, name : String, position : String, left : String, right : String, param : String)) -> List String
+measure-scope is fn ((env : List String, name : String, position : String, left : String, right : String, param : String, other : String)) -> List String
   position
     = "" then direct-scope (env, left concat "." concat right, name, param)
     = "unary" then direct-candidate (register-convention (env, find-name (env, "/function"), "fastcc "), name, param)
+    = "euclidean" then binary-measure (env prepend param prepend (key-for "/dividend") prepend other prepend (key-for "/measure"), name, position, left, right)
     otherwise binary-measure (env, name, position, left, right)
 
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String, measure : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -4942,7 +4981,7 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   header is register-header (calls, call-key (name, inputs), mode, ty)
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
-  checked is measure-scope (bindings, name, position, left, right, signature-first final)
+  checked is measure-scope (bindings, name, position, left, right, signature-first final, signature-second final)
   suffix is find-name (pubs, "/hidden/" concat symbol)
   convention is measure-convention (position, private-convention (pubs, symbol, inputs, signature-convention (left, right, ty)))
   declared is register-convention (header, symbol, convention)
@@ -5207,11 +5246,27 @@ measure-name is fn (tokens : List String) -> String
     = "(" then only-measure (second tokens, fold-check (third tokens, ")", hd (more tokens)))
     otherwise only-measure (first, second tokens)
 
+absolute-parameter is fn (tokens : List String) -> String
+  valid is fold-check (hd tokens, "(", fold-check (hd (more tokens), ")", second (more tokens)))
+  name is only-measure (third tokens, valid)
+  spelling is id-name name
+  spelling
+    = "ok" then "/absolute/" concat name
+    otherwise ""
+
+checked-measure is fn (tokens : List String) -> String
+  unary is second tokens
+  name is measure-name tokens
+  spelling is id-name name
+  unary
+    = "absolute" then absolute-parameter tokens
+    otherwise only-measure (name, fold-check (spelling, "ok", ""))
+
 measured-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   parts is cut-at (tokens, "Decreases")
   prior is ordered (before-tokens parts)
-  measure is measure-name (after-tokens parts)
-  valid is fold-check (hd prior, ":", id-name measure)
+  measure is checked-measure (after-tokens parts)
+  valid is fold-check (hd prior, ":", usable (measure, "ok"))
   valid
     = "ok" then typed-declaration (pubs, name, ordered (tl prior), code, data, "ordinary", measure)
     otherwise bad-file tokens
@@ -5277,15 +5332,26 @@ expected-entry is fn ((env : List String, line : List String, body : String, glo
     = "" then ("bad", "", "", "", "")
     otherwise end-expr final
 
+natural-evidence is fn (token : String) -> String
+  token
+    = "/absolute" then "yes"
+    otherwise natural-digits (integer-value token)
+
+natural-form is fn ((line : List String, token : String)) -> String
+  head is hd line
+  head
+    = "absolute" then fold-check (third line, "", "/absolute")
+    otherwise token
+
 natural-value is fn ((ty : String, value : String, body : String, globals : String, stamp : String), token : String) -> (String, String, String, String, String)
-  evidence is fold-check (ty, "i", natural-digits (integer-value token))
+  evidence is fold-check (ty, "i", natural-evidence token)
   evidence
     = "yes" then ("n", value, body, globals, stamp)
     otherwise (ty, value, body, globals, stamp)
 
 scalar-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String, token : String)) -> (String, String, String, String, String)
   expected
-    = "n" then (expression (env, line, body, globals, stamp)) natural-value token
+    = "n" then (expression (env, line, body, globals, stamp)) natural-value (natural-form (line, token))
     otherwise expression (env, line, body, globals, stamp)
 
 contextual-value is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
@@ -6731,9 +6797,24 @@ progress-op is fn (op : String) -> String
     = ">=" then "+"
     otherwise "bad"
 
+# TOPAL-COMPILER-RECURSION-EUCLIDEAN-001. The complementary
+# branch proves a nonzero divisor only for this exact zero test.
+euclidean-base is fn ((env : List String, line : List String)) -> String
+  base is more line
+  name is find-name (env, "/dividend")
+  test is fold-check (hd line, "=", fold-check (integer-value (second line), "0", "modulo"))
+  value is fold-check (hd base, "absolute", fold-check (second base, name, test))
+  fold-check (third base, "", value)
+
+decision-progress is fn ((env : List String, line : List String)) -> String
+  position is find-name (env, "/position")
+  position
+    = "euclidean" then euclidean-base (env, line)
+    otherwise progress-op (hd line)
+
 direct-rule is fn ((env : List String, mode : String, value : String, line : List String)) -> String
   param is find-name (env, "/parameter")
-  first is fold-check (hd env, key-for "/direct", progress-op (hd line))
+  first is fold-check (hd env, key-for "/direct", decision-progress (env, line))
   subject is fold-check (value, "%x." concat param, first)
   bound is usable (integer-value (second line), subject)
   literal is fold-check (third line, "then", bound)
@@ -6864,9 +6945,28 @@ check-edges is fn ((env : List String, ty : String, line : List String, op : Str
     = "scan" then checked-edge (env, name, ty, input, position)
     otherwise env
 
+three-tokens is fn ((line : List String, a : String, b : String, c : String, valid : String)) -> String
+  fold-check (hd line, a, fold-check (second line, b, fold-check (third line, c, valid)))
+
+euclidean-edge is fn ((env : List String, ty : String, line : List String)) -> List String
+  name is find-name (env, "/direct")
+  left is find-name (env, "/dividend")
+  right is find-name (env, "/parameter")
+  start is three-tokens (line, "otherwise", name, "(", "ok")
+  args is more line
+  operands is three-tokens (args, right, ",", left, start)
+  last is more args
+  end is three-tokens (last, "%", right, ")", operands)
+  valid is fold-check (hd (more last), "", end)
+  scope is env prepend ("%x." concat right) prepend (key-for "/nonzero")
+  valid
+    = "ok" then measured-edge (scope, name, ty, "euclidean")
+    otherwise env
+
 fallback-scope is fn ((env : List String, ty : String, line : List String)) -> List String
   op is find-name (env, "/step")
   op
+    = "modulo" then euclidean-edge (env, ty, line)
     = "-" then check-edges (env, ty, line, op)
     = "+" then check-edges (env, ty, line, op)
     otherwise env
@@ -8716,6 +8816,59 @@ compare is fn (left : String, right : String) -> Comparison
     otherwise describe-order sign
 "arithmetic
 
+# TOPAL-NUM-INT-MODULO-001 and TOPAL-NUM-INT-QUOTIENT-MODULO-001.
+# Feed one decimal digit at a time. If r < d, then 10*r + digit
+# is below 10*d, so nine subtractions suffice for a quotient digit.
+division-source is fn (unused : String) -> String
+  division"try-subtract is fn ((divisor : String, digit : String, rest : String, smaller : String)) -> (String, String, String, String)
+  smaller
+    = "" then (divisor, digit, rest, "done")
+    otherwise (divisor, place (advance (digit, "0")), smaller, "more")
+
+reduce-column is fn ((divisor : String, digit : String, rest : String, phase : String)) -> (String, String, String, String)
+  phase
+    = "done" then (divisor, digit, rest, phase)
+    otherwise try-subtract (divisor, digit, rest, combine (rest, divisor, "-", "1"))
+
+save-column is fn ((divisor : String, digit : String, rest : String, phase : String), prior : String) -> (String, String, String)
+  (divisor, prior concat digit, rest)
+
+divide-column is fn ((divisor : String, prior : String, rest : String), digit : String) -> (String, String, String)
+  seed is (divisor, "0", canonical (rest concat digit), "more")
+  ticks is "123456789"
+  final is (unicode-scalar-characters ticks) fold seed { state, ch } reduce-column state
+  final save-column prior
+
+# A negative dividend with nonzero remainder requires the next
+# larger quotient magnitude and the complementary remainder.
+correct-division is fn ((divisor : String, quotient : String, rest : String, sign : String, adjustment : String)) -> (String, String)
+  adjustment
+    = "-" then (sign signed (quotient add "1"), divisor subtract rest)
+    otherwise (sign signed quotient, rest)
+
+division-end is fn ((divisor : String, quotient : String, rest : String), sign : String) -> (String, String)
+  direction is sign product-sign (polarity divisor)
+  q is canonical quotient
+  rest
+    = "0" then (direction signed q, rest)
+    otherwise correct-division (magnitude divisor, q, rest, direction, sign)
+
+with-sign is fn ((divisor : String, quotient : String, rest : String), original : String) -> (String, String, String)
+  (original, quotient, rest)
+
+quotient-modulo is fn (left : String, right : String) -> (String, String)
+  seed is (magnitude right, "", "0")
+  digits is magnitude left
+  final is (unicode-scalar-characters digits) fold seed { state, ch } state divide-column ("" concat ch)
+  (final with-sign right) division-end (polarity left)
+
+remainder is fn ((quotient : String, rest : String)) -> String
+  rest
+
+modulo is fn (left : String, right : String) -> String
+  remainder (left quotient-modulo right)
+"division
+
 # A search cursor is a suffix of an input List. All calls are direct
 # and every fold state is one existing pointer, including the Boolean.
 search-source is fn (unused : String) -> String
@@ -8812,6 +8965,8 @@ needs-removal is fn (needed : String, token : String) -> String
 
 needs-integers is fn (needed : String, token : String) -> String
   token
+    = "%" then "division"
+    = "/%" then "division"
     = "+" then "yes"
     = "-" then "yes"
     = "*" then "yes"
@@ -9447,6 +9602,7 @@ compile-unit is fn ((tokens : List String, support : String, context : List Stri
 
 selected-library is fn (name : String) -> String
   name
+    = "division" then private-library ((integer-source "") concat (division-source ""), ".int.")
     = "int" then private-library (integer-source "", ".int.")
     = "search" then private-library (search-source "", ".list.")
     = "removal" then private-library (removal-source "", ".list.")
@@ -9454,6 +9610,7 @@ selected-library is fn (name : String) -> String
 
 required-library is fn ((needed : String, name : String)) -> String
   needed
+    = "division" then selected-library "division"
     = "yes" then selected-library name
     otherwise "
 "
@@ -9614,8 +9771,13 @@ with-libraries is fn ((tokens : List String, context : List String, arithmetic :
     = "ok" then compile-unit (tokens, arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens) concat (pair-list-library tokens), context)
     otherwise ""
 
+arithmetic-library is fn (needed : String, token : String) -> String
+  needed
+    = "division" then needed
+    otherwise needed needs-integers token
+
 program-source is fn ((tokens : List String, context : List String)) -> String
-  numbers is tokens fold "no" { state, x } state needs-integers x
+  numbers is tokens fold "no" { state, x } state arithmetic-library x
   queries is tokens fold "no" { state, x } state needs-search x
   changes is tokens fold "no" { state, x } state needs-removal x
   with-libraries (tokens, context, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))

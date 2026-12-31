@@ -569,3 +569,16 @@ then migrate helpers and retire the superseded code as specified by
   Coverage reaches 144 of 322, including 140 of the original 306.
   Wider argument packages, nested operands in the unmeasured field,
   lexicographic measures and recursive debug frames remain open.
+* **Step 2, Euclidean recursion and division.** For
+  `TOPAL-COMPILER-RECURSION-EUCLIDEAN-001` check the named absolute
+  measure, zero test, base and recursive pair before relying on the
+  nonzero second input. The [stage checks](../topal-bootstrap/src/stages/recursion.rs)
+  compare [GCD](../../examples/language/euclidean-gcd.t) with the
+  interpreter and reject a changed operand or measure. For
+  `TOPAL-NUM-INT-MODULO-001` and `TOPAL-NUM-INT-QUOTIENT-MODULO-001`
+  use Topal decimal long division. Check both signs, exact multiples,
+  large operands and rejection of zero or unproven divisors. Coverage
+  reaches 145 of 322, including 140 of the original 306. The
+  [dynamic divisor program](../../examples/language/int-euclidean-modulo.t)
+  still requires Result, Error and provenance. Keep it outside the
+  passing count until that complete program runs.
