@@ -3428,7 +3428,7 @@ loop-item is fn ((ty : String, mark : String)) -> String
 loop-next is fn ((ty : String, mark : String)) -> String
   ty
     = "s" then "add i64 %cursor." concat mark concat ", %width." concat mark
-    otherwise "call ptr @right(ptr %cursor." concat mark concat ")"
+    otherwise "call ptr " concat (list-tail ty) concat "(ptr %cursor." concat mark concat ")"
 
 loop-width is fn ((ty : String, mark : String)) -> String
   ty
@@ -3560,11 +3560,11 @@ traversal-item is fn ((op : String, mark : String, ref : String)) -> String
     = "map" then "call ptr @cons(ptr " concat ref concat tail
     otherwise "call ptr @retain.if(ptr " concat ref concat ", ptr %item." concat mark concat tail
 
-traversal-end is fn ((ty : String, ref : String, code : String, data : String, stamp : String, op : String, mark : String, check : String)) -> (String, String, String, String, String)
+traversal-end is fn ((ty : String, ref : String, code : String, data : String, stamp : String, op : String, mark : String, check : String, receiver : String)) -> (String, String, String, String, String)
   valid is usable (ref, fold-check (ty, traversal-result op, check))
   next is "%kept." concat mark
   result is "%ordered." concat mark
-  suffix is next concat " = " concat (traversal-item (op, mark, ref)) concat (loop-end ("j", mark, next, "j"))
+  suffix is next concat " = " concat (traversal-item (op, mark, ref)) concat (loop-end (receiver, mark, next, "j"))
   finish is result concat " = call ptr @reverse.into(ptr %acc." concat mark concat ", ptr null)
 "
   valid
@@ -3577,18 +3577,50 @@ unary-traversal is fn ((env : List String, ref : String, body : String, globals 
   scope is env prepend "j" prepend "//unused" prepend "i" prepend (key-for item) prepend mark prepend "//loop"
   prefix is body concat (loop-body (ref, "j", mark, "null", "j"))
   step is simple-expr (scope, more tokens, prefix, globals, increment mark)
-  traversal-end (expr-type step, expr-value step, expr-code step, expr-data step, expr-stamp step, op, mark, valid)
+  traversal-end (expr-type step, expr-value step, expr-code step, expr-data step, expr-stamp step, op, mark, valid, "j")
+
+# TOPAL-COMPILER-LIST-INT-PAIR-MAP-001. Load the inline fields
+# once. Bind their SSA names only in the action and use the ordinary
+# immutable Int result builder, even for an empty source.
+map-field is fn ((env : List String, name : String, value : String)) -> List String
+  env prepend "i" prepend (key-for name) prepend value prepend (key-for ("/local/" concat name))
+
+pair-binders is fn ((tokens : List String, left : String, right : String)) -> String
+  middle is more tokens
+  a is fold-check (hd tokens, "{", fold-check (second tokens, "(", id-name left))
+  b is fold-check (hd middle, ",", fold-check (third middle, ")", id-name right))
+  c is fold-check (a, "ok", fold-check (hd (more middle), "}", b))
+  left
+    = right then "bad"
+    otherwise c
+
+pair-traversal is fn ((env : List String, ref : String, body : String, globals : String, mark : String, tokens : List String)) -> (String, String, String, String, String)
+  left is third tokens
+  right is second (more tokens)
+  valid is pair-binders (tokens, left, right)
+  a is "%left." concat mark
+  b is "%right." concat mark
+  scope is (map-field (map-field (env, left, a), right, b)) prepend "//block"
+  loop is body concat (loop-body (ref, "F", mark, "null", "j"))
+  prefix is loop concat (extract-pair ("{ptr,ptr}", "%item." concat mark, a, b))
+  step is simple-expr (scope, tl (more (more tokens)), prefix, globals, increment mark)
+  traversal-end (expr-type step, expr-value step, expr-code step, expr-data step, expr-stamp step, "map", mark, valid, "F")
+
+map-action is fn ((env : List String, ref : String, body : String, globals : String, mark : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  op
+    = "pair-map" then pair-traversal (env, ref, body, globals, mark, tokens)
+    otherwise unary-traversal (env, ref, body, globals, mark, op, tokens)
 
 bound-traversal is fn ((env : List String, name : String, ref : String, body : String, globals : String, stamp : String, op : String)) -> (String, String, String, String, String)
   info is anonymous-record (env, function-reference (env, name))
-  unary-traversal (after-tokens info, ref, body, globals, stamp, op, before-tokens info)
+  map-action (after-tokens info, ref, body, globals, stamp, op, before-tokens info)
 
 apply-traversal is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
   name is hd tokens
   bound is fold-check (second tokens, "", find-name (env, name))
   bound
     = "f" then bound-traversal (env, name, ref, body, globals, stamp, op)
-    otherwise unary-traversal (env, ref, body, globals, stamp, op, tokens)
+    otherwise map-action (env, ref, body, globals, stamp, op, tokens)
 
 traverse is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
   op
@@ -3628,9 +3660,15 @@ list-traversal is fn ((env : List String, kind : String, x : String)) -> String
     = "" then ""
     otherwise unbound-op (env, x)
 
+pair-operation is fn (op : String) -> String
+  op
+    = "map" then "pair-map"
+    otherwise ""
+
 int-traversal is fn ((env : List String, kind : String, x : String)) -> String
   kind
     = "j" then unbound-op (env, x)
+    = "F" then pair-operation (unbound-op (env, x))
     otherwise ""
 
 traversal-start is fn ((env : List String, kind : String, x : String)) -> String

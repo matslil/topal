@@ -179,6 +179,10 @@ lexical contexts remain open.
   field before touching the second. The [pair List tests](src/stages/products.rs)
   also exercise an empty List, decisions, counting, display, labeled
   and anonymous calls, Tuple results and Record forwarding.
+  An [Int pair map](../../examples/language/anonymous-product-pattern.t)
+  loads both fields from each node in order. The action may be inline
+  or retained in an anonymous Function binding. It must bind two
+  distinct names and produce an Int.
   A [List of Int and String pair Lists](../../examples/language/nested-lists.t)
   keeps separate inner and outer links. Outer equality compares each
   pair List in order. The first row can be present and empty, which

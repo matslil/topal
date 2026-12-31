@@ -582,3 +582,13 @@ then migrate helpers and retire the superseded code as specified by
   [dynamic divisor program](../../examples/language/int-euclidean-modulo.t)
   still requires Result, Error and provenance. Keep it outside the
   passing count until that complete program runs.
+* **Step 2, destructuring Int pairs in map.** Under
+  `TOPAL-COMPILER-LIST-INT-PAIR-MAP-001` bind the two projections
+  of the inline fields in pattern order. Read the next pair from
+  offset sixteen and keep the ordinary Int List result builder.
+  [Stage checks](../topal-bootstrap/src/stages/traversals.rs)
+  compare the [shared map](../../examples/language/anonymous-product-pattern.t)
+  with the interpreter. Check direct and bound functions, an empty
+  receiver, exact arithmetic, order, original input and invalid patterns.
+  Coverage reaches 146 of 322, including 141 of the original 306.
+  Other product transforms, source diagnostics and debug views remain open.

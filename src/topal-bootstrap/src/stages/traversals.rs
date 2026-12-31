@@ -5,6 +5,7 @@ use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    pairs(compiler, application);
     computed_folds(compiler, application);
     bound(compiler, application);
     let direct = include_str!("../../../../examples/language/anonymous-list-functions.t");
@@ -64,6 +65,66 @@ z is ((input 22) fold (seed ()) { prior, x } prior + x)
     ] {
         let output = run(compiler, format!("{HEADER}xs is one 1\n{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-LIST-INT-PAIR-MAP-001. A pair is stored inline,
+// so the link to the next pair follows both data pointers.
+fn pairs(compiler: &Path, application: &Path) {
+    let direct = include_str!("../../../../examples/language/anonymous-product-pattern.t");
+    check_closed(
+        compiler,
+        application,
+        direct,
+        "Entry ( 5, Entry ( 12, Empty ) )\n",
+    );
+    let source = format!(
+        "{HEADER}input is fn () -> List (Int, Int)
+  source : List (Int, Int) is Entry ((4, 9), Entry ((100000000000000000000, 1), Empty))
+  source
+xs is input ()
+nil : List (Int, Int) is Empty
+delta : Function is {{ (lhs, rhs) }} lhs - rhs
+ys is xs map delta
+(ys, nil map delta, xs, (input ()) map {{ (a, b) }} b - a)
+"
+    );
+    check_closed(
+        compiler,
+        application,
+        &source,
+        concat!(
+            "(Entry ( -5, Entry ( 99999999999999999999, Empty ) ), Empty, ",
+            "Entry ( (4, 9), Entry ( (100000000000000000000, 1), Empty ) ), ",
+            "Entry ( 5, Entry ( -99999999999999999999, Empty ) ))\n"
+        ),
+    );
+    let ir = translate(compiler, direct);
+    let body = ir
+        .split_once(" = load {ptr,ptr}, ptr %cursor.")
+        .unwrap()
+        .1
+        .split_once("br label %loop.")
+        .unwrap()
+        .0;
+    assert_eq!(body.matches("extractvalue {ptr,ptr} %item.").count(), 2);
+    assert_eq!(body.matches("call ptr @pair.tail(").count(), 1);
+    assert_eq!(body.matches("call ptr @cons(").count(), 1);
+    assert!(!body.contains("call ptr %"));
+    for action in [
+        "map { (x, x) } x",
+        "map { (a, b, c) } c",
+        "map { a, b } a",
+        "map { x } 1",
+        "map { (a, b) } true",
+        "map { (a, b) } (a, b)",
+        "select { (a, b) } true",
+        "fold 0 { total, (a, b) } total + b",
+    ] {
+        let bad = format!("{HEADER}xs : List (Int, Int) is Empty\nxs {action}\n");
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{action}");
         assert!(output.stdout.is_empty());
     }
 }
