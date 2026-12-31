@@ -691,6 +691,7 @@ after-field is fn ((phase : String, env : List String, first : String, names : L
 # distinct from its payload even when the value is absent.
 optional-of is fn (ty : String) -> String
   ty
+    = "q" then "4"
     = "G" then "W"
     = "j" then "J"
     = "ij" then "P"
@@ -702,6 +703,7 @@ optional-of is fn (ty : String) -> String
 
 payload-of is fn (ty : String) -> String
   ty
+    = "4" then "q"
     = "c" then "Y"
     = "o" then "x"
     = "W" then "G"
@@ -715,6 +717,7 @@ payload-of is fn (ty : String) -> String
 
 optional-name is fn (name : String) -> String
   name
+    = "Rational" then "4"
     = "Error" then "c"
     = "SourceLocation" then "o"
     = "Int" then "I"
@@ -1622,6 +1625,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "s" then (data-field shape, "")
     = "u" then (data-field shape, "")
     = "I" then (data-field shape, "")
+    = "4" then (data-field shape, "")
     = "S" then (data-field shape, "")
     = "l" then (data-field shape, "")
     = "j" then (data-field shape, "")
@@ -2158,8 +2162,9 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
     = "b" then (env, skip-two stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
-# TOPAL-COMPILER-TUPLE-EQUALITY-001. Admit only complete two-field
-# aggregates with a canonical comparison for each typed field.
+# TOPAL-COMPILER-TUPLE-EQUALITY-001. Check every leaf, including
+# the fields of a nested product. Representation does not prove
+# that a payload has canonical equality.
 comparable-nominal is fn ((env : List String, ty : String, shape : String)) -> String
   shape
     = "tree" then "x"
@@ -2168,6 +2173,11 @@ comparable-nominal is fn ((env : List String, ty : String, shape : String)) -> S
 comparable-member is fn ((env : List String, ty : String)) -> String
   shape is product-shape ty
   ty
+    = "c" then ""
+    = "o" then ""
+    = "4" then "x"
+    = "C" then "x"
+    = "Q" then "x"
     = "A" then "x"
     = "Z" then "x"
     = "t" then "x"
@@ -2183,18 +2193,25 @@ comparable-member is fn ((env : List String, ty : String)) -> String
     = "S" then "x"
     otherwise comparable-nominal (env, ty, shape)
 
-comparable-right is fn ((env : List String, fields : List String)) -> String
-  extra is third fields
-  extra
-    = "" then comparable-member (env, hd fields)
-    otherwise ""
+check-member is fn ((env : List String, valid : String), field : String) -> (List String, String)
+  valid
+    = "" then (env, "")
+    otherwise (env, comparable-member (env, field))
+
+checked-members is fn ((env : List String, valid : String)) -> String
+  valid
+
+comparable-fields is fn ((env : List String, ty : String)) -> String
+  fields is raw-fields ty
+  final is fields fold (env, "x") { state, field } state check-member field
+  checked-members final
 
 comparable-pair is fn ((env : List String, ty : String)) -> String
   fields is reversed-fields ty
-  left is comparable-member (env, second fields)
-  left
+  next is second fields
+  next
     = "" then ""
-    otherwise comparable-right (env, fields)
+    otherwise comparable-fields (env, ty)
 
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
@@ -2227,6 +2244,7 @@ equality-frame is fn ((env : List String, stack : List String, kind : String, va
 cell-test is fn ((operation : String, inner : String, left : String, right : String)) -> String
   prefix is "call i1 @" concat operation concat ".equal(ptr " concat left concat ", ptr " concat right
   inner
+    = "q" then "call i1 @optional.ratio.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "j" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "ij" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "G" then "call i1 @pair.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
@@ -2401,12 +2419,50 @@ compare-pair is fn ((env : List String, stamp : String, kind : String, left : St
 " concat last concat "
 %same." concat stamp concat " = and i1 %same." concat a concat ", %same." concat b
 
+# A flat product with three or more fields stores the earlier
+# fields in its left prefix. Walk both immutable values together.
+# The two complete expressions have already run in source order.
+compare-prefix is fn ((env : List String, fields : List String, left : String, right : String, mark : String, code : String, prior : String, ty : String)) -> (List String, List String, String, String, String, String, String)
+  machine is fields-machine fields
+  a is "%left.rest." concat mark
+  b is "%right.rest." concat mark
+  x is "%left.item." concat mark
+  y is "%right.item." concat mark
+  test is compare-value (env, mark, ty, x, y)
+  next is "%all." concat mark
+  line is (extract-pair (machine, left, a, x)) concat (extract-pair (machine, right, b, y)) concat test concat "
+" concat next concat " = and i1 " concat prior concat ", %same." concat mark concat "
+"
+  (env, tl fields, a, b, mark concat "p", code concat line, next)
+
+compare-step is fn ((env : List String, fields : List String, left : String, right : String, mark : String, code : String, prior : String), ty : String) -> (List String, List String, String, String, String, String, String)
+  rest is tl fields
+  rest
+    Empty then (env, fields, left, right, mark, code, prior)
+    Entry (one, others) then compare-prefix (env, fields, left, right, mark, code, prior, ty)
+
+product-test-end is fn ((env : List String, fields : List String, left : String, right : String, mark : String, code : String, prior : String), stamp : String) -> String
+  first is compare-value (env, mark, hd fields, left, right)
+  code concat first concat "
+%same." concat stamp concat " = and i1 " concat prior concat ", %same." concat mark
+
+compare-product is fn ((env : List String, stamp : String, left : String, right : String, fields : List String)) -> String
+  initial is (env, fields, left, right, stamp concat "p", "", "true")
+  final is fields fold initial { state, ty } state compare-step ty
+  final product-test-end stamp
+
+compare-aggregate is fn ((env : List String, stamp : String, kind : String, left : String, right : String, fields : List String)) -> String
+  extra is third fields
+  extra
+    = "" then compare-pair (env, stamp, kind, left, right, fields)
+    otherwise compare-product (env, stamp, left, right, fields)
+
 compare-operands is fn ((env : List String, stamp : String, kind : String, left : String, right : String)) -> String
   fields is reversed-fields kind
   second-type is second fields
   second-type
     = "" then compare-value (env, stamp, kind, left, right)
-    otherwise compare-pair (env, stamp, kind, left, right, fields)
+    otherwise compare-aggregate (env, stamp, kind, left, right, fields)
 
 mixed-equality is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left : String, right : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
@@ -2785,6 +2841,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "J" then prior
     = "P" then prior
     = "I" then prior
+    = "4" then prior
     = "S" then prior
     = "Q" then prior
     = "i" then prior
@@ -5853,6 +5910,7 @@ record-field-type is fn ((ty : String, valid : String)) -> String
     = "e" then valid
     = "u" then valid
     = "I" then valid
+    = "4" then valid
     = "S" then valid
     = "B" then valid
     = "U" then valid
@@ -10317,6 +10375,22 @@ define internal i1 @ratio.equal(ptr %left, ptr %right) {
   %same = and i1 %same.n, %same.d
   ret i1 %same
 }
+; TOPAL-COMPILER-OPTIONAL-RATIONAL-001. A null alternative has
+; no payload. Only two present entries reach the exact comparator.
+define internal i1 @optional.ratio.equal(ptr %left, ptr %right) {
+  %a = icmp ne ptr %left, null
+  %b = icmp ne ptr %right, null
+  %both = and i1 %a, %b
+  br i1 %both, label %present, label %tags
+tags:
+  %same = icmp eq i1 %a, %b
+  ret i1 %same
+present:
+  %x = call ptr @left(ptr %left)
+  %y = call ptr @left(ptr %right)
+  %equal = call i1 @ratio.equal(ptr %x, ptr %y)
+  ret i1 %equal
+}
 define internal ptr @ratio.text(ptr %value) {
   %n = call ptr @left(ptr %value)
   %d = call ptr @right(ptr %value)
@@ -11535,6 +11609,8 @@ numeric-library is fn (needed : String, token : String) -> String
     = q"""q then needed concat "-quoted"
     = "Rational" then needed concat "-type"
     = "Result" then needed concat "-domain"
+    = "Optional" then needed concat "-domain"
+    = "None" then needed concat "-domain"
     = ":" then needed concat "-domain"
     = "->" then needed concat "-domain"
     = "one" then needed concat "-domain"

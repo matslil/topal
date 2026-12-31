@@ -708,3 +708,18 @@ then migrate helpers and retire the superseded code as specified by
   of arbitrary Errors, nested decisions, DWARF and debugger evidence
   remain open. Next, carry the finite numeric classifiers through
   Optional and List construction, observation and equality.
+* **Step 2, Optional Rational and positional equality.** Under
+  `TOPAL-COMPILER-OPTIONAL-RATIONAL-001` compare the alternatives
+  before reading two present values. Use exact Rational equality
+  for those payloads. For `TOPAL-COMPILER-TUPLE-EQUALITY-001`
+  check all leaves before lowering a comparison and walk the two
+  existing products without allocating comparison cells. The
+  [stage tests](../topal-bootstrap/src/stages/rational.rs) compare
+  [Optional Rational](../../examples/language/optional-rational-values.t)
+  and [positional products](../../examples/language/tuple-equality.t)
+  with the interpreter. They check single evaluation, arity, matching
+  classifiers and refusal of unsupported equality within nested pairs.
+  Coverage reaches 177 of 322, including 172 of the original 306.
+  The shared Nat and Rational Lists also need positive infinity.
+  Keep those programs outside the count until their complete paths
+  through construction, calls, decomposition and display pass.

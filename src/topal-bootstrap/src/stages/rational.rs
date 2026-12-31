@@ -12,6 +12,7 @@ fn check_first_stage() {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    structural_equality(compiler, application);
     powers(compiler, application);
     decimal_literals(compiler, application);
     narrowing(compiler, application);
@@ -82,6 +83,64 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     let quoted = translate(compiler, &format!("{HEADER}\"Rational 1.0\"\n"));
     assert!(!quoted.contains("@ratio.new"));
     invalid_operations(compiler);
+}
+
+// TOPAL-COMPILER-OPTIONAL-RATIONAL-001 and TOPAL-COMPILER-TUPLE-EQUALITY-001.
+fn structural_equality(compiler: &Path, application: &Path) {
+    let optional = include_str!("../../../../examples/language/optional-rational-values.t");
+    let tuple = include_str!("../../../../examples/language/tuple-equality.t");
+    check_closed(
+        compiler,
+        application,
+        optional,
+        "(Some Rational ( 7, 2 ), None, true, true, true, true, true, \"some Rational\", \"no Rational\")\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        tuple,
+        "(true, false, false, true, true)\n",
+    );
+    let ir = translate(compiler, optional);
+    let compare = ir
+        .split_once("define internal i1 @optional.ratio.equal(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let (tags, present) = compare.split_once("\npresent:").unwrap();
+    assert!(!tags.contains("call ptr @left"));
+    assert!(present.contains("call i1 @ratio.equal"));
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}(None Rational) = (None Rational)\n"),
+        "true\n",
+    );
+    let program = format!(
+        "{HEADER}measure is fn (a : Int) -> (Int, Int, Int)
+  (a, a, a)
+(measure 4) = (measure 5)\n"
+    );
+    check_closed(compiler, application, &program, "false\n");
+    let ir = translate(compiler, &program);
+    let calls: Vec<_> = ir.match_indices("call ptr @f.measure(").collect();
+    assert_eq!(calls.len(), 2);
+    let comparison = ir[calls[1].0..].split_once("ret ptr").unwrap().0;
+    assert_eq!(comparison.matches("call i1 @equal(").count(), 3);
+    assert!(!comparison.contains("@cons("));
+    for bad in [
+        "(None Rational) = (None Int)",
+        "(1, 2, 3) = (1, 2, 3.0)",
+        "(1, 2, 3) = (1, 2)",
+        "(None Error, 1) = (None Error, 1)",
+        "(1, (None SourceLocation, 2)) = (1, (None SourceLocation, 2))",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty(), "{bad}");
+    }
 }
 
 fn reject(compiler: &Path, bad: &str) {

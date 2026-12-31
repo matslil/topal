@@ -172,6 +172,10 @@ lexical contexts remain open.
   side. A Function field has no such comparison. Longer products
   of pointer fields still use private bootstrap cells. A longer mixed
   parameter can have a pointer prefix followed by typed fields.
+  [Wider equality](../../examples/language/tuple-equality.t) walks
+  the two evaluated products using those existing layouts. It
+  requires matching classifiers and equality for every field,
+  including the leaves of nested pairs.
   Decomposition follows each intermediate layout, including discards.
   A [List of pairs](../../examples/language/list-int-string-pair-values.t)
   accepts Int and String in either field. The node stores both fields
@@ -211,7 +215,8 @@ lexical contexts remain open.
   and inequality require two values of the same supported scalar type
   (Unit, Boolean, Int, String, Completed, empty Effect or a declared enum).
 * [Optional values](../../examples/language/optional-values.t) support
-  Int, String, Unit, [Boolean](../../examples/language/optional-boolean-values.t),
+  Int, [finite Rational](../../examples/language/optional-rational-values.t),
+  String, Unit, [Boolean](../../examples/language/optional-boolean-values.t),
   `List Int` and `(Int, List Int)` payloads.
   A classified binding or a function result can supply the type
   for bare `None`. Equality checks both alternatives before comparing
@@ -219,7 +224,10 @@ lexical contexts remain open.
   A [decision](../../examples/language/function-return-optional-decision-actions.t)
   binds its payload only in the selected `Some` action. A present cell
   distinguishes `Some false` from absence even when the Boolean uses a
-  null pointer. Other payload types and nested Optionals remain unsupported.
+  null pointer. Two present Rational values compare their reduced
+  numerators and denominators. Optional Error and Optional SourceLocation
+  support observation and decisions without derived equality.
+  Nested Optionals remain unsupported.
 * [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit,
   Boolean, Completed, empty Effect,
   [Optional Int](../../examples/language/list-optional-int-values.t)
