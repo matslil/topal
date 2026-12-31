@@ -623,3 +623,12 @@ then migrate helpers and retire the superseded code as specified by
   for competing Int and Nat binary functions under `TOPAL-SYN-ORDER-001`.
   Coverage reaches 157 of 322, including 152 of the original 306.
   Dynamic negative powers still require arithmetic Results.
+* **Step 2, decimal exponents.** Use the two productions of
+  `TOPAL-SYN-NUM-001` to validate the significand and exponent
+  separately. Under `TOPAL-NUM-RATIONAL-LITERAL-001` scale the
+  numerator or denominator with exact decimal zeroes before
+  normalization. The [stage tests](../topal-bootstrap/src/stages/rational.rs)
+  cover exponent-only and fractional forms, either sign, grouped
+  digits, a zero with a very large exponent and malformed input.
+  These synthetic checks leave the shared count at 157 of 322.
+  Exact narrowing, dynamic arithmetic Results and inspection remain open.

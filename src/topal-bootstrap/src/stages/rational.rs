@@ -13,6 +13,7 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     powers(compiler, application);
+    decimal_literals(compiler, application);
     check_closed(
         compiler,
         application,
@@ -106,6 +107,56 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         "zero Boolean",
         "x is 2\nRational (1, x)",
         "x is 2.0\n1 / x",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty(), "{bad}");
+    }
+}
+
+// TOPAL-NUM-RATIONAL-LITERAL-001. Check the exponent-only form
+// separately so a decimal point cannot mask a missing dependency.
+fn decimal_literals(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}(3e2, 1E-2, -12e+1, 0e99_999_999_999_999_999_999, 1e0)\n"),
+        "(Rational ( 300, 1 ), Rational ( 1, 100 ), Rational ( -120, 1 ), Rational ( 0, 1 ), Rational ( 1, 1 ))\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}(-0.25E+2, 1_234.567_89e-1, 1.25e-2, 1e20, 1.0E-0 = 1)\n"),
+        "(Rational ( -25, 1 ), Rational ( 123456789, 1000000 ), Rational ( 1, 80 ), Rational ( 100000000000000000000, 1 ), true)\n",
+    );
+    let hex = translate(compiler, &format!("{HEADER}0xE0E0\n"));
+    assert!(!hex.contains("@ratio.new"));
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}one (Rational)\n"),
+        "Rational ( 1, 1 )\n",
+    );
+    for bad in [
+        "2e",
+        "1e+",
+        "1E-",
+        "1.E2",
+        "1e01",
+        "1e-01",
+        "1e-+2",
+        "1e--0",
+        "1e+-0",
+        "1e++3",
+        "1e.2",
+        "2.0e3e1",
+        "2e1_2",
+        "0e1_",
+        "1e_1",
+        "e2",
+        ".1e3",
+        "1.1_2e1",
+        "3 / 0.000e2",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

@@ -485,6 +485,9 @@ lexical contexts remain open.
   `absolute`, `negate` and the numeric identities `zero` and `one`.
   Mixed comparisons use denominator one for Int and Nat, then compare
   exact cross-products. A type query alone needs no arithmetic code.
+  A decimal `e` or `E` exponent shifts the numerator or denominator
+  by an exact power of ten. A zero significand needs no expansion.
+  The existing arena limits apply to materialized digit strings.
 * [Exact powers](../../examples/language/exact-arithmetic.t) take a
   Nat or a nonnegative literal exponent. Repeated squaring consumes
   one binary digit of the decimal exponent magnitude at a time.

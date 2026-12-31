@@ -3280,10 +3280,15 @@ fraction-step is fn ((phase : String, whole : String, digits : String, scale : S
     = "bad" then (phase, whole, digits, scale)
     otherwise fraction-character (phase, whole, digits, scale, x)
 
+whole-parts is fn (digits : String) -> List String
+  digits
+    = "" then Empty String
+    otherwise (Empty String) prepend "1" prepend digits
+
 fraction-parts is fn ((phase : String, whole : String, digits : String, scale : String)) -> List String
   result is (Empty String) prepend scale prepend (whole concat digits)
   phase
-    = "whole" then Empty String
+    = "whole" then whole-parts (decimal-value whole)
     = "point" then Empty String
     = "group" then Empty String
     = "bad" then Empty String
@@ -3310,10 +3315,82 @@ fraction-constant is fn ((env : List String, stack : List String, body : String,
     = "0" then bad-expr env
     otherwise accept-value (scope, stack, "q", tmp, code, data, increment stamp)
 
-fraction-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+# TOPAL-NUM-RATIONAL-LITERAL-001. Parse the optional exponent
+# separately so neither a sign nor a grouping boundary can migrate
+# between the significand and the exponent.
+exponent-start is fn (base : String, ch : String) -> (String, String, String, String)
+  ch
+    = "e" then ("sign", base, "", "")
+    = "E" then ("sign", base, "", "")
+    otherwise ("base", base concat ch, "", "0")
+
+exponent-sign is fn (base : String, ch : String) -> (String, String, String, String)
+  ch
+    = "-" then ("digits", base, "-", "")
+    = "+" then ("digits", base, "", "")
+    otherwise ("digits", base, "", ch)
+
+exponent-digit is fn ((base : String, sign : String, digits : String, ch : String)) -> (String, String, String, String)
+  ch
+    = "-" then ("digits", base, sign, "bad")
+    otherwise ("digits", base, sign, digits concat ch)
+
+exponent-step is fn ((phase : String, base : String, sign : String, digits : String), ch : String) -> (String, String, String, String)
+  phase
+    = "base" then base exponent-start ch
+    = "sign" then base exponent-sign ch
+    otherwise exponent-digit (base, sign, digits, ch)
+
+# After each digit d the length is ten times its old value plus d.
+# This uses only exact text lengths within the existing arena.
+zero-run is fn (ch : String) -> String
+  ch
+    = "1" then "0"
+    = "2" then "00"
+    = "3" then "000"
+    = "4" then "0000"
+    = "5" then "00000"
+    = "6" then "000000"
+    = "7" then "0000000"
+    = "8" then "00000000"
+    = "9" then "000000000"
+    otherwise ""
+
+extend-run is fn (prior : String, ch : String) -> String
+  twice is prior concat prior
+  five is twice concat twice concat prior
+  five concat five concat (zero-run ch)
+
+shift-parts is fn ((numerator : String, denominator : String, sign : String, exponent : String)) -> List String
+  nil is Empty String
+  zeros is (unicode-scalar-characters exponent) fold "" { state, ch } state extend-run ("" concat ch)
+  sign
+    = "-" then nil prepend (denominator concat zeros) prepend numerator
+    otherwise nil prepend denominator prepend (numerator concat zeros)
+
+scaled-parts is fn ((parts : List String, sign : String, exponent : String)) -> List String
+  n is hd parts
+  valid is usable (n, natural-digits exponent)
+  nonzero is (unicode-scalar-characters n) fold "0" { state, ch } state fraction-nonzero ("" concat ch)
+  key is valid concat nonzero
+  key
+    = "yes0" then whole-parts "0"
+    = "yes1" then shift-parts (n, second parts, sign, exponent)
+    otherwise Empty String
+
+exponent-parts is fn ((phase : String, base : String, sign : String, digits : String)) -> List String
   initial is ("whole", "", "", "1")
-  final is (unicode-scalar-characters x) fold initial { state, ch } state fraction-step ("" concat ch)
+  final is (unicode-scalar-characters base) fold initial { state, ch } state fraction-step ("" concat ch)
   parts is fraction-parts final
+  phase
+    = "base" then parts
+    = "sign" then Empty String
+    otherwise scaled-parts (parts, sign, decimal-value digits)
+
+fraction-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  initial is ("base", "", "", "0")
+  final is (unicode-scalar-characters x) fold initial { state, ch } state exponent-step ("" concat ch)
+  parts is exponent-parts final
   fraction-constant (env, stack, body, globals, stamp, hd parts, second parts)
 
 # Only a closed pair can use this total constructor. A dynamic
@@ -10292,9 +10369,32 @@ with-libraries is fn ((tokens : List String, context : List String, arithmetic :
     = "ok" then compile-unit (tokens, arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens) concat (pair-list-library tokens), context)
     otherwise ""
 
-fraction-marker is fn (needed : String, ch : String) -> String
+decimal-marker is fn (ch : String) -> String
   ch
     = "." then "fraction"
+    = "e" then "fraction"
+    = "E" then "fraction"
+    = "_" then "decimal"
+    otherwise fold-check (decimal-digit ch, "ok", "decimal")
+
+first-marker is fn (ch : String) -> String
+  ch
+    = "-" then "sign"
+    otherwise fold-check (decimal-digit ch, "ok", "decimal")
+
+# A hexadecimal digit E, a name or quoted text does not select
+# the fraction library. Only inspect decimal prefixes.
+fraction-marker is fn (phase : String, ch : String) -> String
+  phase
+    = "start" then first-marker ch
+    = "sign" then fold-check (decimal-digit ch, "ok", "decimal")
+    = "decimal" then decimal-marker ch
+    otherwise phase
+
+decimal-library is fn (needed : String, token : String) -> String
+  tag is (unicode-scalar-characters token) fold "start" { state, ch } state fraction-marker ("" concat ch)
+  tag
+    = "fraction" then tag
     otherwise needed
 
 numeric-library is fn (needed : String, token : String) -> String
@@ -10306,7 +10406,7 @@ numeric-library is fn (needed : String, token : String) -> String
     = "one" then needed concat "-domain"
     = "zero" then needed concat "-domain"
     = "/" then "fraction"
-    otherwise (unicode-scalar-characters token) fold needed { state, ch } state fraction-marker ("" concat ch)
+    otherwise needed decimal-library token
 
 number-library is fn (needed : String, token : String) -> String
   needed
@@ -10328,6 +10428,7 @@ constructor-library is fn (needed : String, token : String) -> String
 
 domain-library is fn (needed : String, token : String) -> String
   token
+    = "(" then needed concat "-domain"
     = "Rational" then "fraction"
     otherwise needed number-library token
 
