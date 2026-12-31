@@ -170,7 +170,9 @@ lexical contexts remain open.
   comparing corresponding fields. It also handles Completed and
   supported nominal sums, including a different active tag on either
   side. A Function field has no such comparison. Longer products
-  of pointer fields still use private bootstrap cells.
+  of pointer fields still use private bootstrap cells. A longer mixed
+  parameter can have a pointer prefix followed by typed fields.
+  Decomposition follows each intermediate layout, including discards.
   An anonymous pair pattern forwarding to a named function can bind
   different field classifiers. The compiler checks the body at its
   definition and specializes again against the actual argument.
@@ -344,6 +346,12 @@ lexical contexts remain open.
   `<=>` selects `Less`, `Equal` or `Greater` from their exact difference.
   The private arithmetic functions return the same 32-bit identity
   used in decision tests and [Comparison Lists](../../examples/language/list-comparison-values.t).
+  [Lists of nominal Enums](../../examples/language/list-enum-values.t)
+  also store 32-bit tags in declaration order. The compiler checks
+  the exact Enum before comparing those tags or passing a List
+  through Tuple, Record, labeled or anonymous operands. Scalar and
+  List display share a renderer for each Enum. The tag numbers are
+  private to the compiler. Debugger support remains open.
 * The seven [fundamental Type objects](../../examples/language/type-values.t)
   retain their canonical identities as private 32-bit tags through
   equality, products, [Lists](../../examples/language/list-type-values.t) and

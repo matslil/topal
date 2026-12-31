@@ -290,11 +290,62 @@ fn check_lint_variant(compiler: &Path, application: &Path) {
     }
 }
 
+fn nominal_lists(compiler: &Path, application: &Path) {
+    let colors = format!("{HEADER}Color is Enum (Red, Green)\nSignal is Enum (Stop, Go)\n");
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{colors}read is fn ((n : Int, label : String, color : Color, _ : Signal)) -> (Color, String, Int)\n  (color, label, n)\nread (42, \"mixed\", Green, Stop)"
+        ),
+        "(Green, \"mixed\", 42)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{colors}xs : List Color is Entry (Red, Empty)\nys : List Signal is Entry (Stop, Empty)\n(xs, ys, Red, Go, Empty Color, xs != (Empty Color))"
+        ),
+        "(Entry ( Red, Empty ), Entry ( Stop, Empty ), Red, Go, Empty, true)\n",
+    );
+    let many = format!(
+        "{HEADER}Choice is Enum (A, B, C, D, F, G, H, J, K, M, N, P)\nxs : List Choice is Entry (N, Entry (P, Empty))\n(N, P, xs)"
+    );
+    let ir = translate(compiler, &many);
+    assert!(ir.contains("call ptr @tag.cons(i32 10,"));
+    assert!(ir.contains("i32 11, label %type.11"));
+    check_closed(
+        compiler,
+        application,
+        &many,
+        "(N, P, Entry ( N, Entry ( P, Empty ) ))\n",
+    );
+    for bad in [
+        "xs : List Color is Entry (Stop, Empty)\nxs",
+        "xs : List Signal is Entry (Equal, Empty)\nxs",
+        "(Empty Color) = (Empty Signal)",
+        "check is fn (xs : List Color) -> List Signal\n  xs\n42",
+        "xs : List Color is Entry (Red, Empty)\nxs append Green",
+        "xs : List Color is Entry (Red, Empty)\nxs reverse",
+        "xs : List Missing is Empty\nxs",
+    ] {
+        let output = run(compiler, format!("{colors}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty(), "{bad}");
+    }
+}
+
 // TOPAL-COMPILER-LIST-TYPE-CORE-001 and TOPAL-COMPILER-LIST-ERROR-CODE-CORE-001.
-// TOPAL-COMPILER-LIST-COMPARISON-CORE-001. Sharing a machine type
-// preserves the distinction between all three closed vocabularies.
+// TOPAL-COMPILER-LIST-COMPARISON-CORE-001 and TOPAL-COMPILER-LIST-ENUM-CORE-001.
+// A common machine representation keeps distinct source classifiers.
 fn tagged_lists(compiler: &Path, application: &Path) {
+    nominal_lists(compiler, application);
     for (source, renderer, expected) in [
+        (
+            include_str!("../../../../examples/language/list-enum-values.t"),
+            "@EColor_.text",
+            "(Red, Green, true, true, true, 3, true, Blue, Red, Green, Entry ( Red, Entry ( Green, Entry ( Blue, Empty ) ) ))\n",
+        ),
         (
             include_str!("../../../../examples/language/list-comparison-values.t"),
             "@comparison.text",
@@ -488,6 +539,14 @@ choose Blue";
         ("(1, 2, Effects ())", "(1, 2, Effects ())\n"),
         ("(Completed, 2, 3)", "(Completed, 2, 3)\n"),
         (
+            "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  a\n42",
+            "42\n",
+        ),
+        (
+            "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  a + c\nf (40, Effects (), 2)",
+            "42\n",
+        ),
+        (
             "f is fn () -> (Int, Completed, Effect)\n  (7, Completed, Effects ())\nf ()",
             "(7, Completed, Effects ())\n",
         ),
@@ -505,7 +564,8 @@ choose Blue";
         pass.replace("Effect, n", "Completed, n"),
         "x : (Int, Int, Completed) is (1, 2, Effects ())\nx".to_owned(),
         "x : (Effect, Int, Int) is (Completed, 2, 3)\nx".to_owned(),
-        "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  a\n42".to_owned(),
+        "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  b\n42".to_owned(),
+        "f is fn ((a : Int, b : Effect, c : Int)) -> Int\n  a\nf (42, Completed, 2)".to_owned(),
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");

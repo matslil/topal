@@ -473,3 +473,22 @@ then migrate helpers and retire the superseded code as specified by
   rejection of unavailable values. Reject unsupported mixed overload
   sets before emitting duplicate symbols in either declaration order.
   Full overload selection and debugger observations remain open.
+* **Step 2, nominal Enum Lists.** Under
+  `TOPAL-COMPILER-LIST-ENUM-CORE-001`, `TOPAL-DECISION-ENUM-001`
+  and `TOPAL-COMPILER-LAYOUT-POLICY-001`, retain each nominal identity
+  through argument checking and projection. Use declaration-ordered
+  i32 tags for scalar values, private aggregates and List heads.
+  The [shared example](../../examples/language/list-enum-values.t)
+  raises coverage to 130 of 322, including 126 of the original 306.
+  [Stage checks](../topal-bootstrap/src/stages/singletons.rs) compare
+  the native output with the interpreter, check multi-digit tags and
+  distinct renderers, and reject mismatched declarations, including
+  on empty Lists. The lint namespace keeps its own display path.
+  The existing positional discard program now needs an i32 field
+  after a pointer prefix. Use the same field layout for construction
+  and projection under `TOPAL-COMPILER-TUPLE-PARAMETER-001`. The
+  previous unsupported three-field Effect declaration is now also a
+  positive test. Check a real call and reject both a mismatched
+  argument and a result with the wrong classifier in an unused body.
+  General nested aggregates, additional List operations and debugger
+  coverage remain open.
