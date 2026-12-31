@@ -19,6 +19,90 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     optional_pairs(compiler, application);
     namespaces(compiler, application);
     final_decision(compiler, application);
+    transfers(compiler, application);
+}
+
+// TOPAL-COMPILER-CUSTOM-GENERATOR-RESULT-001,
+// TOPAL-COMPILER-CUSTOM-GENERATOR-PARAMETER-001 and
+// TOPAL-COMPILER-GENERATOR-FUNCTION-BOUNDARY-001.
+fn transfers(compiler: &Path, application: &Path) {
+    for (source, expected) in [
+        (
+            include_str!("../../../../examples/language/custom-generator-function-parameter.t"),
+            "()\n",
+        ),
+        (
+            include_str!("../../../../examples/language/custom-generator-function-result.t"),
+            "()\n",
+        ),
+        (
+            include_str!(
+                "../../../../examples/language/custom-generator-character-return-parameter.t"
+            ),
+            "\"R\"\n",
+        ),
+        (
+            include_str!(
+                "../../../../examples/language/custom-generator-character-return-result.t"
+            ),
+            "\"R\"\n",
+        ),
+        (
+            include_str!(
+                "../../../../examples/language/custom-generator-generic-function-boundaries.t"
+            ),
+            "\"done\"\n",
+        ),
+        (
+            include_str!(
+                "../../../../examples/language/custom-generator-compound-function-boundaries.t"
+            ),
+            "(8, \"done\")\n",
+        ),
+        (
+            include_str!("../../../../examples/language/custom-generator-list-values.t"),
+            "Entry ( 7, Entry ( 9, Empty ) )\n",
+        ),
+    ] {
+        check_closed(compiler, application, source, expected);
+    }
+    let source = include_str!(
+        "../../../../examples/language/custom-generator-generic-function-boundaries.t"
+    );
+    let ir = translate(compiler, source);
+    let entry = ir.split_once("define internal ptr @f..answer(").unwrap().1;
+    let (begin, end) = entry
+        .split_once("%owned = call fastcc i32 @f.make(")
+        .unwrap();
+    assert!(begin.contains("%x.initial = freeze ptr"));
+    assert!(end.contains("call fastcc ptr @f.consume(i32 %owned, ptr %x.initial)"));
+    let list = include_str!("../../../../examples/language/custom-generator-list-values.t");
+    let ir = translate(compiler, list);
+    let method = ir
+        .split_once("define internal fastcc ptr @f.consume(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert!(method.find("@entry.count(").unwrap() < method.find("@list.append(").unwrap());
+    let caller = ir.split_once("define internal ptr @f..answer(").unwrap().1;
+    assert_eq!(caller.matches("call ptr @cons(").count(), 1);
+    assert!(!method.contains("call ptr @cons("));
+    for bad in [
+        source.replace("Generator Int Unit String", "Generator String Unit String"),
+        source.replace("numbers initial", "numbers 1"),
+        source.replace("result : String", "result : Boolean"),
+        source.replace("consume generated", "consume other"),
+        source.replace("numbers initial", "numbers missing"),
+        source.replace("result : String is generated", "result : String is missing"),
+        format!("{source}consume generated\n"),
+        list.replace("entry-count values", "entry-count initial"),
+    ] {
+        let rejected = run(compiler, bad.as_bytes());
+        assert_eq!(rejected.status.code(), Some(65), "{bad}");
+        assert!(rejected.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-GENERATOR-FINAL-DECISION-001.

@@ -8865,7 +8865,9 @@ runtime is fn (program : String) -> String
 @opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
 @closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
-@used = internal global i64 0, align 8
+; The first 8192 bytes hold 1024 initially null short String slots.
+; Reserve the table inside the same private arena.
+@used = internal global i64 8192, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
@@ -9178,6 +9180,50 @@ return:
   ret ptr %out
 }
 
+; TOPAL-STRING-CONCAT-001. Repeated short words and prefixes are
+; common in the compiler. Index by all bytes, then compare exactly.
+; A collision replaces only the slot. Earlier values remain live.
+define internal ptr @short.join(ptr %a, ptr %b, i64 %n, i64 %m, i64 %size) {
+entry:
+  ; Both operands are nonempty. The caller proved size <= 16.
+  ; Only permanent immutable copies are published to the table.
+  %probe = alloca [24 x i8], align 8
+  store i64 %size, ptr %probe, align 8
+  call void @copy(ptr %probe, ptr %a, i64 %n)
+  %tail = getelementptr i8, ptr %probe, i64 %n
+  call void @copy(ptr %tail, ptr %b, i64 %m)
+  %end = add i64 %size, 8
+  br label %scan
+scan:
+  %i = phi i64 [8, %entry], [%next, %scan]
+  %sum = phi i64 [0, %entry], [%updated, %scan]
+  %p = getelementptr i8, ptr %probe, i64 %i
+  %byte = load i8, ptr %p
+  %value = zext i8 %byte to i64
+  %prior = mul i64 %sum, 33
+  %updated = add i64 %prior, %value
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %end
+  br i1 %more, label %scan, label %lookup
+lookup:
+  %index = and i64 %updated, 1023
+  %slot = getelementptr ptr, ptr @arena, i64 %index
+  %cached = load ptr, ptr %slot, align 8
+  %missing = icmp eq ptr %cached, null
+  br i1 %missing, label %store, label %compare
+compare:
+  %same = call i1 @equal(ptr %probe, ptr %cached)
+  br i1 %same, label %reuse, label %store
+reuse:
+  ret ptr %cached
+store:
+  %result = call ptr @reserve(i64 %end)
+  store i64 %size, ptr %result, align 8
+  call void @copy(ptr %result, ptr %probe, i64 %size)
+  store ptr %result, ptr %slot, align 8
+  ret ptr %result
+}
+
 define internal ptr @join(ptr %a, ptr %b) {
   %n = call i64 @size(ptr %a)
   %m = call i64 @size(ptr %b)
@@ -9212,12 +9258,7 @@ share:
   store ptr %b, ptr %q, align 8
   ret ptr %node
 copy:
-  %bytes = add i64 %size, 8
-  %result = call ptr @reserve(i64 %bytes)
-  store i64 %size, ptr %result, align 8
-  call void @copy(ptr %result, ptr %a, i64 %n)
-  %tail = getelementptr i8, ptr %result, i64 %n
-  call void @copy(ptr %tail, ptr %b, i64 %m)
+  %result = call ptr @short.join(ptr %a, ptr %b, i64 %n, i64 %m, i64 %size)
   ret ptr %result
 }
 
@@ -12111,6 +12152,7 @@ action-shape is fn ((ty : String, name : String, tokens : List String)) -> Strin
   op
     = "String" then fold-check (ty, " Character", sole)
     = "empty?" then fold-check (ty, " String", sole)
+    = "entry-count" then fold-check (ty, " List Int", sole)
     = "not" then fold-check (ty, " Boolean", sole)
     = name then action-tail (ty, tl tokens)
     otherwise "bad"
@@ -12132,6 +12174,7 @@ consumer-expr is fn ((item : String, tokens : List String)) -> List String
     = "String" then single-word item
     = "not" then (single-word item) prepend op
     = "empty?" then (single-word item) prepend op
+    = "entry-count" then (single-word item) prepend op
     otherwise (tl expr) prepend item
 
 yield-kind is fn ((scope : List String, ty : String, expr : List String)) -> String
@@ -12185,10 +12228,16 @@ generator-statement is fn ((out : List String, scope : List String, ty : List St
 
 # Only source locals can be referenced from the final expression.
 # A private suspension binding is never a source declaration.
+generator-role is fn ((name : String, token : String)) -> String
+  token
+    = "append" then "operation"
+    otherwise name
+
 generator-reference is fn ((scope : List String, valid : String), token : String) -> (List String, String)
   name is id-name token
   bound is find-name (scope, token)
-  name
+  role is generator-role (name, token)
+  role
     = "ok" then (scope, usable (bound, valid))
     otherwise (scope, valid)
 
@@ -12384,6 +12433,146 @@ generator-start is fn ((name : String, param : String, input : List String, ty :
     = "ok" then sequence-end (actions fold initial { state, x } state sequence-token x)
     otherwise nil
 
+# TOPAL-COMPILER-CUSTOM-GENERATOR-RESULT-001 and
+# TOPAL-COMPILER-CUSTOM-GENERATOR-PARAMETER-001. A single
+# suspension can cross a factory, a consumer, or both. Unify the
+# full directions before specializing either ordinary function.
+transfer-parameter is fn (header : List String) -> String
+  fields is more header
+  name is second fields
+  a is fold-check (second header, "is", fold-check (third header, "fn", id-name (hd header)))
+  b is fold-check (hd fields, "(", fold-check (third fields, ":", id-name name))
+  check is fold-check (a, "ok", b)
+  check
+    = "ok" then name
+    otherwise ""
+
+transfer-shape is fn ((header : List String, input : List String, directions : String, result : List String)) -> String
+  signature is row-key (more (more header))
+  factory is (row-key input) concat " ) ->" concat directions
+  consumer is directions concat " ) ->" concat (row-key result)
+  signature
+    = factory then "factory"
+    = consumer then "consumer"
+    otherwise "bad"
+
+direct-traversal is fn ((line : List String, tail : List String)) -> List String
+  tail
+    Empty then tl line
+    Entry (one, rest) then Empty String
+
+bound-traversal-line is fn ((valid : String, tokens : List String, param : String)) -> List String
+  check is fold-check (hd tokens, param, valid)
+  check
+    = "ok" then tl tokens
+    otherwise Empty String
+
+# A result binding inside the consumer must name the declared
+# result and be the value returned after traversal.
+transfer-loop is fn ((param : String, result : List String, line : List String, tail : List String)) -> List String
+  name is hd line
+  parts is cut-at (skip-two line, "is")
+  ty is row-key (before-tokens parts)
+  a is fold-check (second line, ":", fold-check (ty, row-key result, generator-owner (param, name)))
+  b is fold-check (hd tail, "  ", fold-check (hd (tl tail), name, fold-check (third tail, "", a)))
+  name
+    = param then direct-traversal (line, tail)
+    otherwise bound-traversal-line (b, after-tokens parts, param)
+
+transfer-use is fn ((param : String, result : List String, rows : List String, owner : String)) -> List String
+  line is first-row rows
+  rest is later-rows rows
+  tail is later-rows rest
+  body is first-row rest
+  loop is transfer-loop (param, result, tl line, first-row tail)
+  a is fold-check (hd body, "    ", fold-check (hd line, "  ", hd loop))
+  b is fold-check (hd (later-rows tail), "", a)
+  ready is put-row (Empty String, loop prepend owner)
+  b
+    = "foreach" then ordered (put-row (ready, (tl body) prepend "  "))
+    otherwise Empty String
+
+linear-call is fn ((callee : String, consumer : String, param : String, result : List String, body : List String, rows : List String)) -> List String
+  call is first-row rows
+  use-site is later-rows rows
+  owner is hd call
+  last is first-row use-site
+  a is fold-check (hd last, consumer, fold-check (second last, owner, third last))
+  b is fold-check (second call, "is", fold-check (third call, callee, generator-owner (consumer, owner)))
+  c is fold-check (a, "", fold-check (hd (later-rows use-site), "", b))
+  consumed is transfer-use (param, result, body, owner)
+  c
+    = "ok" then put-tokens (consumed, put-row (Empty String, call))
+    otherwise Empty String
+
+consumer-source is fn ((name : String, callee : String, input : List String, directions : String, result : List String, rows : List String)) -> List String
+  header is first-row rows
+  consumer is hd header
+  param is transfer-parameter header
+  parts is body-parts (later-rows rows)
+  shape is transfer-shape (header, input, directions, result)
+  a is fold-check (generator-owner (name, consumer), "ok", generator-owner (callee, consumer))
+  check is fold-check (a, "ok", fold-check (id-name param, "ok", shape))
+  check
+    = "consumer" then (linear-call (callee, consumer, param, result, before-tokens parts, after-tokens parts)) prepend consumer
+    otherwise Empty String
+
+factory-source is fn ((name : String, callee : String, input : List String, directions : String, result : List String, rows : List String)) -> List String
+  form is third rows
+  form
+    = "fn" then consumer-source (name, callee, input, directions, result, rows)
+    otherwise rows prepend "-"
+
+factory-body is fn ((name : String, callee : String, param : String, rows : List String)) -> String
+  body is first-row rows
+  a is fold-check (hd body, "  ", fold-check (second body, name, third body))
+  b is fold-check (a, param, fold-check (hd (more body), "", id-name param))
+  fold-check (b, "ok", generator-owner (name, callee))
+
+transfer-source is fn ((name : String, input : List String, ty : List String, result : List String, rows : List String)) -> List String
+  header is first-row rows
+  callee is hd header
+  rest is later-rows rows
+  directions is " Generator" concat (row-key ty) concat " Unit" concat (row-key result)
+  shape is transfer-shape (header, input, directions, result)
+  valid is factory-body (name, callee, transfer-parameter header, rest)
+  key is shape concat "." concat valid
+  key
+    = "factory.ok" then (factory-source (name, callee, input, directions, result, later-rows rest)) prepend callee
+    = "consumer.bad" then (consumer-source (name, name, input, directions, result, rows)) prepend "-"
+    otherwise Empty String
+
+transfer-callee is fn ((name : String, factory : String)) -> String
+  factory
+    = "-" then name
+    otherwise factory
+
+suspension is fn ((param : String, actions : List String)) -> String
+  line is first-row actions
+  rest is later-rows actions
+  a is fold-check (hd line, "  ", fold-check (second line, "_", third line))
+  b is fold-check (a, "is", fold-check (hd (more line), "yield", second (more line)))
+  c is fold-check (b, param, fold-check (third (more line), "", hd (later-rows rest)))
+  fold-check (c, "", usable (hd rest, "ok"))
+
+transfer-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+  transfer is transfer-source (name, input, ty, result, rows)
+  factory is hd transfer
+  consumer is second transfer
+  callee is transfer-callee (name, factory)
+  plan is generator-start (callee, param, input, ty, result, actions, skip-two transfer)
+  a is fold-check (id-name name, "ok", suspension (param, actions))
+  valid is usable (hd plan, usable (consumer, a))
+  valid
+    = "ok" then plan prepend consumer prepend factory prepend "//transfer"
+    otherwise Empty String
+
+generator-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+  form is third rows
+  form
+    = "fn" then transfer-plan (name, param, input, ty, result, actions, rows)
+    otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
+
 custom-sequence is fn ((header : List String, rows : List String)) -> List String
   fields is tl (more header)
   input is ordered (tl (ordered (skip-two fields)))
@@ -12399,7 +12588,7 @@ custom-sequence is fn ((header : List String, rows : List String)) -> List Strin
   c is fold-check (b, " resumes Unit", fold-check (hd yields-row, "  ", second yields-row))
   d is fold-check (c, "yields", fold-check (hd result-row, "  ", second result-row))
   d
-    = "->" then generator-start (hd header, hd fields, input, skip-two yields-row, skip-two result-row, before-tokens parts, generator-site (hd header, after-tokens parts))
+    = "->" then generator-plan (hd header, hd fields, input, skip-two yields-row, skip-two result-row, before-tokens parts, after-tokens parts)
     otherwise Empty String
 
 enum-sequence is fn ((tokens : List String, rows : List String)) -> List String
@@ -12658,13 +12847,85 @@ generation-mode is fn ((second-word : String, head : String, next : String, tail
     = "iscollect" then collected
     otherwise fold-check (second-word, "is", next)
 
-generation-source is fn ((tokens : List String, context : List String)) -> String
+# The private token represents ownership only. Carry the retained
+# operand through an explicit hidden parameter, exactly as for a
+# captured value. No target register assignment or stored callback.
+generator-factory is fn ((factory : String, ty : String)) -> String
+  factory
+    = "-" then ""
+    otherwise "define internal fastcc i32 @f." concat factory concat "(" concat (carrier ty) concat " %initial) {
+ret i32 0
+}
+"
+
+factory-application is fn ((factory : String, operand : String)) -> String
+  factory
+    = "-" then "%owned = freeze i32 0
+"
+    otherwise "%owned = call fastcc i32 @f." concat factory concat "(" concat operand concat ")
+"
+
+transfer-result is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String), frame : List String) -> String
+  consumer is hd frame
+  operand is second frame
+  caller is third frame
+  target-name is "@f." concat consumer
+  output is carrier subject-ty
+  returned is "define internal fastcc " concat output concat " " concat target-name concat "(i32 %token, " concat operand concat ") {
+" concat body concat "ret " concat (typed-operand (subject-ty, value)) concat "
+}
+"
+  call is caller concat "%returned = call fastcc " concat output concat " " concat target-name concat "(i32 %owned, " concat operand concat ")
+"
+  valid is fold-check (mode, "value", consumer)
+  valid
+    = "bad" then ""
+    = "-" then ordinary-result (env, mode, subject-ty, value, caller concat body, globals)
+    otherwise ordinary-result (env, mode, subject-ty, "%returned", call, globals concat returned)
+
+transfer-body is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String), frame : List String) -> String
+  name is third frame
+  factory is hd frame
+  consumer is second frame
+  ty is find-name (env, name)
+  operand is typed-operand (ty, "%x." concat name)
+  caller is body concat (factory-application (factory, operand))
+  data is globals concat (generator-factory (factory, ty))
+  initial is (pubs, env, mode, result-ty, subject-ty, value, "", data, stamp, line)
+  rows is more frame
+  final is rows fold initial { state, x } state file-step x
+  valid is fold-check (mode, "root", usable (ty, "ok"))
+  valid
+    = "ok" then final transfer-result ((single-word caller) prepend operand prepend consumer)
+    otherwise ""
+
+transfer-module is fn ((tokens : List String, context : List String)) -> String
+  rows is more tokens
+  parts is line-parts rows
+  first is before-tokens parts
+  support is program-support rows
+  scope is generation-env context
+  init is (scope, scope, "root", "root", "", "", "", support, "0", Empty String)
+  frame is (after-tokens parts) prepend (hd first) prepend (third tokens) prepend (second tokens)
+  prefix is put-row (Empty String, first)
+  argument is (ordered prefix) fold init { state, x } state file-step x
+  support
+    = "" then ""
+    otherwise argument transfer-body frame
+
+generation-body is fn ((tokens : List String, context : List String)) -> String
   rest is more tokens
   mode is generation-mode (second tokens, third tokens, hd rest, third rest)
   mode
     = "iterate" then iterate-program (generation-env context, first-row tokens, later-rows tokens)
     = "list" then unfold-source (tokens, context)
     otherwise program-source (tokens, context)
+
+generation-source is fn ((tokens : List String, context : List String)) -> String
+  first is hd tokens
+  first
+    = "//transfer" then transfer-module (tokens, context)
+    otherwise generation-body (tokens, context)
 
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
   module is generation-source (tokens, context)

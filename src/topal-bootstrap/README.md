@@ -403,8 +403,13 @@ lexical contexts remain open.
   A successful Unit resumption can introduce its own local. A final
   Boolean decision can select a String. The generator can be called
   through the live root or a later [root alias](../../examples/language/namespace-generator.t).
-  General grapheme segmentation, close delivery, captures, transfers
-  through functions and debugger inspection remain open.
+  A [factory](../../examples/language/custom-generator-function-result.t)
+  can return a single suspension. A
+  [consumer](../../examples/language/custom-generator-generic-function-boundaries.t)
+  can receive it and bind its final result. The private calls use
+  an ownership token and pass the retained input as a hidden operand.
+  General grapheme segmentation, close delivery, captures, further
+  function shapes and debugger inspection remain open.
 * [Lazy Int generators](../../examples/language/iterate-generator.t)
   check the next operation and optional `take-while` predicate
   without executing them during construction. Direct bounded
@@ -645,6 +650,11 @@ transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
 for the life of one process. A String join copies up to 16 bytes.
+The Topal emitter reserves the first 8 KiB inside that arena for
+1,024 reusable short String pointers. A candidate must match every
+byte. Replacing the pointer leaves earlier bindings valid. The
+[short join test](tests/fixtures/short-joins.t) covers two different
+Strings sharing a slot and six traversals of a full input.
 Above that length both runtimes link the immutable operands in a
 24-byte node, which takes less space than a flat copy including
 its eight-byte header. The [label test](tests/fixtures/join-space.t)

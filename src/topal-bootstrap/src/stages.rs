@@ -182,6 +182,23 @@ fn repeated_labels_share_their_prefix_in_both_runtimes() {
     }
 }
 
+// TOPAL-STRING-CONCAT-001. Ab and BA have the same base-33 index.
+// Replacing a slot cannot change an earlier binding. Six passes
+// allocating a fresh aligned 24-byte value per byte exceed 128 MiB.
+fn check_short_joins(compiler: &Path, application: &Path) {
+    let source = include_str!("../tests/fixtures/short-joins.t");
+    let native = translate(compiler, source);
+    publish(&native, application, COMPILER).unwrap();
+    let mut input = vec![b'x'; 1 << 20];
+    *input.last_mut().unwrap() = b'Z';
+    for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
+        let output = run(application, text);
+        assert!(output.status.success(), "{}", output.status);
+        let labels = format!("0123456789ab{last}").repeat(6);
+        assert_eq!(output.stdout, format!("AbBAAb{labels}").as_bytes());
+    }
+}
+
 // TOPAL-BOOT-PROFILE-003. Nine traversals of a full ASCII input
 // would require 144 MiB if each scalar occupied another aligned cell.
 #[test]
@@ -541,6 +558,7 @@ suffix "last""#;
 // Exercise the same source through the original and rebuilt translators.
 // TOPAL-COLLECTION-FOLD-001, TOPAL-STRING-CONCAT-001, TOPAL-SYN-STRING-001.
 fn check_programs(compiler: &Path, application: &Path) {
+    check_short_joins(compiler, application);
     reader::check_diagnostics(compiler);
     reader::check_controls(compiler, application);
     check_binding_reuse(compiler, application);

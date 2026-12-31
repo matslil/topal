@@ -763,3 +763,21 @@ then migrate helpers and retire the superseded code as specified by
   cover 209 of 322 shared programs across all stage modules,
   including 204 of the original 306. Overload sets, arbitrary
   namespace chains and debug support remain open.
+* **Step 1, short String storage.** Stage two reached status 71
+  again while adding generator calls. Reuse repeated flat Strings
+  of at most 16 bytes under `TOPAL-STRING-CONCAT-001`. Reserve 8 KiB
+  inside the 128 MiB arena. Check equality before reuse and never
+  publish a pointer to a temporary. The [fixture](../topal-bootstrap/tests/fixtures/short-joins.t)
+  checks colliding keys, retained values, UTF-8 and repeated short
+  joins from a 1 MiB input. The private profile stays at revision 5.
+* **Step 2, transferring one suspension.** Under
+  `TOPAL-COMPILER-CUSTOM-GENERATOR-RESULT-001`,
+  `TOPAL-COMPILER-CUSTOM-GENERATOR-PARAMETER-001` and the scalar,
+  product and List function boundary rules, check a factory or
+  consumer against the full generator directions before lowering.
+  Pass the retained operand privately alongside the ownership token.
+  Check one List construction, count before append, absent captures
+  and rejection of second consumption. Seven more [examples](../topal-bootstrap/src/stages/generators.rs)
+  bring coverage to 216 of 322, including 211 of the original 306.
+  Full ABI and debugger qualification and more general transfers
+  remain open.
