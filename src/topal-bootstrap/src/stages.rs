@@ -11,6 +11,7 @@ use std::process::{Command, Output, Stdio};
 
 mod callables;
 mod exits;
+mod generators;
 mod list_queries;
 mod products;
 mod rational;
@@ -308,6 +309,10 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         }
     }
     assert_eq!(shared, 2);
+    // Completing a word at a space or punctuation retains the
+    // three-field prefix. Comment text also keeps the token list.
+    assert_eq!(lexer.matches("call ptr @cons(ptr %pp,").count(), 2);
+    assert!(lexer.contains("ret ptr %arg\n"));
     // Both ordinary-token arms allocate just the new output list node
     // and its final product cell. Keep the four-field prefix by identity.
     for pass in ["layout-step", "intern-step"] {
@@ -361,6 +366,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     recursion::check(&compiler, &application);
     rational::check(&compiler, &application);
     results::check(&compiler, &application);
+    generators::check(&compiler, &application);
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
     publish(&ir, &application, Entry::Transform).unwrap();
     let value = run(&application, b"fresh");

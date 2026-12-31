@@ -723,3 +723,20 @@ then migrate helpers and retire the superseded code as specified by
   The shared Nat and Rational Lists also need positive infinity.
   Keep those programs outside the count until their complete paths
   through construction, calls, decomposition and display pass.
+* **Step 1, lexer storage.** The compiler reached the private 128 MiB
+  arena limit while rebuilding the generator implementation. Keep the
+  unchanged tag, suffix and mode together when finishing words and
+  reuse the entire state for comment text. Check the generated lexer
+  and compare its token stream with the shared reader under
+  `TOPAL-BOOT-PROFILE-005`. Keep both memory limits unchanged.
+* **Step 2, direct custom generators.** For the closed cases under
+  [TOPAL-COMPILER-GENERATOR-SINGLE-YIELD-001](../../spec/compiler.md#topal-compiler-generator-single-yield-001--closed-custom-suspension)
+  and the subsequent direction rules, check the sole owner and
+  consumer before expanding typed bindings in suspension order.
+  [Stage tests](../topal-bootstrap/src/stages/generators.rs) check
+  22 shared sources, rejection before emission, ordered action and
+  final additions, post-resume local activation and dormant actions.
+  Preserve the distinct Nat successor rule without changing the type
+  of ordinary mixed arithmetic. Coverage reaches 199 of 322, including
+  194 of the original 306. Function transfers, abandonment, nested
+  classifiers, full Character support and debug evidence remain open.

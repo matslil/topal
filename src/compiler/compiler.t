@@ -139,12 +139,12 @@ word-end is fn ((pending : String, tokens : List String)) -> List String
     = "" then tokens
     otherwise tokens prepend pending
 
-slash is fn ((pending : String, tokens : List String, symbol : String)) -> (List String, String, String, String, String)
+slash is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, List String, String)
   symbol
-    = "=" then (tokens, "", "", "code", pending concat "/=")
-    = "%" then (tokens, "", "", "code", pending concat "/%")
-    = " " then ((word-end (pending, tokens)) prepend "/", "", "", "code", "")
-    otherwise (tokens, "", "", "bad", "")
+    = "=" then ("", "", "code", tokens, pending concat "/=")
+    = "%" then ("", "", "code", tokens, pending concat "/%")
+    = " " then ("", "", "code", (word-end (pending, tokens)) prepend "/", "")
+    otherwise ("", "", "bad", tokens, "")
 
 # Literal contents and comments preserve Unicode. Tags are source
 # identifiers, so keep them ASCII until NFC validation is available.
@@ -153,9 +153,9 @@ tag-scalar is fn (status : String, symbol : String) -> String
     = 1 then status
     otherwise "bad"
 
-open-text is fn ((tag : String, tokens : List String)) -> (List String, String, String, String, String)
+open-text is fn ((tag : String, tokens : List String)) -> (String, String, String, List String, String)
   mode is (unicode-scalar-characters tag) fold "literal" { state, ch } state tag-scalar ("" concat ch)
-  (tokens, tag, "", mode, "")
+  (tag, "", mode, tokens, "")
 
 # Decide on two scalars. Repacking the whole fold state into
 # temporary call arguments for each source character fills the arena.
@@ -176,28 +176,28 @@ ordinary-action is fn (symbol : String) -> String
 " then "break"
     otherwise "word"
 
-closed-text is fn ((body : String, tokens : List String)) -> (List String, String, String, String, String)
-  (tokens prepend "/text" prepend body, "", "", "code", "")
+closed-text is fn ((body : String, tokens : List String)) -> (String, String, String, List String, String)
+  ("", "", "code", tokens prepend "/text" prepend body, "")
 
-maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (List String, String, String, String, String)
+maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (String, String, String, List String, String)
   tag
     = "" then closed-text (body, tokens)
-    otherwise (tokens, tag, "", "tag", body)
+    otherwise (tag, "", "tag", tokens, body)
 
 text-action is fn (symbol : String) -> String
   symbol
     = q"""q then "close"
     otherwise "literal"
 
-check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (List String, String, String, String, String)
+check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (String, String, String, List String, String)
   candidate
     = tag then closed-text (body, tokens)
-    otherwise (tokens, tag, candidate, "tag", body)
+    otherwise (tag, candidate, "tag", tokens, body)
 
-in-tag is fn ((body : String, tag : String, suffix : String, tokens : List String, symbol : String)) -> (List String, String, String, String, String)
+in-tag is fn ((body : String, tag : String, suffix : String, tokens : List String, symbol : String)) -> (String, String, String, List String, String)
   candidate is suffix concat symbol
   symbol
-    = q"""q then (tokens, tag, "", "tag", body concat q"""q concat suffix)
+    = q"""q then (tag, "", "tag", tokens, body concat q"""q concat suffix)
     otherwise check-tag (body, tag, candidate, tokens)
 
 indent-action is fn (symbol : String) -> String
@@ -208,16 +208,16 @@ indent-action is fn (symbol : String) -> String
     = "#" then "comment-start"
     otherwise "first-token"
 
-comment is fn ((tokens : List String, symbol : String)) -> (List String, String, String, String, String)
+comment-action is fn (symbol : String) -> String
   symbol
     = "
-" then (tokens prepend symbol, "", "", "indent", "")
-    otherwise (tokens, "", "", "comment", "")
+" then "comment-end"
+    otherwise "comment"
 
-after-hash is fn ((tokens : List String, symbol : String)) -> (List String, String, String, String, String)
+after-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, List String, String)
   symbol
-    = " " then (tokens, "", "", "comment", "")
-    otherwise (tokens, "", "", "bad", "")
+    = " " then ("", "", "comment", tokens, "")
+    otherwise ("", "", "bad", tokens, "")
 
 # TOPAL-SYN-CONTEXT-001. Treat an initial hashbang as source data.
 first-action is fn (symbol : String) -> String
@@ -225,9 +225,9 @@ first-action is fn (symbol : String) -> String
     = "#" then "initial-hash"
     otherwise indent-action symbol
 
-first-hash is fn ((tokens : List String, symbol : String)) -> (List String, String, String, String, String)
+first-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, List String, String)
   symbol
-    = "!" then (tokens, "", "", "comment", "")
+    = "!" then ("", "", "comment", tokens, "")
     otherwise after-hash (tokens, symbol)
 
 lex-action is fn (mode : String, symbol : String) -> String
@@ -236,43 +236,46 @@ lex-action is fn (mode : String, symbol : String) -> String
     = "indent" then indent-action symbol
     = "code" then ordinary-action symbol
     = "literal" then text-action symbol
+    = "comment" then comment-action symbol
     otherwise mode
 
-first-token is fn ((out : List String, symbol : String)) -> (List String, String, String, String, String)
+first-token is fn ((out : List String, symbol : String)) -> (String, String, String, List String, String)
   action is ordinary-action symbol
   action
-    = "punctuation" then (out prepend symbol, "", "", "code", "")
-    = "open" then (out, "", "", "literal", "")
-    = "slash-start" then (out, "", "", "slash", "")
-    = "word" then (out, "", "", "code", symbol)
-    otherwise (out, "", "", "bad", "")
+    = "punctuation" then ("", "", "code", out prepend symbol, "")
+    = "open" then ("", "", "literal", out, "")
+    = "slash-start" then ("", "", "slash", out, "")
+    = "word" then ("", "", "code", out, symbol)
+    otherwise ("", "", "bad", out, "")
 
-# TOPAL-BOOT-PROFILE-005. Keep the pending text last. Ordinary
-# word and literal steps share the first four fields of the input
-# instead of reconstructing the unchanged lexer state per scalar.
-lex-step is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String), symbol : String) -> (List String, String, String, String, String)
+# TOPAL-BOOT-PROFILE-005. Put the two frequently changing fields
+# last. Reuse tag, suffix and mode when completing a word, including
+# at punctuation. For ordinary word, indent and literal characters
+# the token list is also unchanged.
+lex-step is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String), symbol : String) -> (String, String, String, List String, String)
   action is mode lex-action symbol
   action
-    = "word" then (tokens, tag, suffix, mode, pending concat symbol)
-    = "literal" then (tokens, tag, suffix, mode, pending concat symbol)
-    = "space" then (word-end (pending, tokens), "", "", "code", "")
-    = "punctuation" then ((word-end (pending, tokens)) prepend symbol, "", "", "code", "")
-    = "break" then ((word-end (pending, tokens)) prepend symbol, "", "", "indent", "")
-    = "indent" then (tokens, tag, suffix, "indent", pending concat symbol)
-    = "blank" then (tokens, "", "", "indent", "")
+    = "word" then (tag, suffix, mode, tokens, pending concat symbol)
+    = "literal" then (tag, suffix, mode, tokens, pending concat symbol)
+    = "space" then (tag, suffix, mode, word-end (pending, tokens), "")
+    = "punctuation" then (tag, suffix, mode, (word-end (pending, tokens)) prepend symbol, "")
+    = "break" then (tag, suffix, "indent", (word-end (pending, tokens)) prepend symbol, "")
+    = "indent" then (tag, suffix, "indent", tokens, pending concat symbol)
+    = "blank" then ("", "", "indent", tokens, "")
     = "first-token" then first-token (tokens prepend "/indent" prepend pending, symbol)
-    = "initial-hash" then (tokens, "", "", "first-hash", "")
+    = "initial-hash" then ("", "", "first-hash", tokens, "")
     = "first-hash" then first-hash (tokens, symbol)
     = "open" then open-text (pending, tokens)
     = "close" then maybe-close (pending, tag, tokens)
     = "tag" then in-tag (pending, tag, suffix, tokens, symbol)
-    = "slash-start" then (tokens, "", "", "slash", pending)
+    = "slash-start" then ("", "", "slash", tokens, pending)
     = "slash" then slash (pending, tokens, symbol)
-    = "end-code" then (word-end (pending, tokens), "", "", "hash", "")
-    = "comment-start" then (tokens, "", "", "hash", "")
+    = "end-code" then ("", "", "hash", word-end (pending, tokens), "")
+    = "comment-start" then ("", "", "hash", tokens, "")
     = "hash" then after-hash (tokens, symbol)
-    = "comment" then comment (tokens, symbol)
-    otherwise (tokens, "", "", "bad", "")
+    = "comment" then (tag, suffix, mode, tokens, pending)
+    = "comment-end" then (tag, suffix, "indent", tokens prepend symbol, "")
+    otherwise ("", "", "bad", tokens, "")
 
 # TOPAL-SYN-INDENT-001. A line marker carries the exact count as a
 # run of spaces. Normalize the two supported block levels only after
@@ -440,14 +443,14 @@ layout is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state layout-step x
   layout-end final
 
-lex-end is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> List String
+lex-end is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> List String
   mode
     = "indent" then layout (ordered tokens)
     otherwise Empty String
 
 lex-source is fn (source : String) -> List String
   nil is Empty String
-  initial is (nil, "", "", "start", "")
+  initial is ("", "", "start", nil, "")
   text is source concat "
 "
   final is (unicode-scalar-characters text) fold initial { state, ch } state lex-step ("" concat ch)
@@ -11953,6 +11956,338 @@ controlled is fn (tokens : List String) -> (List String, List String)
     = "" then (tokens, Empty String)
     otherwise control-filter tokens
 
+# TOPAL-COMPILER-GENERATOR-SINGLE-YIELD-001 through
+# TOPAL-COMPILER-GENERATOR-RESUME-BINDING-001. A closed declaration,
+# its sole application and its consumer form one finite sequence.
+# Keep the start operand in a typed binding. Splice a checked action
+# at each suspension before introducing any resumed local. No source
+# Generator or continuation object survives this specialization.
+line-parts is fn (tokens : List String) -> (String, List String, List String)
+  cut-at (tokens, "
+")
+
+first-row is fn (tokens : List String) -> List String
+  before-tokens (line-parts tokens)
+
+later-rows is fn (tokens : List String) -> List String
+  after-tokens (line-parts tokens)
+
+put-tokens is fn ((out : List String, tokens : List String)) -> List String
+  tokens fold out { acc, x } acc reverse-step x
+
+put-row is fn ((out : List String, tokens : List String)) -> List String
+  (put-tokens (out, tokens)) prepend "
+"
+
+single-word is fn (token : String) -> List String
+  (Empty String) prepend token
+
+row-key is fn (tokens : List String) -> String
+  tokens fold "" { text, x } text concat " " concat x
+
+# Quoted text is already encoded by the lexer. Prove a one-scalar
+# literal by re-encoding a candidate, never by counting LLVM escapes
+# or treating an arbitrary String as a Character.
+literal-scalar is fn ((data : String, valid : String), symbol : String) -> (String, String)
+  encoded-value is encode symbol
+  data
+    = encoded-value then (data, "ok")
+    otherwise (data, valid)
+
+literal-proof is fn ((data : String, valid : String)) -> String
+  valid
+
+one-character is fn (expr : List String) -> String
+  data is second expr
+  start is (data, "bad")
+  proof is (unicode-scalar-characters data) fold start { state, ch } state literal-scalar ("" concat ch)
+  fold-check (hd expr, q"""q, fold-check (third expr, "", literal-proof proof))
+
+# Only a proven Character can share the immutable String descriptor.
+direction-type is fn (ty : List String) -> List String
+  key is row-key ty
+  key
+    = " Character" then single-word "String"
+    otherwise ty
+
+direction-binding is fn ((out : List String, name : String, ty : List String, expr : List String)) -> List String
+  start is put-tokens (out prepend name prepend ":", direction-type ty)
+  put-row (start prepend "is", expr)
+
+generator-input is fn ((ty : List String, expr : List String)) -> String
+  key is row-key ty
+  key
+    = " Character" then one-character expr
+    otherwise usable (hd ty, usable (hd expr, "ok"))
+
+# The consumer is a single Unit action. Its only free value must be
+# the yielded parameter. Check even the dormant action on completion
+# before the first yield. Remaining operand tokens are type checked
+# by the ordinary expression reader after the substitution.
+closed-operand is fn (valid : String, token : String) -> String
+  name is id-name token
+  name
+    = "ok" then "bad"
+    otherwise valid
+
+action-tail is fn ((ty : String, rest : List String)) -> String
+  operator is hd rest
+  check is (tl rest) fold "ok" { state, token } state closed-operand token
+  op is ty concat operator
+  op
+    = " Int+" then usable (second rest, check)
+    = " Nat+" then usable (second rest, check)
+    = " Rational+" then usable (second rest, check)
+    = " Character=" then "bad"
+    otherwise fold-check (operator, "=", usable (second rest, check))
+
+empty-argument is fn ((scope : List String, expr : List String)) -> String
+  source is find-name (scope, second expr)
+  valid is fold-check (hd expr, "empty?", fold-check (third expr, "", source))
+  valid
+    = " String" then "ok"
+    otherwise "bad"
+
+action-shape is fn ((ty : String, name : String, tokens : List String)) -> String
+  op is hd tokens
+  sole is fold-check (second tokens, name, fold-check (third tokens, "", "ok"))
+  op
+    = "String" then fold-check (ty, " Character", sole)
+    = "empty?" then fold-check (ty, " String", sole)
+    = "not" then fold-check (ty, " Boolean", sole)
+    = name then action-tail (ty, tl tokens)
+    otherwise "bad"
+
+consume-shape is fn ((ty : String, name : String, tokens : List String)) -> String
+  first is hd tokens
+  prefix is fold-check (first, "_", second tokens)
+  prefix
+    = "is" then action-shape (ty, name, skip-two tokens)
+    otherwise fold-check (ty, " Unit", fold-check (first, name, fold-check (second tokens, "", "ok")))
+
+# A distinct binder for every suspension avoids re-evaluating the
+# yield operand. Caller and generator locals never enter the action.
+consumer-expr is fn ((item : String, tokens : List String)) -> List String
+  expr is skip-two tokens
+  op is hd expr
+  op
+    = "" then single-word item
+    = "String" then single-word item
+    = "not" then (single-word item) prepend op
+    = "empty?" then (single-word item) prepend op
+    otherwise (tl expr) prepend item
+
+yield-kind is fn ((scope : List String, ty : String, expr : List String)) -> String
+  kind is find-name (scope, hd expr)
+  literal is fold-check (hd expr, q"""q, ty)
+  literal
+    = " String" then usable (second expr, fold-check (third expr, "", "ok"))
+    = "bad" then fold-check (kind, ty, fold-check (second expr, "", "ok"))
+    otherwise fold-check (ty, " Character", one-character expr)
+
+resume-local is fn ((out : List String, name : String)) -> List String
+  name
+    = "_" then out
+    otherwise out prepend name prepend "is" prepend "(" prepend ")" prepend "
+"
+
+generator-yield is fn ((out : List String, scope : List String, ty : List String, action : List String, stamp : String, name : String, expr : List String)) -> (List String, List String, String, String)
+  key is row-key ty
+  valid is yield-kind (scope, key, expr)
+  item is "suspended-value-" concat stamp
+  bound is direction-binding (out, item, ty, expr)
+  used is put-row (bound prepend "_" prepend "is", consumer-expr (item, action))
+  next is resume-local (used, name)
+  valid
+    = "ok" then (next, scope prepend " Unit" prepend (key-for name), increment stamp, "resumed")
+    otherwise (out, scope, stamp, "bad")
+
+generator-local is fn ((out : List String, scope : List String, stamp : String, phase : String, line : List String)) -> (List String, List String, String, String)
+  name is hd line
+  ty is third line
+  expr is skip-two (skip-two line)
+  initial is hd expr
+  kind is find-name (scope, initial)
+  check is fold-check (second line, ":", hd (more line))
+  form is fold-check (check, "is", ty)
+  copied is fold-check (kind, " Character", fold-check (second expr, "", form))
+  valid is fold-check (form, "Boolean", empty-argument (scope, expr))
+  choice is copied concat "." concat valid
+  choice
+    = "Character.bad" then (direction-binding (out, name, single-word ty, expr), scope prepend kind prepend (key-for name), stamp, phase)
+    = "bad.ok" then (put-row (out, line), scope prepend " Boolean" prepend (key-for name), stamp, phase)
+    otherwise (out, scope, stamp, "bad")
+
+generator-statement is fn ((out : List String, scope : List String, ty : List String, action : List String, stamp : String, phase : String, line : List String)) -> (List String, List String, String, String)
+  name is hd line
+  form is fold-check (second line, "is", third line)
+  form
+    = "yield" then generator-yield (out, scope, ty, action, stamp, name, more line)
+    = "empty?" then (put-row (out, line), scope, stamp, fold-check (name, "_", fold-check (empty-argument (scope, skip-two line), "ok", phase)))
+    otherwise generator-local (out, scope, stamp, phase, line)
+
+# Only source locals can be referenced from the final expression.
+# A private suspension binding is never a source declaration.
+generator-reference is fn ((scope : List String, valid : String), token : String) -> (List String, String)
+  name is id-name token
+  bound is find-name (scope, token)
+  name
+    = "ok" then (scope, usable (bound, valid))
+    otherwise (scope, valid)
+
+generator-proof is fn ((scope : List String, valid : String)) -> String
+  valid
+
+# TOPAL-COMPILER-GENERATOR-NAT-001 supplies a Nat context for
+# the exact successor. Keep the general mixed Nat/Int rule intact.
+generator-successor is fn ((scope : List String, result : List String, expr : List String)) -> List String
+  left is hd expr
+  ty is fold-check (row-key result, " Nat", find-name (scope, left))
+  right is fold-check (ty, " Nat", row-key (tl expr))
+  right
+    = " + 1" then (single-word ")") prepend "1" prepend "Nat" prepend "(" prepend "+" prepend left
+    otherwise expr
+
+generator-final is fn ((out : List String, scope : List String, result : List String, stamp : String, expr : List String)) -> (List String, List String, String, String)
+  start is (scope, generator-input (result, expr))
+  check is generator-proof (expr fold start { state, token } state generator-reference token)
+  bound is direction-binding (out, "completed-value", result, generator-successor (scope, result, expr))
+  final is put-row (bound, single-word "completed-value")
+  check
+    = "ok" then (final, scope, stamp, "complete")
+    otherwise (out, scope, stamp, "bad")
+
+explicit-final is fn ((first : String, line : List String)) -> List String
+  first
+    = "return" then tl line
+    otherwise line
+
+generator-row is fn ((out : List String, scope : List String, ty : List String, action : List String, result : List String, stamp : String, phase : String, line : List String)) -> (List String, List String, String, String)
+  first is hd line
+  second-word is second line
+  second-word
+    = "is" then generator-statement (out, scope, ty, action, stamp, phase, line)
+    = ":" then generator-local (out, scope, stamp, phase, line)
+    otherwise generator-final (out, scope, result, stamp, explicit-final (first, line))
+
+resume-sequence is fn ((out : List String, scope : List String, stamp : String, phase : String), context : List String) -> (List String, List String, String, String, List String, List String)
+  (out, scope, stamp, phase, context, Empty String)
+
+sequence-row is fn ((out : List String, scope : List String, stamp : String, phase : String, context : List String, row : List String)) -> (List String, List String, String, String, List String, List String)
+  ty is first-row context
+  tail is later-rows context
+  action is first-row tail
+  result is later-rows tail
+  start is fold-check (hd row, "  ", phase)
+  start
+    = "start" then (generator-row (out, scope, ty, action, result, stamp, phase, tl row)) resume-sequence context
+    = "resumed" then (generator-row (out, scope, ty, action, result, stamp, phase, tl row)) resume-sequence context
+    otherwise (out, scope, stamp, "bad", context, Empty String)
+
+sequence-token is fn ((out : List String, scope : List String, stamp : String, phase : String, context : List String, row : List String), token : String) -> (List String, List String, String, String, List String, List String)
+  token
+    = "
+" then sequence-row (out, scope, stamp, phase, context, ordered row)
+    otherwise (out, scope, stamp, phase, context, row prepend token)
+
+sequence-end is fn ((out : List String, scope : List String, stamp : String, phase : String, context : List String, row : List String)) -> List String
+  phase
+    = "complete" then ordered out
+    otherwise Empty String
+
+# Split only at a physical root statement. Layout and quoting have
+# already been checked, including the distinction between a literal
+# newline and the line delimiter.
+body-start is fn ((before : List String, after : List String, x : String)) -> (String, List String, List String)
+  x
+    = "  " then ("row", before prepend x, after)
+    = "    " then ("row", before prepend x, after)
+    otherwise ("", before, after prepend x)
+
+body-phase is fn (x : String) -> String
+  x
+    = "
+" then "start"
+    otherwise "row"
+
+body-token is fn ((phase : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  next is body-phase x
+  phase
+    = "" then ("", before, after prepend x)
+    = "start" then body-start (before, after, x)
+    otherwise (next, before prepend x, after)
+
+body-parts is fn (tokens : List String) -> (String, List String, List String)
+  nil is Empty String
+  tokens fold ("start", nil, nil) { state, x } state body-token x
+
+generator-consumer is fn ((ty : List String, name : String, rows : List String)) -> List String
+  loop is first-row rows
+  rest is later-rows rows
+  action is first-row rest
+  binder is hd (more loop)
+  a is fold-check (hd loop, name, fold-check (second loop, "foreach", id-name binder))
+  b is fold-check (third loop, "{", fold-check (row-key (tl (more loop)), " }", a))
+  c is fold-check (hd (later-rows rest), "", fold-check (hd action, "  ", b))
+  d is consume-shape (row-key ty, binder, tl action)
+  valid is fold-check (c, "ok", d)
+  valid
+    = "ok" then tl action
+    otherwise Empty String
+
+generator-owner is fn ((name : String, owner : String)) -> String
+  owner
+    = name then "bad"
+    otherwise id-name owner
+
+generator-start is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, use-site : List String)) -> List String
+  call is first-row use-site
+  owner is hd call
+  argument is more call
+  action is generator-consumer (ty, owner, later-rows use-site)
+  nil is Empty String
+  a is fold-check (second call, "is", fold-check (third call, name, generator-owner (name, owner)))
+  b is fold-check (id-name param, "ok", fold-check (id-name name, "ok", a))
+  c is usable (hd action, fold-check (b, "ok", generator-input (input, argument)))
+  scope is nil prepend (row-key input) prepend (key-for param)
+  out is direction-binding (nil, param, input, argument)
+  context is ordered (put-tokens (put-row (put-row (nil, ty), action), result))
+  initial is (out, scope, "1", "start", context, nil)
+  c
+    = "ok" then sequence-end (actions fold initial { state, x } state sequence-token x)
+    otherwise nil
+
+custom-sequence is fn ((header : List String, rows : List String)) -> List String
+  fields is tl (more header)
+  input is ordered (tl (ordered (skip-two fields)))
+  yields-row is first-row rows
+  resume-rows is later-rows rows
+  return-rows is later-rows resume-rows
+  result-row is first-row return-rows
+  parts is body-parts (later-rows return-rows)
+  a is fold-check (second header, "is", fold-check (hd (more header), "(", second fields))
+  resumes-row is first-row resume-rows
+  mode is fold-check (hd resumes-row, "  ", row-key (tl resumes-row))
+  b is fold-check (a, ":", fold-check (hd (ordered header), ")", mode))
+  c is fold-check (b, " resumes Unit", fold-check (hd yields-row, "  ", second yields-row))
+  d is fold-check (c, "yields", fold-check (hd result-row, "  ", second result-row))
+  d
+    = "->" then generator-start (hd header, hd fields, input, skip-two yields-row, skip-two result-row, before-tokens parts, after-tokens parts)
+    otherwise Empty String
+
+enum-sequence is fn ((tokens : List String, rows : List String)) -> List String
+  kind is third rows
+  kind
+    = "generator" then put-tokens (custom-sequence (first-row rows, later-rows rows), put-row (Empty String, first-row tokens))
+    otherwise tokens
+
+custom-source is fn (tokens : List String) -> List String
+  kind is third tokens
+  kind
+    = "generator" then custom-sequence (first-row tokens, later-rows tokens)
+    = "Enum" then enum-sequence (tokens, later-rows tokens)
+    otherwise tokens
+
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
   module is program-source (tokens, context)
   module
@@ -11964,7 +12299,7 @@ versioned-module is fn ((tokens : List String, context : List String, label : St
 controlled-module is fn ((tokens : List String, issue : List String), context : List String) -> String
   label is context-label (hd context, second context)
   issue
-    Empty then versioned-module (tokens, context, label)
+    Empty then versioned-module (custom-source tokens, context, label)
     Entry (one, rest) then ""
 
 checked-source is fn ((revision : String, features : String, tokens : List String)) -> String
@@ -12067,7 +12402,7 @@ diagnostic-token is fn ((site : List String, word : String, symbol : String, lin
     = "item" then feature-site (second site, word, line, column, site)
     otherwise site
 
-diagnostic-emitted is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> List String
+diagnostic-emitted is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> List String
   tokens
 
 # The source coordinates of words and opening parentheses are
@@ -12101,16 +12436,16 @@ diagnostic-word is fn ((mode : String, pending : String)) -> String
     = "code" then pending
     otherwise ""
 
-diagnostic-mode is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
+diagnostic-mode is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
   mode
 
-diagnostic-pending is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
+diagnostic-pending is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
   diagnostic-word (mode, pending)
 
-diagnostic-tag is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
+diagnostic-tag is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
   tag
 
-diagnostic-suffix is fn ((tokens : List String, tag : String, suffix : String, mode : String, pending : String)) -> String
+diagnostic-suffix is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
   suffix
 
 emitted-site is fn ((tokens : List String, site : List String, mode : String, pending : String, symbol : String, row : String, col : String, line : String, column : String)) -> List String
@@ -12132,7 +12467,7 @@ diagnostic-start is fn ((mode : String, pending : String)) -> String
     otherwise ""
 
 diagnostic-step is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, site : List String), symbol : String) -> (String, String, String, String, String, String, String, String, List String)
-  next is (Empty String, tag, suffix, mode, pending) lex-step symbol
+  next is (tag, suffix, mode, Empty String, pending) lex-step symbol
   start is diagnostic-start (mode, pending)
   found is source-site (diagnostic-emitted next, site, mode, pending, symbol, start-line, start-column, line, column)
   start

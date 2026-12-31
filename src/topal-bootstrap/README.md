@@ -390,7 +390,18 @@ lexical contexts remain open.
   Other List transforms for these classifiers remain unsupported.
   The [generator code](../../examples/language/generator-error-codes.t)
   has its own identity and can occur in an immutable binding or product.
-  Qualify each code with its namespace. Generator execution remains open.
+  Qualify each code with its namespace.
+* [Custom generators](src/stages/generators.rs) support a closed
+  declaration with a single input, Unit resumption and one direct
+  consuming root `foreach`. The compiler expands the checked sequence
+  into typed local bindings. The initial argument is evaluated once.
+  Each action runs before its resumption and [later locals](../../examples/language/custom-generator-suspension.t).
+  Early returns still require a valid action. The supported directions
+  include single-scalar Character literals, String, Unit, Boolean,
+  exact finite numbers, Comparison, Enum, Optional Int and positional
+  products. A successful Unit resumption can introduce its own local.
+  General grapheme segmentation, close delivery, captures, transfers
+  through functions and debugger inspection remain open.
 * [Arithmetic Results](src/stages/results.rs) support explicit Int,
   Nat, Rational and `(Int, Int)` success types with `lang arithmetic ArithmeticErrorCode`.
   A [successful value](../../examples/language/result-success.t) enters
