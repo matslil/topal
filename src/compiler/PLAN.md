@@ -660,3 +660,36 @@ then migrate helpers and retire the superseded code as specified by
   Coverage reaches 166 of 322, including 161 of the original 306.
   Other fallible operations, nested decisions, optional Error fields,
   structured diagnostics and debugger qualification remain open.
+* **Step 1, storage for checked arithmetic.** As step 2 grew,
+  stage two exhausted its 128 MiB arena. Pass the literal marker
+  arguments directly and share joined text when a flat copy would
+  exceed a 24-byte node. The [label test](../topal-bootstrap/tests/fixtures/join-space.t)
+  creates three 33-byte labels per byte of an ASCII input over
+  three passes. Copying all the labels would consume 144 MiB for
+  a 1 MiB input. Check both emitters and the compiler fixed point
+  without changing the private profile or its limits.
+* **Step 2, checked arithmetic.** Store the source position of
+  each fallible operand before reordering declarations. Use one
+  structured error constructor for `TOPAL-COMPILER-RESULT-001`.
+  The [stage tests](../topal-bootstrap/src/stages/results.rs)
+  compare seven additional shared programs with the interpreter.
+  Cover [dynamic construction](../../examples/language/dynamic-rational-construction.t),
+  [returning actions](../../examples/language/function-return-error-code-decision-actions.t),
+  [negative powers](../../examples/language/result-negative-power-error.t),
+  [Int](../../examples/language/int-checked-construction.t) and
+  [Nat](../../examples/language/nat-checked-construction.t) validation,
+  [classified narrowing](../../examples/language/dynamic-rational-int-validation.t)
+  and [Euclidean operations](../../examples/language/int-euclidean-modulo.t).
+  Check signs, both zero-denominator codes, locations, pair payload
+  boxing and projection, negative cases and unchanged Error forwarding.
+  Coverage reaches 173 of 322, including 168 of the original 306.
+  Dynamic checks currently recognize specific parameter operands.
+  General expressions, other Result families, nested decisions,
+  diagnostics, ABI qualification and debug inspection remain open.
+  At this checkpoint the 582,340-byte compiler source emits
+  1,738,871 bytes of LLVM for 1,411 functions. Clean and regular
+  offline builds produce the same 616,608-byte executable.
+  Next, preserve the stored fields of a failed Result under
+  `TOPAL-ERROR-FIELD-001` and `TOPAL-COMPILER-ERROR-OPTIONAL-FIELDS-001`.
+  The [composition example](../../examples/language/optional-result-composition.t)
+  needs absent detail and cause and a present source location.

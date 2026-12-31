@@ -384,7 +384,7 @@ lexical contexts remain open.
   has its own identity and can occur in an immutable binding or product.
   Qualify each code with its namespace. Generator execution remains open.
 * [Arithmetic Results](src/stages/results.rs) support explicit Int,
-  Nat and Rational success types with `lang arithmetic ArithmeticErrorCode`.
+  Nat, Rational and `(Int, Int)` success types with `lang arithmetic ArithmeticErrorCode`.
   A [successful value](../../examples/language/result-success.t) enters
   the contract once. Passing or returning an existing Result preserves
   its tag and payload. Dividing a Rational by a Rational parameter in
@@ -396,6 +396,11 @@ lexical contexts remain open.
   `Ok` and either a whole Error fallback or [all four codes](../../examples/language/exhaustive-error-code-decisions.t).
   A selected whole Error exposes its stored `code` and `domain`.
   Nested decisions, optional fields and debug views remain open.
+  [Dynamic Rational construction](../../examples/language/dynamic-rational-construction.t)
+  from two Int parameters distinguishes `indeterminate` for zero
+  over zero from `division-by-zero` for other numerators over zero.
+  [Returning actions](../../examples/language/function-return-error-code-decision-actions.t)
+  can handle these cases separately.
 * In v0.1 the [static queries](../../examples/language/static-introspection.t)
   cover the context, directly named fundamental types and comparisons
   of their identities. The numeric Version has four components.
@@ -473,8 +478,9 @@ lexical contexts remain open.
   every step against the nonnegative bound plus one. Only the proven
   argument to the recursive function can recover Nat after subtraction.
   The same restriction applies to [mutual recursion](../../examples/language/nat-mutual-recursion.t).
-  Infinity, dynamic validation, more general range proofs and full
-  numeric conversions remain open.
+  [Nat construction](../../examples/language/nat-checked-construction.t)
+  checks the sign of a dynamic Int parameter before retaining its digits.
+  Infinity, more general range proofs and full numeric conversions remain open.
 * An [explicit measure](../../examples/language/explicit-multi-parameter-decreases.t)
   can name an Int or Nat parameter in a unary or binary declaration.
   The compiler checks the corresponding argument of every recursive
@@ -486,8 +492,10 @@ lexical contexts remain open.
   `(right, left % right)` call can rely on the nonzero divisor.
   The compiler also accepts `%` and `/%` with finite nonzero integer
   literals as divisors. Decimal long division returns a nonnegative
-  remainder for either divisor sign. Dynamic zero divisors for these
-  two Int operations still need structured arithmetic Results.
+  remainder for either divisor sign. With an Int divisor parameter,
+  the two [dynamic operations](../../examples/language/int-euclidean-modulo.t)
+  report their own domains for zero, and preserve a scalar or
+  a pair of integers on success.
 * [Finite Rational values](src/stages/rational.rs) use a pair of
   immutable integer strings. The compiler constructs the pair at
   runtime from exact decimal fractions, single integer literals and
@@ -506,11 +514,19 @@ lexical contexts remain open.
   Rational constructors and divisions of two integer literals.
   Unclassified division still produces a Rational. An Int value can
   also enter a Rational binding or function result with denominator one.
+  [Int construction](../../examples/language/int-checked-construction.t)
+  from a Rational parameter and a [classified initializer](../../examples/language/dynamic-rational-int-validation.t)
+  such as an Int parameter divided by a nonzero literal check that
+  the reduced denominator is one. A fractional value produces
+  `not-representable` through the arithmetic Result.
 * [Exact powers](../../examples/language/exact-arithmetic.t) take a
   Nat or a nonnegative literal exponent. Repeated squaring consumes
   one binary digit of the decimal exponent magnitude at a time.
   A [negative literal exponent](../../examples/language/rational-negative-exponent.t)
   takes the reciprocal when the Rational base is provably nonzero.
+  A [Rational base parameter](../../examples/language/result-negative-power-error.t)
+  with an Int exponent can instead report `division-by-zero`
+  at the base occurrence through an arithmetic Result.
   Binary functions can use nonnegative Int literals in Nat positions
   in both infix and packaged calls. Overlapping Int and Nat signatures
   retain declaration order.
@@ -590,7 +606,12 @@ permit up to 2 MiB of emitted LLVM. Older compiler entries and text
 transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
-for the life of one process. Scalar traversal shares one immutable
+for the life of one process. A String join copies up to 16 bytes.
+Above that length both runtimes link the immutable operands in a
+24-byte node, which takes less space than a flat copy including
+its eight-byte header. The [label test](tests/fixtures/join-space.t)
+builds three labels per input scalar across three complete traversals.
+Scalar traversal shares one immutable
 value per ASCII byte in the single-threaded runtime. A
 [repeated traversal](tests/fixtures/scalar-space.t) checks nine passes
 over an entire 1 MiB input in both generated runtimes.

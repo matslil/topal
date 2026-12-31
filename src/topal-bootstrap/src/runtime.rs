@@ -145,7 +145,9 @@ fail:
   call void @exhausted()
   unreachable
 bounded:
-  %small = icmp ule i64 %size, 64
+  ; A flat value needs an eight-byte header plus the text. Share
+  ; the operands when a 24-byte node would occupy less space.
+  %small = icmp ule i64 %size, 16
   br i1 %small, label %copy, label %share
 share:
   %node = call ptr @reserve(i64 24)

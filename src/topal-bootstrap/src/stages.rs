@@ -156,6 +156,31 @@ fn comparison_space_is_reusable_in_both_runtimes() {
     check_output(&translate(&compiler, source));
 }
 
+// TOPAL-STRING-CONCAT-001 and TOPAL-BOOT-PROFILE-005. Copying
+// the 33-byte labels into 48-byte allocations on all three passes
+// requires 144 MiB. Sharing the prefix uses 24 bytes per join.
+#[test]
+fn repeated_labels_share_their_prefix_in_both_runtimes() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let application = work.0.join("application");
+    let source = include_str!("../tests/fixtures/join-space.t");
+    let bootstrap = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let native = translate(&compiler, source);
+    let mut input = vec![b'x'; 1 << 20];
+    *input.last_mut().unwrap() = b'Z';
+    for module in [&bootstrap, &native] {
+        publish(module, &application, COMPILER).unwrap();
+        for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
+            let output = run(&application, text);
+            assert!(output.status.success(), "{}", output.status);
+            let expected = format!("0123456789abcdef0123456789abcdef{last}").repeat(3);
+            assert_eq!(output.stdout, expected.as_bytes());
+        }
+    }
+}
+
 // TOPAL-BOOT-PROFILE-003. Nine traversals of a full ASCII input
 // would require 144 MiB if each scalar occupied another aligned cell.
 #[test]
