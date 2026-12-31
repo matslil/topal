@@ -509,3 +509,13 @@ then migrate helpers and retire the superseded code as specified by
   and unsupported transforms. This brings coverage to 134 of 322,
   including 130 of the original 306. Recursive Lists, general row
   patterns, additional transforms and debugging remain open.
+* **Step 2, nested Int and String pair Lists.** For
+  `TOPAL-COMPILER-LIST-RECURSIVE-001`, [preserve an outer List](../../examples/language/nested-lists.t)
+  across a call. Its 16-byte nodes point to the 24-byte pair nodes.
+  The [stage checks](../topal-bootstrap/src/stages/products.rs)
+  distinguish `Some Empty` from `None` and compare rows whose order,
+  length or inner values differ. Check the different link offsets,
+  direct calls and ordered display. The reference example brings
+  coverage to 135 of 322, including 131 of the original 306. Keep
+  wider row classifiers, destructured folds, other recursive shapes
+  and debugger observations open.

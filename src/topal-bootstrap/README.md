@@ -179,6 +179,11 @@ lexical contexts remain open.
   field before touching the second. The [pair List tests](src/stages/products.rs)
   also exercise an empty List, decisions, counting, display, labeled
   and anonymous calls, Tuple results and Record forwarding.
+  A [List of Int and String pair Lists](../../examples/language/nested-lists.t)
+  keeps separate inner and outer links. Outer equality compares each
+  pair List in order. The first row can be present and empty, which
+  displays as `Some Empty`. This case supports neither arbitrary List
+  depth nor other recursive element classifiers.
   An anonymous pair pattern forwarding to a named function can bind
   different field classifiers. The compiler checks the body at its
   definition and specializes again against the actual argument.

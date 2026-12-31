@@ -674,6 +674,7 @@ after-field is fn ((phase : String, env : List String, first : String, names : L
 # distinct from its payload even when the value is absent.
 optional-of is fn (ty : String) -> String
   ty
+    = "G" then "W"
     = "j" then "J"
     = "ij" then "P"
     = "i" then "I"
@@ -684,6 +685,7 @@ optional-of is fn (ty : String) -> String
 
 payload-of is fn (ty : String) -> String
   ty
+    = "W" then "G"
     = "J" then "j"
     = "P" then "ij"
     = "I" then "i"
@@ -780,6 +782,10 @@ pair-item is fn (ty : String) -> String
 pair-token is fn ((state : String, x : String)) -> String
   key is state concat "/" concat x
   key
+    = "nested/(" then "row"
+    = "row/Int" then "key"
+    = "key/," then "value"
+    = "value/String" then "X"
     = "first/Int" then "i"
     = "first/String" then "s"
     = "i/," then "i,"
@@ -790,8 +796,15 @@ pair-token is fn ((state : String, x : String)) -> String
     = "s,/String" then "M"
     otherwise "bad"
 
+# TOPAL-COMPILER-LIST-RECURSIVE-001. The outer node holds
+# a List of Int/String pairs. It has a different tail offset.
+inline-item is fn (ty : String) -> String
+  ty
+    = "X" then "G"
+    otherwise pair-item ty
+
 pair-complete is fn ((state : String, x : String)) -> String
-  item is pair-item state
+  item is inline-item state
   item
     = "" then ""
     otherwise fold-check (x, ")", state)
@@ -804,6 +817,7 @@ other-element is fn (ty : String) -> String
 
 element-of is fn (ty : String) -> String
   ty
+    = "X" then "G"
     = "K" then "C"
     = "D" then "A"
     = "T" then "t"
@@ -874,6 +888,7 @@ pair-list is fn ((stack : List String, code : String, x : String)) -> (List Stri
   x
     = "Optional" then (stack, code, "list-optional")
     = "(" then (stack prepend "first", code, "list-pair")
+    = "List" then (stack prepend "nested", code, "list-pair")
     otherwise pair-scalar (tl stack, code, hd stack, list-classifier (stack, x))
 
 pair-list-step is fn ((stack : List String, code : String, x : String)) -> (List String, String, String)
@@ -1061,6 +1076,7 @@ optional-element is fn ((phase : String, env : List String, first : String, name
   next is fold-check (x, "Optional", "list-optional")
   x
     = "(" then ("list-pair", env prepend phase prepend "first", first, names, name, arg, right, out, pack)
+    = "List" then ("list-pair", env prepend phase prepend "nested", first, names, name, arg, right, out, pack)
     otherwise (next, env prepend phase, first, names, name, arg, right, out, pack)
 
 optional-element-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1260,6 +1276,8 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "G" then (data-field shape, "")
     = "H" then (data-field shape, "")
     = "M" then (data-field shape, "")
+    = "X" then (data-field shape, "")
+    = "W" then (data-field shape, "")
     = "D" then (data-field shape, "")
     = "T" then (data-field shape, "")
     = "V" then (data-field shape, "")
@@ -1804,6 +1822,7 @@ cell-test is fn ((operation : String, inner : String, left : String, right : Str
   inner
     = "j" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "ij" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "G" then "call i1 @pair.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then "call i1 @equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "d" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
     = "e" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
@@ -1820,6 +1839,7 @@ list-test is fn ((item : String, left : String, right : String)) -> String
 container-test is fn ((kind : String, left : String, right : String)) -> String
   item is element-of kind
   item
+    = "G" then "call i1 @rows.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "I" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "S" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then cell-test ("optional", payload-of kind, left, right)
@@ -1998,8 +2018,9 @@ observed-list is fn ((env : List String, stack : List String, op : String, tmp :
     otherwise (env, stack, "i", tmp, body concat count, globals, increment stamp)
 
 list-counter is fn (ty : String) -> String
-  item is pair-item ty
+  item is inline-item ty
   item
+    = "G" then "@rows.count"
     = "" then "@entry.count"
     otherwise "@pair.count"
 
@@ -2281,6 +2302,8 @@ pair-letter is fn (prior : String, token : String) -> String
     = "G" then prior
     = "H" then prior
     = "M" then prior
+    = "X" then prior
+    = "W" then prior
     = "T" then prior
     = "t" then prior
     = "A" then prior
@@ -2457,13 +2480,18 @@ count-encoding is fn ((env : List String, stack : List String, body : String, gl
 
 # A 32-bit identity has no pointer-valued list transform. Keep the
 # general transforms separate from construction and observation.
+ordinary-item is fn (item : String) -> String
+  item
+    = "G" then ""
+    otherwise item
+
 transform-element is fn (ty : String) -> String
   item is element-of ty
   shape is product-shape item
   shape
     = "i32" then ""
     = "{ptr,ptr}" then ""
-    otherwise item
+    otherwise ordinary-item item
 
 list-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   item is transform-element kind
@@ -2970,6 +2998,7 @@ empty-element is fn ((env : List String, stack : List String, kind : String, val
   x
     = "Optional" then (env, stack, "empty-optional", "", body, globals, stamp)
     = "(" then (env, stack, "empty-pair", "first", body, globals, stamp)
+    = "List" then (env, stack, "empty-pair", "nested", body, globals, stamp)
     otherwise typed-empty (env, stack, list-classifier (env, x), body, globals, stamp)
 
 empty-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -7646,6 +7675,8 @@ display-needed is fn (state : String, field : String) -> String
     = "G" then "yes"
     = "H" then "yes"
     = "M" then "yes"
+    = "W" then "yes"
+    = "X" then "yes"
     = "R" then "yes"
     = "l" then "yes"
     = "s" then "yes"
@@ -7691,6 +7722,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
     = "Z" then slot concat " = getelementptr i8, ptr @generator.closed, i64 0
 "
     = "ij" then pair-display (value, mark)
+    = "G" then slot concat " = call ptr @pair.is.text(ptr " concat value concat ")
+"
     = "j" then slot concat " = call ptr @list.text(ptr " concat value concat ", ptr @identity.text)
 "
     = "d" then slot concat " = getelementptr i8, ptr @completed, i64 0
@@ -7768,6 +7801,8 @@ list-text is fn ((item : String, value : String, mark : String)) -> String
 plain-display is fn ((ty : String, value : String, mark : String)) -> String
   item is element-of ty
   item
+    = "G" then "%show." concat mark concat " = call ptr @rows.text(ptr " concat value concat ")
+"
     = "A" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @arithmetic.text)
 "
     = "t" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @fundamental.text)
@@ -7948,7 +7983,11 @@ pair-list-display is fn (item : String) -> String
   %separator = call ptr @join(ptr %prefix, ptr @separator)
   %pair = call ptr @join(ptr %separator, ptr %show.b)
   %text = call ptr @join(ptr %pair, ptr @closing)"
-  display-loop ("@pair." concat item concat ".text", "", "@pair.tail", render)
+  pair is display-loop ("@pair." concat item concat ".text", "", "@pair.tail", render)
+  item
+    = "is" then pair concat (display-loop ("@rows.text", "", "@right", "  %row = call ptr @left(ptr %xs)
+  %text = call ptr @pair.is.text(ptr %row)"))
+    otherwise pair
 
 extra-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   item is pair-item ty
@@ -7972,6 +8011,8 @@ renderer-field is fn ((field : String, element : String)) -> String
 
 renderer-type is fn (field : String) -> String
   field
+    = "W" then "G"
+    = "X" then "G"
     = "K" then "C"
     = "D" then "A"
     = "T" then "t"
@@ -8976,6 +9017,27 @@ different:
 }
 "
 
+# A present row can contain a null inner List. Test presence
+# before reading either payload and compare only the inner Lists.
+row-support is fn (unused : String) -> String
+  compare is "  %x = call ptr @left(ptr %xs)
+  %y = call ptr @left(ptr %ys)
+  %equal = call i1 @pair.entries.equal(ptr %x, ptr %y)"
+  rows is entry-comparison ("@rows.equal", "@right", compare)
+  rows concat (count-loop ("@rows.count", "@right")) concat "define internal i1 @pair.option.equal(ptr %xs, ptr %ys) {
+  %a = icmp eq ptr %xs, null
+  %b = icmp eq ptr %ys, null
+  %missing = or i1 %a, %b
+  br i1 %missing, label %tags, label %both
+tags:
+  %same = icmp eq i1 %a, %b
+  ret i1 %same
+both:
+" concat compare concat "
+  ret i1 %equal
+}
+"
+
 # Pair nodes inline both immutable fields. The link follows the
 # second field, so every traversal uses the same offset.
 pair-list-support is fn (unused : String) -> String
@@ -9000,7 +9062,8 @@ second:
   %c = call ptr @right(ptr %xs)
   %d = call ptr @right(ptr %ys)
   %equal = call i1 @equal(ptr %c, ptr %d)"
-  storage concat (count-loop ("@pair.count", "@pair.tail")) concat (entry-comparison ("@pair.entries.equal", "@pair.tail", test))
+  pairs is storage concat (count-loop ("@pair.count", "@pair.tail")) concat (entry-comparison ("@pair.entries.equal", "@pair.tail", test))
+  pairs concat (row-support "")
 
 list-marker is fn (x : String) -> String
   x
@@ -9008,10 +9071,15 @@ list-marker is fn (x : String) -> String
     = "Empty" then "container"
     otherwise ""
 
+pending-list is fn (x : String) -> String
+  x
+    = "(" then "yes"
+    otherwise list-marker x
+
 pair-list-needed is fn (prior : String, x : String) -> String
   prior
     = "yes" then prior
-    = "container" then fold-check (x, "(", "yes")
+    = "container" then pending-list x
     otherwise list-marker x
 
 pair-list-library is fn (tokens : List String) -> String

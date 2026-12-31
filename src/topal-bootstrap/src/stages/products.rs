@@ -5,6 +5,7 @@ use std::path::Path;
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     pair_lists(compiler, application);
+    nested_lists(compiler, application);
     list_boundaries(compiler, application);
     record_boundaries(compiler, application);
     packages(compiler, application);
@@ -90,6 +91,63 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-LIST-RECURSIVE-001. A null first field still
+// denotes a present row. The next pointer belongs to the outer List.
+fn nested_lists(compiler: &Path, application: &Path) {
+    let example = include_str!("../../../../examples/language/nested-lists.t");
+    check_closed(
+        compiler,
+        application,
+        example,
+        "(Some Entry ( (7, \"seven\"), Empty ), 1, true)\n",
+    );
+    let ir = translate(compiler, example);
+    assert!(ir.contains("define internal ptr @f.preserve(ptr %arg)"));
+    assert_eq!(ir.matches("call ptr @f.preserve(").count(), 1);
+    assert!(ir.contains("call ptr @rows.count(ptr %x.preserved)"));
+    assert!(ir.contains("call i1 @rows.equal(ptr %x.preserved, ptr %x.copy)"));
+    let equal = ir
+        .split_once("define internal i1 @rows.equal(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert!(equal.contains("call i1 @pair.entries.equal(ptr %x, ptr %y)"));
+    assert!(equal.contains("call ptr @right(ptr %xs)"));
+    assert!(!equal.contains("@pair.tail"));
+    let setup = format!(
+        "{HEADER}blank : List (Int, String) is Empty
+row : List (Int, String) is Entry ((7, \"seven\"), Empty)
+changed : List (Int, String) is Entry ((7, \"x\"), Empty)
+none : List List (Int, String) is Empty
+single : List List (Int, String) is Entry (blank, Empty)
+rows : List List (Int, String) is Entry (blank, Entry (row, Empty))
+other : List List (Int, String) is Entry (blank, Entry (changed, Empty))
+swapped : List List (Int, String) is Entry (row, Entry (blank, Empty))\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{setup}(first none, first single, first rows, (first none) != (first single), (first rows) = (first single), rows != other, rows != swapped, rows != single, entry-count rows, rows)"
+        ),
+        "(None, Some Empty, Some Empty, true, true, true, true, true, 2, Entry ( Empty, Entry ( Entry ( (7, \"seven\"), Empty ), Empty ) ))\n",
+    );
+    for bad in [
+        "rows = row",
+        "xs : List List (Int, String) is Entry (7, Empty)\nxs",
+        "xs : List List (Int, String) is Entry (rows, Empty)\nxs",
+        "xs : List (String, Int) is Empty\nys : List List (Int, String) is Entry (xs, Empty)\nys",
+        "rows reverse",
+        "uncons rows",
+    ] {
+        let output = run(compiler, format!("{setup}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty(), "{bad}");
     }
 }
 
