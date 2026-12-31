@@ -592,3 +592,20 @@ then migrate helpers and retire the superseded code as specified by
   receiver, exact arithmetic, order, original input and invalid patterns.
   Coverage reaches 146 of 322, including 141 of the original 306.
   Other product transforms, source diagnostics and debug views remain open.
+* **Step 2, finite Rational values.** Under `TOPAL-COMPILER-EXACT-001`
+  reduce each fraction by the exact Euclidean GCD of its magnitudes.
+  Keep signs on the numerator and represent zero as 0/1. Check
+  [construction](../../examples/language/rational-exact-construction.t),
+  [identities](../../examples/language/exact-numeric-zero.t),
+  [absolute value](../../examples/language/exact-numeric-absolute.t),
+  [negation](../../examples/language/exact-numeric-negate.t),
+  [division](../../examples/language/finite-exact-division-and-comparison.t),
+  [three-way comparison](../../examples/language/exact-three-way-comparison.t),
+  [Nat ordering](../../examples/language/nat-equality-and-ordering.t)
+  and [decision operands](../../examples/language/comparison-decision-forms.t)
+  against the interpreter. The [stage tests](../topal-bootstrap/src/stages/rational.rs)
+  also exercise mixed arithmetic, pair equality, digit grouping,
+  negative fractions between zero and minus one and invalid divisors.
+  Coverage reaches 154 of 322, including 149 of the original 306.
+  Decimal exponents, powers, dynamic arithmetic Results, general
+  conversions, source diagnostics and debug inspection remain open.

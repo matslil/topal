@@ -13,6 +13,7 @@ mod callables;
 mod exits;
 mod list_queries;
 mod products;
+mod rational;
 mod reader;
 mod recursion;
 mod roots;
@@ -332,6 +333,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     );
     check_programs(&compiler, &application);
     recursion::check(&compiler, &application);
+    rational::check(&compiler, &application);
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
     publish(&ir, &application, Entry::Transform).unwrap();
     let value = run(&application, b"fresh");

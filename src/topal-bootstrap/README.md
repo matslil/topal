@@ -476,6 +476,15 @@ lexical contexts remain open.
   literals as divisors. Decimal long division returns a nonnegative
   remainder for either divisor sign. Other dynamic divisors still
   need structured arithmetic Results.
+* [Finite Rational values](src/stages/rational.rs) use a pair of
+  immutable integer strings. The compiler constructs the pair at
+  runtime from exact decimal fractions, single integer literals and
+  closed literal pairs with nonzero denominators. Topal functions
+  reduce both magnitudes by their GCD and normalize the sign.
+  Arithmetic includes `+`, `-`, `*`, division by nonzero literals,
+  `absolute`, `negate` and the numeric identities `zero` and `one`.
+  Mixed comparisons use denominator one for Int and Nat, then compare
+  exact cross-products. A type query alone needs no arithmetic code.
 * Function selection follows the checked input types.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter
