@@ -19,6 +19,7 @@ fn reject(compiler: &Path, bad: &str) {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    measured(compiler, application);
     natural_numbers(compiler, application);
     let down = include_str!("../../../../examples/language/mutual-int-recursion.t");
     let up = include_str!("../../../../examples/language/mutual-increasing-int-recursion.t");
@@ -80,6 +81,72 @@ read 10\n"
         three.replace("then 300", "then false"),
         three.replace("  c\n", "  c + 1\n"),
         three.replace("  c\n", "  _ is alpha c\n  c\n"),
+    ] {
+        reject(compiler, &bad);
+    }
+}
+
+// TOPAL-FUNCTION-DECREASES-001, TOPAL-COMPILER-FUNCTION-DECREASES-001.
+fn measured(compiler: &Path, application: &Path) {
+    let example =
+        include_str!("../../../../examples/language/explicit-multi-parameter-decreases.t");
+    check_closed(compiler, application, example, "12\n");
+    let ir = translate(compiler, example);
+    let prototype = "define internal fastcc ptr @f.repeat-add(ptr %arg, ptr %x.total) noinline";
+    assert_eq!(ir.matches(prototype).count(), 1);
+    assert_eq!(ir.matches("call fastcc ptr @f.repeat-add(").count(), 2);
+    assert!(!ir.contains("try.to.nat"));
+    let right = format!(
+        "{HEADER}advance is fn (total : Int, count : Nat) -> Int : Decreases (count)
+  count
+    <= 2 then total
+    otherwise advance (total + 5, count - 3)
+advance (1, 8)\n"
+    );
+    check_closed(compiler, application, &right, "11\n");
+    let twice = format!(
+        "{HEADER}ways is fn (sum : Int, k : Int) -> Int : Decreases k
+  k
+    >= 0 then sum
+    otherwise (ways (sum, k + 1)) + (ways (sum, k + 2))
+ways (1, -3)\n"
+    );
+    check_closed(compiler, application, &twice, "5\n");
+    let unary = format!(
+        "{HEADER}finish is fn (i : Int) -> Int : Decreases (i)
+  i
+    <= 0 then i
+    otherwise finish (i - 3)
+finish 5\n"
+    );
+    check_closed(compiler, application, &unary, "-1\n");
+    let pair = example
+        .replace("total : Int) -> Int", "total : Nat) -> Nat")
+        .replace("total + 3", "total + total")
+        .replace("repeat-add (4, 0)", "repeat-add (3, 5)");
+    check_closed(compiler, application, &pair, "40\n");
+    for bad in [
+        unary.replace("Decreases (i)", "Decreases ()"),
+        unary.replace("Decreases (i)", "Decreases (i, i)"),
+        pair.replace("total + total", "total - 1"),
+        pair.replace("repeat-add (3, 5)", "repeat-add (3, -1)"),
+        example.replace(" : Decreases count", ""),
+        example.replace("Decreases count", "Decreases total"),
+        example.replace("Decreases count", "Decreases unknown"),
+        example.replace("Decreases count", "Decreases count total"),
+        example.replace("count - 1", "count - 2"),
+        example.replace("count - 1", "count + 1"),
+        example.replace("count - 1", "total - 1"),
+        example.replace("then total", "then repeat-add (count - 1, total)"),
+        example.replace("total + 3", "repeat-add (count, total)"),
+        example
+            .replace("total : Int) -> Int", "total : Nat) -> Nat")
+            .replace("total + 3", "total - 3"),
+        example.replace("repeat-add (4, 0)", "repeat-add (-1, 0)"),
+        right.replace("count - 3", "count - 4"),
+        right.replace("total + 5, count - 3", "count - 3, total + 5"),
+        twice.replace("k + 2", "k + 0"),
+        twice.replace("k + 1", "k - 1").replace("ways (1, -3)", "0"),
     ] {
         reject(compiler, &bad);
     }

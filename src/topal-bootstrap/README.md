@@ -450,7 +450,7 @@ lexical contexts remain open.
   remain open. Termination does not guarantee enough stack or arena space.
 * [Finite Nat](../../examples/language/nat-functions.t) parameters
   and results preserve the exact Int digits. Nonnegative literals can
-  initialize a Nat or supply a unary argument. Addition and multiplication
+  initialize a Nat or supply a unary or binary argument. Addition and multiplication
   of two Nat values preserve Nat. Mixed arithmetic and subtraction
   produce Int. Comparisons reuse the same digits. For a [decreasing
   call](../../examples/language/nat-recursion.t) the compiler checks
@@ -459,6 +459,11 @@ lexical contexts remain open.
   The same restriction applies to [mutual recursion](../../examples/language/nat-mutual-recursion.t).
   Infinity, dynamic validation, more general range proofs and full
   numeric conversions remain open.
+* An [explicit measure](../../examples/language/explicit-multi-parameter-decreases.t)
+  can name an Int or Nat parameter in a unary or binary declaration.
+  The compiler checks the corresponding argument of every recursive
+  call. A flat expression can update the other argument independently.
+  Nested calls in that field and lexicographic measures remain open.
 * Function selection follows the checked input types.
   [Overloads](../../examples/language/function-overloads.t) differ by
   their complete input types or staticness. Changing only a parameter

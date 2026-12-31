@@ -2413,15 +2413,30 @@ member-code is fn ((env : List String, ty : String)) -> String
     = "ok" then ty
     otherwise pair-member-code ty
 
+# TOPAL-COMPILER-FUNCTION-DECREASES-001. A proof for one argument
+# must never validate an Int expression in another position.
+package-natural is fn ((env : List String, name : String, position : String, value : String)) -> String
+  key is position concat "/" concat name
+  expected is find-name (env, "/nat-parameter/" concat key)
+  expected
+    = "n" then natural-argument (env, key, value)
+    otherwise "i"
+
+call-member is fn ((env : List String, stack : List String, kind : String, value : String, position : String)) -> String
+  context is fold-check (kind, "i", hd stack)
+  context
+    = "invoke" then package-natural (env, second stack, position, value)
+    otherwise member-code (env, kind)
+
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
-  field is member-code (env, kind)
+  field is call-member (env, more stack, kind, value, "right")
   combined is make-pair (env, more stack, field, value, body, globals, stamp, second stack, third stack, action)
   field
     = "bad" then bad-expr env
     otherwise combined continue-tuple action
 
 first-part is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  field is member-code (env, kind)
+  field is call-member (env, stack, kind, value, "left")
   field
     = "bad" then bad-expr env
     otherwise store-part (env, stack, field, value, body, globals, stamp)
@@ -4708,13 +4723,19 @@ unary-close is fn (arg : String) -> String
     = "n" then ") noinline"
     otherwise ")"
 
+binary-close is fn (env : List String) -> String
+  measure is find-name (env, "/measure")
+  measure
+    = "" then ")"
+    otherwise ") noinline"
+
 function-head is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), suffix : String) -> String
   prefix is parameter-copy (arg, first, names)
   start is "(" concat (typed-operand (arg, "%arg"))
   right
     = "" then start concat suffix concat (unary-close arg) concat " {
 " concat prefix
-    otherwise start concat ", " concat (typed-operand (find-name (env, parameter-slot right), "%x." concat right)) concat suffix concat ") {
+    otherwise start concat ", " concat (typed-operand (find-name (env, parameter-slot right), "%x." concat right)) concat suffix concat (binary-close env) concat " {
 " concat prefix
 
 bad-file is fn (line : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -4777,10 +4798,20 @@ pair-header is fn ((env : List String, name : String, left : String, right : Str
     = "bad" then env
     otherwise right-overload (env, name, left, right, inputs, mode)
 
+natural-parameter is fn ((env : List String, name : String, position : String, ty : String)) -> List String
+  ty
+    = "n" then env prepend ty prepend (key-for ("/nat-parameter/" concat position concat "/" concat name))
+    otherwise env
+
+binary-header is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
+  first is natural-parameter (env, name, "left", left)
+  scope is natural-parameter (first, name, "right", right)
+  pair-header (scope, name, member-code (env, left), member-code (env, right), inputs, mode)
+
 register-call is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
   right
     = "" then env
-    otherwise pair-header (env, name, member-code (env, left), member-code (env, right), inputs, mode)
+    otherwise binary-header (env, name, left, right, inputs, mode)
 
 body-context is fn ((env : List String, mode : String)) -> List String
   mode
@@ -4850,15 +4881,60 @@ private-convention is fn ((pubs : List String, symbol : String, inputs : String,
     = "n." then "fastcc "
     otherwise ordinary
 
-typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+# A named measure must select a parameter in this declaration. Keep
+# the position, signature and convention local to the function body.
+measure-header is fn ((pubs : List String, measure : String)) -> List String
+  measure
+    = "" then pubs
+    otherwise pubs prepend measure prepend (key-for "/measure")
+
+first-position is fn (right : String) -> String
+  right
+    = "" then "unary"
+    otherwise "left"
+
+measure-position is fn ((measure : String, first : String, second-name : String, left : String, right : String)) -> String
+  measure
+    = "" then ""
+    = "_" then "bad"
+    = first then fold-check (integer-base left, "i", first-position right)
+    = second-name then fold-check (integer-base right, "i", "right")
+    otherwise "bad"
+
+measure-check is fn ((position : String, valid : String)) -> String
+  position
+    = "" then valid
+    = "bad" then "bad"
+    otherwise fold-check (valid, "done", "done")
+
+measure-convention is fn ((position : String, ordinary : String)) -> String
+  position
+    = "" then ordinary
+    otherwise "fastcc "
+
+binary-measure is fn ((env : List String, name : String, position : String, left : String, right : String)) -> List String
+  types is env prepend left prepend (key-for "/left-type") prepend right prepend (key-for "/right-type")
+  indexed is types prepend position prepend (key-for "/position")
+  inside is register-convention (indexed, find-name (env, "/function"), "fastcc ")
+  direct-candidate (inside, name, find-name (env, "/measure"))
+
+measure-scope is fn ((env : List String, name : String, position : String, left : String, right : String, param : String)) -> List String
+  position
+    = "" then direct-scope (env, left concat "." concat right, name, param)
+    = "unary" then direct-candidate (register-convention (env, find-name (env, "/function"), "fastcc "), name, param)
+    otherwise binary-measure (env, name, position, left, right)
+
+typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String, measure : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
-  initial is ("open", pubs, "", nil, "", "", "", "", "")
+  initial is ("open", measure-header (pubs, measure), "", nil, "", "", "", "", "")
   final is tokens fold initial { state, x } state sig-step x
   left is signature-input final
   right is signature-right final
   inputs is left concat "." concat right
   unique is overload-key (pubs, name, inputs, mode)
-  valid is declaration-kind (fold-check (unique, "ok", signature-ok final), signature-output final, inputs)
+  position is measure-position (measure, signature-first final, signature-second final, left, right)
+  shape is declaration-kind (fold-check (unique, "ok", signature-ok final), signature-output final, inputs)
+  valid is measure-check (position, shape)
   arity is exit-arity (pubs, name, left, right)
   scope is (declare-name (pubs, name, inputs)) prepend arity prepend (key-for ("/arity/" concat name))
   ty is signature-output final
@@ -4866,9 +4942,9 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
   header is register-header (calls, call-key (name, inputs), mode, ty)
   symbol is qualified-symbol (pubs, name, inputs, mode)
   bindings is (body-context (final signature-env symbol, mode)) prepend symbol prepend (key-for "/function")
-  checked is direct-scope (bindings, inputs, name, signature-first final)
+  checked is measure-scope (bindings, name, position, left, right, signature-first final)
   suffix is find-name (pubs, "/hidden/" concat symbol)
-  convention is private-convention (pubs, symbol, inputs, signature-convention (left, right, ty))
+  convention is measure-convention (position, private-convention (pubs, symbol, inputs, signature-convention (left, right, ty)))
   declared is register-convention (header, symbol, convention)
   head-code is code concat (definition-start (suffix concat convention)) concat (carrier ty) concat " @f." concat symbol concat (final function-head suffix)
   valid
@@ -4991,6 +5067,7 @@ package-declaration is fn ((pubs : List String, name : String, tokens : List Str
 
 default-marker is fn (prior : String, token : String) -> String
   token
+    = "Decreases" then "measured"
     = "default" then "named"
     otherwise prior
 
@@ -5114,13 +5191,40 @@ record-body is fn ((pubs : List String, env : List String, mode : String, result
 ", globals, stamp, Empty String)
     otherwise bad-file line
 
+declaration-form is fn ((kind : String, form : String)) -> String
+  form
+    = "measured" then form
+    otherwise kind
+
+only-measure is fn ((token : String, end : String)) -> String
+  end
+    = "" then token
+    otherwise ""
+
+measure-name is fn (tokens : List String) -> String
+  first is hd tokens
+  first
+    = "(" then only-measure (second tokens, fold-check (third tokens, ")", hd (more tokens)))
+    otherwise only-measure (first, second tokens)
+
+measured-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  parts is cut-at (tokens, "Decreases")
+  prior is ordered (before-tokens parts)
+  measure is measure-name (after-tokens parts)
+  valid is fold-check (hd prior, ":", id-name measure)
+  valid
+    = "ok" then typed-declaration (pubs, name, ordered (tl prior), code, data, "ordinary", measure)
+    otherwise bad-file tokens
+
 ordinary-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   named is find-name (pubs, "/named-call/" concat name)
   form is tokens fold named { state, x } state default-marker x
   kind is fold-check (hd tokens, "(", fold-check (second tokens, "(", form))
-  kind
+  dispatch is declaration-form (kind, form)
+  dispatch
+    = "measured" then measured-declaration (pubs, name, tokens, code, data)
     = "named" then package-declaration (pubs, name, tokens, code, data)
-    otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary")
+    otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary", "")
 
 dispatch-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, shape : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   shape
@@ -5131,7 +5235,7 @@ declare is fn ((pubs : List String, name : String, tokens : List String, code : 
   prefix is hd tokens
   shape is fold-check (prefix, "(", hd (more tokens))
   prefix
-    = "static" then typed-declaration (pubs, name, tl tokens, code, data, "static")
+    = "static" then typed-declaration (pubs, name, tl tokens, code, data, "static", "")
     = "(" then dispatch-declaration (pubs, name, tokens, code, data, shape)
     otherwise ordinary-declaration (pubs, name, tokens, code, data)
 
@@ -6675,17 +6779,45 @@ step-start is fn ((name : String, token : String)) -> String
     = "return" then "bad"
     otherwise "scan"
 
-proof-step is fn ((name : String, param : String, op : String, limit : String, phase : String), token : String) -> (String, String, String, String, String)
-  phase
-    = "scan" then (name, param, op, limit, step-start (name, token))
-    = "open" then (name, param, op, limit, fold-check (token, "(", "parameter"))
-    = "parameter" then (name, param, op, limit, fold-check (token, param, "operation"))
-    = "operation" then (name, param, op, limit, fold-check (token, op, "literal"))
-    = "literal" then (name, param, op, limit, positive-step (token, limit))
-    = "close" then (name, param, op, limit, fold-check (token, ")", "scan"))
-    otherwise (name, param, op, limit, "bad")
+proof-first is fn (position : String) -> String
+  position
+    = "right" then "before"
+    otherwise "parameter"
 
-proof-end is fn ((name : String, param : String, op : String, limit : String, phase : String)) -> String
+proof-close is fn ((position : String, token : String)) -> String
+  position
+    = "left" then fold-check (token, ",", "after")
+    otherwise fold-check (token, ")", "scan")
+
+# A flat unmeasured field may vary independently. Reject nested
+# application packages until their calls can be checked separately.
+other-argument is fn ((name : String, phase : String, token : String)) -> String
+  token
+    = name then "bad"
+    = "return" then "bad"
+    = "{" then "bad"
+    = "(" then "bad"
+    = "," then fold-check (phase, "before", "parameter")
+    = ")" then fold-check (phase, "after", "scan")
+    otherwise phase
+
+proof-transition is fn ((name : String, param : String, op : String, limit : String, position : String, phase : String, token : String)) -> String
+  phase
+    = "scan" then step-start (name, token)
+    = "open" then fold-check (token, "(", proof-first position)
+    = "parameter" then fold-check (token, param, "operation")
+    = "operation" then fold-check (token, op, "literal")
+    = "literal" then positive-step (token, limit)
+    = "close" then proof-close (position, token)
+    = "before" then other-argument (name, phase, token)
+    = "after" then other-argument (name, phase, token)
+    otherwise "bad"
+
+proof-step is fn ((name : String, param : String, op : String, limit : String, position : String, phase : String), token : String) -> (String, String, String, String, String, String)
+  next is proof-transition (name, param, op, limit, position, phase, token)
+  (name, param, op, limit, position, next)
+
+proof-end is fn ((name : String, param : String, op : String, limit : String, position : String, phase : String)) -> String
   phase
 
 edge-result is fn ((env : List String, name : String, ty : String)) -> String
@@ -6702,20 +6834,34 @@ edge-scope is fn ((env : List String, name : String, ty : String, inputs : Strin
 
 # The syntax check covers every use of this one callee in the
 # fallback. No other function receives the proven Int to Nat step.
-checked-edge is fn ((env : List String, name : String, ty : String, input : String)) -> List String
+unary-edge is fn ((env : List String, name : String, ty : String, input : String)) -> List String
   input
     = "n" then edge-scope (env prepend name prepend (key-for "/restore"), name, ty, "n.")
     otherwise edge-scope (env, name, ty, "i.")
+
+measured-edge is fn ((env : List String, name : String, ty : String, position : String)) -> List String
+  left is find-name (env, "/left-type")
+  right is find-name (env, "/right-type")
+  inputs is left concat "." concat right
+  key is position concat "/" concat name
+  scope is edge-scope (env prepend key prepend (key-for "/restore"), name, ty, inputs)
+  register-call (scope, name, left, right, inputs, "ordinary")
+
+checked-edge is fn ((env : List String, name : String, ty : String, input : String, position : String)) -> List String
+  position
+    = "" then unary-edge (env, name, ty, input)
+    otherwise measured-edge (env, name, ty, position)
 
 check-edges is fn ((env : List String, ty : String, line : List String, op : String)) -> List String
   name is find-name (env, "/direct")
   param is find-name (env, "/parameter")
   input is find-name (env, param)
-  initial is (name, param, op, find-name (env, "/limit"), "scan")
+  position is find-name (env, "/position")
+  initial is (name, param, op, find-name (env, "/limit"), position, "scan")
   final is line fold initial { state, x } state proof-step x
   valid is proof-end final
   valid
-    = "scan" then checked-edge (env, name, ty, input)
+    = "scan" then checked-edge (env, name, ty, input, position)
     otherwise env
 
 fallback-scope is fn ((env : List String, ty : String, line : List String)) -> List String
@@ -8824,7 +8970,7 @@ candidate-edge is fn ((names : List String, param : String, lines : List String,
   line is before-tokens rest
   callee is line fold "" { state, x } next-member (names, state, x)
   limit is step-limit (input, first, integer-value (third guard))
-  steps is line fold (callee, param, first, limit, "scan") { state, x } state proof-step x
+  steps is line fold (callee, param, first, limit, "", "scan") { state, x } state proof-step x
   single is fold-check (hd (after-tokens rest), "", proof-end steps)
   (callee, fold-check (single, "scan", first))
 

@@ -557,3 +557,15 @@ then migrate helpers and retire the superseded code as specified by
   reuse the proof at another call. Coverage reaches 143 of 322,
   including 139 of the original 306. Dynamic validation, infinity,
   general constraint inference and DWARF remain open.
+* **Step 2, explicit measures.** For
+  `TOPAL-COMPILER-FUNCTION-DECREASES-001` retain the selected
+  parameter position on the checked declaration. Require the exact
+  progress step at that position on every call. Check the other
+  argument independently, including when both parameters are Nat.
+  [Stage tests](../topal-bootstrap/src/stages/recursion.rs) compare
+  [the shared example](../../examples/language/explicit-multi-parameter-decreases.t)
+  with the interpreter, check either position and the single private
+  prototype, and reject mismatched or invalid measures and steps.
+  Coverage reaches 144 of 322, including 140 of the original 306.
+  Wider argument packages, nested operands in the unmeasured field,
+  lexicographic measures and recursive debug frames remain open.
