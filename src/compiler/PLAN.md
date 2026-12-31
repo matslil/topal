@@ -750,3 +750,16 @@ then migrate helpers and retire the superseded code as specified by
   steps, repeat consumption and unbounded collection. This brings
   the inventory to 205 of 322, including 200 of the original 306.
   General expressions, indirect transfers and debugging remain open.
+* **Step 2, generator values and namespaces.** Preserve the tags and
+  field order of `Optional (Int, String)` under
+  `TOPAL-COMPILER-GENERATOR-NESTED-OPTIONAL-001` and
+  `TOPAL-COMPILER-GENERATOR-NESTED-NONE-001`. Compare tags before
+  projecting either pair. Carry both fields through decisions and
+  calls. Check the post-resume Boolean decision in both directions
+  (`TOPAL-COMPILER-GENERATOR-FINAL-DECISION-001`) and resolve the
+  visible generator through root and a later alias
+  (`TOPAL-COMPILER-NAMESPACE-GENERATOR-001`). The
+  [stage tests](../topal-bootstrap/src/stages/generators.rs)
+  cover 209 of 322 shared programs across all stage modules,
+  including 204 of the original 306. Overload sets, arbitrary
+  namespace chains and debug support remain open.

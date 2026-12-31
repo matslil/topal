@@ -698,6 +698,7 @@ optional-of is fn (ty : String) -> String
     = "G" then "W"
     = "j" then "J"
     = "ij" then "P"
+    = "is" then "5"
     = "i" then "I"
     = "s" then "S"
     = "b" then "B"
@@ -712,6 +713,7 @@ payload-of is fn (ty : String) -> String
     = "W" then "G"
     = "J" then "j"
     = "P" then "ij"
+    = "5" then "is"
     = "I" then "i"
     = "S" then "s"
     = "B" then "b"
@@ -1098,6 +1100,8 @@ payload-token is fn ((state : String, token : String)) -> String
     = "tuple-item/Int" then "separator"
     = "separator/," then "tuple-list"
     = "tuple-list/List" then "tuple-element"
+    = "tuple-list/String" then "text-close"
+    = "text-close/)" then "5"
     = "tuple-element/Int" then "tuple-close"
     = "tuple-close/)" then "P"
     otherwise ""
@@ -1110,6 +1114,7 @@ compound-slot is fn ((env : List String, first : String, names : List String, na
     = "" then reject-signature scope
     = "J" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
     = "P" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
+    = "5" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
     otherwise ("compound", (tl env) prepend next, first, names, name, arg, right, out, pack)
 
 # TOPAL-COMPILER-LIST-OPTIONAL-INT-CORE-001 and
@@ -1642,6 +1647,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "U" then (data-field shape, "")
     = "J" then (data-field shape, "")
     = "P" then (data-field shape, "")
+    = "5" then (data-field shape, "")
     otherwise (pointer-field shape, "")
 
 machine-enum is fn ((shape : String, ch : String)) -> (String, String)
@@ -2250,6 +2256,7 @@ cell-test is fn ((operation : String, inner : String, left : String, right : Str
     = "q" then "call i1 @optional.ratio.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "j" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "ij" then "call i1 @list.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "is" then "call i1 @optional.product.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "G" then "call i1 @pair.option.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then "call i1 @equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "d" then "call i1 @same.length(ptr " concat left concat ", ptr " concat right concat ")"
@@ -2640,14 +2647,21 @@ list-value is fn ((env : List String, stack : List String, kind : String, value 
     otherwise bad-expr env
 
 # A non-null cell marks presence even when its payload is false.
-# TOPAL-LIST-UNCONS-001. A boxed integer and tail share the
-# representation of an entry. Outside the box the pair is an SSA
-# aggregate, including when a Some was constructed explicitly.
+# TOPAL-LIST-UNCONS-001 and TOPAL-COMPILER-GENERATOR-NESTED-OPTIONAL-001.
+# The two pointers of a present pair share the representation of
+# an entry. Outside the box the pair is an SSA aggregate.
+boxed-product is fn (kind : String) -> String
+  kind
+    = "ij" then "pair"
+    = "is" then "pair"
+    otherwise "scalar"
+
 box-payload is fn ((kind : String, value : String, tmp : String)) -> String
   item is tmp concat ".item"
   tail is tmp concat ".tail"
-  kind
-    = "ij" then (extract-pair (carrier kind, value, item, tail)) concat tmp concat ".cell = call ptr @cons(ptr " concat item concat ", ptr " concat tail concat ")
+  shape is boxed-product kind
+  shape
+    = "pair" then (extract-pair (carrier kind, value, item, tail)) concat tmp concat ".cell = call ptr @cons(ptr " concat item concat ", ptr " concat tail concat ")
 " concat tmp concat " = call ptr @cons(ptr " concat tmp concat ".cell, ptr null)
 "
     otherwise tmp concat " = call ptr @cons(ptr " concat value concat ", ptr null)
@@ -2843,6 +2857,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "U" then prior
     = "J" then prior
     = "P" then prior
+    = "5" then prior
     = "I" then prior
     = "4" then prior
     = "S" then prior
@@ -3828,6 +3843,7 @@ compound-none is fn ((env : List String, stack : List String, body : String, glo
     = "" then bad-expr env
     = "J" then accept-value (env, tl stack, next, "null", body, globals, stamp)
     = "P" then accept-value (env, tl stack, next, "null", body, globals, stamp)
+    = "5" then accept-value (env, tl stack, next, "null", body, globals, stamp)
     otherwise (env, (tl stack) prepend next, "compound-none", "", body, globals, stamp)
 
 absent-value is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -8189,9 +8205,11 @@ unbox-payload is fn ((ty : String, name : String, value : String)) -> String
   cell is "%entry.pair." concat name
   item is cell concat ".item"
   tail is cell concat ".tail"
-  ty
-    = "P" then cell concat " = call ptr @left(ptr " concat value concat ")
-" concat (extract-pair ("ptr", cell, item, tail)) concat (pair-code (carrier "ij", tmp, item, tail, "i", "j"))
+  payload is payload-of ty
+  shape is boxed-product payload
+  shape
+    = "pair" then cell concat " = call ptr @left(ptr " concat value concat ")
+" concat (extract-pair ("ptr", cell, item, tail)) concat (pair-code (carrier payload, tmp, item, tail, "i", hd (raw-fields payload)))
     otherwise tmp concat " = call ptr @left(ptr " concat value concat ")
 "
 
@@ -9425,6 +9443,7 @@ display-needed is fn (state : String, field : String) -> String
     = "H" then "yes"
     = "M" then "yes"
     = "W" then "yes"
+    = "5" then "yes"
     = "X" then "yes"
     = "R" then "yes"
     = "l" then "yes"
@@ -9441,13 +9460,19 @@ string-display-library is fn (ty : String) -> String
 
 # A flat product is stored as nested pairs. Render the fields from
 # right to left, holding the first field until no pair remains.
-pair-display is fn ((value : String, mark : String)) -> String
+pair-tail-display is fn ((ty : String, slot : String)) -> String
+  ty
+    = "is" then slot concat ".tail = call ptr @f..display.render(ptr " concat slot concat ".right)
+"
+    otherwise slot concat ".tail = call ptr @list.text(ptr " concat slot concat ".right, ptr @identity.text)
+"
+
+pair-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%pair." concat mark
   project is extract-pair ("ptr", value, slot concat ".left", slot concat ".right")
   project concat slot concat ".first = call ptr @join(ptr @opening, ptr " concat slot concat ".left)
 " concat slot concat ".next = call ptr @join(ptr " concat slot concat ".first, ptr @separator)
-" concat slot concat ".tail = call ptr @list.text(ptr " concat slot concat ".right, ptr @identity.text)
-" concat slot concat ".text = call ptr @join(ptr " concat slot concat ".next, ptr " concat slot concat ".tail)
+" concat (pair-tail-display (ty, slot)) concat slot concat ".text = call ptr @join(ptr " concat slot concat ".next, ptr " concat slot concat ".tail)
 %show." concat mark concat " = call ptr @join(ptr " concat slot concat ".text, ptr @closing)
 "
 
@@ -9470,7 +9495,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
 "
     = "Z" then slot concat " = getelementptr i8, ptr @generator.closed, i64 0
 "
-    = "ij" then pair-display (value, mark)
+    = "ij" then pair-display (ty, value, mark)
+    = "is" then pair-display (ty, value, mark)
     = "G" then slot concat " = call ptr @pair.is.text(ptr " concat value concat ")
 "
     = "j" then slot concat " = call ptr @list.text(ptr " concat value concat ", ptr @identity.text)
@@ -11169,6 +11195,8 @@ required-library is fn ((needed : String, name : String)) -> String
 # nodes before projecting either head. Stop at the first mismatch.
 needs-optional-comparison is fn (prior : String, token : String) -> String
   token
+    = "Some" then "yes"
+    = "None" then "yes"
     = "Optional" then "yes"
     = "one" then "yes"
     otherwise prior
@@ -11270,12 +11298,35 @@ pair-list-library is fn (tokens : List String) -> String
     = "yes" then pair-list-support ""
     otherwise ""
 
+optional-product-test is fn (prefix : String) -> String
+  prefix concat llvm"define internal i1 @optional.product.equal(ptr %left, ptr %right) {
+  %a = icmp eq ptr %left, null
+  %b = icmp eq ptr %right, null
+  %missing = or i1 %a, %b
+  br i1 %missing, label %tags, label %both
+tags:
+  %same = icmp eq i1 %a, %b
+  ret i1 %same
+both:
+  %x = call ptr @left(ptr %left)
+  %y = call ptr @left(ptr %right)
+  %i = call ptr @left(ptr %x)
+  %j = call ptr @left(ptr %y)
+  %m = call i1 @equal(ptr %i, ptr %j)
+  %s = call ptr @right(ptr %x)
+  %t = call ptr @right(ptr %y)
+  %n = call i1 @equal(ptr %s, ptr %t)
+  %same.pair = and i1 %m, %n
+  ret i1 %same.pair
+}
+"llvm
+
 optional-comparison is fn (tokens : List String) -> String
   required is tokens fold "" { state, x } state needs-optional-comparison x
   required
-    = "yes" then entry-comparison ("@optional.entries.equal", "@right", "  %x = call ptr @left(ptr %xs)
+    = "yes" then optional-product-test (entry-comparison ("@optional.entries.equal", "@right", "  %x = call ptr @left(ptr %xs)
   %y = call ptr @left(ptr %ys)
-  %equal = call i1 @optional.equal(ptr %x, ptr %y, i1 false)")
+  %equal = call i1 @optional.equal(ptr %x, ptr %y, i1 false)"))
     otherwise ""
 
 # TOPAL-COMPILER-LIST-TYPE-CORE-001 and
@@ -12168,24 +12219,68 @@ explicit-final is fn ((first : String, line : List String)) -> List String
     = "return" then tl line
     otherwise line
 
+# TOPAL-COMPILER-GENERATOR-FINAL-DECISION-001. A Boolean
+# subject followed by two String arms selects a final value only
+# after resumption. Use the ordinary Boolean decision compiler.
+generator-exit is fn ((out : List String, scope : List String, result : List String, stamp : String, phase : String, line : List String)) -> (List String, List String, String, String)
+  subject is hd line
+  known is fold-check (second line, "", find-name (scope, subject))
+  final is fold-check (phase, "resumed", fold-check (known, " Boolean", row-key result))
+  final
+    = " String" then (out, scope prepend subject, stamp, "condition")
+    otherwise generator-final (out, scope, result, stamp, explicit-final (subject, line))
+
+guard-then is fn ((word : String, tokens : List String)) -> List String
+  word
+    = "then" then tokens
+    otherwise Empty String
+
+choice-expression is fn ((test : String, tokens : List String)) -> List String
+  first is hd tokens
+  test
+    = "otherwise" then tokens
+    otherwise guard-then (first, tl tokens)
+
+choice-arm is fn ((row : List String, test : String)) -> String
+  expr is choice-expression (test, skip-two row)
+  a is fold-check (hd row, "    ", fold-check (second row, test, hd expr))
+  b is fold-check (a, q"""q, third expr)
+  fold-check (b, "", usable (second expr, "ok"))
+
+choice-call is fn ((out : List String, scope : List String, row : List String)) -> List String
+  # The private helper takes only the already evaluated subject.
+  signature is lex-source "generator-choice is fn (item : Boolean) -> String
+  item"
+  yes is (single-word (hd scope)) prepend q"""q prepend "then" prepend "true" prepend "    "
+  declaration is put-row (put-row (ordered signature, yes), row)
+  body is put-tokens (declaration, ordered out)
+  put-row (body, (single-word (second scope)) prepend "generator-choice")
+
 generator-row is fn ((out : List String, scope : List String, ty : List String, action : List String, result : List String, stamp : String, phase : String, line : List String)) -> (List String, List String, String, String)
-  first is hd line
   second-word is second line
   second-word
     = "is" then generator-statement (out, scope, ty, action, stamp, phase, line)
     = ":" then generator-local (out, scope, stamp, phase, line)
-    otherwise generator-final (out, scope, result, stamp, explicit-final (first, line))
+    otherwise generator-exit (out, scope, result, stamp, phase, line)
 
 resume-sequence is fn ((out : List String, scope : List String, stamp : String, phase : String), context : List String) -> (List String, List String, String, String, List String, List String)
   (out, scope, stamp, phase, context, Empty String)
+
+sequence-phase is fn ((phase : String, row : List String)) -> String
+  phase
+    = "condition" then fold-check (choice-arm (row, "true"), "ok", phase)
+    = "default" then fold-check (choice-arm (row, "otherwise"), "ok", phase)
+    otherwise fold-check (hd row, "  ", phase)
 
 sequence-row is fn ((out : List String, scope : List String, stamp : String, phase : String, context : List String, row : List String)) -> (List String, List String, String, String, List String, List String)
   ty is first-row context
   tail is later-rows context
   action is first-row tail
   result is later-rows tail
-  start is fold-check (hd row, "  ", phase)
+  start is sequence-phase (phase, row)
   start
+    = "condition" then (out, scope prepend (second (more row)), stamp, "default", context, Empty String)
+    = "default" then (choice-call (out, scope, row), scope, stamp, "complete", context, Empty String)
     = "start" then (generator-row (out, scope, ty, action, result, stamp, phase, tl row)) resume-sequence context
     = "resumed" then (generator-row (out, scope, ty, action, result, stamp, phase, tl row)) resume-sequence context
     otherwise (out, scope, stamp, "bad", context, Empty String)
@@ -12246,6 +12341,32 @@ generator-owner is fn ((name : String, owner : String)) -> String
     = name then "bad"
     otherwise id-name owner
 
+# TOPAL-COMPILER-NAMESPACE-GENERATOR-001. Resolve the visible
+# declaration through root or a later alias. Only remove the scope
+# operand after checking both the qualifier and the member.
+qualified-start is fn ((name : String, alias : String, rows : List String)) -> List String
+  owner is hd rows
+  rest is more rows
+  a is fold-check (second rows, "is", fold-check (third rows, alias, hd rest))
+  b is fold-check (a, name, generator-owner (alias, owner))
+  b
+    = "ok" then rest prepend "is" prepend owner
+    otherwise Empty String
+
+direct-site is fn ((name : String, member : String, rows : List String)) -> List String
+  member
+    = "root" then qualified-start (name, "root", rows)
+    otherwise rows
+
+generator-site is fn ((name : String, rows : List String)) -> List String
+  alias is hd rows
+  member is third rows
+  declaration is first-row rows
+  prefix is fold-check (row-key (tl declaration), " is root", generator-owner (name, alias))
+  prefix
+    = "ok" then qualified-start (name, alias, later-rows rows)
+    otherwise direct-site (name, member, rows)
+
 generator-start is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, use-site : List String)) -> List String
   call is first-row use-site
   owner is hd call
@@ -12278,7 +12399,7 @@ custom-sequence is fn ((header : List String, rows : List String)) -> List Strin
   c is fold-check (b, " resumes Unit", fold-check (hd yields-row, "  ", second yields-row))
   d is fold-check (c, "yields", fold-check (hd result-row, "  ", second result-row))
   d
-    = "->" then generator-start (hd header, hd fields, input, skip-two yields-row, skip-two result-row, before-tokens parts, after-tokens parts)
+    = "->" then generator-start (hd header, hd fields, input, skip-two yields-row, skip-two result-row, before-tokens parts, generator-site (hd header, after-tokens parts))
     otherwise Empty String
 
 enum-sequence is fn ((tokens : List String, rows : List String)) -> List String

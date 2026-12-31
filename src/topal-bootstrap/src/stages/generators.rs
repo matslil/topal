@@ -16,6 +16,93 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     examples(compiler, application);
     ordering(compiler, application);
     pipelines(compiler, application);
+    optional_pairs(compiler, application);
+    namespaces(compiler, application);
+    final_decision(compiler, application);
+}
+
+// TOPAL-COMPILER-GENERATOR-FINAL-DECISION-001.
+fn final_decision(compiler: &Path, application: &Path) {
+    let decision = include_str!("../../../../examples/language/custom-generator-final-decision.t");
+    check_closed(compiler, application, decision, "\"accepted\"\n");
+    check_closed(
+        compiler,
+        application,
+        &decision.replace("describe true", "describe false"),
+        "\"rejected\"\n",
+    );
+    for bad in [
+        decision.replace("true then", "false then"),
+        decision.replace("otherwise", "true then"),
+        decision.replace("otherwise \"rejected\"", "otherwise false"),
+        decision.replace("    otherwise \"rejected\"\n", ""),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-NAMESPACE-GENERATOR-001.
+fn namespaces(compiler: &Path, application: &Path) {
+    let alias = include_str!("../../../../examples/language/namespace-generator.t");
+    check_closed(compiler, application, alias, "()\n");
+    let live = alias
+        .replace("api is root\n", "")
+        .replace("api once", "root once");
+    check_closed(compiler, application, &live, "()\n");
+    for bad in [
+        alias.replace("api once", "other once"),
+        alias.replace("api once", "api missing"),
+        alias
+            .replace("api is root\n", "")
+            .replace("once is generator", "api is root\nonce is generator"),
+        alias.replace("generated is api", "api is api"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-GENERATOR-NESTED-OPTIONAL-001 and
+// TOPAL-COMPILER-GENERATOR-NESTED-NONE-001.
+fn optional_pairs(compiler: &Path, application: &Path) {
+    let some =
+        include_str!("../../../../examples/language/custom-generator-nested-optional-values.t");
+    let none = include_str!("../../../../examples/language/custom-generator-nested-none-values.t");
+    check_closed(compiler, application, some, "Some (8, \"done\")\n");
+    check_closed(compiler, application, none, "None\n");
+    let source = format!(
+        r#"{}read is fn (x : Optional (Int, String)) -> (Int, String)
+  x
+    Some pair then pair
+    None then (0, "missing")
+a : Optional (Int, String) is Some (1, "abc")
+b : Optional (Int, String) is None
+(a, b, read a, read b, a = b, a = (Some (2, "abc")), a != (Some (1, "def")), b = b)
+"#,
+        super::HEADER
+    );
+    check_closed(
+        compiler,
+        application,
+        &source,
+        "(Some (1, \"abc\"), None, (1, \"abc\"), (0, \"missing\"), false, false, true, true)\n",
+    );
+    for bad in [
+        some.replace("yield initial", "yield missing"),
+        some.replace("yields Optional", "yields"),
+        some.replace("Some (8, \"done\")", "Some (\"done\", 8)"),
+        none.replace(
+            "candidate = (None (Int, String))",
+            "candidate = (None (Int, List Int))",
+        ),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-GENERATOR-ITERATE-CONSTRUCT-001,

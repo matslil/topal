@@ -398,8 +398,11 @@ lexical contexts remain open.
   Each action runs before its resumption and [later locals](../../examples/language/custom-generator-suspension.t).
   Early returns still require a valid action. The supported directions
   include single-scalar Character literals, String, Unit, Boolean,
-  exact finite numbers, Comparison, Enum, Optional Int and positional
-  products. A successful Unit resumption can introduce its own local.
+  exact finite numbers, Comparison, Enum, Optional Int, positional
+  products and [Optional pairs](../../examples/language/custom-generator-nested-optional-values.t).
+  A successful Unit resumption can introduce its own local. A final
+  Boolean decision can select a String. The generator can be called
+  through the live root or a later [root alias](../../examples/language/namespace-generator.t).
   General grapheme segmentation, close delivery, captures, transfers
   through functions and debugger inspection remain open.
 * [Lazy Int generators](../../examples/language/iterate-generator.t)
