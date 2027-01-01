@@ -1498,3 +1498,20 @@ then migrate helpers and retire the superseded code as specified by
   and reject a captured step, a missing bound, a malformed binder
   and incorrect step and predicate results. First-stage coverage
   reaches 339 of 353 runnable examples.
+* **Steps 2 and 3, specialization at the application call site.**
+  The 339-example revision passed 43 bootstrap tests, including
+  identical LLVM and native compiler rebuilds. The next
+  [application tests](../topal-bootstrap/src/stages/applications.rs)
+  exercise dependencies of the remaining programs independently.
+  Select disjoint overloads and bind two classifier variables to
+  actual shapes, then check the selected body in its defining
+  context. This includes nested `zip` and `index-of` helpers,
+  tuple item patterns, validation of a source String constraint,
+  Range projections, natural exponents and List containment for
+  Int pairs. Preserve source grouping under `TOPAL-SYN-GRAMMAR-001`.
+  Carry a nonempty first-List obligation through calls using
+  `entry-count` as a divisor. Only the matching receiver's fold
+  body discharges it. Reject an unguarded call and a different
+  List under `TOPAL-NUM-DIVZERO-001`. Synthetic tests do not
+  add examples. The remaining 14 programs use immutable outer
+  bounds under `TOPAL-COMP-GENERATOR-ITERATE-COLLECT-001`.

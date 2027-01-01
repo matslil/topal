@@ -451,9 +451,15 @@ lexical contexts remain open.
   Traversal produces immutable Character entries. Index selection
   uses the exact Range bounds and rejoins selected entries for
   String results. A checked List fold carries its seed across
-  the empty path. A nested function receives the enclosing
-  operands explicitly. There is no public module format or
-  general Unicode traversal in this increment.
+  the empty path. A pair pattern binds both item components.
+  Each nested function receives the enclosing operands explicitly.
+  Evaluate immutable application data once before calling `solve`.
+  A directly collected, bounded integer iteration tests before
+  appending to its result and advancing. The step and predicate
+  must be free of outer values. Tests compile the original programs
+  for days 1, 4 part 1, 7, 9 part 1, 10 part 1 and 11. Both compiler
+  stages run them on the supplied data and on additional inputs.
+  The input directory is never used to discover executable code.
 * [Published library functions](src/stages/libraries.rs) use a
   private source request with explicit scope components and the
   original source for each module. Selection checks the version,
@@ -461,8 +467,13 @@ lexical contexts remain open.
   defining module and check the selected graph in isolation before
   compiling the application. This covers the remaining two transfer
   programs and a small String-to-Int entry. No runtime filesystem
-  lookup or public dependency manifest is involved. Overloads,
-  generics and general library resolution remain open.
+  lookup or public dependency manifest is involved. Private application
+  calls can select disjoint String and List overloads or distinguish
+  Lists of Ranges from Lists of endpoint pairs. Specialize a selected
+  helper at the call's actual argument types, including two independent
+  scalar variables and nested List or Optional prefixes. Retain the
+  definition scope during that check. Reject inconsistent substitutions.
+  General overload resolution and full Unicode traversal remain open.
 * [Dependency-only programs](src/stages/transfer.rs) can explicitly
   select v0.1 of `std` and `advent-of-code` without resolving a member.
   Checking the two identities and versions adds no runtime operation.
