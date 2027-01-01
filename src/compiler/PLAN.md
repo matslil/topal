@@ -1468,3 +1468,12 @@ then migrate helpers and retire the superseded code as specified by
   Its freestanding Topal segmentation handles all ASCII scalars,
   including the CRLF boundary. Public Unicode traversal, broader
   source specialization and 21 other applications remain open.
+* **Step 3, List payloads across modules.** The same native tests
+  now compare day 9 part 1 and both day 11 outputs. Select and unpack
+  nested Lists only on the present branch. Recheck the equality-only
+  containment helpers with String operands. Use the complete
+  `TOPAL-TYPE-LIST-CONSTRUCT-001` tail classifier and run a pure
+  entry initializer once before the application body. Changed inputs
+  cover signed coordinates, an extra field, a cycle, a missing
+  mandatory node and the opposite visit order. The first-stage
+  compiler has executed 335 of 353 runnable examples.

@@ -118,6 +118,26 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     example!(compiler, application, "day01-part2", rotations);
     execute(application, "R250", "3\n");
     execute(application, "L51\n", "1\n");
+    let rectangles = &[
+        PARSE,
+        (
+            "advent-of-code geometry",
+            include_str!("../../../../library/advent-of-code/geometry.t"),
+        ),
+    ];
+    example!(compiler, application, "day09-part1", rectangles);
+    execute(application, "-1,1\n2,3\n", "12\n");
+    execute(application, "1,2,3\n", "0\n");
+    let graph = &[(
+        "advent-of-code graph",
+        include_str!("../../../../library/advent-of-code/graph.t"),
+    )];
+    example!(compiler, application, "day11-part1", graph);
+    execute(application, "you: out\n", "1\n");
+    execute(application, "you: a\na: you\n", "0\n");
+    example!(compiler, application, "day11-part2", graph);
+    execute(application, "svr: dac\ndac: out\n", "0\n");
+    execute(application, "svr: fft\nfft: dac\ndac: out\n", "1\n");
 }
 
 #[test]

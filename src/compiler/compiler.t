@@ -25437,6 +25437,23 @@ define internal ptr @app.characters(ptr %value) {
   %items = call ptr @f..grapheme.clusters(ptr %value, ptr @app.cr)
   ret ptr %items
 }
+define internal ptr @app.white(ptr %value) {
+  %flat = call ptr @flat(ptr %value)
+  %n = load i64, ptr %flat, align 8
+  %one = icmp eq i64 %n, 1
+  br i1 %one, label %classify, label %no
+classify:
+  %p = getelementptr i8, ptr %flat, i64 8
+  %x = load i8, ptr %p
+  %space = icmp eq i8 %x, 32
+  %offset = sub i8 %x, 9
+  %control = icmp ult i8 %offset, 5
+  %white = or i1 %space, %control
+  %result = select i1 %white, ptr @truth, ptr null
+  ret ptr %result
+no:
+  ret ptr null
+}
 define internal ptr @app.count(ptr %value) {
   %items = call ptr @app.characters(ptr %value)
   %n = call ptr @entry.count(ptr %items)
@@ -25593,6 +25610,7 @@ app-rank is fn (op : String) -> String
     = "append" then "sum"
     = "prepend" then "sum"
     = "contains-entry" then "test"
+    = "contains-sequence" then "test"
     = "select-index" then "sum"
     = "*" then "product"
     = "%" then "product"
@@ -25896,6 +25914,47 @@ app-interval is fn ((env : List String, work : List String, values : List String
     = "ok" then app-instruction (env, work, values, site, code, data, mark, "Ri", line)
     otherwise app-fail env
 
+# TOPAL-COMPILER-LIST-INT-CONTAINMENT-001. Recheck the
+# freestanding equality-only search source for each actual element
+# type. String and Character retain their full sequence of scalars.
+app-search-word is fn (out : List String, word : String) -> List String
+  word
+    = "Int" then out prepend "String"
+    otherwise out prepend word
+
+app-search is fn (tokens : List String) -> String
+  nil is Empty String
+  source is lex-source (search-source "")
+  string-words is ordered (source fold nil { state, x } state app-search-word x)
+  scope is comparison-scope (nil prepend ".text-search." prepend (key-for "/unit"))
+  start is (scope, scope, "initial", "", "", "", "", "", "", nil)
+  final is string-words fold start { state, x } state file-step x
+  needed is tokens fold "" { state, x } state needs-search x
+  needed
+    = "yes" then (library-end final) concat (selected-library "search")
+    otherwise ""
+
+app-contains-target is fn (ty : String) -> String
+  ty
+    = "Ls" then "f..text-search."
+    = "Lc" then "f..text-search."
+    = "Li" then "f..list."
+    = "Ln" then "f..list."
+    otherwise ""
+
+app-contains-type is fn ((ty : String, op : String)) -> String
+  op
+    = "contains-entry" then app-suffix ty
+    otherwise ty
+
+app-contains is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, op : String, ty : String, a : String, other : String, b : String)) -> (List String, List String, List String, String, String, String, String)
+  target-name is app-contains-target ty
+  expected is app-contains-type (ty, op)
+  valid is usable (target-name, app-fits (expected, other))
+  valid
+    = "ok" then app-instruction (env, work, values, site, code, data, mark, "b", app-two (target-name concat op, a, b))
+    otherwise app-fail env
+
 app-binary is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, op : String, ty : String, a : String, other : String, b : String)) -> (List String, List String, List String, String, String, String, String)
   op
     = "=" then app-compare (env, work, values, site, code, data, mark, op, ty, a, other, b)
@@ -25904,6 +25963,8 @@ app-binary is fn ((env : List String, work : List String, values : List String, 
     = "..=" then app-interval (env, work, values, site, code, data, mark, op, ty, a, other, b)
     = "select-index" then app-slice (env, work, values, site, code, data, mark, ty, a, other, b)
     = "append" then app-append (env, work, values, site, code, data, mark, ty, a, other, b)
+    = "contains-entry" then app-contains (env, work, values, site, code, data, mark, op, ty, a, other, b)
+    = "contains-sequence" then app-contains (env, work, values, site, code, data, mark, op, ty, a, other, b)
     = "concat" then app-concat (env, work, values, site, code, data, mark, ty, a, other, b)
     otherwise app-math-or-logic (env, work, values, site, code, data, mark, op, ty, a, other, b)
 
@@ -25920,6 +25981,7 @@ app-list-op is fn ((env : List String, work : List String, values : List String,
   kind is fold-check (app-head ty, "L", op)
   kind
     = "first" then app-push (env, work, values, site, code, data, mark, "O" concat item, ref)
+    = "rest" then app-instruction (env, work, values, site, code, data, mark, "O" concat ty, app-call ("app.rest", ref))
     = "reverse" then app-instruction (env, work, values, site, code, data, mark, ty, app-two ("reverse.into", ref, "null"))
     = "empty?" then app-boolean (env, work, values, site, code, data, mark, "icmp eq ptr " concat ref concat ", null")
     otherwise app-fail env
@@ -25928,6 +25990,7 @@ app-char-op is fn ((env : List String, work : List String, values : List String,
   kind is fold-check (ty, "c", op)
   kind
     = "ascii-decimal-digit" then app-instruction (env, work, values, site, code, data, mark, "On", app-call ("app.digit", ref))
+    = "unicode-whitespace-character" then app-instruction (env, work, values, site, code, data, mark, "b", app-call ("app.white", ref))
     = "unicode-line-feed-character" then app-boolean (env, work, values, site, code, data, mark, "call i1 @equal(ptr " concat ref concat ", ptr @app.lf)")
     = "unicode-carriage-return-character" then app-boolean (env, work, values, site, code, data, mark, "call i1 @equal(ptr " concat ref concat ", ptr @app.cr)")
     otherwise app-fail env
@@ -25953,10 +26016,34 @@ app-convert is fn ((env : List String, work : List String, values : List String,
     = "ok" then app-converted (env, work, values, site, code, data, mark, result, ref, op)
     otherwise app-fail env
 
+# TOPAL-TYPE-LIST-CONSTRUCT-001. The head determines the item
+# type of an unclassified Empty tail. A classified tail retains
+# its declared element when the head admits the same widening.
+app-entry-type is fn ((item : String, rest : String)) -> String
+  exact is app-fits (app-suffix rest, item)
+  rest
+    = "L?" then "L" concat item
+    otherwise fold-check (exact, "ok", rest)
+
+app-entry is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, ty : String, ref : String)) -> (List String, List String, List String, String, String, String, String)
+  parts is app-fields ty
+  first is hd parts
+  last is second parts
+  out is app-entry-type (first, last)
+  tmp is app-ref mark
+  a is tmp concat ".item"
+  b is tmp concat ".tail"
+  items is extract-pair ("ptr", ref, a, b)
+  shape is fold-check (app-head ty, "(", fold-check (app-head last, "L", fold-check (third parts, "", app-head out)))
+  shape
+    = "L" then app-instruction (env, work, values, site, code concat items, data, mark, out, app-two ("cons", a, b))
+    otherwise app-fail env
+
 app-invoke is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, op : String, ty : String, ref : String)) -> (List String, List String, List String, String, String, String, String)
   op
     = "entry-count" then app-size (env, work, values, site, code, data, mark, ty, ref)
     = "first" then app-list-op (env, work, values, site, code, data, mark, op, ty, ref)
+    = "rest" then app-list-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "empty?" then app-list-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "reverse" then app-list-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "collect" then app-convert (env, work, values, site, code, data, mark, "Gc", "Lc", ty, ref, "")
@@ -25965,10 +26052,13 @@ app-invoke is fn ((env : List String, work : List String, values : List String, 
     = "Nat" then app-convert (env, work, values, site, code, data, mark, "n", "n", ty, ref, "")
     = "Int" then app-convert (env, work, values, site, code, data, mark, "i", "i", ty, ref, "")
     = "negate" then app-convert (env, work, values, site, code, data, mark, "i", "i", ty, ref, "f..int.opposite")
+    = "absolute" then app-convert (env, work, values, site, code, data, mark, "i", "n", ty, ref, "f..int.magnitude")
     = "Some" then app-instruction (env, work, values, site, code, data, mark, "O" concat ty, app-two ("cons", ref, "null"))
+    = "Entry" then app-entry (env, work, values, site, code, data, mark, ty, ref)
     = "one" then app-instruction (env, work, values, site, code, data, mark, "L" concat ty, app-two ("cons", ref, "null"))
     = "not" then app-not (env, work, values, site, code, data, mark, ty, ref)
     = "ascii-decimal-digit" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
+    = "unicode-whitespace-character" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "unicode-line-feed-character" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "unicode-carriage-return-character" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
     otherwise app-ordinary (env, work, values, site, code, data, mark, op, ty, ref)
@@ -26427,6 +26517,36 @@ app-named is fn ((env : List String, work : List String, values : List String, s
 
 # The selected arm owns its payload binding. Branch directly to a
 # return in each alternative so that no payload is read on a miss.
+# TOPAL-TYPE-LIST-CONSTRUCT-001. A List decision tests the
+# tag first. Only the Entry arm may project the head and tail.
+app-arm-entry is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, group : String)) -> (List String, List String, List String, String, String, String, String)
+  parts is flow-items (env, group, "parts")
+  first is flow-items (env, hd parts, "words")
+  last is flow-items (env, second parts, "words")
+  left is hd first
+  right is hd last
+  ty is hd values
+  ref is app-ref mark
+  rest is ref concat ".rest"
+  code-out is code concat (extract-pair ("ptr", second values, ref, rest))
+  a is app-context (env, left, app-suffix ty, ref)
+  b is app-context (a, right, ty, rest)
+  empty is (third parts) concat (second first) concat (second last)
+  check is fold-check (empty, "", fold-check (link-spelling left, "ok", link-spelling right))
+  valid is app-distinct (left, right, check)
+  valid
+    = "ok" then (b, work, values, site, code-out, data, increment mark)
+    otherwise app-fail env
+
+app-case-tail is fn (words : List String) -> String
+  first is hd words
+  size is usable (second words, fold-check (third words, "", "ok"))
+  plain is fold-check (second words, "", "ok")
+  first
+    = "Entry" then size
+    = "Some" then size
+    otherwise plain
+
 app-case-name is fn ((ty : String, first : String)) -> String
   kind is app-head ty
   key is kind concat "/" concat first
@@ -26435,11 +26555,14 @@ app-case-name is fn ((ty : String, first : String)) -> String
     = "b/false" then "true"
     = "O/Some" then "None"
     = "O/None" then "Some"
+    = "L/Entry" then "Empty"
+    = "L/Empty" then "Entry"
     otherwise ""
 
 app-case-shape is fn ((ty : String, first : List String, last : List String)) -> String
   expected is app-case-name (ty, hd first)
-  regular is fold-check (hd last, expected, usable (expected, "pair"))
+  shapes is fold-check (app-case-tail first, "ok", app-case-tail last)
+  regular is fold-check (shapes, "ok", fold-check (hd last, expected, usable (expected, "pair")))
   comparison is fold-check (hd last, "otherwise", usable (second first, "test"))
   op is app-rank (hd first)
   op
@@ -26450,6 +26573,7 @@ app-case-condition is fn (word : String) -> String
   word
     = "false" then "eq"
     = "None" then "eq"
+    = "Empty" then "eq"
     otherwise "ne"
 
 app-case-test is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
@@ -26474,6 +26598,7 @@ app-subject-kind is fn (ty : String) -> String
   kind is app-head ty
   kind
     = "O" then "optional"
+    = "L" then "optional"
     otherwise ty
 
 app-pattern is fn (line : List String) -> List String
@@ -26498,7 +26623,7 @@ app-decision is fn ((env : List String, work : List String, values : List String
   pair is app-case-shape (ty, first, last)
   mode is app-subject-kind ty
   next is work prepend "/test" prepend (hd first) prepend "/binary"
-  valid is fold-check (second last, "", fold-check (third values, "", pair))
+  valid is fold-check (app-case-tail last, "ok", fold-check (third values, "", pair))
   valid
     = "pair" then app-case-test (env, work, values prepend ref prepend mode, site, code, data, mark)
     = "test" then (env, flow-eval (tl first, next), values prepend ref prepend ty, site, code, data, mark)
@@ -26507,6 +26632,7 @@ app-decision is fn ((env : List String, work : List String, values : List String
 app-arm-action is fn ((word : String, valid : String)) -> String
   word
     = "Some" then valid
+    = "Entry" then "Entry"
     otherwise "ordinary"
 
 app-arm is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
@@ -26524,6 +26650,7 @@ app-arm is fn ((env : List String, work : List String, values : List String, sit
   action is app-arm-action (hd test, valid)
   action
     = "Some" then (scope, next, values, site, code concat field, data, increment mark)
+    = "Entry" then app-arm-entry (parent, next, values, site, code, data, mark, name)
     = "bad" then app-fail env
     otherwise (parent, next, values, site, code, data, mark)
 
@@ -26682,6 +26809,28 @@ app-program is fn (tokens : List String) -> List String
   initial is ("line", "", nil, nil, nil)
   app-ordered (tokens fold initial { state, x } state mark-step x)
 
+# A pure root initializer before the sole entry is evaluated
+# once in its prologue. Exclude the parameter from the initializer's
+# scope and keep the original order of the body.
+app-initial is fn ((tokens : List String, line : List String)) -> List String
+  rest is later-rows tokens
+  header is first-row rest
+  body is later-rows rest
+  param is second (more header)
+  ok is fold-check (hd header, "solve", fold-check (third header, "fn", fold-check (hd (more header), "(", "ok")))
+  status is fold-check (depends (single-word param, line), "no", ok)
+  row is put-row (put-row (Empty String, header), line prepend "  ")
+  status
+    = "ok" then flow-append (ordered row, body)
+    otherwise Empty String
+
+app-main is fn (tokens : List String) -> List String
+  line is first-row tokens
+  kind is second line
+  kind
+    = ":" then app-program (app-initial (tokens, line))
+    otherwise app-program tokens
+
 app-end is fn ((env : List String, data : String, mark : String, line : List String)) -> String
   ty is flow-get (env, "in", "solve")
   result is flow-get (env, "out", "solve")
@@ -26693,12 +26842,13 @@ app-end is fn ((env : List String, data : String, mark : String, line : List Str
 
 app-compile is fn ((declarations : List String, application : List String)) -> String
   body is app-program declarations
-  main is app-program application
+  main is app-main application
   nil is Empty String
   arithmetic is selected-library "division"
   strings is application-string-runtime ""
   runtime-code is (range-list-library (range-runtime arithmetic)) concat (segment-runtime "") concat strings
-  initial is (nil, runtime-code, "1", nil)
+  support is (app-search (flow-append (declarations, application))) concat (projection-helper ("@app.rest", "rest"))
+  initial is (nil, runtime-code concat support, "1", nil)
   library is body fold initial { state, x } state app-token x
   final is main fold library { state, x } state app-token x
   valid is usable (arithmetic, usable (strings, usable (hd body, usable (hd main, "ok"))))
