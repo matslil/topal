@@ -14,6 +14,7 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     local_scope(compiler, application);
+    overloads(compiler, application);
     examples(compiler, application);
     ordering(compiler, application);
     pipelines(compiler, application);
@@ -23,6 +24,31 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     transfers(compiler, application);
     close(compiler, application);
     nested_results(compiler, application);
+}
+
+// TOPAL-COMPILER-GENERATOR-OVERLOAD-001
+fn overloads(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/custom-generator-overloads.t");
+    check_closed(compiler, application, source, "(\"unary\", \"binary\")\n");
+    let changed = source
+        .replace("select", "pick")
+        .replace("\"binary\"", "\"last\"");
+    check_closed(compiler, application, &changed, "(\"unary\", \"last\")\n");
+    for bad in [
+        source.replace(", suffix : String", ""),
+        source.replace("suffix : String", "suffix : Int"),
+        source.replace("yield suffix", "yield value"),
+        source.replace("select 7", "select true"),
+        source.replace("7, \"item\"", "\"item\", 7"),
+        source.replace("binary-result : String", "binary-result : Int"),
+        source.replace("binary-generated foreach", "unary-generated foreach"),
+        source.replace("empty? value", "empty? suffix"),
+        source.replace("empty? value", "not value"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-GENERATOR-LOCAL-FUNCTION-001 and LOCAL-CLOSE-001

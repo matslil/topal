@@ -815,3 +815,11 @@ then migrate helpers and retire the superseded code as specified by
   runtime the same 8 KiB table inside its existing arena. Test
   short String collisions and repeated 1 MiB inputs in both
   runtimes. Retain the source, module and arena limits.
+* **Step 2, ordered generator overloads.** Under
+  `TOPAL-COMPILER-GENERATOR-OVERLOAD-001`, check the two distinct
+  input signatures, specialize each producer with its consumer and
+  bind the String results after traversal. Reject mismatched inputs,
+  duplicate signatures and repeated consumption. The
+  [stage tests](../topal-bootstrap/src/stages/generators.rs)
+  cover 227 of 322 current examples and 222 of the original 306.
+  Selection among arbitrary overload sets remains open.

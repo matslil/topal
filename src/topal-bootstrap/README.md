@@ -417,6 +417,9 @@ lexical contexts remain open.
   [decision](../../examples/language/custom-generator-local-function.t)
   after resumption or a [Unit cleanup](../../examples/language/custom-generator-local-close-handler.t)
   on the close edge.
+  The [ordered overload case](../../examples/language/custom-generator-overloads.t)
+  specializes an Int input and a positional Int and String input
+  with their respective actions and String result bindings.
   General grapheme segmentation, captures, further function shapes
   and debugger inspection remain open.
 * [Lazy Int generators](../../examples/language/iterate-generator.t)

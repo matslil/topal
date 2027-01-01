@@ -12946,10 +12946,113 @@ local-generator is fn ((name : String, param : String, shape : String, actions :
     = " Character. Character. Unit" then cleanup-plan (labels, second header, name, param, later-rows body, rows)
     otherwise Empty String
 
+# TOPAL-COMPILER-GENERATOR-OVERLOAD-001. Within this ordered
+# pair of declarations, arity determines the only candidate. Check
+# its full signature before evaluating either call. The private
+# specialization includes the checked prefix and the consumer, so
+# each argument is evaluated once and the result becomes visible
+# only on return.
+overload-argument is fn ((ty : String, args : List String)) -> String
+  literal is usable (integer-value (hd args), fold-check (second args, "", "ok"))
+  a is fold-check (hd args, "(", usable (integer-value (second args), third args))
+  b is fold-check (a, ",", fold-check (hd (more args), q"""q, usable (second (more args), "ok")))
+  pair is fold-check (row-key (skip-two (more args)), " )", b)
+  ty
+    = "Int" then literal
+    otherwise pair
+
+overload-loop is fn ((name : String, ty : String, rows : List String)) -> List String
+  call is first-row rows
+  owner is hd call
+  last is later-rows rows
+  line is first-row last
+  parts is cut-at (skip-two line, "is")
+  loop is after-tokens parts
+  action is first-row (later-rows last)
+  use-site is put-row (put-row (Empty String, loop), action)
+  body is generator-consumer (single-word ty, owner, ordered use-site)
+  a is fold-check (second call, "is", fold-check (third call, name, generator-owner (name, owner)))
+  b is fold-check (row-key (before-tokens parts), " String", fold-check (second line, ":", generator-owner (owner, hd line)))
+  c is fold-check (a, "ok", fold-check (b, "ok", overload-argument (ty, more call)))
+  c
+    = "ok" then body
+    otherwise Empty String
+
+overload-body is fn ((out : List String, param : String, actions : List String, action : List String)) -> List String
+  result is first-row (later-rows actions)
+  a is fold-check (hd result, "  ", fold-check (second result, q"""q, hd (more result)))
+  b is fold-check (a, "", usable (third result, suspension (param, actions)))
+  step is put-row (out prepend "  " prepend "_" prepend "is", consumer-expr (param, action))
+  valid is usable (hd action, b)
+  valid
+    = "ok" then put-row (step, result)
+    otherwise Empty String
+
+overload-binding is fn ((out : List String, name : String, rows : List String)) -> List String
+  result is hd (later-rows rows)
+  arg is more (first-row rows)
+  put-row (out prepend result prepend ":" prepend "String" prepend "is" prepend name, arg)
+
+overload-pair is fn ((name : String, param : String, actions : List String, header : List String, binary : List String, rows : List String)) -> List String
+  second-call is later-rows (later-rows (later-rows rows))
+  final is later-rows (later-rows (later-rows second-call))
+  left is hd (later-rows rows)
+  right is hd (later-rows second-call)
+  frame is more header
+  other is second frame
+  suffix is third (more frame)
+  rest is later-rows binary
+  prefix is first-row binary
+  first-body is overload-loop (name, "Int", rows)
+  second-body is overload-loop (name, "String", second-call)
+  unary is name concat "-unary"
+  pair is name concat "-binary"
+  nil is Empty String
+  signature is (single-word "String") prepend "->" prepend ")" prepend "Int" prepend ":" prepend param prepend "("
+  first is overload-body (put-row (nil prepend unary prepend "is" prepend "fn", signature), param, actions, first-body)
+  second-head is put-tokens (first prepend pair prepend "is" prepend "fn", frame)
+  typed is put-row (second-head prepend "->", single-word "String")
+  second-definition is overload-body (put-row (typed, prefix), suffix, rest, second-body)
+  out is overload-binding (overload-binding (second-definition, unary, rows), pair, second-call)
+  a is fold-check (id-name param, "ok", fold-check (id-name name, "ok", id-name other))
+  b is fold-check (a, "ok", generator-owner (other, suffix))
+  c is fold-check (hd prefix, "  ", fold-check (consume-shape (" Int", other, tl prefix), "ok", third (tl prefix)))
+  d is fold-check (c, other, fold-check (hd (more (tl prefix)), "+", b))
+  owner is hd rows
+  next is hd second-call
+  first-check is fold-check (generator-owner (left, next), "ok", generator-owner (owner, right))
+  owners is fold-check (first-check, "ok", generator-owner (owner, next))
+  key is " ( " concat left concat " , " concat right concat " )"
+  f is fold-check (row-key (first-row final), key, fold-check (hd (later-rows final), "", owners))
+  check is usable (hd first, usable (hd second-definition, fold-check (f, "ok", d)))
+  check
+    = "ok" then ordered (put-row (out, first-row final))
+    otherwise nil
+
+overload-plan is fn ((name : String, param : String, shape : String, actions : List String, rows : List String)) -> List String
+  header is first-row rows
+  frame is more header
+  other is second frame
+  suffix is third (more frame)
+  fields is " ( " concat other concat " : Int , " concat suffix concat " : String )"
+  yield-rows is later-rows rows
+  resumes is later-rows yield-rows
+  returns is later-rows resumes
+  parts is body-parts (later-rows returns)
+  a is fold-check (hd header, name, fold-check (second header, "is", row-key frame))
+  b is fold-check (a, fields, row-key (first-row yield-rows))
+  c is fold-check (b, "    yields String", row-key (first-row resumes))
+  d is fold-check (c, "    resumes Unit", row-key (first-row returns))
+  valid is fold-check (d, "    -> String", shape)
+  valid
+    = " Int. Int. String" then overload-pair (name, param, actions, header, before-tokens parts, after-tokens parts)
+    otherwise Empty String
+
 ordinary-generator is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
   form is third rows
   form
     = "fn" then function-plan (name, param, input, ty, result, actions, rows)
+    = "generator" then overload-plan (name, param, (row-key input) concat "." concat (row-key ty) concat "." concat (row-key result), actions, rows)
     otherwise direct-plan (name, param, input, ty, result, actions, rows)
 
 generator-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
