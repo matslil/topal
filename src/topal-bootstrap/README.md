@@ -442,6 +442,14 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Dependency-only programs](src/stages/transfer.rs) can explicitly
+  select v0.1 of `std` and `advent-of-code` without resolving a member.
+  Checking the two identities and versions adds no runtime operation.
+  A private spelling for predicate names ending in `?` must be distinct
+  from every source name. Root Boolean constraints support identity and
+  equality with true. Failed dynamic projections report an Error on
+  standard output and exit with status 1. The transfer test exercises
+  this path using only the program's own immutable values.
 * [Private source requests](src/stages/units.rs) admit a single
   application selecting one published value of a sibling or nested
   module. The input starts with `topal-files-v1` on its own line,

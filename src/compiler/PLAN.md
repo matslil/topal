@@ -1424,3 +1424,15 @@ then migrate helpers and retire the superseded code as specified by
   [tail test](../topal-bootstrap/tests/fixtures/retained-tails.t)
   forces flattening after 144 MiB of reachable List nodes. Check
   both emitters and the previous compiler and application limits.
+* **Step 3, dependency-only applications.** The
+  [transfer tests](../topal-bootstrap/src/stages/transfer.rs) compile
+  [packet-filter.t](../../examples/data-transfer/packet-filter.t)
+  unchanged. Check `TOPAL-SYN-LIBRARY-001` declarations before erasing
+  unused dependencies under `TOPAL-COMPILER-LIBRARY-DEPENDENCY-001`.
+  Preserve exact Nat evidence at each homogeneous Tuple position.
+  A root Boolean projection checks the predicate once, retaining the
+  previous code and bindings when declaring a new constraint. A failed
+  check ends execution with the Error and status 1. Compare both paths,
+  noncanonical dependency declarations, collisions in predicate names
+  and negative Tuple fields. This is one of three transfer programs.
+  Qualified source dependencies and the application suite remain open.

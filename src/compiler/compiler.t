@@ -9051,9 +9051,22 @@ binary-header is fn ((env : List String, name : String, left : String, right : S
   scope is natural-parameter (first, name, "right", right)
   binary-aliases (scope, name, left, right, inputs, mode)
 
+# TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001. A single flat
+# Tuple made entirely of Nat fields requires evidence at every
+# position. Refine the first and each subsequent operand separately.
+natural-field is fn (status : String, field : String) -> String
+  fold-check (field, "n", status)
+
+tuple-parameters is fn ((env : List String, name : String, ty : String)) -> List String
+  fields is reversed-fields ty
+  valid is fields fold (usable (second fields, "ok")) { state, x } state natural-field x
+  valid
+    = "ok" then natural-parameter (natural-parameter (env, name, "left", "n"), name, "right", "n")
+    otherwise env
+
 register-call is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
   right
-    = "" then env
+    = "" then tuple-parameters (env, name, left)
     otherwise binary-header (env, name, left, right, inputs, mode)
 
 body-context is fn ((env : List String, mode : String)) -> List String
@@ -11092,12 +11105,47 @@ ordinary-classified is fn ((pubs : List String, env : List String, mode : String
     = "done" then local-line (pubs, env, mode, result-ty, ty, value, body, globals, stamp, (after-tokens tokens) prepend (hd line))
     otherwise bad-file line
 
+# TOPAL-TYPE-RESULT-PROJECT-001. A dynamic Boolean projection at
+# the executable root has no enclosing function to return through.
+# Evaluate its predicate once and stop before the next binding on
+# failure. The common output path writes the complete error value.
+root-evidence is fn ((name : String, ref : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
+  label is "@projection." concat mark
+  error is "Error ( domain is root." concat name concat "(Boolean), code is out-of-range )
+"
+  definition is label concat " = " concat (encode error)
+  prefix is "%evidence." concat mark
+  next is "accepted." concat mark
+  bad is "rejected." concat mark
+  body is code concat prefix concat " = call ptr @predicate." concat name concat "(ptr " concat ref concat ")
+" concat prefix concat ".ok = icmp ne ptr " concat prefix concat ", null
+br i1 " concat prefix concat ".ok, label %" concat next concat ", label %" concat bad concat "
+" concat bad concat ":
+call void @topal_projection(ptr " concat label concat ")
+unreachable
+" concat next concat ":
+"
+  ("b", ref, body, data concat definition, increment mark)
+
+evidence-mode is fn ((env : List String, name : String, ty : String, ref : String, stack : List String)) -> String
+  base is find-name (env, "/base/" concat name)
+  predicate is find-name (env, "/predicate/" concat name)
+  a is fold-check (ty, "b", fold-check (base, "b", find-name (env, "/function")))
+  b is fold-check (a, ".root", fold-check (predicate, "true", "project"))
+  ref
+    = "@truth" then "literal"
+    = "null" then "literal"
+    otherwise fold-check (hd stack, "", usable (ref, b))
+
 # A classified binding needs evidence for the entire initializer.
 # Retain the literal facts through the last expression step and
 # forget the evidence only when the base operand is consumed.
 evidence-result is fn ((env : List String, stack : List String, ty : String, ref : String, code : String, data : String, mark : String), name : String) -> (String, String, String, String, String)
   path is stack prepend name prepend "refine"
-  end-expr (constrained-value (env, path, ty, ref, code, data, mark))
+  action is evidence-mode (env, name, ty, ref, stack)
+  action
+    = "project" then root-evidence (name, ref, code, data, mark)
+    otherwise end-expr (constrained-value (env, path, ty, ref, code, data, mark))
 
 evidence-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   tokens is skip-two line
@@ -13405,11 +13453,19 @@ string-proof is fn ((op : String, terms : List String)) -> String
     = "/intern" then fold-check (literal, "@empty", op)
     otherwise direct
 
+boolean-evidence is fn ((op : String, terms : List String)) -> String
+  tail is terms fold "" { state, x } state concat " " concat x
+  shape is op concat tail
+  shape
+    = "" then "true"
+    = "= true" then "true"
+    otherwise "bad"
+
 predicate-limit is fn ((ty : String, op : String, terms : List String)) -> String
   x is hd terms
   check is fold-check (second terms, "", "ok")
   ty
-    = "b" then fold-check (op, "", "true")
+    = "b" then boolean-evidence (op, terms)
     = "s" then fold-check (third terms, "", string-proof (op, terms))
     otherwise fold-check (check, "ok", usable (integer-value x, op))
 
@@ -13620,10 +13676,28 @@ entry-union is fn ((env : List String, body : String, globals : String, stamp : 
   saved is env prepend body prepend (key-for (key concat "/body")) prepend stamp prepend (key-for key)
   sum-start (saved, saved, "initial", "", "", "", "", globals, "", line)
 
+# Keep the already evaluated root bindings and SSA position when a
+# closed constraint declaration occurs after executable statements.
+restore-entry is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  mode
+    = "initial" then (pubs, env, "root", "root", "", "", hd frame, globals, second frame, Empty String)
+    otherwise bad-file line
+
+entry-predicate is fn ((env : List String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  declared is constructor-line (env, env, "initial", "", "", "", "", globals, "", line)
+  declared restore-entry ((Empty String) prepend stamp prepend body)
+
+entry-form is fn (line : List String) -> String
+  ty is third line
+  ty
+    = "Boolean" then constraint-head (hd (more line))
+    otherwise ty
+
 root-declaration is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  form is fold-check (second line, "is", third line)
+  form is fold-check (second line, "is", entry-form line)
   form
     = "Union" then entry-union (env, body, globals, stamp, line)
+    = "//constructor" then entry-predicate (env, body, globals, stamp, line)
     otherwise root-statement (pubs, env, body, globals, stamp, line)
 
 resume-sum is fn ((scope : List String, name : String, globals : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -13758,6 +13832,7 @@ runtime is fn (program : String) -> String
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
+declare hidden void @topal_projection(ptr) noreturn
 
 define internal ptr @reserve(i64 %bytes) {
   %before = load i64, ptr @used, align 8
@@ -24741,8 +24816,120 @@ flow-module is fn ((tokens : List String, context : List String)) -> String
     = "" then flow-retry tokens
     otherwise regular
 
+# TOPAL-SYN-LIBRARY-001 and TOPAL-COMPILER-LIBRARY-DEPENDENCY-001.
+# Dependency-only selection makes no terminal available. Never resolve
+# a qualified library reference as a similarly named application local.
+library-request is fn (tokens : List String) -> String
+  first is hd tokens
+  first
+    = "use" then fold-check (second tokens, "library", "library")
+    otherwise ""
+
+library-identity is fn (line : List String) -> String
+  fields is more line
+  revision is version-field (tl fields)
+  a is fold-check (revision, "v0.1.0-0", fold-check (hd fields, "(", third line))
+  b is fold-check (second (more fields), ")", fold-check (third (more fields), "", a))
+  b
+    = "std" then b
+    = "advent-of-code" then b
+    otherwise ""
+
+dependency-word is fn (prior : String, word : String) -> String
+  word
+    = "std" then "bad"
+    = "advent-of-code" then "bad"
+    otherwise prior
+
+# Map the terminal question mark of a predicate to a checked private
+# spelling. Reject collisions in either order. Never copy punctuation
+# from source into an LLVM symbol.
+unit-query-symbol is fn ((phase : String, text : String, ch : String)) -> (String, String)
+  ch
+    = "?" then (fold-check (id-hyphen phase, "ok", "end"), text)
+    otherwise (id-char (phase, ch), text concat ch)
+
+unit-query-letter is fn ((phase : String, text : String), ch : String) -> (String, String)
+  phase
+    = "bad" then (phase, text)
+    = "end" then ("bad", text)
+    otherwise unit-query-symbol (phase, text, ch)
+
+unit-query-finish is fn ((phase : String, text : String)) -> String
+  phase
+    = "end" then "predicate-" concat text
+    otherwise ""
+
+unit-query-word is fn (word : String) -> String
+  start is ("", "")
+  final is (unicode-scalar-characters word) fold start { state, ch } state unit-query-letter ("" concat ch)
+  unit-query-finish final
+
+unit-query-bind is fn ((names : List String, out : List String, valid : String, word : String, replacement : String)) -> (List String, List String, String)
+  seen is find-name (names, word)
+  match is find-name (names, replacement)
+  a is fold-check (seen, "", fold-check (match, "", valid))
+  b is names prepend "source" prepend (key-for word)
+  c is b prepend word prepend (key-for replacement)
+  existing is fold-check (seen, "source", fold-check (match, word, valid))
+  key is fold-check (match, "", "new")
+  key
+    = "new" then (c, out prepend replacement, a)
+    otherwise (names, out prepend replacement, existing)
+
+unit-query-plain is fn ((names : List String, out : List String, valid : String, word : String)) -> (List String, List String, String)
+  seen is find-name (names, word)
+  seen
+    = "source" then (names, out prepend word, valid)
+    = "" then (names prepend "source" prepend (key-for word), out prepend word, valid)
+    otherwise (names, out, "bad")
+
+unit-query-step is fn ((names : List String, out : List String, valid : String), word : String) -> (List String, List String, String)
+  replacement is unit-query-word word
+  replacement
+    = "" then unit-query-plain (names, out, valid, word)
+    otherwise unit-query-bind (names, out, valid, word, replacement)
+
+unit-query-end is fn ((names : List String, out : List String, valid : String)) -> List String
+  valid
+    = "ok" then ordered out
+    otherwise Empty String
+
+unit-query-names is fn (tokens : List String) -> List String
+  nil is Empty String
+  initial is (nil, nil, "ok")
+  final is tokens fold initial { state, x } state unit-query-step x
+  unit-query-end final
+
+dependency-body is fn ((tokens : List String, context : List String, valid : String)) -> String
+  status is tokens fold valid { state, x } state dependency-word x
+  status
+    = "ok" then flow-module (unit-query-names tokens, context)
+    otherwise ""
+
+dependency-pair is fn ((tokens : List String, context : List String, prior : String)) -> String
+  selected is library-identity (first-row tokens)
+  status is usable (prior, usable (selected, "ok"))
+  selected
+    = prior then ""
+    otherwise dependency-body (later-rows tokens, context, status)
+
+dependency-source is fn ((tokens : List String, context : List String)) -> String
+  name is library-identity (first-row tokens)
+  rest is later-rows tokens
+  next is library-request rest
+  next
+    = "library" then dependency-pair (rest, context, name)
+    otherwise dependency-body (rest, context, usable (name, "ok"))
+
+source-body is fn ((tokens : List String, context : List String)) -> String
+  first is library-request tokens
+  first
+    = "library" then dependency-source (tokens, context)
+    otherwise flow-module (tokens, context)
+
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
-  module is flow-module (tokens, context)
+  module is source-body (tokens, context)
   module
     = "" then ""
     otherwise module concat "

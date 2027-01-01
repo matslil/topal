@@ -191,7 +191,20 @@ _start:
     jz .reject
 .endif
     movl $1, %edi
+    xorl %r8d, %r8d
     jmp .write
+# TOPAL-TYPE-RESULT-PROJECT-001. A failed projection at the
+# application root returns the supplied Error on stdout with status 1.
+.global topal_projection
+.hidden topal_projection
+.type topal_projection,@function
+topal_projection:
+    movq (%rdi), %rdx
+    leaq 8(%rdi), %rsi
+    movl $1, %edi
+    movl $1, %r8d
+    jmp .write
+.size topal_projection, .-topal_projection
 # TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001. The compiler
 # supplies a constant length-prefixed diagnostic. This entry never
 # returns to the failed match or runs the anonymous body.
@@ -205,6 +218,7 @@ pattern_error:
     movq (%rdi), %rdx
     leaq 8(%rdi), %rsi
     movl $2, %edi
+    movl $65, %r8d
 .size pattern_error, .-pattern_error
 .size topal_diagnostic, .-topal_diagnostic
 .write:
@@ -217,8 +231,8 @@ pattern_error:
     addq %rax, %rsi
     subq %rax, %rdx
     jnz .write
-    cmpl $2, %edi
-    je .reject
+    movl %r8d, %edi
+    jmp .exit
 .success:
     xorl %edi, %edi
     jmp .exit

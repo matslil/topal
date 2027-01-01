@@ -28,6 +28,7 @@ mod roots;
 mod serialization;
 mod singletons;
 mod tasks;
+mod transfer;
 mod traversals;
 mod unicode;
 mod unions;
@@ -691,6 +692,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     products::check(compiler, application);
     record_boundaries::check(compiler, application);
     units::check(compiler, application);
+    transfer::check(compiler, application);
     function_products::check(compiler, application);
     function_containers::check(compiler, application);
     check_pair_equality(compiler, application);
