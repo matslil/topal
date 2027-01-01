@@ -1315,3 +1315,13 @@ then migrate helpers and retire the superseded code as specified by
   [local example](../../examples/language/local-function-environments.t)
   brings first-stage coverage to 304 of 322 and 288 of the original
   306. General alias scopes and debug frames remain open.
+* **Step 2, checked external locations.** Under
+  `TOPAL-COMPILER-EXTERNAL-LOCATION-001`, bind names and check
+  the five layout schemas, range and offsets. Compute the inclusive
+  final byte with exact decimal addition before selecting the
+  private runtime. The runtime keeps the address as data, owns the
+  initialized snapshot and emits distinct ordered write and read
+  calls. Check alignment, exact fit, a one-byte overrun and both
+  ends of the unsigned 32-bit domain. The [location example](../../examples/language/external-layout-location.t)
+  brings first-stage coverage to 305 of 322 and 289 of the original
+  306. General layouts, device adapters and debug views remain open.

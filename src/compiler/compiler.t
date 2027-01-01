@@ -169,7 +169,7 @@ open-text is fn ((tag : String, tokens : List String)) -> (String, List String)
 ordinary-action is fn (symbol : String) -> String
   symbol
     = " " then "space"
-    = "[" then "bad"
+    = "[" then "units"
     = "]" then "bad"
     = "/" then "slash-start"
     = "(" then "punctuation"
@@ -255,6 +255,17 @@ first-token is fn ((out : List String, symbol : String)) -> (String, List String
     = "word" then (symbol, out prepend "code")
     otherwise ("", out prepend "bad")
 
+unit-closer is fn (x : String) -> String
+  x
+    = "]" then "code"
+    otherwise "bad"
+
+unit-suffix is fn ((pending : String, tokens : List String, symbol : String)) -> (String, List String)
+  symbol
+    = "b" then (pending concat symbol, tokens prepend "unit-end")
+    = "B" then (pending concat symbol, tokens prepend "unit-end")
+    otherwise ("", tokens prepend "bad")
+
 # TOPAL-BOOT-PROFILE-005. Keep the pending text and control stack
 # as a pair. The stack starts with the mode. Only a literal needs
 # its tag, and only a tentative closing delimiter needs a suffix.
@@ -266,6 +277,9 @@ lex-step is fn ((pending : String, frame : List String), symbol : String) -> (St
   action
     = "word" then (pending concat symbol, frame)
     = "literal" then (pending concat symbol, frame)
+    = "units" then (pending concat symbol, tokens prepend "unit-start")
+    = "unit-start" then unit-suffix (pending, tokens, symbol)
+    = "unit-end" then (pending concat symbol, tokens prepend (unit-closer symbol))
     = "space" then ("", (word-end (pending, tokens)) prepend mode)
     = "punctuation" then ("", (word-end (pending, tokens)) prepend symbol prepend mode)
     = "break" then ("", (word-end (pending, tokens)) prepend symbol prepend "indent")
@@ -20834,11 +20848,235 @@ task-unit is fn ((tokens : List String, context : List String)) -> String
   final is tokens fold initial { state, x } state task-token x
   task-end final
 
+# TOPAL-COMPILER-EXTERNAL-LOCATION-001. All address calculations
+# use exact decimal naturals. Keep the unconsumed addend reversed,
+# add a digit, then retire its least significant place.
+address-add is fn ((digits : String, count : String), index : String) -> (String, String)
+  count
+    = "" then (digits, count)
+    = index then (digits, "")
+    otherwise (increment digits, count)
+
+address-rest is fn ((digits : String, count : String)) -> String
+  digits
+
+address-split is fn ((digit : String, tail : String), x : String) -> (String, String)
+  digit
+    = "" then (x, tail)
+    otherwise (digit, tail concat x)
+
+address-take is fn ((digit : String, tail : String), result : String) -> (String, String)
+  digit
+    = "" then (tail, "0" concat result)
+    otherwise (tail, digit concat result)
+
+address-step is fn ((digits : String, result : String), x : String) -> (String, String)
+  indices is "0123456789"
+  start is (digits, x)
+  final is (unicode-scalar-characters indices) fold start { state, ch } state address-add ("" concat ch)
+  extended is address-rest final
+  parts is (unicode-scalar-characters extended) fold ("", "") { state, ch } state address-split ("" concat ch)
+  parts address-take result
+
+address-end is fn ((digits : String, result : String)) -> String
+  (reverse-text digits) concat result
+
+address-sum is fn ((a : String, b : String)) -> String
+  places is reverse-text b
+  start is (reverse-text a, "")
+  final is (unicode-scalar-characters places) fold start { state, ch } state address-step ("" concat ch)
+  address-end final
+
+address-last is fn ((tens : String, ones : String), x : String) -> (String, String)
+  (ones, x)
+
+address-parity is fn (x : String) -> String
+  x
+    = "0" then "even"
+    = "2" then "even"
+    = "4" then "even"
+    = "6" then "even"
+    = "8" then "even"
+    otherwise "odd"
+
+address-align is fn ((tens : String, ones : String)) -> String
+  parity is address-parity tens
+  even is fold-check (parity, "even", "ok")
+  odd is fold-check (parity, "odd", "ok")
+  ones
+    = "0" then even
+    = "4" then even
+    = "8" then even
+    = "2" then odd
+    = "6" then odd
+    otherwise "bad"
+
+# A semantic address never becomes a native pointer. This
+# private header belongs to the program and contains a snapshot.
+address-runtime is fn (empty : String) -> String
+  llvm"%location = type {i64, i64, i1, ptr}
+define internal void @location.write(ptr %location, ptr %value) noinline {
+  %slot = getelementptr %location, ptr %location, i32 0, i32 3
+  %flag = getelementptr %location, ptr %location, i32 0, i32 2
+  store ptr %value, ptr %slot
+  store i1 true, ptr %flag
+  ret void
+}
+define internal ptr @location.read(ptr %location) noinline {
+  %flag = getelementptr %location, ptr %location, i32 0, i32 2
+  %initialized = load i1, ptr %flag
+  br i1 %initialized, label %ready, label %invalid
+invalid:
+  call void @corrupt()
+  unreachable
+ready:
+  %slot = getelementptr %location, ptr %location, i32 0, i32 3
+  %value = load ptr, ptr %slot
+  ret ptr %value
+}
+"llvm
+
+address-code is fn ((start : String, offset : String, value : String, info : String)) -> String
+  header is "@stored = " concat (encode value) concat (address-runtime "")
+  body is "%location = alloca %location, align 8
+store %location {i64 " concat start concat ", i64 " concat offset concat ", i1 false, ptr null}, ptr %location
+call void @location.write(ptr %location, ptr @stored)
+%snapshot = call ptr @location.read(ptr %location)
+"
+  text-result ("%snapshot", body, info concat header)
+
+address-check is fn ((first : String, last : String, offset : String, value : String, info : String)) -> String
+  a is address-align ((unicode-scalar-characters first) fold ("0", "0") { state, x } state address-last ("" concat x))
+  b is address-align ((unicode-scalar-characters offset) fold ("0", "0") { state, x } state address-last ("" concat x))
+  end is address-sum (address-sum (first, offset), "3")
+  c is fold-check (a, "ok", fold-check (b, "ok", within-limit (end, last)))
+  d is fold-check (last magnitude-bound "18446744073709551615", "before", within-limit (value, "4294967295"))
+  check is fold-check (c, "close", fold-check (d, "close", "ok"))
+  check
+    = "ok" then address-code (first, offset, value, info)
+    otherwise ""
+
+# Check structural policy independently of the declaration names.
+# A reference must resolve to the earlier member of the right kind.
+address-policy is fn ((scope : List String, phase : String, row : List String)) -> String
+  word is find-name (scope, "/word")
+  record is " ( packing is Natural ) Layout ( first is " concat word concat " , second is " concat word concat " )"
+  sum is " ( storage-size is 64[b] , encoding is Tagged , tag-layout is " concat word concat " , tags is ( none is 0 , some is 1 ) , payload-placement is AfterTag ) Layout Optional Nat"
+  array is " ( storage-size is 64[b] , element-layout is " concat word concat " , stride is 4[B] ) Layout Array 2 Nat"
+  interval is " " concat (find-name (scope, "/range")) concat " ( " concat (hd (skip-two row)) concat " ..= " concat (second (more row)) concat " )"
+  offset is " AddressOffset ( range is " concat (find-name (scope, "/interval")) concat " , alignment is 4 )"
+  value is " " concat word concat " " concat (second row)
+  phase
+    = "/word" then " ( storage-size is 32[b] , encoding is UnsignedBinary , endian is Little , access is ReadWrite ) Layout Nat"
+    = "/text-layout" then " ( storage-size is 64[b] , encoding is Utf8 , length is NoLength , termination is NoTerminator ) Layout String"
+    = "/product" then record
+    = "/sum" then sum
+    = "/array" then array
+    = "/range" then " AddressRange ( caching is Uncached , minimum-access-size is 32[b] , medium is MMIO )"
+    = "/interval" then interval
+    = "/offset" then offset
+    = "/position" then " " concat (find-name (scope, "/offset")) concat " " concat (second row)
+    = "/location" then " Location " concat word
+    = "/instance" then " " concat (find-name (scope, "/location")) concat " " concat (find-name (scope, "/position"))
+    = "/stored" then value
+    otherwise "bad"
+
+address-phase is fn (phase : String) -> String
+  phase
+    = "/word" then "/text-layout"
+    = "/text-layout" then "/product"
+    = "/product" then "/sum"
+    = "/sum" then "/array"
+    = "/array" then "/range"
+    = "/range" then "/interval"
+    = "/interval" then "/offset"
+    = "/offset" then "/position"
+    = "/position" then "/location"
+    = "/location" then "/instance"
+    = "/instance" then "/stored"
+    = "/stored" then "/write"
+    otherwise "bad"
+
+address-name is fn ((phase : String, name : String)) -> String
+  phase
+    = "/interval" then id-name name
+    = "/position" then id-name name
+    = "/instance" then id-name name
+    = "/stored" then id-name name
+    otherwise enum-name name
+
+address-data is fn ((scope : List String, phase : String, row : List String)) -> List String
+  first is integer-value (third row)
+  last is integer-value (second (more row))
+  value is integer-value (second row)
+  phase
+    = "/interval" then scope prepend first prepend (key-for "/first") prepend last prepend (key-for "/last")
+    = "/position" then scope prepend value prepend (key-for "/displacement")
+    = "/stored" then scope prepend value prepend (key-for "/snapshot")
+    otherwise scope
+
+address-row is fn ((scope : List String, phase : String, info : String, row : List String)) -> (List String, String, String, List String)
+  name is hd row
+  fields is skip-two row
+  key is row-key fields
+  fresh is fold-check (find-name (scope, name), "", address-name (phase, name))
+  syntax is fold-check (second row, "is", fold-check (fresh, "ok", address-phase phase))
+  next is fold-check (key, address-policy (scope, phase, fields), syntax)
+  bound is scope prepend name prepend (key-for phase) prepend phase prepend (key-for name)
+  declared is address-data (bound, phase, fields)
+  metadata is info concat "; " concat name concat " is" concat key concat "
+"
+  location is find-name (scope, "/instance")
+  write is " " concat location concat " write " concat (find-name (scope, "/stored"))
+  read is " read " concat location
+  phase
+    = "/write" then (scope, fold-check (row-key row, write, "/read"), info, Empty String)
+    = "/read" then (scope, fold-check (row-key row, read, "done"), info, Empty String)
+    otherwise (declared, next, metadata, Empty String)
+
+address-token is fn ((scope : List String, phase : String, info : String, row : List String), x : String) -> (List String, String, String, List String)
+  x
+    = "
+" then address-row (scope, phase, info, ordered row)
+    otherwise (scope, phase, info, row prepend x)
+
+address-positive is fn ((offset : String, valid : String)) -> String
+  offset
+    = "0" then "bad"
+    otherwise valid
+
+address-valid is fn ((scope : List String, phase : String, info : String, row : List String)) -> String
+  first is find-name (scope, "/first")
+  last is find-name (scope, "/last")
+  offset is find-name (scope, "/displacement")
+  value is find-name (scope, "/snapshot")
+  a is fold-check (natural-digits first, "yes", natural-digits last)
+  b is fold-check (natural-digits offset, "yes", natural-digits value)
+  c is fold-check (a, "yes", fold-check (b, "yes", fold-check (hd row, "", phase)))
+  ok is address-positive (offset, c)
+  ok
+    = "done" then address-check (first, last, offset, value, info)
+    otherwise ""
+
+address-unit is fn ((tokens : List String, context : List String)) -> String
+  nil is Empty String
+  phase is fold-check (hd context, "v0.1.0-0", fold-check (second context, "", "/word"))
+  initial is (nil, phase, "", nil)
+  final is tokens fold initial { state, x } state address-token x
+  address-valid final
+
+address-source is fn ((tokens : List String, context : List String)) -> String
+  entry is fold-check (enum-name (hd tokens), "ok", hd (more tokens))
+  entry
+    = "storage-size" then address-unit (tokens, context)
+    otherwise generation-source (tokens, context)
+
 declaration-module is fn ((tokens : List String, context : List String)) -> String
   form is third tokens
   form
     = "Interface" then interface-unit (tokens, context)
     = "Task" then task-unit (tokens, context)
+    = "(" then address-source (tokens, context)
     otherwise generation-source (tokens, context)
 
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String

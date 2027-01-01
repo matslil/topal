@@ -14,6 +14,7 @@ mod exits;
 mod generators;
 mod interfaces;
 mod list_queries;
+mod locations;
 mod nested;
 mod products;
 mod rational;
@@ -686,6 +687,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     roots::check(compiler, application);
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
+    locations::check(compiler, application);
     nested::check(compiler, application);
     interfaces::check(compiler, application);
     traversals::check(compiler, application);

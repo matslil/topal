@@ -442,6 +442,13 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* The [closed external location](../../examples/language/external-layout-location.t)
+  has an unsigned little-endian 32-bit word and a four-byte aligned
+  positive offset. The compiler checks all five layout declarations
+  and proves the entire word fits before emitting a write and read.
+  The range start and offset remain numeric data in a private header.
+  Reading returns the immutable stored value. The generated program
+  has no device access or mapping.
 * A [closed task definition](../../examples/language/task-declaration-order.t)
   has one private Nat, a start handler, addition events and state
   requests. A final no-op terminate declaration is optional. Every
