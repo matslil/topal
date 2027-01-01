@@ -1239,3 +1239,20 @@ then migrate helpers and retire the superseded code as specified by
   brings first-stage coverage to 296 of 322, including all 16 added
   since the 306-file inventory. General structural equality and
   debugger coverage remain open.
+* **Step 1, symbol lookup.** The container implementation reached
+  status 71 in stage two. Keep the search key and value in a pair
+  across the lookup fold. Stop at the first key, including a key
+  whose value is empty. The private Topal runtime also retains more
+  short String prefixes inside the same 128 MiB arena. Stage two
+  and stage three now agree on both module and executable bytes.
+* **Step 2, fundamental containers and packaged fields.** Under
+  `TOPAL-COMPILER-FUNDAMENTAL-CONTAINERS-001`, derive Array extents
+  and Map key evidence from checked literal Lists. Test empty inputs,
+  exact values beyond machine width, missing entries, all three
+  collision policies and preservation of the input. Under
+  `TOPAL-COMPILER-COLLECTION-PACKAGED-FIELD-001`, check the complete
+  classifier and evaluate supplied operands once in source order.
+  [Containers](../../examples/language/fundamental-containers.t) and
+  [packages](../../examples/language/collection-packaged-fields.t)
+  bring first-stage coverage to 298 of 322 and 282 of the original
+  306. Dynamic evidence and debugger coverage remain open.

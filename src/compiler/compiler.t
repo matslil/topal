@@ -484,34 +484,27 @@ lex-source is fn (source : String) -> List String
 # entries have a separate input and result binding.
 # The lexer cannot generate a triple slash. This keeps keys disjoint
 # even from the internal /intern tokens of retained expression bodies.
-# An unmatched lookup keeps the same two cells throughout the scan.
-# A hit leaves an empty state for one step, then a singleton result.
-# Only a search in progress has a nonempty second entry. The
-# singleton must survive empty values elsewhere in the table.
+# A key starts with three slashes. "take" marks the value after
+# the first match, and "" freezes that value even when it is empty.
+# The two fields travel in the fold accumulator without allocating
+# List cells for each search through the current scope.
 key-for is fn (name : String) -> String
   "///" concat name
 
-table-hit is fn (state : List String, key : String) -> List String
-  key
-    = "" then state
-    otherwise Empty String
-
-table-match is fn (state : List String, item : String) -> List String
-  needle is second state
+table-step is fn ((needle : String, value : String), item : String) -> (String, String)
   needle
-    = item then state table-hit item
-    otherwise state
+    = "" then (needle, value)
+    = "take" then ("", item)
+    = item then ("take", "")
+    otherwise (needle, value)
 
-table-step is fn (state : List String, item : String) -> List String
-  state
-    Empty then state prepend item
-    Entry (front, remaining) then state table-match item
+table-value is fn ((needle : String, value : String)) -> String
+  value
 
 find-name is fn ((env : List String, key : String)) -> String
-  nil is Empty String
-  initial is nil prepend (key-for key) prepend ""
+  initial is (key-for key, "")
   final is env fold initial { state, x } state table-step x
-  hd final
+  table-value final
 
 id-extra is fn (status : String) -> String
   status
@@ -844,6 +837,17 @@ row-family is fn (ty : String) -> String
   fields
     = "" then embedded-fields ty
     otherwise fields
+
+# Compact exact classifiers for collections with an Int value.
+# The payload for an Array is its full decimal extent.
+collection-kind is fn (ty : String) -> String
+  tag is row-fields (ty, "C")
+  tag
+    = "" then ""
+    = "S" then tag
+    = "B" then tag
+    = "M" then tag
+    otherwise "A"
 
 payload-of is fn (ty : String) -> String
   ty
@@ -1273,6 +1277,10 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     = "Unit" then add-field (phase, env, first, names, name, arg, right, out, pack, "u")
     = "Optional" then ("opt", env, first, names, name, arg, right, out, pack)
     = "List" then ("element", env, first, names, name, arg, right, out, pack)
+    = "Set" then ("collection", env prepend "element" prepend "" prepend x, first, names, name, arg, right, out, pack)
+    = "Bag" then ("collection", env prepend "element" prepend "" prepend x, first, names, name, arg, right, out, pack)
+    = "Array" then ("collection", env prepend "element" prepend "" prepend x, first, names, name, arg, right, out, pack)
+    = "Map" then ("collection", env prepend "element" prepend "" prepend x, first, names, name, arg, right, out, pack)
     otherwise enum-input (phase, env, first, names, name, arg, right, out, pack, x)
 
 right-name is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1303,6 +1311,10 @@ output-type is fn ((phase : String, env : List String, first : String, names : L
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
     = "Range" then ("endpoint", env, first, names, out, arg, right, "", "tuple-field")
     = "Result" then ("result-open", env, first, names, out, arg, right, "", "tuple-field")
+    = "Set" then ("collection", env prepend "out-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
+    = "Bag" then ("collection", env prepend "out-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
+    = "Array" then ("collection", env prepend "out-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
+    = "Map" then ("collection", env prepend "out-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
     otherwise enum-output (phase, env, first, names, name, arg, right, out, pack, x)
 
 enum-right is fn ((env : List String, first : String, names : List String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1327,6 +1339,10 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "Boolean" then ("right-close", env prepend "b" prepend key, first, names, "", arg, right, out, pack)
     = "Optional" then ("right-opt", env, first, names, "", arg, right, out, pack)
     = "List" then ("right-element", env, first, names, "", arg, right, out, pack)
+    = "Set" then ("collection", env prepend "right-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
+    = "Bag" then ("collection", env prepend "right-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
+    = "Array" then ("collection", env prepend "right-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
+    = "Map" then ("collection", env prepend "right-element" prepend "" prepend x, first, names, "", arg, right, out, pack)
     otherwise enum-right (env, first, names, arg, right, out, pack, x)
 
 # A factory can be nullary or capture named data parameters. Its body
@@ -1393,6 +1409,79 @@ payload-token is fn ((state : String, token : String)) -> String
     = "tuple-element/Int" then "tuple-close"
     = "tuple-close/)" then "P"
     otherwise ""
+
+decimal-digit is fn (digit : String) -> String
+  digit
+    = "0" then "ok"
+    = "1" then "ok"
+    = "2" then "ok"
+    = "3" then "ok"
+    = "4" then "ok"
+    = "5" then "ok"
+    = "6" then "ok"
+    = "7" then "ok"
+    = "8" then "ok"
+    = "9" then "ok"
+    otherwise "bad"
+
+natural-digit is fn (status : String, digit : String) -> String
+  fold-check (decimal-digit digit, "ok", status)
+
+natural-digits is fn (digits : String) -> String
+  digits
+    = "" then "bad"
+    otherwise (unicode-scalar-characters digits) fold "yes" { state, ch } state natural-digit ("" concat ch)
+
+# Read a complete collection type before filling the requested
+# operand, return or package slot. Keep the exact Array extent.
+collection-step is fn ((phase : String, x : String)) -> String
+  key is phase concat "/" concat x
+  key
+    = "Set/Int" then "_CS_"
+    = "Bag/Int" then "_CB_"
+    = "Map/(" then "key"
+    = "key/String" then "comma"
+    = "comma/," then "value"
+    = "value/Int" then "map-end"
+    = "map-end/)" then "_CM_"
+    = "Array/(" then "size"
+    = "extent/," then "element"
+    = "element/Int" then "array-end"
+    otherwise ""
+
+array-extent is fn ((mode : String, value : String)) -> String
+  digits is natural-digits value
+  valid is fold-check (digits, "yes", mode)
+  valid
+    = "size" then "extent"
+    otherwise ""
+
+collection-length is fn ((phase : String, size : String, x : String)) -> String
+  phase
+    = "size" then x
+    otherwise size
+
+collection-part is fn ((phase : String, x : String)) -> String
+  phase
+    = "size" then array-extent (phase, x)
+    otherwise collection-step (phase, x)
+
+collection-denotation is fn ((phase : String, size : String, x : String)) -> String
+  close is fold-check (x, ")", phase)
+  close
+    = "array-end" then "_C" concat size concat "_"
+    otherwise collection-part (phase, x)
+
+collection-signature is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  phase is hd env
+  next is collection-denotation (phase, second env, x)
+  kind is usable (next, collection-kind next)
+  scope is skip-two env
+  size is collection-length (phase, second env, x)
+  kind
+    = "bad" then reject-signature env
+    = "" then ("collection", scope prepend size prepend next, first, names, name, arg, right, out, pack)
+    otherwise container-slot (hd scope, tl scope, first, names, name, arg, right, out, pack, next)
 
 compound-token is fn ((state : String, x : String)) -> String
   key is state concat "/" concat x
@@ -1876,6 +1965,7 @@ input-end is fn ((phase : String, env : List String, first : String, names : Lis
 
 sig-step is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), x : String) -> (String, List String, String, List String, String, String, String, String, String)
   phase
+    = "collection" then collection-signature (env, first, names, name, arg, right, out, pack, x)
     = "endpoint" then result-end (phase, env, first, names, name, arg, right, endpoint-code x, pack, ")")
     = "open" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "(", "start")
     = "start" then start-field (phase, env, first, names, name, arg, right, out, pack, x)
@@ -3206,7 +3296,7 @@ comparable-pair is fn ((env : List String, ty : String)) -> String
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
 equality-field is fn (status : String, field : String) -> String
-  row is row-family field
+  row is (row-family field) concat (collection-kind field)
   row
     = "" then status
     otherwise ""
@@ -3618,6 +3708,64 @@ list-tail is fn (ty : String) -> String
     = "" then "@r"
     otherwise "@pair.tail"
 
+# TOPAL-COLLECTION-ENTRY-COUNT-001 and
+# TOPAL-COLLECTION-EMPTY-PREDICATE-001. Count includes every
+# occurrence in a Bag. An empty header has a null entry chain.
+header-observation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  ty is collection-kind kind
+  tmp is "%r" concat stamp
+  empty is tmp concat ".list = call ptr @r(ptr " concat value concat ")
+" concat tmp concat ".empty = icmp eq ptr " concat tmp concat ".list, null
+" concat tmp concat " = select i1 " concat tmp concat ".empty, ptr @truth, ptr null
+"
+  count is tmp concat " = call ptr @left(ptr " concat value concat ")
+"
+  ty
+    = "" then bad-expr env
+    otherwise observed-list (env, tl stack, hd stack, tmp, body, globals, stamp, empty, count)
+
+build-collection is fn ((env : List String, stack : List String, ty : String, value : String, body : String, globals : String, stamp : String, policy : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r" concat stamp
+  line is tmp concat " = call ptr @collection.make(ptr " concat value concat ", i8 " concat policy concat ")
+"
+  policy
+    = "" then bad-expr env
+    otherwise (env, stack, ty, tmp, body concat line, globals, increment stamp)
+
+collect-values is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  op is kind concat (hd stack)
+  op
+    = "jcollect-set" then build-collection (env, tl stack, "_CS_", value, body, globals, stamp, "1")
+    = "jcollect-bag" then build-collection (env, tl stack, "_CB_", value, body, globals, stamp, "2")
+    = "Hcollect-map" then (env, tl stack, "resolve-map", value, body, globals, stamp)
+    otherwise bad-expr env
+
+proven-policy is fn (policy : String) -> String
+  policy
+    = "reject" then "3"
+    otherwise ""
+
+map-policy is fn ((env : List String, ref : String, x : String)) -> String
+  unique is find-name (env, "/unique/" concat ref)
+  policy is fold-check (unique, "unique", x)
+  x
+    = "keep-first" then "3"
+    = "keep-last" then "4"
+    otherwise proven-policy policy
+
+array-source is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  size is find-name (env, "/extent/" concat value)
+  valid is usable (size, kind)
+  valid
+    = "j" then (env, stack prepend size, "array-source", value, body, globals, stamp)
+    otherwise bad-expr env
+
+collect-array is fn ((env : List String, stack : List String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ty is "_C" concat (hd stack) concat "_"
+  x
+    = "Array" then build-collection (env, tl stack, ty, value, body, globals, stamp, "0")
+    otherwise bad-expr env
+
 list-observation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is element-of kind
   op is hd stack
@@ -3628,7 +3776,7 @@ list-observation is fn ((env : List String, stack : List String, kind : String, 
   count is tmp concat " = call ptr " concat (list-counter kind) concat "(ptr " concat value concat ")
 "
   ty
-    = "" then bad-expr env
+    = "" then header-observation (env, stack, kind, value, body, globals, stamp)
     otherwise observed-list (env, tl stack, op, tmp, body, globals, stamp, emptiness, count)
 
 # A range carries its ordered domain separately from its pointer.
@@ -3828,7 +3976,7 @@ row-member is fn (status : String, field : String) -> String
     = "j" then status
     = "F" then status
     = "L$n_" then status
-    otherwise usable (row-family field, status)
+    otherwise usable ((row-family field) concat (collection-kind field), status)
 
 row-inference is fn (kind : String) -> String
   fields is raw-fields kind
@@ -4506,6 +4654,9 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "case-fold" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
     = "canonically-equals" then canonical-value (env, stack, kind, value, body, globals, stamp)
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
+    = "collect-bag" then collect-values (env, stack, kind, value, body, globals, stamp)
+    = "collect-map" then collect-values (env, stack, kind, value, body, globals, stamp)
+    = "collect-set" then collect-values (env, stack, kind, value, body, globals, stamp)
     = "entry-count" then entry-size (env, stack, kind, value, body, globals, stamp)
     = "character-count" then string-count (env, stack, kind, value, body, globals, stamp)
     = "forget-character" then forget-character (env, stack, kind, value, body, globals, stamp)
@@ -4553,7 +4704,7 @@ continue-tuple is fn ((env : List String, stack : List String, kind : String, va
 # A nominal type can contribute exactly one field, regardless of
 # the length of its name.
 single-field is fn ((env : List String, ty : String)) -> String
-  size is (comparable-nominal (env, ty, "")) concat (result-number ty)
+  size is (comparable-nominal (env, ty, "")) concat (result-number ty) concat (collection-kind ty)
   size
     = "" then "bad"
     otherwise "ok"
@@ -4729,19 +4880,67 @@ integer-route is fn ((env : List String, ref : String)) -> String
     = "^" then "integral"
     otherwise "i"
 
+collection-route is fn ((field : String, stack : List String, action : String)) -> String
+  query is fold-check (action, ")", hd (more stack))
+  query
+    = "/lookup" then query
+    otherwise field-route (field, stack, action)
+
 operand-route is fn ((env : List String, stack : List String, field : String, action : String)) -> String
   context is more stack
   match is fold-check (action, ")", (second stack) concat field)
   call is fold-check (hd context, "apply", match)
   call
     = "ii" then integer-route (env, second context)
-    otherwise field-route (field, stack, action)
+    otherwise collection-route (field, stack, action)
+
+# Static positions are proved from the original evaluated operand
+# before packaging it. No narrowing to machine width is needed.
+position-operation is fn (sign : String) -> String
+  sign
+    = "yes" then "0"
+    = "zero" then "0"
+    otherwise ""
+
+collection-request is fn ((env : List String, op : String, source : String, kind : String, value : String)) -> String
+  key is op concat "/" concat (collection-kind source) concat kind
+  key
+    = "array-at?/Ai" then position-operation (find-name (env, "/natural/" concat value))
+    = "set-contains?/Si" then "1"
+    = "bag-multiplicity/Bi" then "2"
+    = "map-lookup/Ms" then "3"
+    otherwise ""
+
+collection-result-type is fn (policy : String) -> String
+  policy
+    = "1" then "b"
+    = "2" then "i"
+    otherwise "I"
+
+collection-call is fn ((mode : String, args : String)) -> String
+  mode
+    = "0" then "@collection.at" concat args concat ")
+"
+    otherwise "@collection.lookup" concat args concat ", i8 " concat mode concat ")
+"
+
+query-collection is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  context is more stack
+  op is second context
+  mode is collection-request (env, op, second stack, kind, value)
+  tmp is "%r" concat stamp
+  args is "(ptr " concat (third stack) concat ", ptr " concat value
+  code is body concat tmp concat " = call ptr " concat (collection-call (mode, args))
+  mode
+    = "" then bad-expr env
+    otherwise (env, skip-two context, collection-result-type mode, tmp, code, globals, increment stamp)
 
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   field is call-member (env, more stack, kind, value, "right")
   combined is make-pair (env, more stack, field, value, body, globals, stamp, second stack, third stack, action)
   route is operand-route (env, stack, field, action)
   route
+    = "/lookup" then query-collection (env, stack, kind, value, body, globals, stamp)
     = "bad" then bad-expr env
     = "integral" then (env, (tl (more stack)) prepend (third stack) prepend "integral-call", "ii", value, body, globals, stamp)
     = "operators" then (env, (more stack) prepend (third stack) prepend "operators", "ff", value, body, globals, stamp)
@@ -5007,6 +5206,7 @@ builtin-infix is fn ((env : List String, stack : List String, kind : String, val
     = "in" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
     = "contains" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
     = "modulo" then (env, stack, fold-check (integer-base kind, "i", "reduce-number"), value, body, globals, stamp)
+    = "collect" then array-source (env, stack, kind, value, body, globals, stamp)
     = "append" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     = "contains-entry" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "b")
     = "contains-sequence" then query-frame (env, stack, kind, value, body, globals, stamp, x, "j", "b")
@@ -5139,19 +5339,6 @@ digit-phase is fn ((phase : String, digit : String)) -> String
     = "group-two" then "complete"
     otherwise "bad"
 
-decimal-digit is fn (digit : String) -> String
-  digit
-    = "0" then "ok"
-    = "1" then "ok"
-    = "2" then "ok"
-    = "3" then "ok"
-    = "4" then "ok"
-    = "5" then "ok"
-    = "6" then "ok"
-    = "7" then "ok"
-    = "8" then "ok"
-    = "9" then "ok"
-    otherwise "bad"
 
 decimal-sign is fn (phase : String) -> (String, String)
   phase
@@ -5355,13 +5542,6 @@ integer-value is fn (x : String) -> String
     = "" then based-value x
     otherwise digits
 
-natural-digit is fn (status : String, digit : String) -> String
-  fold-check (decimal-digit digit, "ok", status)
-
-natural-digits is fn (digits : String) -> String
-  digits
-    = "" then "bad"
-    otherwise (unicode-scalar-characters digits) fold "yes" { state, ch } state natural-digit ("" concat ch)
 
 nonzero-sign is fn (valid : String) -> String
   valid
@@ -5744,6 +5924,13 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "uncons" then (env, stack prepend x, "", "", body, globals, stamp)
     = "zero" then (env, stack prepend x, "", "", body, globals, stamp)
     = "one" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "collect-map" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "collect-bag" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "collect-set" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "array-at?" then (env, stack prepend x prepend "/lookup", "", "", body, globals, stamp)
+    = "map-lookup" then (env, stack prepend x prepend "/lookup", "", "", body, globals, stamp)
+    = "bag-multiplicity" then (env, stack prepend x prepend "/lookup", "", "", body, globals, stamp)
+    = "set-contains?" then (env, stack prepend x prepend "/lookup", "", "", body, globals, stamp)
     = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
     = "character-count" then (env, stack prepend x, "", "", body, globals, stamp)
     = "upper" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -6307,6 +6494,9 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "none" then absent-value (env, stack, body, globals, stamp, x)
     = "compound-none" then compound-none (env, stack, body, globals, stamp, x)
+    = "array-source" then collect-array (env, stack, value, body, globals, stamp, x)
+    = "resolve-map" then (env, stack, fold-check (x, "resolving", "policy"), value, body, globals, stamp)
+    = "policy" then build-collection (env, stack, "_CM_", value, body, globals, stamp, map-policy (env, value, x))
     = "encoding" then count-encoding (env, stack, body, globals, stamp, x)
     = "empty" then empty-element (env, stack, kind, value, body, globals, stamp, x)
     = "empty-optional" then typed-empty (env, stack, optional-elements (optional-name x), body, globals, stamp)
@@ -8657,7 +8847,7 @@ record-field-type is fn ((ty : String, valid : String)) -> String
     = "is" then valid
     = "si" then valid
     = "ss" then valid
-    otherwise usable ((element-of ty) concat (nominal-field (ty, "E")) concat (modular-type ty), valid)
+    otherwise usable ((element-of ty) concat (nominal-field (ty, "E")) concat (modular-type ty) concat (collection-kind ty), valid)
 
 # A field and an ordinary binding use the same complete classifier
 # reader. Never infer an initializer from a partially consumed type.
@@ -9541,6 +9731,61 @@ text-evidence is fn ((local : List String, name : String, line : List String, va
     = "yes" then local prepend (third line) prepend (key-for ("/closed/%x." concat name))
     otherwise field-text (local, local, ty, "%x." concat name, tl line)
 
+# Track a finite literal List spine and exact literal Map keys.
+# Unknown sources never prove a static extent or a collision policy.
+spine-part is fn ((phase : String, count : String, keys : List String, status : String, x : String)) -> (String, String, List String, String)
+  key is phase concat "/" concat x
+  key
+    = "source/Entry" then ("node", increment count, keys, status)
+    = "source/Empty" then ("done", count, keys, status)
+    = "node/(" then ("head", count, keys, status)
+    = "pair//intern" then ("key", count, keys, status)
+    = q"pair/""q then ("key", count, keys, status)
+    = "separator/," then ("source", count, keys, status)
+    = "value/," then ("amount", count, keys, status)
+    = "close/)" then ("separator", count, keys, status)
+    = "done/)" then ("done", count, keys, status)
+    otherwise ("bad", count, keys, status)
+
+spine-key is fn ((count : String, keys : List String, status : String, x : String)) -> (String, String, List String, String)
+  prior is find-name (keys, x)
+  prior
+    = "" then ("value", count, keys prepend "key" prepend (key-for x), status)
+    otherwise ("value", count, keys, "duplicate")
+
+spine-head is fn ((count : String, keys : List String, status : String, x : String)) -> (String, String, List String, String)
+  x
+    = "(" then ("pair", count, keys, status)
+    otherwise (usable (integer-value x, "separator"), count, keys, status)
+
+spine-step is fn ((phase : String, count : String, keys : List String, status : String), x : String) -> (String, String, List String, String)
+  phase
+    = "key" then spine-key (count, keys, status, x)
+    = "amount" then (usable (integer-value x, "close"), count, keys, status)
+    = "head" then spine-head (count, keys, status, x)
+    otherwise spine-part (phase, count, keys, status, x)
+
+spine-end is fn ((phase : String, count : String, keys : List String, status : String), scope : List String) -> List String
+  name is hd scope
+  env is tl scope
+  key is "/extent/%x." concat name
+  valid is "/unique/%x." concat name
+  phase
+    = "done" then env prepend (decimal count) prepend (key-for key) prepend status prepend (key-for valid)
+    otherwise env
+
+collection-proof is fn ((scope : List String, name : String, line : List String)) -> List String
+  tokens is tl line
+  initial is ("source", "", Empty String, "unique")
+  final is tokens fold initial { state, x } state spine-step x
+  final spine-end (scope prepend name)
+
+list-proof is fn ((scope : List String, name : String, line : List String, ty : String)) -> List String
+  ty
+    = "j" then collection-proof (scope, name, line)
+    = "H" then collection-proof (scope, name, line)
+    otherwise scope
+
 literal-binding is fn ((local : List String, mode : String, ty : String, name : String, line : List String)) -> List String
   key is mode concat ty
   literal is fold-check (second line, q"""q, fold-check (hd (more line), "", "yes"))
@@ -9548,7 +9793,7 @@ literal-binding is fn ((local : List String, mode : String, ty : String, name : 
     = "rooti" then number-binding (local, name, line)
     = "rootn" then number-binding (local, name, line)
     = "rootq" then number-binding (local, name, line)
-    otherwise text-evidence (local, name, line, fold-check (key, "roots", literal), fold-check (mode, "root", ty))
+    otherwise text-evidence (list-proof (local, name, line, ty), name, line, fold-check (key, "roots", literal), fold-check (mode, "root", ty))
 
 # TOPAL-SYN-LEX-001. Within this repertoire every permitted
 # non-ASCII scalar is an NFC starter with no combining or Hangul
@@ -12837,11 +13082,11 @@ runtime is fn (program : String) -> String
 @opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
 @closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
-; The first 65536 bytes hold 8192 initially null short String slots.
-; The next 65536 bytes hold 8192 immutable product pointers.
-; The next 131072 bytes hold 16384 linked String pointers.
-; The next 65536 bytes hold 8192 immutable List cell pointers.
-@used = internal global i64 327680, align 8
+; Reserve the four pointer tables inside the private arena. Place
+; the 32768 short String slots last so their size is independent of
+; the immutable product, linked String and List tables before them.
+; Products and Lists have 8192 slots each, linked Strings 16384.
+@used = internal global i64 524288, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
@@ -13180,8 +13425,9 @@ scan:
   %more = icmp ult i64 %next, %end
   br i1 %more, label %scan, label %lookup
 lookup:
-  %index = and i64 %updated, 8191
-  %slot = getelementptr ptr, ptr @arena, i64 %index
+  %index = and i64 %updated, 32767
+  %table = getelementptr i8, ptr @arena, i64 262144
+  %slot = getelementptr ptr, ptr %table, i64 %index
   %cached = load ptr, ptr %slot, align 8
   %missing = icmp eq ptr %cached, null
   br i1 %missing, label %store, label %compare
@@ -13336,9 +13582,9 @@ define internal ptr @r(ptr %p) {
 }
 
 ; Immutable products and List entries have separate reuse tables.
-; Reserve the last 64 KiB of the table region for List entries.
+; Reserve the first 64 KiB of the table region for List entries.
 define internal ptr @cons(ptr %x, ptr %y) {
-  %node = call ptr @immutable.cell(ptr %x, ptr %y, i64 262144)
+  %node = call ptr @immutable.cell(ptr %x, ptr %y, i64 0)
   ret ptr %node
 }
 define internal ptr @p(ptr %x, ptr %y) {
@@ -13742,10 +13988,17 @@ base-display is fn ((ty : String, value : String, mark : String)) -> String
     = "" then plain-display (ty, value, mark)
     otherwise show-option (inner, value, mark)
 
+collection-text is fn ((ty : String, value : String, mark : String)) -> String
+  kind is collection-kind ty
+  kind
+    = "" then base-display (ty, value, mark)
+    otherwise "%show." concat mark concat " = call ptr @collection.show." concat ty concat "(ptr " concat value concat ")
+"
+
 ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
   fields is row-family ty
   fields
-    = "" then base-display (ty, value, mark)
+    = "" then collection-text (ty, value, mark)
     otherwise "%show." concat mark concat " = call ptr @row." concat ty concat "(ptr " concat value concat ")
 "
 
@@ -14108,6 +14361,67 @@ control-display is fn (code : String) -> String
 }
 "llvm
 
+collection-title is fn (kind : String) -> String
+  kind
+    = "M" then "Map ("
+    = "B" then "Bag ("
+    = "S" then "Set ("
+    otherwise "Array ("
+
+collection-row-text is fn (kind : String) -> String
+  kind
+    = "M" then "  %key = call ptr @left(ptr %item)
+  %text = call ptr @f..display.render(ptr %key)
+"
+    otherwise "  %text = call ptr @left(ptr %item)
+"
+
+collection-item-text is fn (kind : String) -> String
+  kind
+    = "A" then "  %text = call ptr @left(ptr %current)
+  %piece = freeze ptr %text
+"
+    = "S" then "  %item = call ptr @left(ptr %current)
+  %piece = call ptr @left(ptr %item)
+"
+    otherwise "  %item = call ptr @left(ptr %current)
+" concat (collection-row-text kind) concat "  %value = call ptr @r(ptr %item)
+  %a = call ptr @join(ptr @opening, ptr %text)
+  %b = call ptr @join(ptr %a, ptr @separator)
+  %c = call ptr @join(ptr %b, ptr %value)
+  %piece = call ptr @join(ptr %c, ptr @closing)
+"
+
+collection-display is fn ((label : String, kind : String)) -> String
+  title is label concat ".title"
+  title concat " = " concat (encode (collection-title kind)) concat "define internal ptr " concat label concat "(ptr %header) {
+entry:
+  %list = call ptr @r(ptr %header)
+  br label %walk
+walk:
+  %current = phi ptr [%list, %entry], [%tail, %emit]
+  %prefix = phi ptr [" concat title concat ", %entry], [%next, %emit]
+  %sep = phi ptr [@empty, %entry], [@separator, %emit]
+  %end = icmp eq ptr %current, null
+  br i1 %end, label %done, label %emit
+emit:
+" concat (collection-item-text kind) concat "  %joined = call ptr @join(ptr %prefix, ptr %sep)
+  %next = call ptr @join(ptr %joined, ptr %piece)
+  %tail = call ptr @r(ptr %current)
+  br label %walk
+done:
+  %result = call ptr @join(ptr %prefix, ptr @closing)
+  ret ptr %result
+}
+"
+
+collection-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
+  kind is collection-kind ty
+  label is "@collection.show." concat ty
+  kind
+    = "" then extra-renderer (env, code, key, ty)
+    otherwise (env prepend "rendered" prepend (key-for key), code concat (collection-display (label, kind)))
+
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
@@ -14117,7 +14431,7 @@ code-renderer is fn ((env : List String, code : String, key : String, ty : Strin
     = "A" then (next, arithmetic-display code)
     = "t" then (next, identity-display ("fundamental", code, fundamental-names ""))
     = "Z" then (next, code concat "@generator.closed = " concat (encode "generator-closed"))
-    otherwise extra-renderer (env, code, key, ty)
+    otherwise collection-renderer (env, code, key, ty)
 
 renderer-field is fn ((field : String, element : String)) -> String
   element
@@ -15162,6 +15476,10 @@ needs-removal is fn (needed : String, token : String) -> String
 
 needs-integers is fn (needed : String, token : String) -> String
   token
+    = "Array" then "yes"
+    = "collect-set" then "yes"
+    = "collect-bag" then "yes"
+    = "collect-map" then "yes"
     = "%" then "division"
     = "/%" then "division"
     = "^" then "division"
@@ -17061,6 +17379,153 @@ nested-library is fn (tokens : List String) -> String
     = "vv" then level-end (tokens fold ("", Empty String, "") { state, x } state level-token x)
     otherwise ""
 
+# TOPAL-COMPILER-FUNDAMENTAL-CONTAINERS-001. A header holds the
+# exact count and the ordered items or the fresh key/value list.
+# Construction never changes the source. Only fresh cells may be
+# updated, before the header becomes reachable by its caller.
+collection-runtime is fn (empty : String) -> String
+  llvm"define internal ptr @collection.find(ptr %list, ptr %key) {
+entry:
+  br label %walk
+walk:
+  %current = phi ptr [%list, %entry], [%tail, %advance]
+  %end = icmp eq ptr %current, null
+  br i1 %end, label %absent, label %item
+item:
+  %pair = call ptr @left(ptr %current)
+  %first = call ptr @left(ptr %pair)
+  %same = call i1 @equal(ptr %first, ptr %key)
+  br i1 %same, label %found, label %advance
+advance:
+  %tail = call ptr @r(ptr %current)
+  br label %walk
+found:
+  ret ptr %pair
+absent:
+  ret ptr null
+}
+
+define internal ptr @collection.make(ptr %source, i8 %kind) {
+entry:
+  %array = icmp eq i8 %kind, 0
+  br i1 %array, label %indexed, label %build
+indexed:
+  %length = call ptr @entry.count(ptr %source)
+  %result = call ptr @cons(ptr %length, ptr %source)
+  ret ptr %result
+build:
+  %bag = icmp eq i8 %kind, 2
+  %map = icmp uge i8 %kind, 3
+  %last = icmp eq i8 %kind, 4
+  %stride = select i1 %map, i64 2, i64 1
+  %one = call ptr @decimal(i64 1)
+  br label %walk
+walk:
+  %current = phi ptr [%source, %build], [%tail, %advance]
+  %items = phi ptr [null, %build], [%next, %advance]
+  %total = phi i64 [0, %build], [%count, %advance]
+  %end = icmp eq ptr %current, null
+  br i1 %end, label %done, label %item
+item:
+  %key = call ptr @left(ptr %current)
+  %second = call ptr @r(ptr %current)
+  %value = select i1 %map, ptr %second, ptr %one
+  %prior = call ptr @collection.find(ptr %items, ptr %key)
+  %new = icmp eq ptr %prior, null
+  br i1 %new, label %insert, label %existing
+insert:
+  %fresh = call ptr @cell(ptr %key, ptr %value)
+  %node = call ptr @cell(ptr %fresh, ptr %items)
+  br label %advance
+existing:
+  %replace = or i1 %last, %bag
+  br i1 %replace, label %update, label %advance
+update:
+  %slot = getelementptr ptr, ptr %prior, i64 1
+  br i1 %bag, label %occurrence, label %overwrite
+occurrence:
+  %old = load ptr, ptr %slot, align 8
+  %more = call ptr @f..int.add(ptr %old, ptr %one)
+  br label %overwrite
+overwrite:
+  %replacement = phi ptr [%value, %update], [%more, %occurrence]
+  store ptr %replacement, ptr %slot, align 8
+  br label %advance
+advance:
+  %next = phi ptr [%node, %insert], [%items, %existing], [%items, %overwrite]
+  %add = or i1 %new, %bag
+  %step = zext i1 %add to i64
+  %count = add i64 %total, %step
+  %link = getelementptr ptr, ptr %current, i64 %stride
+  %tail = load ptr, ptr %link, align 8
+  br label %walk
+done:
+  %ordered = call ptr @reverse.into(ptr %items, ptr null)
+  %size = call ptr @decimal(i64 %total)
+  %header = call ptr @cons(ptr %size, ptr %ordered)
+  ret ptr %header
+}
+
+define internal ptr @collection.at(ptr %header, ptr %index) {
+entry:
+  %list = call ptr @r(ptr %header)
+  br label %walk
+walk:
+  %current = phi ptr [%list, %entry], [%tail, %advance]
+  %position = phi i64 [0, %entry], [%next, %advance]
+  %end = icmp eq ptr %current, null
+  br i1 %end, label %done, label %item
+item:
+  %i = call ptr @decimal(i64 %position)
+  %same = call i1 @equal(ptr %index, ptr %i)
+  br i1 %same, label %done, label %advance
+advance:
+  %tail = call ptr @r(ptr %current)
+  %next = add i64 %position, 1
+  br label %walk
+done:
+  ret ptr %current
+}
+
+define internal ptr @collection.lookup(ptr %header, ptr %key, i8 %kind) {
+entry:
+  %items = call ptr @r(ptr %header)
+  %match = call ptr @collection.find(ptr %items, ptr %key)
+  %missing = icmp eq ptr %match, null
+  %bag = icmp eq i8 %kind, 2
+  br i1 %missing, label %absent, label %found
+absent:
+  %zero = call ptr @decimal(i64 0)
+  %default = select i1 %bag, ptr %zero, ptr null
+  ret ptr %default
+found:
+  %value = call ptr @r(ptr %match)
+  %set = icmp eq i8 %kind, 1
+  %map = icmp eq i8 %kind, 3
+  br i1 %map, label %present, label %direct
+present:
+  %option = call ptr @cons(ptr %value, ptr null)
+  ret ptr %option
+direct:
+  %result = select i1 %set, ptr @truth, ptr %value
+  ret ptr %result
+}
+"llvm
+
+collection-use is fn (status : String, x : String) -> String
+  x
+    = "Array" then "yes"
+    = "collect-map" then "yes"
+    = "collect-bag" then "yes"
+    = "collect-set" then "yes"
+    otherwise status
+
+collection-library is fn (tokens : List String) -> String
+  needed is tokens fold "" { state, x } state collection-use x
+  needed
+    = "yes" then collection-runtime ""
+    otherwise ""
+
 program-support is fn (tokens : List String) -> String
   numbers is tokens fold "no" { state, x } state arithmetic-library x
   queries is tokens fold "no" { state, x } state needs-search x
@@ -17068,7 +17533,7 @@ program-support is fn (tokens : List String) -> String
   support is with-libraries (tokens, range-support (tokens, numbers), required-library (queries, "search"), required-library (changes, "removal"))
   support
     = "" then ""
-    otherwise support concat (nested-library tokens)
+    otherwise support concat (nested-library tokens) concat (collection-library tokens)
 
 program-source is fn ((tokens : List String, context : List String)) -> String
   support is program-support tokens
@@ -19257,10 +19722,62 @@ feature-diagnostic is fn ((revision : String, features : String)) -> List String
     = "lint" then nil
     otherwise diagnostic-feature (revision, features)
 
+# TOPAL-MAP-COLLECT-001. Reuse the same closed literal evidence
+# when locating the first rejected Map construction. An unknown
+# key set never establishes that a duplicate exists.
+map-source-proof is fn ((scope : List String, line : List String)) -> List String
+  name is hd line
+  parts is cut-at (skip-two line, "is")
+  types is before-tokens parts
+  source is (after-tokens parts) prepend name
+  ty is binding-classifier (Empty String, types)
+  check is fold-check (second line, ":", fold-check (third line, "List", ty))
+  check
+    = "H" then collection-proof (scope, name, source)
+    otherwise scope
+
+check-map-site is fn ((scope : List String, policy : String, source : String, count : String, found : String)) -> String
+  prior is find-name (scope, "/unique/%x." concat source)
+  duplicate is fold-check (policy, "reject", fold-check (prior, "duplicate", found))
+  duplicate
+    = "" then count
+    otherwise found
+
+map-site-word is fn ((scope : List String, line : List String, source : String, phase : String, count : String, found : String, x : String)) -> (List String, List String, String, String, String, String)
+  phase
+    = "start" then (scope, line prepend x, x, "policy", count, found)
+    = "policy" then (scope, line prepend x, source, fold-check (x, "resolving", "end"), count, found)
+    = "end" then (scope, line prepend x, "", "", count, check-map-site (scope, x, source, count, found))
+    otherwise (scope, line prepend x, "", "", count, found)
+
+map-site-step is fn ((scope : List String, line : List String, source : String, phase : String, count : String, found : String), x : String) -> (List String, List String, String, String, String, String)
+  x
+    = "
+" then (map-source-proof (scope, ordered line), Empty String, "", "", count, found)
+    = "collect-map" then (scope, line prepend x, "", "start", increment count, found)
+    otherwise map-site-word (scope, line, source, phase, count, found, x)
+
+map-site-end is fn ((scope : List String, line : List String, source : String, phase : String, count : String, found : String), site : List String) -> List String
+  found
+    = "" then site
+    otherwise (Empty String) prepend "1" prepend found prepend "collision"
+
+map-diagnostic is fn ((site : List String, tokens : List String)) -> List String
+  nil is Empty String
+  initial is (nil, nil, "", "", "", "")
+  final is tokens fold initial { state, x } state map-site-step x
+  final map-site-end site
+
+map-report is fn ((site : List String, tokens : List String)) -> List String
+  mode is fold-check (hd site, "namespace", mentions (tokens, "no", "reject"))
+  mode
+    = "yes" then map-diagnostic (site, tokens)
+    otherwise site
+
 source-diagnostic is fn ((revision : String, features : String, tokens : List String)) -> List String
   issue is control-issue (controlled tokens)
   issue
-    Empty then feature-diagnostic (revision, features)
+    Empty then map-report (feature-diagnostic (revision, features), tokens)
     Entry (one, rest) then issue
 
 found-site is fn ((message : String, line : String, column : String)) -> List String
@@ -19310,9 +19827,18 @@ control-component is fn ((site : List String, word : String, line : String, colu
     = "" then site
     otherwise found-site (second site, line, column)
 
+collision-site is fn ((site : List String, word : String, line : String, column : String)) -> List String
+  phase is fold-check (word, "collect-map", third site)
+  requested is second site
+  phase
+    = requested then found-site ("error[E-MAP-KEY-COLLISION]: duplicate key with reject policy", line, column)
+    = "bad" then site
+    otherwise (Empty String) prepend (increment phase) prepend requested prepend "collision"
+
 diagnostic-token is fn ((site : List String, word : String, symbol : String, line : String, column : String)) -> List String
   phase is hd site
   phase
+    = "collision" then collision-site (site, word, line, column)
     = "keyword" then control-position (site, word, line, column)
     = "identity" then control-position (site, word, line, column)
     = "operation" then (tl site) prepend "component"

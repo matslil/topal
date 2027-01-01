@@ -332,6 +332,17 @@ lexical contexts remain open.
   [Nested row reports](../../examples/language/nested-row-reports.t)
   unpack a product inside a fold binder. Containment checks nested
   field values, Optional presence and the lengths of inner Lists.
+* [Fundamental containers](../../examples/language/fundamental-containers.t)
+  preserve the extent of an Array of Int, the distinct elements of
+  a Set, the total and per-element counts of a Bag and the chosen
+  duplicate-key policy of a String-to-Int Map. Closed literal Lists
+  supply the extent or uniqueness proof where needed. A duplicate
+  under `reject` produces `E-MAP-KEY-COLLISION` before emission.
+  [Packaged fields](../../examples/language/collection-packaged-fields.t)
+  retain their exact classifiers across a call. An Array keeps its
+  immutable source. Other builders update only fresh cells before
+  publishing the header. Dynamic positions and runtime collision
+  diagnostics remain open.
 * [Recursive scalar captures](../../examples/language/recursive-scalar-environments.t)
   keep the defining context and live root in distinct hidden
   arguments. Once a cycle passes its ordinary termination check,
@@ -844,12 +855,13 @@ entries and text transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
 for the life of one process. A String join copies up to 16 bytes.
-Both emitters reserve the first 64 KiB inside that arena for
-8,192 reusable short String pointers. A candidate must match every
+The Rust builder reserves 64 KiB inside that arena for 8,192
+reusable short String pointers. The Topal builder reserves 256 KiB
+for 32,768 slots after the other tables. A candidate must match every
 byte. Replacing the pointer leaves earlier bindings valid. The
 [short join test](tests/fixtures/short-joins.t) covers two different
 Strings sharing a slot and six traversals of a full input.
-The self-hosted builder reserves the next 64 KiB for 8,192 pointers
+The self-hosted builder reserves 64 KiB for 8,192 pointers
 to immutable products. It mixes the offsets of both fields within
 their pages. A hit requires both full field pointers to match.
 The Rust bootstrap builder instead reserves one result array per

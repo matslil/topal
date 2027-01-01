@@ -14,6 +14,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     packaged_functions(compiler, application);
     symbolic_values(compiler, application);
     row_cases(compiler, application);
+    fundamental(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -418,6 +419,7 @@ fn check_first_stage() {
     packaged_functions(&compiler, &work.0.join("application"));
     symbolic_values(&compiler, &work.0.join("application"));
     row_cases(&compiler, &work.0.join("application"));
+    fundamental(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -815,6 +817,111 @@ other is Some (0, 0, 1)
     ] {
         let result = run(compiler, invalid.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{invalid}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNDAMENTAL-CONTAINERS-001, TOPAL-ARRAY-GET-CHECKED-001,
+// TOPAL-BAG-MULTIPLICITY-001 and TOPAL-MAP-COLLECT-001.
+fn fundamental(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/fundamental-containers.t");
+    let values = "Array (2, 1, 2), Set (2, 1), Bag ((2, 2), (1, 1))";
+    let scores = "Map ((\"Ada\", 11), (\"Lin\", 8))";
+    let summary = "3, 2, 3, 2, false, Some 1, None, true, 2, 0, Some 11, None";
+    let expected = format!("({values}, {scores}, {summary})\n");
+    check_closed(compiler, application, source, &expected);
+    check_closed(
+        compiler,
+        application,
+        &source.replace("keep-last", "keep-first"),
+        &expected.replace("11", "10"),
+    );
+    let duplicate = source.replace("keep-last", "reject");
+    let result = run(compiler, duplicate.as_bytes());
+    assert_eq!(result.status.code(), Some(65));
+    assert!(result.stdout.is_empty());
+    let message = String::from_utf8(result.stderr).unwrap();
+    assert!(message.contains("E-MAP-KEY-COLLISION"), "{message}");
+    let unique = duplicate.replace("(\"Ada\", 11)", "(\"Bea\", 11)");
+    let more = "Map ((\"Ada\", 10), (\"Lin\", 8), (\"Bea\", 11))";
+    check_closed(
+        compiler,
+        application,
+        &unique,
+        &format!(
+            "({values}, {more}, 3, 2, 3, 3, false, Some 1, None, true, 2, 0, Some 10, None)\n"
+        ),
+    );
+    for bad in [
+        source.replace("keep-last", "nothing"),
+        source.replace("array, 9", "array, -1"),
+        source.replace("members, 2", "occurrences, 2"),
+        source.replace("scores, \"Ada\"", "scores, 42"),
+        source.replace("collect-map pairs", "collect-map values"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+    let empty = format!(
+        "{HEADER}xs : List Int is Empty\npairs : List (String, Int) is Empty\n\
+         items is xs collect Array\nscores is collect-map pairs resolving reject\n\
+         bag is collect-bag xs\n(entry-count items, empty? scores, empty? bag, \
+         array-at? (items, 0), bag-multiplicity (bag, 0), map-lookup (scores, \"\"))"
+    );
+    check_closed(
+        compiler,
+        application,
+        &empty,
+        "(0, true, true, None, 0, None)\n",
+    );
+    let big = "18446744073709551616";
+    let wide = format!(
+        "{HEADER}xs : List Int is Entry ( {big}, Entry ( {big}, Empty ) )\n\
+         items is xs collect Array\nbag is collect-bag xs\n\
+         (array-at? (items, {big}), bag-multiplicity (bag, {big}), xs)"
+    );
+    check_closed(
+        compiler,
+        application,
+        &wide,
+        &format!("(None, 2, Entry ( {big}, Entry ( {big}, Empty ) ))\n"),
+    );
+    collection_packages(compiler, application);
+}
+
+// TOPAL-COMPILER-COLLECTION-PACKAGED-FIELD-001.
+fn collection_packages(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/collection-packaged-fields.t");
+    let group =
+        "(Array (2, 1, 2), Set (2, 1), Bag ((2, 2), (1, 1)), Map ((\"Ada\", 11), (\"Lin\", 8)))";
+    check_closed(
+        compiler,
+        application,
+        source,
+        &format!("({group}, {group})\n"),
+    );
+    let ir = translate(compiler, source);
+    let mut previous = 0;
+    for name in ["make-map", "make-bag", "make-set", "make-array"] {
+        let call = format!("call ptr @f.{name}(");
+        assert_eq!(ir.matches(&call).count(), 2, "{name}");
+        let at = ir.find(&call).unwrap();
+        assert!(at > previous);
+        previous = at;
+    }
+    assert!(
+        ir.contains("@f.retain(ptr %x.array, ptr %x.members, ptr %x.occurrences, ptr %x.scores)")
+    );
+    for bad in [
+        source.replace("Array (3, Int)", "Array (4, Int)"),
+        source.replace("Array (3, Int)", "Array (-3, Int)"),
+        source.replace("Set Int", "Set String"),
+        source.replace("Map (String, Int)", "Map (Int, Int)"),
+        source.replace("members is make-set", "members is make-bag"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
         assert!(result.stdout.is_empty());
     }
 }
