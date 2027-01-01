@@ -1194,3 +1194,16 @@ then migrate helpers and retire the superseded code as specified by
   [example](../../examples/language/nested-list-sum-fold.t) brings
   first-stage coverage to 286 of 322. Arbitrary product rows and
   nested binder patterns still need separate handling.
+* **Step 2, rows and optional tables.** Under
+  `TOPAL-TYPE-PRODUCT-001` and `TOPAL-TYPE-OPTIONAL-BOUNDARY-001`,
+  keep each field classifier through signatures, construction,
+  selection, projection and display. Preserve the existing inline
+  pair representations. A present empty table has a separate cell.
+  Check first, filtered order and fold results under
+  `TOPAL-COLLECTION-SELECT-001` and `TOPAL-COLLECTION-FOLD-001`.
+  [Row tests](../topal-bootstrap/src/stages/products.rs) also compare
+  the fields of a candidate for `TOPAL-LIST-CONTAINS-ENTRY-001`,
+  including absence and zero. Reject duplicate binders, mixed Int and
+  Nat lists and mismatched field types. These six examples bring
+  first-stage coverage to 292 of 322. Equality of entire row containers
+  and nested product binders remain open.

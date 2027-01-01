@@ -771,6 +771,74 @@ optional-of is fn (ty : String) -> String
     = "u" then "U"
     otherwise ""
 
+# A compound List or Optional occupies one field in a signature.
+# Escape each inner delimiter once. Repeating the escape increases
+# its length linearly with depth. A field never includes a source name.
+quote-field is fn (prefix : String, ch : String) -> String
+  ch
+    = "_" then prefix concat "ev"
+    = "e" then prefix concat "ey"
+    otherwise prefix concat ch
+
+wrapped-row is fn ((family : String, fields : String)) -> String
+  prefix is "_" concat family
+  body is (unicode-scalar-characters fields) fold prefix { prior, ch } prior quote-field ("" concat ch)
+  body concat "_"
+
+row-content is fn ((family : String, text : String, ch : String)) -> (String, String, String)
+  ch
+    = "_" then ("done", family, text)
+    = "e" then ("escape", family, text)
+    otherwise ("body", family, text concat ch)
+
+row-escape is fn ((family : String, text : String, ch : String)) -> (String, String, String)
+  ch
+    = "v" then ("body", family, text concat "_")
+    = "y" then ("body", family, text concat "e")
+    otherwise ("bad", "", "")
+
+row-letter is fn ((phase : String, family : String, text : String), ch : String) -> (String, String, String)
+  phase
+    = "body" then row-content (family, text, ch)
+    = "escape" then row-escape (family, text, ch)
+    = "tag" then (fold-check (ch, family, "body"), family, "")
+    = "" then (fold-check (ch, "_", "tag"), family, "")
+    otherwise ("bad", "", "")
+
+row-finish is fn ((phase : String, family : String, text : String)) -> String
+  phase
+    = "done" then text
+    otherwise ""
+
+read-row is fn ((ty : String, family : String)) -> String
+  initial is ("", family, "")
+  final is (unicode-scalar-characters ty) fold initial { state, ch } state row-letter ("" concat ch)
+  row-finish final
+
+row-fields is fn ((ty : String, family : String)) -> String
+  ty byte-count Utf8
+    = 1 then ""
+    = 2 then ""
+    = 3 then ""
+    otherwise read-row (ty, family)
+
+optional-table is fn ((ty : String, child : String)) -> String
+  child
+    = "" then optional-of ty
+    otherwise wrapped-row ("P", ty)
+
+row-option is fn (ty : String) -> String
+  child is row-fields (ty, "R")
+  ty
+    = "F" then wrapped-row ("P", ty)
+    otherwise optional-table (ty, child)
+
+row-family is fn (ty : String) -> String
+  fields is row-fields (ty, "R")
+  fields
+    = "" then row-fields (ty, "P")
+    otherwise fields
+
 payload-of is fn (ty : String) -> String
   ty
     = "3" then "2"
@@ -785,7 +853,7 @@ payload-of is fn (ty : String) -> String
     = "S" then "s"
     = "B" then "b"
     = "U" then "u"
-    otherwise ""
+    otherwise row-fields (ty, "P")
 
 optional-name is fn (name : String) -> String
   name
@@ -980,10 +1048,16 @@ nested-element is fn (ty : String) -> String
   final is (unicode-scalar-characters ty) fold initial { state, x } state depth-state ("" concat x)
   strip-level final
 
+further-element is fn (ty : String) -> String
+  nested is nested-element ty
+  nested
+    = "" then row-fields (ty, "R")
+    otherwise nested
+
 list-item is fn (ty : String) -> String
   element is enum-element ty
   element
-    = "" then nested-element ty
+    = "" then further-element ty
     otherwise element
 
 numeric-depth is fn (ty : String) -> String
@@ -1274,11 +1348,18 @@ payload-token is fn ((state : String, token : String)) -> String
     = "tuple-close/)" then "P"
     otherwise ""
 
+compound-token is fn ((state : String, x : String)) -> String
+  key is state concat "/" concat x
+  key
+    = "list-item/(" then "table"
+    otherwise payload-token (state, x)
+
 compound-slot is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  next is payload-token (hd env, x)
+  next is compound-token (hd env, x)
   slot is second env
   scope is skip-two env
   next
+    = "table" then ("row", (tl env) prepend "/table" prepend "//fields", first, names, name, arg, right, out, pack)
     = "" then reject-signature scope
     = "J" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
     = "P" then container-slot (slot, scope, first, names, name, arg, right, out, pack, next)
@@ -1324,6 +1405,294 @@ listed-type is fn ((env : List String, first : String, names : List String, name
     = "(" then (supported, (tl env) prepend "row", first, names, name, arg, right, out, pack)
     otherwise reject-signature env
 
+# TOPAL-COMPILER-TUPLE-RESULT-001. A pair with a one-byte field
+# crosses a private boundary as an unpacked LLVM struct. Never feed an
+# i8 operand to the pointer-only product helpers. An enum contributes
+# exactly one pointer, even when its spelling contains d or e.
+byte-field is fn (shape : String) -> String
+  shape
+    = "" then "i8"
+    = "i8" then "{i8,i8}"
+    = "ptr" then "{ptr,i8}"
+    = "data" then "{ptr,i8}"
+    otherwise "wide"
+
+pointer-field is fn (shape : String) -> String
+  shape
+    = "" then "ptr"
+    = "ptr" then "many"
+    = "data" then "many"
+    = "{ptr,ptr}" then "many"
+    = "many" then "many"
+    = "i8" then "{i8,ptr}"
+    otherwise "wide"
+
+# TOPAL-COMPILER-TUPLE-RESULT-001. A complete pair of scalar data
+# fields needs no cell. A longer product still uses its prefix chain.
+data-field is fn (shape : String) -> String
+  shape
+    = "" then "data"
+    = "data" then "{ptr,ptr}"
+    otherwise pointer-field shape
+
+tag-field is fn (shape : String) -> String
+  shape
+    = "" then "i32"
+    otherwise "wide"
+
+machine-field is fn ((shape : String, ch : String)) -> (String, String)
+  ch
+    = "A" then (tag-field shape, "")
+    = "Z" then (tag-field shape, "")
+    = "N" then ("sum", "sum")
+    = "Q" then ("tree", "sum")
+    = "d" then (byte-field shape, "")
+    = "e" then (byte-field shape, "")
+    = "E" then (tag-field shape, "enum")
+    = "L" then (data-field shape, "enum")
+    = "_" then (pointer-field shape, "enum")
+    = "$" then (data-field shape, "enum")
+    = "~" then (data-field shape, "enum")
+    = "w" then (data-field shape, "")
+    = "t" then (tag-field shape, "")
+    = "C" then (tag-field shape, "")
+    = "K" then (data-field shape, "")
+    = "F" then (data-field shape, "")
+    = "G" then (data-field shape, "")
+    = "H" then (data-field shape, "")
+    = "M" then (data-field shape, "")
+    = "X" then (data-field shape, "")
+    = "W" then (data-field shape, "")
+    = "D" then (data-field shape, "")
+    = "T" then (data-field shape, "")
+    = "V" then (data-field shape, "")
+    = "f" then (data-field shape, "")
+    = "i" then (data-field shape, "")
+    = "2" then (data-field shape, "")
+    = "0" then (data-field shape, "")
+    = "3" then (data-field shape, "")
+    = "n" then (data-field shape, "")
+    = "q" then (data-field shape, "")
+    = "y" then (data-field shape, "")
+    = "z" then (data-field shape, "")
+    = "v" then (data-field shape, "")
+    = "p" then (data-field shape, "")
+    = "6" then (data-field shape, "")
+    = "7" then (data-field shape, "")
+    = "8" then (data-field shape, "")
+    = "9" then (data-field shape, "")
+    = "c" then (data-field shape, "")
+    = "o" then (data-field shape, "")
+    = "Y" then (data-field shape, "")
+    = "x" then (data-field shape, "")
+    = "a" then (data-field shape, "")
+    = "b" then (data-field shape, "")
+    = "s" then (data-field shape, "")
+    = "u" then (data-field shape, "")
+    = "I" then (data-field shape, "")
+    = "4" then (data-field shape, "")
+    = "S" then (data-field shape, "")
+    = "l" then (data-field shape, "")
+    = "j" then (data-field shape, "")
+    = "k" then (data-field shape, "")
+    = "m" then (data-field shape, "")
+    = "g" then (data-field shape, "")
+    = "h" then (data-field shape, "")
+    = "O" then (data-field shape, "")
+    = "1" then (data-field shape, "")
+    = "R" then (data-field shape, "")
+    = "B" then (data-field shape, "")
+    = "U" then (data-field shape, "")
+    = "J" then (data-field shape, "")
+    = "P" then (data-field shape, "")
+    = "5" then (data-field shape, "")
+    otherwise (pointer-field shape, "")
+
+machine-enum is fn ((shape : String, ch : String)) -> (String, String)
+  ch
+    = "_" then (shape, "")
+    otherwise (shape, "enum")
+
+machine-step is fn ((shape : String, mode : String), ch : String) -> (String, String)
+  mode
+    = "" then machine-field (shape, ch)
+    = "sum" then (shape, mode)
+    otherwise machine-enum (shape, ch)
+
+machine-end is fn ((shape : String, mode : String)) -> String
+  shape
+    = "data" then "ptr"
+    = "many" then "ptr"
+    otherwise shape
+
+product-shape is fn (ty : String) -> String
+  initial is ("", "")
+  final is (unicode-scalar-characters ty) fold initial { state, ch } state machine-step ("" concat ch)
+  machine-end final
+
+# Split at the first structural separator of the current production.
+# Quoted text is already a single encoded constant at this point.
+split-step is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  x
+    = part then ("", before, after)
+    otherwise (part, before prepend x, after)
+
+split-tokens is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
+  part
+    = "" then (part, before, after prepend x)
+    otherwise (part, before, after) split-step x
+
+before-tokens is fn ((part : String, before : List String, after : List String)) -> List String
+  ordered before
+
+split-remaining is fn ((part : String, before : List String, after : List String)) -> String
+  part
+
+after-tokens is fn ((part : String, before : List String, after : List String)) -> List String
+  ordered after
+
+cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
+  nil is Empty String
+  initial is (separator, nil, nil)
+  words fold initial { state, x } state split-tokens x
+
+# Read a complete container classifier from right to left. Prefix
+# constructors consume one typed field, commas close it and nested
+# parentheses save the enclosing product's tail.
+row-scalar is fn (x : String) -> String
+  x
+    = "Int" then "i"
+    = "Nat" then "n"
+    = "String" then "s"
+    = "Boolean" then "b"
+    otherwise ""
+
+row-product is fn ((family : String, fields : String)) -> String
+  shape is product-shape fields
+  shape
+    = "ptr" then wrapped-row (family, fields)
+    otherwise ""
+
+row-list is fn (fields : String) -> String
+  fields
+    = "ii" then "F"
+    = "is" then "G"
+    = "si" then "H"
+    = "ss" then "M"
+    otherwise row-product ("R", fields)
+
+row-optional is fn (fields : String) -> String
+  fields
+    = "ij" then "P"
+    = "is" then "5"
+    otherwise row-product ("P", fields)
+
+row-list-leaf is fn (ty : String) -> String
+  ty
+    = "i" then "j"
+    = "n" then "L$n_"
+    otherwise ""
+
+row-container is fn ((op : String, ty : String, form : String)) -> String
+  key is form concat op
+  key
+    = "groupList" then row-list ty
+    = "groupOptional" then row-optional ty
+    = "valueList" then row-list-leaf ty
+    = "valueOptional" then row-option ty
+    otherwise ""
+
+row-word is fn ((tail : String, saved : List String, form : String, ty : String, x : String)) -> (String, List String, String, String)
+  item is row-container (x, ty, form)
+  scalar is row-scalar x
+  form
+    = "need" then (tail, saved, usable (scalar, "value"), scalar)
+    otherwise (tail, saved, usable (item, "value"), item)
+
+row-open is fn ((tail : String, saved : List String, form : String, ty : String)) -> (String, List String, String, String)
+  check is fold-check (form, "value", usable (tail, "group"))
+  saved
+    Empty then ("", saved, "pending", "")
+    Entry (outer, rest) then (outer, rest, check, ty concat tail)
+
+row-token is fn ((tail : String, saved : List String, form : String, ty : String), x : String) -> (String, List String, String, String)
+  x
+    = ")" then ("", saved prepend tail, fold-check (form, "need", "need"), "")
+    = "(" then row-open (tail, saved, form, ty)
+    = "," then (ty concat tail, saved, fold-check (form, "value", "need"), "")
+    otherwise row-word (tail, saved, form, ty, x)
+
+row-op is fn (slot : String) -> String
+  slot
+    = "opt" then "Optional"
+    = "out-opt" then "Optional"
+    = "right-opt" then "Optional"
+    otherwise "List"
+
+row-close is fn ((tail : String, saved : List String, form : String, ty : String), slot : String) -> String
+  mode is row-op slot
+  whole is ty concat tail
+  group is row-container (mode, whole, "group")
+  single is fold-check (whole, "j", fold-check (mode, "Optional", "J"))
+  valid is fold-check (form, "value", hd saved)
+  fields is fold-check (valid, "", tail)
+  fields
+    = "bad" then ""
+    = "" then single
+    otherwise group
+
+row-parens is fn (opens : List String, x : String) -> List String
+  x
+    = "(" then opens prepend x
+    = ")" then tl opens
+    otherwise opens
+
+row-read is fn ((fields : List String, slot : String)) -> String
+  initial is ("", Empty String, "need", "")
+  checked is fields fold initial { state, x } state row-token x
+  checked row-close slot
+
+valid-row is fn (result : String) -> String
+  result
+    = "" then "bad"
+    = "bad" then "bad"
+    otherwise "ok"
+
+row-scope is fn ((request : String, outer : List String)) -> List String
+  request
+    = "/table" then tl outer
+    otherwise outer
+
+finish-row is fn ((request : String, ty : String)) -> String
+  request
+    = "/table" then row-option ty
+    otherwise ty
+
+checked-row is fn ((open : String, result : String)) -> String
+  open
+    = "(" then open
+    otherwise valid-row result
+
+row-signature-close is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  parts is cut-at (env, "//fields")
+  terms is before-tokens parts
+  outer is after-tokens parts
+  request is hd outer
+  scope is row-scope (request, outer)
+  prior is ordered terms
+  open is prior fold (Empty String) { before, token } before row-parens token
+  result is finish-row (request, row-read (terms, request))
+  mode is checked-row (hd open, result)
+  mode
+    = "(" then ("row", env prepend ")", first, names, name, arg, right, out, pack)
+    = "bad" then reject-signature env
+    otherwise container-slot (hd scope, tl scope, first, names, name, arg, right, out, pack, result)
+
+row-signature is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  x
+    = ")" then row-signature-close (env, first, names, name, arg, right, out, pack)
+    otherwise ("row", env prepend x, first, names, name, arg, right, out, pack)
+
 compound-start is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   scope is env prepend phase prepend "start"
   phase
@@ -1332,9 +1701,16 @@ compound-start is fn ((phase : String, env : List String, first : String, names 
     = "out-element" then optional-element (phase, env, first, names, name, arg, right, out, pack, x)
     otherwise compound-slot (scope, first, names, name, arg, right, out, pack, x)
 
+row-start is fn ((x : String, basic : String)) -> String
+  x
+    = "(" then "/row"
+    otherwise basic
+
 container-signature is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
-  ty is container-name (env, phase, x)
+  basic is container-name (env, phase, x)
+  ty is row-start (x, basic)
   ty
+    = "/row" then ("row", env prepend phase prepend "//fields", first, names, name, arg, right, out, pack)
     = "" then compound-start (phase, env, first, names, name, arg, right, out, pack, x)
     otherwise container-slot (phase, env, first, names, name, arg, right, out, pack, ty)
 
@@ -1416,6 +1792,7 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "type" then read-type (phase, env, first, names, name, arg, right, out, pack, x)
     = "element" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "list-optional" then optional-element-type (phase, env, first, names, name, arg, right, out, pack, x)
+    = "row" then row-signature (env, first, names, name, arg, right, out, pack, x)
     = "list-pair" then pair-element-type (phase, env, first, names, name, arg, right, out, pack, x)
     = "nested-list" then listed-type (env, first, names, name, arg, right, out, pack, x)
     = "field" then after-field (phase, env, first, names, name, arg, right, out, pack, x)
@@ -1930,130 +2307,6 @@ qualified-symbol is fn ((env : List String, name : String, inputs : String, mode
     = "static" then symbol concat ".static"
     otherwise symbol
 
-# TOPAL-COMPILER-TUPLE-RESULT-001. A pair with a one-byte field
-# crosses a private boundary as an unpacked LLVM struct. Never feed an
-# i8 operand to the pointer-only product helpers. An enum contributes
-# exactly one pointer, even when its spelling contains d or e.
-byte-field is fn (shape : String) -> String
-  shape
-    = "" then "i8"
-    = "i8" then "{i8,i8}"
-    = "ptr" then "{ptr,i8}"
-    = "data" then "{ptr,i8}"
-    otherwise "wide"
-
-pointer-field is fn (shape : String) -> String
-  shape
-    = "" then "ptr"
-    = "ptr" then "many"
-    = "data" then "many"
-    = "{ptr,ptr}" then "many"
-    = "many" then "many"
-    = "i8" then "{i8,ptr}"
-    otherwise "wide"
-
-# TOPAL-COMPILER-TUPLE-RESULT-001. A complete pair of scalar data
-# fields needs no cell. A longer product still uses its prefix chain.
-data-field is fn (shape : String) -> String
-  shape
-    = "" then "data"
-    = "data" then "{ptr,ptr}"
-    otherwise pointer-field shape
-
-tag-field is fn (shape : String) -> String
-  shape
-    = "" then "i32"
-    otherwise "wide"
-
-machine-field is fn ((shape : String, ch : String)) -> (String, String)
-  ch
-    = "A" then (tag-field shape, "")
-    = "Z" then (tag-field shape, "")
-    = "N" then ("sum", "sum")
-    = "Q" then ("tree", "sum")
-    = "d" then (byte-field shape, "")
-    = "e" then (byte-field shape, "")
-    = "E" then (tag-field shape, "enum")
-    = "L" then (data-field shape, "enum")
-    = "_" then (data-field shape, "enum")
-    = "$" then (data-field shape, "enum")
-    = "~" then (data-field shape, "enum")
-    = "w" then (data-field shape, "")
-    = "t" then (tag-field shape, "")
-    = "C" then (tag-field shape, "")
-    = "K" then (data-field shape, "")
-    = "F" then (data-field shape, "")
-    = "G" then (data-field shape, "")
-    = "H" then (data-field shape, "")
-    = "M" then (data-field shape, "")
-    = "X" then (data-field shape, "")
-    = "W" then (data-field shape, "")
-    = "D" then (data-field shape, "")
-    = "T" then (data-field shape, "")
-    = "V" then (data-field shape, "")
-    = "f" then (data-field shape, "")
-    = "i" then (data-field shape, "")
-    = "2" then (data-field shape, "")
-    = "0" then (data-field shape, "")
-    = "3" then (data-field shape, "")
-    = "n" then (data-field shape, "")
-    = "q" then (data-field shape, "")
-    = "y" then (data-field shape, "")
-    = "z" then (data-field shape, "")
-    = "v" then (data-field shape, "")
-    = "p" then (data-field shape, "")
-    = "6" then (data-field shape, "")
-    = "7" then (data-field shape, "")
-    = "8" then (data-field shape, "")
-    = "9" then (data-field shape, "")
-    = "c" then (data-field shape, "")
-    = "o" then (data-field shape, "")
-    = "Y" then (data-field shape, "")
-    = "x" then (data-field shape, "")
-    = "a" then (data-field shape, "")
-    = "b" then (data-field shape, "")
-    = "s" then (data-field shape, "")
-    = "u" then (data-field shape, "")
-    = "I" then (data-field shape, "")
-    = "4" then (data-field shape, "")
-    = "S" then (data-field shape, "")
-    = "l" then (data-field shape, "")
-    = "j" then (data-field shape, "")
-    = "k" then (data-field shape, "")
-    = "m" then (data-field shape, "")
-    = "g" then (data-field shape, "")
-    = "h" then (data-field shape, "")
-    = "O" then (data-field shape, "")
-    = "1" then (data-field shape, "")
-    = "R" then (data-field shape, "")
-    = "B" then (data-field shape, "")
-    = "U" then (data-field shape, "")
-    = "J" then (data-field shape, "")
-    = "P" then (data-field shape, "")
-    = "5" then (data-field shape, "")
-    otherwise (pointer-field shape, "")
-
-machine-enum is fn ((shape : String, ch : String)) -> (String, String)
-  ch
-    = "_" then (shape, "")
-    otherwise (shape, "enum")
-
-machine-step is fn ((shape : String, mode : String), ch : String) -> (String, String)
-  mode
-    = "" then machine-field (shape, ch)
-    = "sum" then (shape, mode)
-    otherwise machine-enum (shape, ch)
-
-machine-end is fn ((shape : String, mode : String)) -> String
-  shape
-    = "data" then "ptr"
-    = "many" then "ptr"
-    otherwise shape
-
-product-shape is fn (ty : String) -> String
-  initial is ("", "")
-  final is (unicode-scalar-characters ty) fold initial { state, ch } state machine-step ("" concat ch)
-  machine-end final
 
 # TOPAL-COMPILER-SUM-001. A nominal field has the form Nslots_Name_.
 # Only payload-bearing labels contribute slots. Keep both delimiters
@@ -2331,31 +2584,6 @@ returned-call is fn ((env : List String, stack : List String, body : String, glo
     = "" then (env, stack, "f", "@returned." concat symbol, body concat call, globals, increment stamp)
     otherwise captured-call (env, stack, body, globals, stamp, symbol, arguments, ty)
 
-# Split at the first structural separator of the current production.
-# Quoted text is already a single encoded constant at this point.
-split-step is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
-  x
-    = part then ("", before, after)
-    otherwise (part, before prepend x, after)
-
-split-tokens is fn ((part : String, before : List String, after : List String), x : String) -> (String, List String, List String)
-  part
-    = "" then (part, before, after prepend x)
-    otherwise (part, before, after) split-step x
-
-before-tokens is fn ((part : String, before : List String, after : List String)) -> List String
-  ordered before
-
-split-remaining is fn ((part : String, before : List String, after : List String)) -> String
-  part
-
-after-tokens is fn ((part : String, before : List String, after : List String)) -> List String
-  ordered after
-
-cut-at is fn ((words : List String, separator : String)) -> (String, List String, List String)
-  nil is Empty String
-  initial is (separator, nil, nil)
-  words fold initial { state, x } state split-tokens x
 
 # TOPAL-COMPILER-FUNCTION-ROOT-DATA-001. A qualified root name
 # never resolves through an unqualified local binding. Only the entry
@@ -2885,8 +3113,16 @@ comparable-pair is fn ((env : List String, ty : String)) -> String
 
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
+equality-field is fn (status : String, field : String) -> String
+  row is row-family field
+  row
+    = "" then status
+    otherwise ""
+
 nominal-equality is fn ((env : List String, pending : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  count is (comparable-nominal (env, ty, "")) concat (comparable-pair (env, ty))
+  base is (comparable-nominal (env, ty, "")) concat (comparable-pair (env, ty))
+  fields is raw-fields ty
+  count is fields fold base { state, x } state equality-field x
   count
     = "" then bad-expr env
     otherwise (env, pending, "", "", body, globals, stamp)
@@ -3442,10 +3678,43 @@ list-projection is fn ((env : List String, stack : List String, kind : String, v
     = "j" then (env, tl stack, projection-type op, tmp, code, globals concat (projection-helper (label, op)), increment stamp)
     otherwise bad-expr env
 
+# Only accept represented row leaves. A new wrapper never erases
+# an unrecognised classifier or changes a sum to a pointer.
+row-member is fn (status : String, field : String) -> String
+  field
+    = "i" then status
+    = "n" then status
+    = "s" then status
+    = "b" then status
+    = "I" then status
+    = "B" then status
+    = "S" then status
+    = "J" then status
+    = "P" then status
+    = "5" then status
+    = "j" then status
+    = "F" then status
+    = "L$n_" then status
+    otherwise usable (row-family field, status)
+
+row-inference is fn (kind : String) -> String
+  fields is raw-fields kind
+  valid is fields fold (usable (second fields, "ok")) { state, x } state row-member x
+  valid
+    = "ok" then row-product ("P", kind)
+    otherwise ""
+
+inferred-option is fn (kind : String) -> String
+  basic is row-option kind
+  basic
+    = "" then row-inference kind
+    otherwise basic
+
 # TOPAL-LIST-FIRST-001. A List cell already has the discriminator
 # and first field of an Optional. No load or tail copy is needed.
+
 first-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  ty is optional-of (element-of kind)
+  ty is inferred-option (element-of kind)
   ty
     = "" then bad-expr env
     otherwise (env, tl stack, ty, value, body, globals, stamp)
@@ -3529,27 +3798,74 @@ box-payload is fn ((kind : String, value : String, tmp : String)) -> String
 "
 
 present-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  ty is optional-of kind
+  ty is inferred-option kind
   tmp is "%r" concat stamp
   code is body concat (box-payload (kind, value, tmp))
   ty
     = "" then bad-expr env
     otherwise (env, tl stack, ty, tmp, code, globals, increment stamp)
 
+# TOPAL-LIST-CONTAINS-ENTRY-001. Both operands are
+# evaluated before the loop. Compare actual field values, including
+# the presence tags of Optional fields, and stop at the first match.
+row-search is fn ((env : List String, fields : String, source : String, value : String, stamp : String, tmp : String)) -> String
+  mark is "search." concat stamp
+  current is "%current." concat mark
+  item is "%item." concat mark
+  test is compare-product (env, mark, item, value, reversed-fields fields)
+  start is "br label %start." concat mark concat "
+start." concat mark concat ":
+br label %walk." concat mark concat "
+walk." concat mark concat ":
+" concat current concat " = phi ptr [" concat source concat ", %start." concat mark concat "], [%next." concat mark concat ", %check." concat mark concat "]
+%end." concat mark concat " = icmp eq ptr " concat current concat ", null
+br i1 %end." concat mark concat ", label %done." concat mark concat ", label %check." concat mark concat "
+check." concat mark concat ":
+" concat item concat " = call ptr @left(ptr " concat current concat ")
+%next." concat mark concat " = call ptr @r(ptr " concat current concat ")
+"
+  start concat test concat "
+br i1 %same." concat mark concat ", label %done." concat mark concat ", label %walk." concat mark concat "
+done." concat mark concat ":
+" concat tmp concat " = phi ptr [null, %walk." concat mark concat "], [@truth, %check." concat mark concat "]
+"
+
+query-code is fn ((env : List String, op : String, fields : String, source : String, value : String, stamp : String, tmp : String)) -> String
+  op
+    = "/contains" then row-search (env, fields, source, value, stamp, tmp)
+    otherwise tmp concat " = call ptr @f..list." concat op concat "(ptr " concat source concat ", ptr " concat value concat ")
+"
+
+row-needle is fn ((op : String, ty : String)) -> String
+  fields is row-fields (ty, "R")
+  items is raw-fields fields
+  valid is items fold fields { status, field } status equality-field field
+  op
+    = "contains-entry" then valid
+    otherwise ""
+
 # TOPAL-COMPILER-LIST-INT-CONTAINMENT-001 and
 # TOPAL-COMPILER-LIST-INT-REMOVAL-001. Preserve the evaluated receiver
-# until the right operand is complete. Only exact Int Lists qualify.
-query-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, expected : String, result : String)) -> (List String, List String, String, String, String, String, String)
+# until the right operand is complete.
+query-action is fn ((kind : String, mode : String)) -> String
   kind
+    = "j" then kind
+    otherwise mode
+
+query-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, expected : String, result : String)) -> (List String, List String, String, String, String, String, String)
+  needle is row-needle (op, kind)
+  mode is usable (needle, "/contains")
+  action is query-action (kind, mode)
+  action
     = "j" then (env, stack prepend value prepend result prepend expected prepend op prepend "query", "", "", body, globals, stamp)
+    = "/contains" then (env, stack prepend value prepend result prepend needle prepend action prepend "query", "", "", body, globals, stamp)
     otherwise bad-expr env
 
 query-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   expected is third stack
   rest is more stack
   tmp is "%r" concat stamp
-  line is tmp concat " = call ptr @f..list." concat (second stack) concat "(ptr " concat (second rest) concat ", ptr " concat value concat ")
-"
+  line is query-code (env, second stack, expected, second rest, value, stamp, tmp)
   kind
     = expected then (env, skip-two rest, hd rest, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
@@ -4045,7 +4361,7 @@ nominal-pair-letter is fn ((token : String, prior : String)) -> String
   shape is product-shape token
   shape
     = "sum" then prior
-    otherwise usable ((list-item token) concat (nominal-field (token, "E")) concat (modular-type token), prior)
+    otherwise usable ((list-item token) concat (row-fields (token, "P")) concat (nominal-field (token, "E")) concat (modular-type token), prior)
 
 pair-letter is fn (prior : String, token : String) -> String
   token
@@ -6056,6 +6372,11 @@ traversal-item is fn ((op : String, mark : String, ref : String)) -> String
     = "map" then "call ptr @cons(ptr " concat ref concat tail
     otherwise "call ptr @retain.if(ptr " concat ref concat ", ptr %item." concat mark concat tail
 
+traversal-list is fn ((op : String, receiver : String)) -> String
+  op
+    = "select" then receiver
+    otherwise "j"
+
 traversal-end is fn ((ty : String, ref : String, code : String, data : String, stamp : String, op : String, mark : String, check : String, receiver : String)) -> (String, String, String, String, String)
   valid is usable (ref, fold-check (ty, traversal-result op, check))
   next is "%kept." concat mark
@@ -6064,7 +6385,7 @@ traversal-end is fn ((ty : String, ref : String, code : String, data : String, s
   finish is result concat " = call ptr @reverse.into(ptr %acc." concat mark concat ", ptr null)
 "
   valid
-    = "ok" then ("j", result, code concat suffix concat finish, data, stamp)
+    = "ok" then (traversal-list (op, receiver), result, code concat suffix concat finish, data, stamp)
     otherwise ("bad", "", "", "", "")
 
 unary-traversal is fn ((env : List String, ref : String, body : String, globals : String, mark : String, op : String, tokens : List String)) -> (String, String, String, String, String)
@@ -6220,9 +6541,25 @@ selection-mode is fn ((env : List String, first : String, kind : String, op : St
     = "jselect" then selection-kind (first, input)
     otherwise op
 
+# TOPAL-COLLECTION-SELECT-001. Project the pattern in the loop
+# and keep the original immutable entry whenever the predicate holds.
+row-predicate is fn ((scope : List String, seen : List String, code : String, valid : String), frame : List String) -> (String, String, String, String, String)
+  mark is hd frame
+  step is simple-expr (scope, more frame, code, third frame, increment mark)
+  traversal-end (expr-type step, expr-value step, expr-code step, expr-data step, expr-stamp step, "select", mark, valid, second frame)
+
+row-selection is fn ((env : List String, kind : String, ref : String, body : String, globals : String, mark : String, tokens : List String)) -> (String, String, String, String, String)
+  parts is cut-at (tl tokens, "}")
+  prefix is body concat (loop-body (ref, kind, mark, "null", kind))
+  valid is fold-check (hd tokens, "{", fold-check (split-remaining parts, "", "ok"))
+  bind is loop-group (env, Empty String, prefix, valid, element-of kind, "%item." concat mark, before-tokens parts)
+  frame is (after-tokens parts) prepend globals prepend kind prepend mark
+  bind row-predicate frame
+
 traverse is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
   mode is selection-mode (env, hd tokens, kind, op)
   mode
+    = "row-select" then row-selection (env, kind, ref, body, globals, stamp, tokens)
     = "static" then select-literal (env, ref, body, globals, stamp, tokens)
     = "interval" then select-range (env, ref, body, globals, stamp, op, tokens)
     = "fold" then fold-code (env, ref, kind, tokens, body, globals, stamp)
@@ -6272,12 +6609,25 @@ string-traversal is fn ((env : List String, x : String)) -> String
     = "select-index" then unbound-op (env, x)
     otherwise ""
 
+row-traversal is fn ((env : List String, kind : String, x : String)) -> String
+  op is unbound-op (env, x)
+  item is row-fields (kind, "R")
+  check is usable (item, op)
+  check
+    = "select" then "row-select"
+    otherwise ""
+
+possible-row-selection is fn ((env : List String, kind : String, x : String)) -> String
+  x
+    = "select" then row-traversal (env, kind, x)
+    otherwise ""
+
 int-traversal is fn ((env : List String, kind : String, x : String)) -> String
   kind
     = "s" then string-traversal (env, x)
     = "j" then unbound-op (env, x)
     = "F" then pair-operation (unbound-op (env, x))
-    otherwise ""
+    otherwise possible-row-selection (env, kind, x)
 
 traversal-start is fn ((env : List String, kind : String, x : String)) -> String
   x
@@ -13078,11 +13428,18 @@ plain-display is fn ((ty : String, value : String, mark : String)) -> String
     = "" then scalar-display (ty, value, mark)
     otherwise list-text (item, value, mark)
 
-ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
+base-display is fn ((ty : String, value : String, mark : String)) -> String
   inner is payload-of ty
   inner
     = "" then plain-display (ty, value, mark)
     otherwise show-option (inner, value, mark)
+
+ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
+  fields is row-family ty
+  fields
+    = "" then base-display (ty, value, mark)
+    otherwise "%show." concat mark concat " = call ptr @row." concat ty concat "(ptr " concat value concat ")
+"
 
 tree-join is fn ((stack : List String, mark : String)) -> String
   prefix is "%join." concat mark
@@ -13532,6 +13889,76 @@ display-end is fn ((fields : List String, path : String, suffix : String, code :
     = "" then ""
     otherwise code concat show concat ending
 
+# Each compound field is represented by a separate private routine.
+# A present Optional and a List entry both point to the same immutable
+# row. All its fields are observed in their declared order.
+row-text-body is fn ((label : String, fields : List String)) -> String
+  initial is (fields, "%value", "@closing", "", "slot")
+  final is fields fold initial { state, ty } state display-step ty
+  code is final display-end ".row"
+  "define internal ptr " concat label concat ".entry(ptr %value) {
+" concat code concat "ret ptr %product.row
+}
+"
+
+row-routine is fn ((label : String, fields : List String)) -> String
+  remaining is tl fields
+  remaining
+    Empty then "define internal ptr " concat label concat ".entry(ptr %value) {
+" concat (field-display (hd fields, "%value", "slot")) concat "ret ptr %show.slot
+}
+"
+    Entry (one, rest) then row-text-body (label, fields)
+
+row-text-list is fn (label : String) -> String
+  render is "  %cell = call ptr @left(ptr %xs)
+  %text = call ptr " concat label concat ".entry(ptr %cell)"
+  display-loop (label, "", "@r", render)
+
+row-text-optional is fn (label : String) -> String
+  "define internal ptr " concat label concat "(ptr %value) {
+  %none = icmp eq ptr %value, null
+  br i1 %none, label %empty, label %some
+empty:
+  ret ptr @none.text
+some:
+  %row = call ptr @left(ptr %value)
+  %text = call ptr " concat label concat ".entry(ptr %row)
+  %result = call ptr @join(ptr @some.text, ptr %text)
+  ret ptr %result
+}
+"
+
+row-text-kind is fn ((label : String, ty : String)) -> String
+  list is row-fields (ty, "R")
+  list
+    = "" then row-text-optional label
+    otherwise row-text-list label
+
+emit-row-text is fn ((seen : List String, pending : List String, code : String, ty : String, fields : List String)) -> (List String, List String, String)
+  label is "@row." concat ty
+  support is row-routine (label, fields)
+  next is prepend-all (pending, fields)
+  (seen prepend "done" prepend (key-for ty), next, code concat support concat (row-text-kind (label, ty)))
+
+row-text-step is fn ((seen : List String, pending : List String, code : String), x : String) -> (List String, List String, String)
+  ty is hd pending
+  fields is row-family ty
+  valid is usable (fields, find-name (seen, ty))
+  valid
+    = "" then emit-row-text (seen, tl pending, code, ty, raw-fields fields)
+    otherwise (seen, tl pending, code)
+
+row-text-end is fn ((seen : List String, pending : List String, code : String)) -> String
+  code
+
+# The spelling contains at least one character per node. A single
+# work list therefore visits even deeply nested fields in finite time.
+row-text is fn (types : String) -> String
+  initial is (Empty String, raw-fields types, "")
+  final is (unicode-scalar-characters types) fold initial { state, ch } state row-text-step ("" concat ch)
+  row-text-end final
+
 product-result is fn ((fields : List String, value : String, body : String, globals : String)) -> String
   initial is (fields, value, "@closing", body, "v")
   final is fields fold initial { state, ty } state display-step ty
@@ -13619,7 +14046,7 @@ record-text is fn ((env : List String, name : String, types : String, prior : St
 "
   support
     = "" then ""
-    otherwise text-result ("%product", code, (renderer-code final) concat support)
+    otherwise text-result ("%product", code, (renderer-code final) concat support concat (row-text types))
 
 record-result is fn ((env : List String, name : String, body : String, globals : String)) -> String
   labels is record-labels (env, name)
@@ -13862,7 +14289,7 @@ ordinary-result is fn ((env : List String, mode : String, ty : String, value : S
   final is fields fold (env, globals) { state, field } state require-renderer field
   support
     = "" then ""
-    otherwise closed-result (mode, types, value, body, (renderer-code final) concat support)
+    otherwise closed-result (mode, types, value, body, (renderer-code final) concat support concat (row-text types))
 
 root-result is fn ((env : List String, mode : String, ty : String, value : String, body : String, globals : String)) -> String
   mode

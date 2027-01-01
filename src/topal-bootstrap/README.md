@@ -312,6 +312,17 @@ lexical contexts remain open.
   corresponding entries before advancing at each level. A fold
   can retain a nominal sum or unpack a flat accumulator. A Union
   declared after entry bindings preserves their evaluated operands.
+* Lists can contain [flat rows](../../examples/language/list-product-values.t).
+  Selection preserves the original rows. Containment checks each
+  comparable field, including [optional values](../../examples/language/optional-row-fields.t).
+  A [fold](../../examples/language/optional-list-row-fold.t) can
+  discard its accumulated result by returning None. An optional
+  [sample](../../examples/language/optional-row-samples.t) keeps its
+  Int or Nat list classifier. Nested [coordinates](../../examples/language/optional-row-coordinates.t)
+  and [tables](../../examples/language/optional-row-tables.t) keep
+  absence distinct from a missing field or an empty table. These
+  cases use pointer-valued rows. The compact scalar pair layout
+  remains unchanged. Whole row container equality remains unsupported.
 * [Direct nested functions](../../examples/language/nested-functions.t)
   support one ordinary unary declaration and an expression body.
   Int, Rational, Boolean, String and Unit can cross this boundary.

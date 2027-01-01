@@ -14,6 +14,8 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     packaged_functions(compiler, application);
     symbolic_values(compiler, application);
     nested_numbers(compiler, application);
+    flat_rows(compiler, application);
+    selected_rows(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -227,7 +229,7 @@ fn pair_lists(compiler: &Path, application: &Path) {
         "xs : List (Int, String) is Empty\nxs append (1, \"x\")",
         "xs : List (Int,) is Empty\n42",
         "xs : List (Int String) is Empty\n42",
-        "xs : List (Int, String, Int) is Empty\n42",
+        "xs : List (Int, String,) is Empty\n42",
         "f is fn (xs : List (String, Int)) -> List (Int, String)\n  xs\n42",
     ] {
         let result = run(compiler, format!("{HEADER}{bad}").as_bytes());
@@ -409,6 +411,8 @@ fn check_first_stage() {
     packaged_functions(&compiler, &work.0.join("application"));
     symbolic_values(&compiler, &work.0.join("application"));
     nested_numbers(&compiler, &work.0.join("application"));
+    flat_rows(&compiler, &work.0.join("application"));
+    selected_rows(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -593,6 +597,108 @@ fn nested_numbers(compiler: &Path, application: &Path) {
         source.replace("(count, values), row", "(count, values, extra), row"),
         source.replace("(count, values), row", "(count), row"),
         source.replace("Entry (7, Empty)", "Entry (-7, Empty)"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-TYPE-PRODUCT-001, TOPAL-TYPE-OPTIONAL-BOUNDARY-001,
+// TOPAL-COLLECTION-FOLD-001 and TOPAL-COMPILER-TUPLE-PARAMETER-001.
+fn flat_rows(compiler: &Path, application: &Path) {
+    let tables = include_str!("../../../../examples/language/optional-row-tables.t");
+    let group = "Some Entry ( (2, 3, 4), Entry ( (7, 8, 9), Empty ) )";
+    let rows =
+        format!("Entry ( (0, None), Entry ( (1, Some Empty), Entry ( (2, {group}), Empty ) ) )");
+    check_closed(
+        compiler,
+        application,
+        tables,
+        &format!("({rows}, Some (0, None), None, Some 9)\n"),
+    );
+    let coordinates = include_str!("../../../../examples/language/optional-row-coordinates.t");
+    let point = "Some (-2, 0, 18446744073709551616)";
+    check_closed(
+        compiler,
+        application,
+        coordinates,
+        &format!(
+            "(Some (3, {point}), Some (4, None), None, {point}, None, None, Some (3, {point}))\n"
+        ),
+    );
+    let samples = include_str!("../../../../examples/language/optional-row-samples.t");
+    let data = "Entry ( -2, Entry ( 18446744073709551616, Empty ) )";
+    let sample = format!("Some (7, 2, {data})");
+    check_closed(
+        compiler,
+        application,
+        samples,
+        &format!(
+            "({sample}, Some {data}, Some Empty, None, Some (3, {sample}), Some (8, 1, Entry ( 5, Empty )))\n"
+        ),
+    );
+    for bad in [
+        coordinates.replace("reading (4, missing)", "reading (4, absent)"),
+        samples.replace("measurements missing", "measurements (numbered none)"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/optional-list-row-fold.t"),
+        "(Some Empty, Some Entry ( 44, Entry ( 8, Entry ( 44, Empty ) ) ), None)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}xs : List (Int, String, Int) is Empty\nxs append (5, \"x\", 7)"),
+        "Entry ( (5, \"x\", 7), Empty )\n",
+    );
+    for bad in [
+        "xs : List (Int, String, Int,) is Empty\n42",
+        "xs : List (Int) is Empty\n42",
+        "xs : List (Int, List (Int, String, Int) is Empty\n42",
+        "xs : List (Int, String, Int) is Empty\nxs append (1, 2, \"three\")",
+        "xs : List (Int, String, Int) is Empty\nxs = xs",
+        "x : Optional (Int, Int, Int) is Some (1, 2, 3)\nx = x",
+    ] {
+        let result = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty(), "{bad}");
+    }
+}
+
+// TOPAL-LIST-CONTAINS-ENTRY-001, TOPAL-COLLECTION-SELECT-001,
+// TOPAL-COLLECTION-FOLD-001.
+fn selected_rows(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/optional-row-fields.t");
+    let good = "(3, None, Some (0, Some 0, Some Empty))";
+    let failed = "(4, Some \"missing\", None)";
+    let kept = format!("Entry ( {good}, Empty )");
+    let rows = format!("Entry ( {good}, Entry ( {failed}, Empty ) )");
+    check_closed(
+        compiler,
+        application,
+        source,
+        &format!("(true, {kept}, {rows})\n"),
+    );
+    let product = include_str!("../../../../examples/language/list-product-values.t");
+    let first = "(1, \"one\", None, true)";
+    let last = "(3, \"three\", Some 0, true)";
+    let expected = format!(
+        "(None, Some {first}, Some {last}, (2, 4), 3, 2, true, false, Entry ( {last}, Empty ), Entry ( {first}, Empty ), 13, -1)\n"
+    );
+    check_closed(compiler, application, product, &expected);
+    for bad in [
+        source.replace("present value", "value"),
+        source.replace("(id, error, value)", "(id, id, value)"),
+        source.replace("contains-entry flag", "contains-entry reading"),
+        product.replace("score, include) } include", "score) } true"),
+        product.replace("contains-entry (3,", "contains-entry (false,"),
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");
