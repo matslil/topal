@@ -330,8 +330,13 @@ lexical contexts remain open.
   cover whole pairs of Int and String, Optional Int, List Int and
   terminal calls returning the first of two named Records. The Record
   guard checks canonical fields and preserves the first argument's
-  display order. General nested aggregates, captured Functions,
-  collection callbacks and escaping closures remain open.
+  display order. Two [factory results](../../examples/language/repeated-captured-function-patterns.t)
+  can compare their source tags and one or two captured values
+  before running a body independent of the binder. Repeated
+  [nested Functions](../../examples/language/repeated-captured-named-function-patterns.t)
+  with one capture guard the declaration and value before calling
+  the first target directly. General nested aggregates, collection
+  callbacks and escaping closures remain open.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports

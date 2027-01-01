@@ -1019,3 +1019,15 @@ then migrate helpers and retire the superseded code as specified by
   to admit up to 4 MiB of private LLVM. Keep all previous entries,
   source syntax, diagnostic, input, temporary and application limits.
   Test both emitters at and one byte past every output boundary.
+* **Step 2, repeated captured Functions.** Under
+  `TOPAL-COMPILER-ANONYMOUS-REPEATED-CAPTURED-FUNCTION-001` retain the
+  tag and one or two typed captures of each factory invocation.
+  Compare the tag first, then the captures in their retained order.
+  Under `TOPAL-COMPILER-ANONYMOUS-REPEATED-CAPTURED-NAMED-FUNCTION-001`
+  use the first lexical target directly after guarding both tags
+  and their single captured value. Test equal values, independent
+  mismatches and invalid operands. The
+  [factory](../../examples/language/repeated-captured-function-patterns.t)
+  and [nested](../../examples/language/repeated-captured-named-function-patterns.t)
+  examples reach 263 of 322 and 257 of the original 306. General
+  capture schemas, escaping environments and debug frames remain open.

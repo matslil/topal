@@ -15,6 +15,8 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     repeated(compiler, application);
     repeated_symbols(compiler, application);
     repeated_aggregates(compiler, application);
+    repeated_nested(compiler, application);
+    repeated_captures(compiler, application);
     patterns(compiler, application);
     let arguments = include_str!("../../../../examples/language/tuple-function-parameters.t");
     check_closed(
@@ -399,6 +401,8 @@ fn check_first_stage() {
     packaged_containers(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
+    repeated_nested(&compiler, &work.0.join("application"));
+    repeated_captures(&compiler, &work.0.join("application"));
 }
 
 // TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001.
@@ -949,6 +953,113 @@ two-row is (a is \"Ada\", z is true)
             output.stderr,
             b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
         );
+    }
+}
+
+// TOPAL-COMPILER-ANONYMOUS-REPEATED-CAPTURED-FUNCTION-001.
+fn repeated_captures(compiler: &Path, application: &Path) {
+    let source =
+        include_str!("../../../../examples/language/repeated-captured-function-patterns.t");
+    check_closed(compiler, application, source, "(42, 42)\n");
+    let ir = translate(compiler, source);
+    assert_eq!(
+        ir.matches("call fastcc {i32,ptr} @f.make-operation(")
+            .count(),
+        2
+    );
+    let matcher = ir
+        .split_once("(i32 %x.operation, ptr %x.operation.data, i32 %again.")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let tag = matcher.find("icmp eq i32 %x.operation, %again.").unwrap();
+    let data = matcher
+        .find("call i1 @equal(ptr %x.operation.data, ptr %again.")
+        .unwrap();
+    assert!(tag < data);
+    assert_eq!(matcher.matches("call void @pattern_error").count(), 2);
+    let two = format!(
+        "{HEADER}factory is fn (z : Int, a : Int) -> Function
+  {{ n }} n + z + a
+same : Function is {{ op, op }} true
+f is factory (20, 1)
+g is factory (20, 1)
+same (f, g)"
+    );
+    check_closed(compiler, application, &two, "true\n");
+    let ordered = translate(compiler, &two);
+    let first = ordered.find("call i1 @equal(ptr %x.op.data,").unwrap();
+    let next = ordered.find("call i1 @equal(ptr %x.op.next,").unwrap();
+    assert!(first < next);
+    let invalid = two.replace("g is factory (20, 1)", "g is 2");
+    let output = run(compiler, invalid.as_bytes());
+    assert_eq!(output.status.code(), Some(65));
+    assert!(output.stdout.is_empty());
+    let mismatch = source.replace("compare-captures (1, 1)", "compare-captures (1, 2)");
+    for bad in [
+        mismatch,
+        two.replace("g is factory (20, 1)", "g is factory (21, 1)"),
+        two.replace("g is factory (20, 1)", "g is factory (20, 2)"),
+    ] {
+        let ir = translate(compiler, &bad);
+        publish(&ir, application, Entry::Closed).unwrap();
+        let output = run(application, b"");
+        assert_eq!(output.status.code(), Some(65));
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            output.stderr,
+            b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
+        );
+    }
+}
+
+// TOPAL-COMPILER-ANONYMOUS-REPEATED-CAPTURED-NAMED-FUNCTION-001.
+fn repeated_nested(compiler: &Path, application: &Path) {
+    let source =
+        include_str!("../../../../examples/language/repeated-captured-named-function-patterns.t");
+    check_closed(compiler, application, source, "42\n");
+    let ir = translate(compiler, source);
+    let matcher = ir
+        .split_once("(i32 %x.operation, i32 %again.")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let tag = matcher.find("icmp eq i32 %x.operation, %again.").unwrap();
+    let data = matcher
+        .find("call i1 @equal(ptr %x.operation.data, ptr %again.")
+        .unwrap();
+    let target = matcher
+        .find("call fastcc ptr @nested.compare-nested.increase(")
+        .unwrap();
+    assert!(tag < data && data < target);
+    let different = source
+        .replace(
+            "  repeat :",
+            "  decrease is fn (value : Int) -> Int\n    value - offset\n  repeat :",
+        )
+        .replace("(increase, increase)", "(increase, decrease)");
+    let ir = translate(compiler, &different);
+    publish(&ir, application, Entry::Closed).unwrap();
+    let output = run(application, b"");
+    assert_eq!(output.status.code(), Some(65));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
+    );
+    for invalid in [
+        source.replace("(increase, increase)", "(increase, 41)"),
+        source.replace("(increase, increase)", "(41, increase)"),
+        source.replace("(increase, increase)", "(increase, missing)"),
+        source.replace("operation 41", "operation true"),
+    ] {
+        let output = run(compiler, invalid.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{invalid}");
+        assert!(output.stdout.is_empty());
     }
 }
 

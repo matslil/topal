@@ -1961,7 +1961,7 @@ captured-call is fn ((env : List String, stack : List String, body : String, glo
   ref is "%held." concat stamp concat "." concat symbol
   pair is "%factory." concat stamp
   code is pair concat " = call fastcc " concat machine concat " @f." concat symbol concat "(" concat arguments concat ")
-%tag." concat stamp concat " = extractvalue " concat machine concat " " concat pair concat ", 0
+" concat ref concat ".tag = extractvalue " concat machine concat " " concat pair concat ", 0
 " concat ref concat ".data = extractvalue " concat machine concat " " concat pair concat ", 1
 " concat (extract-extra (extra, ref, machine, pair)) concat ref concat " = freeze ptr @returned." concat symbol concat "
 "
@@ -4561,9 +4561,25 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
     otherwise accept-value (env, stack, ty, local-reference (env, x), body, globals, stamp)
 
+# A bare nested name otherwise requires its unary argument.
+# Keep the first name pending only for an anonymous application.
+nested-separator is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tail is more stack
+  opening is fold-check (hd stack, "nested-call", fold-check (third stack, "(", hd tail))
+  opening
+    = "apply" then (env, tail prepend (second stack) prepend "named-pair", "", "", body, globals, stamp)
+    otherwise bad-expr env
+
+nested-pair is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  check is third stack
+  check
+    = "named-pair" then (env, (more stack) prepend "operators", "ff", second stack, body, globals, stamp)
+    otherwise bad-expr env
+
 unit-value is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   opening is hd stack
   opening
+    = "nested-call" then nested-pair (env, stack, body, globals, stamp)
     = "(" then accept-value (env, tl stack, "u", "@unit", body, globals, stamp)
     otherwise bad-expr env
 
@@ -4597,6 +4613,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "false" then accept-value (env, stack, "b", "null", body, globals, stamp)
     = "not" then (env, stack prepend "@truth" prepend "xor", "", "", body, globals, stamp)
     = ")" then unit-value (env, stack, body, globals, stamp)
+    = "," then nested-separator (env, stack, body, globals, stamp)
     = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
     = "/intern" then (env, stack, "intern", "", body, globals, stamp)
@@ -6115,6 +6132,82 @@ apply-scope is fn ((env : List String, stack : List String, kind : String, value
 operator-argument is fn ((env : List String, ref : String)) -> String
   symbolic-operation (find-name (env, "/operation/" concat ref))
 
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-CAPTURED-FUNCTION-001.
+# The crossing carries each evaluated factory result, including
+# its tag. Never repeat a factory call to recover captured values.
+identity-payload is fn ((ty : String, valid : String)) -> String
+  ty
+    = "i" then valid
+    = "s" then valid
+    = "b" then valid
+    = "ii" then valid
+    = "is" then valid
+    = "si" then valid
+    = "ss" then valid
+    otherwise "bad"
+
+identity-extra is fn ((scope : List String, name : String, extra : String, stamp : String)) -> List String
+  extra
+    = "" then scope
+    otherwise guard-operand (scope, name concat ".next", extra, stamp concat ".next")
+
+identity-types is fn ((ty : String, extra : String, valid : String)) -> String
+  check is identity-payload (ty, valid)
+  extra
+    = "" then check
+    otherwise identity-payload (extra, check)
+
+repeated-captures is fn ((env : List String, stack : List String, left : String, right : String, body : String, globals : String, stamp : String, symbol : String, name : String, tokens : List String, scope : List String, valid : String)) -> (List String, List String, String, String, String, String, String)
+  source is body-source left
+  ty is find-name (env, "/capture-type/" concat source)
+  extra is find-name (env, "/second-type/" concat source)
+  first is guard-operand (scope, name concat ".data", ty, stamp concat ".data")
+  checked is identity-extra (first, name, extra, stamp)
+  a is "%x." concat name
+  b is "%again." concat stamp
+  params is "i32 " concat a concat (capture-operand (a, ty, extra, "")) concat ", i32 " concat b concat (capture-operand (b, ty, extra, ""))
+  args is "i32 " concat left concat ".tag" concat (capture-operand (left, ty, extra, "")) concat ", i32 " concat right concat ".tag" concat (capture-operand (right, ty, extra, ""))
+  same is fold-check (body-source right, source, fold-check (split-remaining (cut-at (tokens, name)), name, valid))
+  check is identity-types (ty, extra, same)
+  check
+    = "ok" then specialized-body (env, stack, "", "", body, globals, stamp, symbol, params, args, tokens, checked)
+    otherwise bad-expr env
+
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-CAPTURED-NAMED-FUNCTION-001.
+# Retain the lexical target separately from the two tag operands.
+# Use the first hidden operand at the statically selected call site.
+named-match is fn ((env : List String, stack : List String, left : String, right : String, body : String, globals : String, stamp : String, symbol : String, name : String, tokens : List String, scope : List String, valid : String)) -> (List String, List String, String, String, String, String, String)
+  key is "/nested/" concat left
+  other is "/nested/" concat right
+  binder is "/nested/" concat name
+  ty is find-name (env, key concat "/slot")
+  a is find-name (env, "/identity/" concat left)
+  b is find-name (env, "/identity/" concat right)
+  first is "%x." concat name concat ".data"
+  second-ref is "%again." concat stamp concat ".data"
+  params is "i32 %x." concat name concat ", i32 %again." concat stamp concat (extra-operand (ty, first)) concat (extra-operand (ty, second-ref))
+  args is "i32 " concat a concat ", i32 " concat b concat (find-name (env, key concat "/args")) concat (find-name (env, other concat "/args"))
+  guarded is guard-operand (scope, name concat ".data", ty, stamp concat ".data")
+  selected is guarded prepend "nested" prepend (key-for name) prepend (find-name (env, key)) prepend (key-for binder)
+  input is selected prepend (find-name (env, key concat "/in")) prepend (key-for (binder concat "/in"))
+  output is input prepend (find-name (env, key concat "/out")) prepend (key-for (binder concat "/out"))
+  bound is output prepend (extra-operand (ty, first)) prepend (key-for (binder concat "/args"))
+  shape is fold-check (find-name (env, other concat "/slot"), ty, identity-payload (ty, valid))
+  check is usable (a, usable (b, shape))
+  check
+    = "ok" then specialized-body (env, stack, "", "", body, globals, stamp, symbol, params, args, tokens, bound)
+    otherwise bad-expr env
+
+capture-mode is fn (kind : String) -> String
+  kind
+    = "nested" then "named"
+    otherwise "captures"
+
+callable-mode is fn ((op : String, valid : String, kind : String)) -> String
+  op
+    = "" then capture-mode kind
+    otherwise valid
+
 repeated-operators is fn ((env : List String, stack : List String, left : String, right : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   info is anonymous-record (env, second stack)
   parts is cut-at (tl (before-tokens info), "}")
@@ -6135,9 +6228,13 @@ repeated-operators is fn ((env : List String, stack : List String, left : String
   bound is scope prepend first prepend (key-for ("/guarded/" concat name))
   symbol is constant-name (env, "call.", stamp)
   shape is fold-check (hd names, "Q", fold-check (hd (more names), "", fold-check (third names, name, id-name name)))
-  valid is usable (first, usable (other, usable (a, usable (b, fold-check (hidden, "", shape)))))
-  check is fold-check (hd tokens, name, valid)
+  pattern-check is fold-check (hidden, "", shape)
+  valid is usable (first, usable (other, usable (a, usable (b, pattern-check))))
+  mode is fold-check (hd tokens, name, valid)
+  check is callable-mode (first, mode, find-name (env, left))
   check
+    = "named" then named-match (env, stack, left, right, body, globals, stamp, symbol, name, tokens, scope, pattern-check)
+    = "captures" then repeated-captures (env, stack, left, right, body, globals, stamp, symbol, name, tokens, scope, pattern-check)
     = "ok" then specialized-body (env, stack, "", "", body, globals, stamp, symbol, params, args, tokens, bound)
     otherwise bad-expr env
 
@@ -7863,13 +7960,19 @@ probe-fields is fn (inputs : String) -> List String
   final is (unicode-scalar-characters inputs) fold ("", "", "left") { state, ch } state probe-letter ("" concat ch)
   probe-types final
 
+operator-operand is fn ((ty : String, form : String)) -> String
+  ty
+    = "i" then form
+    = "ii" then form
+    otherwise "bad"
+
 # A repeated Function binder can be applied to an already checked
 # pair. The call site still has to resolve the actual operator.
 probe-operator is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
   name is second pattern
   operand is simple-expr (env, tl tokens, "", "", "0")
   form is fold-check (hd pattern, "Q", fold-check (hd (more pattern), "", id-name name))
-  valid is fold-check (hd tokens, name, fold-check (expr-type operand, "ii", form))
+  valid is fold-check (hd tokens, name, operator-operand (expr-type operand, form))
   valid
     = "ok" then usable (expr-value operand, arity)
     otherwise "bad"
@@ -8629,15 +8732,26 @@ nested-data is fn (ty : String) -> String
 # Use the original SSA operand at the call and a fresh named
 # parameter in the callee. Never inherit a caller-local SSA name
 # from an elided copy, even when the explicit parameter shadows it.
+frame-skip is fn ((select : String, ty : String)) -> String
+  ty
+    = "nested" then ty
+    otherwise select
+
+frame-slot is fn ((scope : List String, ty : String)) -> List String
+  prior is find-name (scope, "/frame-slot")
+  scope prepend (fold-check (prior, "", ty)) prepend (key-for "/frame-slot")
+
 frame-field is fn ((env : List String, pubs : List String, scope : List String, param : String, params : String, args : String, valid : String), name : String) -> (List String, List String, List String, String, String, String, String)
   ty is find-name (env, name)
   operand is local-reference (env, name)
   decl is typed-operand (ty, "%x." concat name)
   actual is typed-operand (ty, operand)
   checked is fold-check (nested-data ty, "ok", valid)
-  name
-    = param then (env, pubs, scope, param, params, args, valid)
-    otherwise (env, pubs, field-scope (scope, name, ty), param, params concat ", " concat decl, args concat ", " concat actual, checked)
+  select is fold-check (name, param, "nested")
+  skip is frame-skip (select, ty)
+  skip
+    = "nested" then (env, pubs, scope, param, params, args, valid)
+    otherwise (env, pubs, field-scope (frame-slot (scope, ty), name, ty), param, params concat ", " concat decl, args concat ", " concat actual, checked)
 
 frame-definition is fn ((env : List String, pubs : List String, scope : List String, param : String, params : String, args : String, valid : String), state : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is hd state
@@ -8653,7 +8767,8 @@ frame-definition is fn ((env : List String, pubs : List String, scope : List Str
   globals is third outer
   answer is simple-expr (local, more (tl outer), header, globals, "0")
   definition is normal-close (result, expr-type answer, expr-value answer, expr-code answer)
-  bound is env prepend args prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
+  captured is env prepend (find-name (scope, "/frame-slot")) prepend (key-for (key concat "/slot"))
+  bound is captured prepend args prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
   checked is usable (expr-value answer, usable (definition, valid))
   checked
     = "ok" then (pubs, bound, "statements", hd outer, "", "", second outer, (expr-data answer) concat definition, hd (more outer), Empty String)
@@ -8853,8 +8968,13 @@ closed-factory is fn ((pubs : List String, env : List String, body : String, glo
     = "{" then anonymous-result (pubs, env, body, globals, tokens, symbol)
     otherwise known-result (scope, body, globals, symbol, name, valid)
 
-# Only a completed identity template can forward the local literal.
-# Keep the local binding private until its sole use has been checked.
+# A local literal can be returned directly or through a checked
+# identity template. Keep its lexical environment in either case.
+forward-mode is fn ((callee : String, source : String, next : String, valid : String)) -> String
+  next
+    = "" then fold-check (callee, source, "direct")
+    otherwise valid
+
 forward-result is fn ((pubs : List String, env : List String, body : String, globals : String, tokens : List String, param : String, right : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   callee is hd tokens
   info is anonymous-record (env, "/pending")
@@ -8867,8 +8987,9 @@ forward-result is fn ((pubs : List String, env : List String, body : String, glo
   scope is pubs prepend (symbol concat "." concat origin) prepend (key-for ("/forward/@returned." concat symbol))
   check is fold-check (find-name (outer, callee), "function", result)
   operand is fold-check (second tokens, find-name (env, "/pending-name"), check)
-  valid is fold-check (third tokens, "", operand)
+  valid is forward-mode (callee, find-name (env, "/pending-name"), second tokens, fold-check (third tokens, "", operand))
   valid
+    = "direct" then captured-result (pubs, outer, body, globals, before-tokens info, symbol, param, right)
     = "r" then captured-result (scope, outer, body, globals, before-tokens info, symbol, param, right)
     otherwise bad-file tokens
 
