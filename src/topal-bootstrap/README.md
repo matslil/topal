@@ -654,6 +654,10 @@ lexical contexts remain open.
   multiplication use exact decimal intermediates. Declarations with
   identical ranges still have distinct types, including inside
   [Lists](../../examples/language/list-modular-values.t).
+  A [checked constructor](../../examples/language/modular-checked-construction.t)
+  can also use an earlier named inclusive range. An Int parameter
+  gives a Result with either the original representative or a located
+  Error. Test both outcomes and reject unavailable ranges.
 * [Finite Rational values](src/stages/rational.rs) use a pair of
   immutable integer strings. The compiler constructs the pair at
   runtime from exact decimal fractions, single integer literals and
@@ -767,8 +771,8 @@ entries and text transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
 for the life of one process. A String join copies up to 16 bytes.
-Both emitters reserve the first 8 KiB inside that arena for
-1,024 reusable short String pointers. A candidate must match every
+Both emitters reserve the first 64 KiB inside that arena for
+8,192 reusable short String pointers. A candidate must match every
 byte. Replacing the pointer leaves earlier bindings valid. The
 [short join test](tests/fixtures/short-joins.t) covers two different
 Strings sharing a slot and six traversals of a full input.

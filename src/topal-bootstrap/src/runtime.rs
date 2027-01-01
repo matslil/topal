@@ -3,8 +3,8 @@
 //! All sizes originate in bounded input, literals, or checked allocations.
 pub const SUPPORT: &str = r"
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
-; The first 8 KiB are the short String table inside this arena.
-@used = internal global i64 8192, align 8
+; The first 64 KiB are the short String table inside this arena.
+@used = internal global i64 65536, align 8
 declare void @exhausted() noreturn
 
 define internal ptr @product(ptr %out, i64 %bytes) {
@@ -162,7 +162,7 @@ scan:
   %more = icmp ult i64 %next, %end
   br i1 %more, label %scan, label %lookup
 lookup:
-  %index = and i64 %updated, 1023
+  %index = and i64 %updated, 8191
   %slot = getelementptr ptr, ptr @arena, i64 %index
   %cached = load ptr, ptr %slot, align 8
   %missing = icmp eq ptr %cached, null

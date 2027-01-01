@@ -829,9 +829,14 @@ nominal-continue is fn (code : String, ch : String) -> (String, String)
     = "$" then ("name", "$")
     otherwise (nominal-phase ch, code concat ch)
 
+nominal-prefix is fn (prefix : String) -> String
+  prefix
+    = "~" then "$"
+    otherwise "E"
+
 nominal-letter is fn ((phase : String, code : String), ch : String) -> (String, String)
   phase
-    = "prefix" then (fold-check (ch, code, "name"), "E")
+    = "prefix" then (fold-check (ch, code, "name"), nominal-prefix code)
     = "name" then code nominal-continue ch
     otherwise ("bad", "")
 
@@ -1247,12 +1252,23 @@ container-signature is fn ((phase : String, env : List String, first : String, n
 # TOPAL-TYPE-RESULT-001. Keep the successful classifier distinct
 # from its Result. This family admits only the qualified arithmetic
 # vocabulary. Do not infer the code type from the function body.
-arithmetic-result-type is fn (x : String) -> String
+nominal-result-type is fn (env : List String, x : String) -> String
+  kind is find-name (env, "/constructor/" concat x)
+  kind
+    = "modular" then "~" concat x concat "_"
+    otherwise ""
+
+arithmetic-result-type is fn (env : List String, x : String) -> String
   x
     = "Int" then "y"
     = "Nat" then "z"
     = "Rational" then "v"
-    otherwise ""
+    otherwise env nominal-result-type x
+
+result-number is fn (ty : String) -> String
+  ty byte-count Utf8
+    = 1 then ""
+    otherwise nominal-field (ty, "~")
 
 success-type is fn (ty : String) -> String
   ty
@@ -1261,7 +1277,7 @@ success-type is fn (ty : String) -> String
     = "v" then "q"
     = "p" then "ii"
     = "6" then "is"
-    otherwise ""
+    otherwise result-number ty
 
 result-pair is fn (x : String) -> String
   x
@@ -1285,7 +1301,7 @@ result-end is fn ((phase : String, env : List String, first : String, names : Li
 result-payload is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
     = "(" then ("result-first", env, first, names, name, arg, right, "p", pack)
-    otherwise ("result-comma", env, first, names, name, arg, right, arithmetic-result-type x, pack)
+    otherwise ("result-comma", env, first, names, name, arg, right, env arithmetic-result-type x, pack)
 
 endpoint-code is fn (x : String) -> String
   x
@@ -1862,6 +1878,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "E" then (tag-field shape, "enum")
     = "L" then (data-field shape, "enum")
     = "$" then (data-field shape, "enum")
+    = "~" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
     = "t" then (tag-field shape, "")
     = "C" then (tag-field shape, "")
@@ -1948,6 +1965,7 @@ field-part is fn ((fields : List String, word : String, phase : String, ch : Str
     = "E" then (fields, ch, "name")
     = "L" then (fields, ch, "name")
     = "$" then (fields, ch, "name")
+    = "~" then (fields, ch, "name")
     = "." then (fields, "", "")
     otherwise (fields prepend ch, "", "")
 
@@ -3705,7 +3723,7 @@ continue-tuple is fn ((env : List String, stack : List String, kind : String, va
 # A nominal type can contribute exactly one field, regardless of
 # the length of its name.
 single-field is fn ((env : List String, ty : String)) -> String
-  size is comparable-nominal (env, ty, "")
+  size is (comparable-nominal (env, ty, "")) concat (result-number ty)
   size
     = "" then "bad"
     otherwise "ok"
@@ -4872,9 +4890,27 @@ checked-representative is fn ((env : List String, stack : List String, ty : Stri
     = "before" then accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode digits), increment stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-MODULAR-CONSTRUCTION-001. A dynamic parameter
+# retains its original operand, the declaration's two bounds and
+# the source position of this particular constructor application.
+dynamic-representative is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ref is local-reference (env, x)
+  owner is "@" concat ty
+  output is find-name (env, "/checked/" concat ty)
+  param is find-name (env, "/parameter/" concat ref)
+  valid is fold-check (param, "i", fold-check (find-name (env, x), "i", output))
+  tmp is "%r" concat stamp
+  line is tmp concat " = call ptr @number.validate(ptr " concat ref concat ", ptr " concat owner concat ".start, ptr " concat owner concat ".end, ptr " concat owner concat ".domain, i64 " concat (second stack) concat ", i64 " concat (hd stack) concat ")
+"
+  valid
+    = "bad" then bad-expr env
+    = "" then bad-expr env
+    otherwise accept-value (env, skip-two stack, output, tmp, body concat line, globals, increment stamp)
+
 modular-argument is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "(" then (env, stack prepend "(", "representative", ty, body, globals, stamp)
+    = "/validate" then (env, stack, "numeric-row", ty, body, globals, stamp)
     otherwise checked-representative (env, stack, ty, body, globals, stamp, x)
 
 static-operand is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -5259,6 +5295,12 @@ character-index is fn ((env : List String, stack : List String, kind : String, v
     = "ok" then indexed-character (env, stack, kind, cluster-selected final, body, globals, stamp)
     otherwise bad-expr env
 
+nominal-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  payload is result-number kind
+  payload
+    = "" then after-value (env, stack, kind, value, body, globals, stamp, x)
+    otherwise result-operand (env, stack, kind, value, body, globals, stamp, x)
+
 expression-token is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
     = "t" then type-tail (env, stack, kind, value, body, globals, stamp, x)
@@ -5301,6 +5343,9 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "representative" then modular-argument (env, stack, value, body, globals, stamp, x)
+    = "numeric-row" then (env, stack prepend x, "numeric-col", value, body, globals, stamp)
+    = "numeric-col" then (env, stack prepend x, "numeric-check", value, body, globals, stamp)
+    = "numeric-check" then dynamic-representative (env, stack, value, body, globals, stamp, x)
     = "reduce-number" then explicit-reduction (env, stack, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "none" then absent-value (env, stack, body, globals, stamp, x)
@@ -5317,7 +5362,10 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "normalization" then unicode-form (env, tl stack, hd stack, value, body, globals, stamp, x)
     = "indexing" then character-index (env, tl stack, hd stack, value, body, globals, stamp, x)
     = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
-    otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
+    = "s" then after-value (env, stack, kind, value, body, globals, stamp, x)
+    = "l" then after-value (env, stack, kind, value, body, globals, stamp, x)
+    = "b" then after-value (env, stack, kind, value, body, globals, stamp, x)
+    otherwise nominal-operand (env, stack, kind, value, body, globals, stamp, x)
 
 # Delay the first token only until a label and a positional value
 # can be distinguished. A positional expression runs exactly once.
@@ -10250,10 +10298,16 @@ typed-case is fn ((pubs : List String, env : List String, mode : String, result-
     = "" then nominal-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise optional-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+nominal-decision is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  payload is result-number subject-ty
+  payload
+    = "" then typed-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise result-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 container-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   item is element-of subject-ty
   item
-    = "" then typed-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "" then nominal-decision (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise list-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 initial-case is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -10773,8 +10827,10 @@ modular-definition is fn ((env : List String, name : String, tokens : List Strin
   last is integer-value (hd (more tokens))
   scope is env prepend ty prepend (key-for ("/type/" concat name))
   fields is scope prepend first prepend (key-for ("/min/" concat ty)) prepend last prepend (key-for ("/max/" concat ty))
+  checked is fields prepend ("~" concat name concat "_") prepend (key-for ("/checked/" concat ty))
+  domain is "@" concat ty concat ".domain = " concat (encode ("root." concat name concat "(Int)"))
   library is (modular-display (ty, name)) concat (modular-runtime (ty, first, last))
-  (fields, fields, "initial", "", "", "", "", data concat library, "", Empty String)
+  (checked, checked, "initial", "", "", "", "", data concat domain concat library, "", Empty String)
 
 modular-limits is fn ((family : String, tokens : List String)) -> String
   low-end is integer-value (second tokens)
@@ -10784,25 +10840,47 @@ modular-limits is fn ((family : String, tokens : List String)) -> String
   b is fold-check (a, ")", fold-check (third tail, "", natural-digits high-end))
   fold-check (b, "yes", modular-start (family, low-end))
 
-constructor-family is fn (line : List String) -> String
+# Resolve only earlier finite inclusive range declarations. Keep
+# all later occurrences bound to that checked lexical source.
+declared-limits is fn ((env : List String, tokens : List String)) -> List String
+  tail is second tokens
+  tail
+    = "" then scope-tokens (env, "/interval/" concat (hd tokens))
+    otherwise canonical-limits tokens
+
+interval-definition is fn ((pubs : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd line
+  reversed is ordered (skip-two line)
+  bounds is (ordered (reversed prepend ")")) prepend "("
+  free is fold-check (second line, "is", available-label (pubs, name))
+  valid is fold-check (free, "ok", modular-limits ("ModInt", bounds))
+  scope is pubs prepend "static-object" prepend (key-for name)
+  fields is remember-body (scope, "/interval/" concat name, bounds)
+  prior is close-function (mode, result-ty, subject-ty, value, body)
+  form is usable (prior, valid)
+  form
+    = "modular" then (fields, fields, "initial", "", "", "", "", globals concat prior, "", Empty String)
+    otherwise bad-file line
+
+constructor-family is fn (pubs : List String, line : List String) -> String
   family is third line
   family
-    = "ModNat" then modular-limits (family, canonical-limits (more line))
-    = "ModInt" then modular-limits (family, canonical-limits (more line))
+    = "ModNat" then modular-limits (family, declared-limits (pubs, more line))
+    = "ModInt" then modular-limits (family, declared-limits (pubs, more line))
     = "Int" then int-constraint line
     otherwise "bad"
 
 constructor-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is hd line
   a is fold-check (second line, "is", available-label (pubs, name))
-  kind is fold-check (a, "ok", constructor-family line)
+  kind is fold-check (a, "ok", pubs constructor-family line)
   scope is pubs prepend "static-object" prepend (key-for name)
   definition is remember-body (scope, "/nominal/" concat name, skip-two line)
   next is definition prepend kind prepend (key-for ("/constructor/" concat name))
   prior is close-function (mode, result-ty, subject-ty, value, body)
   valid is usable (prior, kind)
   valid
-    = "modular" then modular-definition (next, name, canonical-limits (more line), globals concat prior)
+    = "modular" then modular-definition (next, name, declared-limits (pubs, more line), globals concat prior)
     = "bad" then bad-file line
     otherwise (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
 
@@ -10818,9 +10896,22 @@ declaration-head is fn ((form : String, tail : String)) -> String
     = "Int" then constraint-head tail
     otherwise form
 
+interval-declaration is fn (line : List String) -> String
+  valid is enum-name (hd line)
+  valid
+    = "ok" then "//interval"
+    otherwise declaration-head (third line, "..=")
+
+numeric-declaration is fn (line : List String) -> String
+  tail is hd (more line)
+  tail
+    = "..=" then interval-declaration line
+    otherwise declaration-head (third line, tail)
+
 top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  head is declaration-head (third line, hd (more line))
+  head is numeric-declaration line
   head
+    = "//interval" then interval-definition (pubs, mode, result-ty, subject-ty, value, body, globals, line)
     = "//constructor" then constructor-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Union" then sum-start (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Variant" then variant-declaration (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
@@ -10937,9 +11028,9 @@ runtime is fn (program : String) -> String
 @opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
 @closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
-; The first 8192 bytes hold 1024 initially null short String slots.
+; The first 65536 bytes hold 8192 initially null short String slots.
 ; The next 4096 bytes hold 512 immutable product pointers.
-@used = internal global i64 12288, align 8
+@used = internal global i64 69632, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
@@ -11278,7 +11369,7 @@ scan:
   %more = icmp ult i64 %next, %end
   br i1 %more, label %scan, label %lookup
 lookup:
-  %index = and i64 %updated, 1023
+  %index = and i64 %updated, 8191
   %slot = getelementptr ptr, ptr @arena, i64 %index
   %cached = load ptr, ptr %slot, align 8
   %missing = icmp eq ptr %cached, null
@@ -11415,7 +11506,7 @@ define internal ptr @p(ptr %x, ptr %y) {
   %salt = mul i64 %a, 33
   %hash = xor i64 %salt, %b
   %offset = and i64 %hash, 4088
-  %table = getelementptr i8, ptr @arena, i64 8192
+  %table = getelementptr i8, ptr @arena, i64 65536
   %slot = getelementptr i8, ptr %table, i64 %offset
   %prior = load ptr, ptr %slot, align 8
   %empty = icmp eq ptr %prior, null
@@ -11630,10 +11721,17 @@ nominal-text is fn ((ty : String, value : String, slot : String)) -> String
     otherwise slot concat " = call ptr @" concat ty concat ".text(i32 " concat value concat ")
 "
 
+number-result-text is fn ((ty : String, value : String, slot : String)) -> String
+  success is result-number ty
+  success
+    = "" then nominal-text (nominal-field (ty, "E"), value, slot)
+    otherwise slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @" concat success concat ".text)
+"
+
 numeric-text is fn ((ty : String, value : String, slot : String)) -> String
   nominal is modular-type ty
   nominal
-    = "" then nominal-text (nominal-field (ty, "E"), value, slot)
+    = "" then number-result-text (ty, value, slot)
     otherwise slot concat " = call ptr @" concat ty concat ".text(ptr " concat value concat ")
 "
 
@@ -12042,6 +12140,12 @@ renderer-field is fn ((field : String, element : String)) -> String
     = "" then field
     otherwise element
 
+nominal-renderer is fn (field : String) -> String
+  payload is result-number field
+  payload
+    = "" then renderer-field (field, enum-element field)
+    otherwise "A"
+
 renderer-type is fn (field : String) -> String
   field
     = "W" then "G"
@@ -12057,7 +12161,7 @@ renderer-type is fn (field : String) -> String
     = "y" then "A"
     = "z" then "A"
     = "T" then "t"
-    otherwise renderer-field (field, enum-element field)
+    otherwise nominal-renderer field
 
 base-renderer is fn ((env : List String, code : String), field : String) -> (List String, String)
   ty is renderer-type field
@@ -12188,6 +12292,7 @@ start-type is fn ((out : String, ch : String)) -> (String, String)
     = "E" then (out concat ch, "name")
     = "L" then (out concat ch, "name")
     = "$" then (out concat ch, "name")
+    = "~" then (out concat ch, "name")
     = "N" then (out concat ch, "slots")
     otherwise (out concat ch, "")
 
@@ -14140,6 +14245,7 @@ arithmetic-site is fn (needed : List String, token : String) -> List String
     = "/make" then needed prepend "yes" prepend (key-for token)
     = "/power" then needed prepend "yes" prepend (key-for token)
     = "/product" then needed prepend "yes" prepend (key-for token)
+    = "/validate" then needed prepend "yes" prepend (key-for token)
     otherwise needed
 
 # Confirm the distinguished operand before checking the other
@@ -14229,6 +14335,25 @@ success:
 "llvm
     otherwise ""
 
+nominal-validation is fn (needed : String) -> String
+  needed
+    = "yes" then llvm"define internal ptr @number.validate(ptr %v, ptr %lo, ptr %hi, ptr %domain, i64 %line, i64 %column) {
+  %below = call ptr @f..int.less(ptr %v, ptr %lo)
+  %above = call ptr @f..int.less(ptr %hi, ptr %v)
+  %a = icmp ne ptr %below, null
+  %b = icmp ne ptr %above, null
+  %outside = or i1 %a, %b
+  br i1 %outside, label %failure, label %success
+failure:
+  %bad = call ptr @result.error(ptr %domain, i32 0, i64 %line, i64 %column)
+  ret ptr %bad
+success:
+  %ok = call ptr @result.ok(ptr %v)
+  ret ptr %ok
+}
+"llvm
+    otherwise ""
+
 arithmetic-results is fn (tokens : List String) -> String
   sites is tokens fold (Empty String) { state, x } state arithmetic-site x
   division is include-division (find-name (sites, "/site"))
@@ -14238,7 +14363,8 @@ arithmetic-results is fn (tokens : List String) -> String
   modulo is include-modulo (find-name (sites, "/modulo"))
   fields is include-provenance (find-name (sites, "/provenance"))
   products is include-products (find-name (sites, "/product"))
-  code is division concat make concat power concat checks concat modulo concat products
+  validations is nominal-validation (find-name (sites, "/validate"))
+  code is division concat make concat power concat checks concat modulo concat products concat validations
   code
     = "" then fields
     otherwise fields concat (arithmetic-failures "") concat code
@@ -16741,21 +16867,39 @@ positioned-token is fn ((out : List String, token : String, row : String, col : 
     = "Rational" then constructor-position (out, token, row, col)
     otherwise power-position (out, token, prior)
 
+# Retain the column of the actual operand when a named numeric
+# constructor is used. Definition order is checked by the type pass.
+constructor-site is fn ((names : List String, prior : String, before : String, earlier : String), x : String) -> (List String, String, String, String)
+  key is prior concat "/" concat x
+  key
+    = "is/ModNat" then (names prepend "yes" prepend (key-for before), x, prior, before)
+    = "is/ModInt" then (names prepend "yes" prepend (key-for before), x, prior, before)
+    otherwise (names, x, prior, before)
+
+site-names is fn ((names : List String, prior : String, before : String, earlier : String)) -> List String
+  names
+
+nominal-site is fn ((sites : List String, out : List String, prior : List String, names : List String, token : String)) -> List String
+  known is find-name (names, hd out)
+  known
+    = "yes" then checked-position (out, token, second sites, third sites, "/validate")
+    otherwise positioned-token (out, token, second sites, third sites, prior)
+
 # A dynamic infinity product reports the original operator site.
 # Keep both the token and its position until overload selection.
-located-token is fn ((sites : List String, out : List String, prior : List String, mode : String, token : String)) -> List String
+located-token is fn ((sites : List String, out : List String, prior : List String, mode : String, token : String, names : List String)) -> List String
   product is fold-check (mode, "infinity", token)
   product
     = "*" then out prepend token prepend "/product" prepend (second sites) prepend (third sites)
-    otherwise positioned-token (out, token, second sites, third sites, prior)
+    otherwise nominal-site (sites, out, prior, names, token)
 
-position-step is fn ((sites : List String, out : List String, prior : List String, mode : String), token : String) -> (List String, List String, List String, String)
+position-step is fn ((sites : List String, out : List String, prior : List String, mode : String, names : List String), token : String) -> (List String, List String, List String, String, List String)
   word is hd sites
   token
-    = word then (more sites, located-token (sites, out, prior, mode, token), sites, mode)
-    otherwise (sites, out prepend token, prior, mode)
+    = word then (more sites, located-token (sites, out, prior, mode, token, names), sites, mode, names)
+    otherwise (sites, out prepend token, prior, mode, names)
 
-position-end is fn ((sites : List String, out : List String, prior : List String, mode : String)) -> List String
+position-end is fn ((sites : List String, out : List String, prior : List String, mode : String, names : List String)) -> List String
   sites
     Empty then ordered out
     Entry (one, rest) then Empty String
@@ -16766,7 +16910,8 @@ located-source is fn ((source : String, tokens : List String, mode : String)) ->
   text is source concat "
 "
   final is (unicode-scalar-characters text) fold initial { state, ch } state diagnostic-step ("" concat ch)
-  paired is tokens fold (position-list final, nil, nil, mode) { state, token } state position-step token
+  constructors is tokens fold (nil, "", "", "") { state, token } state constructor-site token
+  paired is tokens fold (position-list final, nil, nil, mode, site-names constructors) { state, token } state position-step token
   position-end paired
 
 location-yield is fn (prior : String) -> String

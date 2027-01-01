@@ -1061,3 +1061,19 @@ then migrate helpers and retire the superseded code as specified by
   and [List](../../examples/language/list-modular-values.t) examples
   reach 273 of 322 and 267 of the original 306. Checked dynamic
   construction, named ranges and debug observations remain open.
+* **Step 2, checked modular construction.** Under
+  `TOPAL-COMPILER-MODULAR-CONSTRUCTION-001`, resolve an earlier
+  named inclusive interval. Compare a dynamic Int parameter with
+  both bounds. Return the original value or a located out-of-range
+  Error with the constructor's own domain. Check malformed and
+  forward ranges and both arms of a Result. The
+  [shared example](../../examples/language/modular-checked-construction.t)
+  reaches 274 of 322 and 268 of the original 306. General computed
+  operands, interval expressions and debug metadata remain open.
+* **Step 1, temporary allocation.** The checked modular change
+  reached status 71 in stage 2 during self-translation. Keep the
+  same arena and module limits. Direct common scalar and token
+  types to the existing operator path. Reserve 64 KiB per arena
+  for short String reuse and start the product table immediately
+  after it. Check exact equality on collisions, prior bindings,
+  large repeated traversals and complete self-translation.

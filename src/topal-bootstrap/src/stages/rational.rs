@@ -13,6 +13,7 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     structural_equality(compiler, application);
+    checked_modular(compiler, application);
     modular(compiler, application);
     dynamic_infinity(compiler, application);
     infinities(compiler, application);
@@ -352,6 +353,23 @@ fn modular(compiler: &Path, application: &Path) {
             "Entry ( ByteCounter 255, Entry ( ByteCounter 42, Empty ) ) ))\n"
         ),
     );
+    let wide = format!(
+        "{HEADER}Wide is ModNat (0 ..= 340282366920938463463374607431768211455)
+retain is fn (x : Wide) -> Wide
+  x
+highest is retain (Wide 340282366920938463463374607431768211455)
+(highest + (Wide 1), (Wide 0) - (Wide 1))\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &wide,
+        "(Wide 0, Wide 340282366920938463463374607431768211455)\n",
+    );
+    reject(
+        compiler,
+        "Wide is ModNat (0 ..= 340282366920938463463374607431768211455)\nWide 340282366920938463463374607431768211456",
+    );
     let header = "Digit is ModNat (0 ..= 9)\nOther is ModNat (0 ..= 9)\n";
     let good = "((Digit 2) - (Digit 9), (Digit 7) * (Digit 8), 12345678901234567890123456789012345 modulo Digit, (Digit 7) <=> (Digit 2), negate (Digit 4))";
     check_closed(
@@ -373,6 +391,59 @@ fn modular(compiler: &Path, application: &Path) {
         "4 modulo Missing",
     ] {
         reject(compiler, &format!("{header}{bad}"));
+    }
+}
+
+// TOPAL-COMPILER-MODULAR-CONSTRUCTION-001.
+fn checked_modular(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/modular-checked-construction.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        concat!(
+            "(ByteCounter 255, Error ( domain is root.ByteCounter(Int), code is out-of-range ), ",
+            "out-of-range, root.ByteCounter(Int), Some (line is 10, column is 15))\n"
+        ),
+    );
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("call ptr @number.validate(").count(), 1);
+    assert!(ir.contains("i64 10, i64 15)"));
+    let inspect = format!(
+        "{HEADER}Limits is 0 ..= 7
+Index is ModNat Limits
+make is fn (n : Int) -> Result (Index, lang arithmetic ArithmeticErrorCode)
+  Index n
+retain is fn (x : Result (Index, lang arithmetic ArithmeticErrorCode)) -> Result (Index, lang arithmetic ArithmeticErrorCode)
+  x
+read is fn (x : Result (Index, lang arithmetic ArithmeticErrorCode)) -> Index
+  x
+    Ok n then n
+    Error problem then Index 0
+(retain (make 7), read (make 6), read (make -1))\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &inspect,
+        "(Index 7, Index 6, Index 0)\n",
+    );
+    for bad in [
+        source.replace("ModNat ByteRange", "ModNat Missing"),
+        source.replace("0 ..= 255", "1 ..= 255"),
+        source.replace("0 ..= 255", "0 .. 255"),
+        source.replace(
+            "ByteRange is 0 ..= 255\nByteCounter is ModNat ByteRange",
+            "ByteCounter is ModNat ByteRange\nByteRange is 0 ..= 255",
+        ),
+        source.replace("ByteCounter value", "ByteCounter false"),
+        source.replace("ByteCounter value", "ByteCounter 256"),
+        source.replace("ModNat ByteRange", "ModNat ByteRange 1"),
+        source.replace("0 ..= 255", "0 ..= limit"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
     }
 }
 
