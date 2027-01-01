@@ -399,7 +399,9 @@ lexical contexts remain open.
   Early returns still require a valid action. The supported directions
   include single-scalar Character literals, String, Unit, Boolean,
   exact finite numbers, Comparison, Enum, Optional Int, positional
-  products and [Optional pairs](../../examples/language/custom-generator-nested-optional-values.t).
+  products, [Optional pairs](../../examples/language/custom-generator-nested-optional-values.t)
+  and [successful Result pairs](../../examples/language/custom-generator-nested-result-values.t).
+  A promoted Rational can resume into a [fallible division](../../examples/language/custom-generator-result-values.t).
   A successful Unit resumption can introduce its own local. A final
   Boolean decision can select a String. The generator can be called
   through the live root or a later [root alias](../../examples/language/namespace-generator.t).

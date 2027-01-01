@@ -21,6 +21,55 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     final_decision(compiler, application);
     transfers(compiler, application);
     close(compiler, application);
+    nested_results(compiler, application);
+}
+
+// TOPAL-COMPILER-GENERATOR-NESTED-RESULT-001
+fn nested_results(compiler: &Path, application: &Path) {
+    let pairs =
+        include_str!("../../../../examples/language/custom-generator-nested-result-values.t");
+    let transfer =
+        include_str!("../../../../examples/language/custom-generator-nested-function-boundaries.t");
+    for source in [pairs, transfer] {
+        check_closed(compiler, application, source, "(8, \"done\")\n");
+    }
+    let ir = translate(compiler, pairs);
+    let test = ir
+        .split_once("define internal i1 @result.row.equal(")
+        .unwrap()
+        .1;
+    let branch = test.find("br i1 %both").unwrap();
+    assert_eq!(test[..branch].matches("load i64").count(), 2);
+    assert!(branch < test.find("call ptr @right(").unwrap());
+    assert_eq!(ir.matches("call i1 @result.row.equal(").count(), 1);
+    let rational = include_str!("../../../../examples/language/custom-generator-result-values.t");
+    check_closed(
+        compiler,
+        application,
+        rational,
+        "Error ( domain is root./(Rational,Rational), code is division-by-zero )\n",
+    );
+    let ir = translate(compiler, rational);
+    assert_eq!(ir.matches("call ptr @ratio.divide(").count(), 1);
+    assert!(ir.contains("i64 13, i64 13)"));
+    check_closed(
+        compiler,
+        application,
+        &rational.replace("Rational 0", "Rational 2"),
+        "Rational ( 1, 2 )\n",
+    );
+    for bad in [
+        pairs.replace("candidate = (7, \"item\")", "candidate = (7, 8)"),
+        pairs.replace("(Int, String)", "(Int, Boolean)"),
+        transfer.replacen("-> Result ((Int, String)", "-> Result ((Int, Int)", 1),
+        rational.replace("candidate = candidate", "candidate = initial"),
+        rational.replace("initial /", "other /"),
+        rational.replace("Rational 1", "Rational missing"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-GENERATOR-CLOSE-001, CLOSE-HANDLER-001,

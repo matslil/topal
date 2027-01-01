@@ -1171,6 +1171,13 @@ success-type is fn (ty : String) -> String
     = "z" then "n"
     = "v" then "q"
     = "p" then "ii"
+    = "6" then "is"
+    otherwise ""
+
+result-pair is fn (x : String) -> String
+  x
+    = "Int" then "p"
+    = "String" then "6"
     otherwise ""
 
 result-field is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1221,7 +1228,7 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "result-payload" then result-payload (phase, env, first, names, name, arg, right, out, pack, x)
     = "result-first" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "Int", "result-separator")
     = "result-separator" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ",", "result-second")
-    = "result-second" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "Int", "result-pair-end")
+    = "result-second" then ("result-pair-end", env, first, names, name, arg, right, result-pair x, pack)
     = "result-pair-end" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ")", "result-comma")
     = "result-comma" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, ",", "result-lang")
     = "result-lang" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "lang", "result-namespace")
@@ -1624,6 +1631,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "z" then (data-field shape, "")
     = "v" then (data-field shape, "")
     = "p" then (data-field shape, "")
+    = "6" then (data-field shape, "")
     = "c" then (data-field shape, "")
     = "o" then (data-field shape, "")
     = "Y" then (data-field shape, "")
@@ -2234,6 +2242,7 @@ equality-frame is fn ((env : List String, stack : List String, kind : String, va
   base is integer-base kind
   pending is stack prepend value prepend base prepend op
   base
+    = "6" then (env, pending, "", "", body, globals, stamp)
     = "c" then bad-expr env
     = "o" then bad-expr env
     = "A" then (env, pending, "", "", body, globals, stamp)
@@ -2486,7 +2495,36 @@ mixed-equality is fn ((env : List String, stack : List String, kind : String, va
     = "qi" then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
-equality-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+# TOPAL-COMPILER-RESULT-001. A success has tag zero and one
+# immutable pointer payload. Allocate only when crossing from
+# the declared success type. A Result already carries its own tag.
+success-call is fn ((tmp : String, value : String)) -> String
+  tmp concat " = call ptr @cons(ptr null, ptr " concat value concat ")
+store i64 0, ptr " concat tmp concat ", align 8
+"
+
+box-success is fn ((tmp : String, value : String, ty : String)) -> String
+  machine is carrier ty
+  machine
+    = "{ptr,ptr}" then tmp concat ".pair = call ptr @reserve(i64 16)
+store {ptr,ptr} " concat value concat ", ptr " concat tmp concat ".pair, align 8
+" concat (success-call (tmp, tmp concat ".pair"))
+    otherwise success-call (tmp, value)
+
+# TOPAL-COMPILER-GENERATOR-NESTED-RESULT-001. The right
+# operand is a fresh success so an Error on the left cannot match.
+compare-success is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  rhs is tmp concat ".success"
+  code is body concat (box-success (rhs, value, kind))
+  line is "%same." concat stamp concat " = call i1 @result.row.equal(ptr " concat (third stack) concat ", ptr " concat rhs concat ")
+" concat tmp concat " = select i1 %same." concat stamp concat (equality-result (hd stack)) concat "
+"
+  kind
+    = "is" then (env, more stack, "b", tmp, code concat line, globals, increment stamp)
+    otherwise bad-expr env
+
+plain-equality is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r." concat stamp
   base is integer-base kind
   test is compare-operands (env, stamp, base, third stack, value)
@@ -2499,6 +2537,12 @@ equality-op is fn ((env : List String, stack : List String, kind : String, value
     = "q" then mixed-equality (env, stack, kind, value, body, globals, stamp, third stack, value)
     = "i" then mixed-equality (env, stack, kind, value, body, globals, stamp, value, third stack)
     otherwise bad-expr env
+
+equality-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  expected is second stack
+  expected
+    = "6" then compare-success (env, stack, kind, value, body, globals, stamp)
+    otherwise plain-equality (env, stack, kind, value, body, globals, stamp)
 
 # TOPAL-LIST-ENTRY-COUNT-001 and TOPAL-LIST-EMPTY-PREDICATE-001.
 observed-list is fn ((env : List String, stack : List String, op : String, tmp : String, body : String, globals : String, stamp : String, emptiness : String, count : String)) -> (List String, List String, String, String, String, String, String)
@@ -2815,6 +2859,7 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "v" then "ok"
     = "a" then "ok"
     = "p" then "ok"
+    = "6" then "ok"
     = "b" then "ok"
     = "c" then "ok"
     = "o" then "ok"
@@ -2870,6 +2915,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "v" then prior
     = "a" then prior
     = "p" then prior
+    = "6" then prior
     = "c" then prior
     = "o" then prior
     = "s" then prior
@@ -4125,6 +4171,7 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "Y" then error-field (env, stack prepend "select-error", kind, value, body, globals, stamp, x)
     = "x" then location-operand (env, stack, kind, value, body, globals, stamp, x)
     = "p" then result-operand (env, stack, kind, value, body, globals, stamp, x)
+    = "6" then result-operand (env, stack, kind, value, body, globals, stamp, x)
     = "v" then result-operand (env, stack, kind, value, body, globals, stamp, x)
     = "y" then result-operand (env, stack, kind, value, body, globals, stamp, x)
     = "z" then result-operand (env, stack, kind, value, body, globals, stamp, x)
@@ -5619,24 +5666,10 @@ function-head is fn ((phase : String, env : List String, first : String, names :
 bad-file is fn (line : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
   (line, line, "bad", "", "", "", "", "", "", line)
 
-# TOPAL-COMPILER-RESULT-001. A success has tag zero and one
-# immutable pointer payload. Allocate only when crossing from
-# the declared success type. A Result already carries its own tag.
-success-call is fn ((tmp : String, value : String)) -> String
-  tmp concat " = call ptr @cons(ptr null, ptr " concat value concat ")
-store i64 0, ptr " concat tmp concat ", align 8
-"
-
-box-success is fn ((tmp : String, value : String, ty : String)) -> String
-  ty
-    = "ii" then tmp concat ".pair = call ptr @reserve(i64 16)
-store {ptr,ptr} " concat value concat ", ptr " concat tmp concat ".pair, align 8
-" concat (success-call (tmp, tmp concat ".pair"))
-    otherwise success-call (tmp, value)
-
 result-load is fn ((tmp : String, value : String, ty : String)) -> String
-  ty
-    = "ii" then tmp concat ".pair = call ptr @right(ptr " concat value concat ")
+  machine is carrier ty
+  machine
+    = "{ptr,ptr}" then tmp concat ".pair = call ptr @right(ptr " concat value concat ")
 " concat tmp concat " = load {ptr,ptr}, ptr " concat tmp concat ".pair, align 8
 "
     otherwise tmp concat " = call ptr @right(ptr " concat value concat ")
@@ -6493,6 +6526,7 @@ ordinary-binding is fn ((env : List String, line : List String, body : String, g
     = "z" then answer result-contract expected
     = "v" then answer result-contract expected
     = "p" then answer result-contract expected
+    = "6" then answer result-contract expected
     otherwise answer
 
 # TOPAL-NUM-RATIONAL-INT-VALIDATE-001. A dynamic initializer
@@ -8499,6 +8533,7 @@ initial-case is fn ((pubs : List String, env : List String, mode : String, resul
     = "z" then result-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "v" then result-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "p" then result-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "6" then result-arm (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "s" then text-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise container-case (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
@@ -9485,6 +9520,7 @@ display-needed is fn (state : String, field : String) -> String
     = "M" then "yes"
     = "W" then "yes"
     = "5" then "yes"
+    = "6" then "yes"
     = "X" then "yes"
     = "R" then "yes"
     = "l" then "yes"
@@ -9565,6 +9601,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
     = "v" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @ratio.text)
 "
     = "p" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @result.pair.text)
+"
+    = "6" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @result.row.text)
 "
     = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
 "
@@ -9904,6 +9942,7 @@ renderer-type is fn (field : String) -> String
     = "D" then "A"
     = "v" then "A"
     = "p" then "A"
+    = "6" then "A"
     = "Y" then "A"
     = "c" then "A"
     = "x" then "o"
@@ -9928,6 +9967,21 @@ result-renderer is fn ((env : List String, code : String)) -> (List String, Stri
     = "rendered" then (env, code)
     otherwise (env prepend "rendered" prepend (key-for key), result-display code)
 
+result-row-renderer is fn ((env : List String, code : String)) -> (List String, String)
+  key is "/render/row"
+  known is find-name (env, key)
+  known
+    = "rendered" then (env, code)
+    otherwise (env prepend "rendered" prepend (key-for key), code concat llvm"define internal ptr @result.row.text(ptr %pair) {
+  %first = call ptr @left(ptr %pair)
+  %second = call ptr @right(ptr %pair)
+  %quoted = call ptr @f..display.render(ptr %second)
+  %row = call ptr @cons(ptr %first, ptr %quoted)
+  %text = call ptr @result.pair.text(ptr %row)
+  ret ptr %text
+}
+"llvm)
+
 error-renderer is fn (field : String) -> String
   field
     = "Y" then "error"
@@ -9939,6 +9993,7 @@ require-renderer is fn ((env : List String, code : String), field : String) -> (
   payload is error-renderer field
   payload
     = "" then base
+    = "is" then result-row-renderer (result-renderer base)
     otherwise result-renderer base
 
 renderer-code is fn ((env : List String, code : String)) -> String
@@ -11646,7 +11701,27 @@ include-modulo is fn (needed : String) -> String
 
 include-provenance is fn (needed : String) -> String
   needed
-    = "yes" then provenance-runtime ""
+    = "yes" then (provenance-runtime "") concat llvm"define internal i1 @result.row.equal(ptr %left, ptr %right) {
+  %a = load i64, ptr %left, align 8
+  %b = load i64, ptr %right, align 8
+  %tag = or i64 %a, %b
+  %both = icmp eq i64 %tag, 0
+  br i1 %both, label %success, label %failure
+failure:
+  ret i1 false
+success:
+  %x = call ptr @right(ptr %left)
+  %y = call ptr @right(ptr %right)
+  %i = call ptr @left(ptr %x)
+  %j = call ptr @left(ptr %y)
+  %m = call i1 @equal(ptr %i, ptr %j)
+  %s = call ptr @right(ptr %x)
+  %t = call ptr @right(ptr %y)
+  %n = call i1 @equal(ptr %s, ptr %t)
+  %same = and i1 %m, %n
+  ret i1 %same
+}
+"llvm
     otherwise ""
 
 arithmetic-results is fn (tokens : List String) -> String
@@ -12682,11 +12757,74 @@ function-plan is fn ((name : String, param : String, input : List String, ty : L
     Empty then close-plan (name, param, input, ty, result, actions, rows)
     Entry (one, rest) then owned
 
+# TOPAL-COMPILER-GENERATOR-RESULT-001. A total integer embedding
+# proves success. Keep its evaluated Rational beside the promoted
+# Result so resumption needs neither a second evaluation nor an
+# unchecked projection. The action compares a binding with itself.
+reflexive-use is fn ((owner : String, rows : List String)) -> String
+  loop is first-row rows
+  rest is later-rows rows
+  action is first-row rest
+  binder is hd (more loop)
+  a is fold-check (hd loop, owner, fold-check (second loop, "foreach", third loop))
+  b is fold-check (a, "{", fold-check (row-key (tl (more loop)), " }", id-name binder))
+  c is fold-check (hd action, "  ", fold-check (second action, "_", third action))
+  expr is more action
+  d is fold-check (c, "is", fold-check (hd expr, binder, second expr))
+  e is fold-check (d, "=", fold-check (third expr, binder, hd (more expr)))
+  fold-check (hd (later-rows rest), "", fold-check (e, "", b))
+
+# A slash carries its own source site. Preserve that site when
+# changing the left operand from the parameter to its known payload.
+division-tail is fn ((param : String, line : List String)) -> List String
+  tail is skip-two line
+  operand is tl (more tail)
+  a is fold-check (hd line, "  ", fold-check (second line, param, hd tail))
+  b is fold-check (a, "/", fold-check (second tail, "/site", hd operand))
+  c is fold-check (b, "(", fold-check (second operand, "Rational", integer-value (third operand)))
+  d is fold-check (row-key (more operand), " )", usable (c, c))
+  d
+    = "bad" then Empty String
+    otherwise tail
+
+rational-sequence is fn ((name : String, param : String, input : List String, actions : List String, rows : List String)) -> List String
+  call is first-row rows
+  owner is hd call
+  arg is more call
+  tail is division-tail (param, first-row (later-rows actions))
+  a is fold-check (second call, "is", fold-check (third call, name, generator-owner (name, owner)))
+  b is fold-check (id-name param, "ok", fold-check (id-name name, "ok", a))
+  c is fold-check (hd arg, "(", fold-check (second arg, "Rational", row-key (more arg)))
+  d is fold-check (c, " )", usable (integer-value (third arg), suspension (param, actions)))
+  e is fold-check (b, "ok", fold-check (d, "ok", reflexive-use (owner, later-rows rows)))
+  payload is param concat "-payload"
+  held is param concat "-suspended"
+  nil is Empty String
+  fields is (single-word "->") prepend ")" prepend "Rational" prepend ":" prepend "bottom" prepend "," prepend "Rational" prepend ":" prepend "top" prepend "("
+  header is put-row (nil prepend "generator-divide" prepend "is" prepend "fn", ordered (put-tokens (ordered fields, input)))
+  operation is (single-word "bottom") prepend (hd (more tail)) prepend (third tail) prepend (second tail) prepend (hd tail) prepend "top" prepend "  "
+  seed is direction-binding (put-row (header, operation), payload, single-word "Rational", arg)
+  promoted is direction-binding (seed, param, input, single-word payload)
+  suspended is direction-binding (promoted, held, input, single-word param)
+  action is put-row (suspended prepend "_" prepend "is", single-word "true")
+  arguments is (tl (more tail)) prepend "," prepend payload prepend "(" prepend "generator-divide"
+  valid is usable (hd tail, e)
+  valid
+    = "ok" then ordered (put-row (put-tokens (action, arguments), single-word ")"))
+    otherwise nil
+
+direct-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+  source is row-key input
+  same is fold-check (row-key ty, source, fold-check (row-key result, source, source))
+  same
+    = " Result ( Rational , lang arithmetic ArithmeticErrorCode )" then rational-sequence (name, param, input, actions, rows)
+    otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
+
 generator-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
   form is third rows
   form
     = "fn" then function-plan (name, param, input, ty, result, actions, rows)
-    otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
+    otherwise direct-plan (name, param, input, ty, result, actions, rows)
 
 custom-sequence is fn ((header : List String, rows : List String)) -> List String
   fields is tl (more header)
@@ -13315,10 +13453,16 @@ initializer-position is fn ((out : List String, token : String, row : String, co
     = ":" then checked-position (out, token, row, col, "/narrow")
     otherwise out prepend token
 
+yield-position is fn ((out : List String, token : String, prior : List String)) -> List String
+  binding is third out
+  binding
+    = "_" then out prepend token
+    otherwise out prepend token prepend "/yield-site" prepend (second prior) prepend (third prior)
+
 positioned-token is fn ((out : List String, token : String, row : String, col : String, prior : List String)) -> List String
   before is hd out
   before
-    = "yield" then out prepend token prepend "/yield-site" prepend (second prior) prepend (third prior)
+    = "yield" then yield-position (out, token, prior)
     = "is" then initializer-position (out, token, row, col)
     = "Int" then checked-position (out, token, row, col, "/check")
     = "Nat" then checked-position (out, token, row, col, "/check")

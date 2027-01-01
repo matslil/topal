@@ -19,6 +19,12 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     modulo(compiler, application);
     fields(compiler, application);
     decisions(compiler, application);
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/tuple-decision-results.t"),
+        "((42, \"true\"), (0, \"false\"), (-2, \"negative\"), (2, \"nonnegative\"), (-1, \"less\"), (1, \"right\"), (7, \"some\"), (0, \"none\"), (Rational ( 1, 2 ), \"ok\"), (Rational ( 0, 1 ), \"error\"))\n",
+    );
     let shared = include_str!("../../../../examples/language/result-success.t");
     check_closed(compiler, application, shared, "Rational ( 3, 2 )\n");
     let code = "lang arithmetic ArithmeticErrorCode";

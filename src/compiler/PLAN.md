@@ -790,3 +790,14 @@ then migrate helpers and retire the superseded code as specified by
   [Stage comparisons](../topal-bootstrap/src/stages/generators.rs)
   now exercise 220 of 322, including 215 of the original 306.
   Local declarations and debug information remain open.
+* **Step 2, successful products and fallible resumption.** Under
+  `TOPAL-COMPILER-GENERATOR-NESTED-RESULT-001` and
+  `TOPAL-COMPILER-GENERATOR-NESTED-FUNCTION-BOUNDARY-001`, preserve
+  both fields of an arithmetic Result across calls. Compare both
+  tags before projecting the successful pair. Exercise a proven
+  Rational success, reflexive action and fallible division after
+  resumption (`TOPAL-COMPILER-GENERATOR-RESULT-001`). Include
+  [tuple decisions](../../examples/language/tuple-decision-results.t)
+  across six families. The stage inventory reaches 224 of 322,
+  including 219 of the original 306. General Result equality and
+  arbitrary fallible expressions remain open.
