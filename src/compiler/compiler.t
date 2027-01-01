@@ -3103,7 +3103,7 @@ mixed-equality is fn ((env : List String, stack : List String, kind : String, va
 # immutable pointer payload. Allocate only when crossing from
 # the declared success type. A Result already carries its own tag.
 success-call is fn ((tmp : String, value : String)) -> String
-  tmp concat " = call ptr @cons(ptr null, ptr " concat value concat ")
+  tmp concat " = call ptr @cell(ptr null, ptr " concat value concat ")
 store i64 0, ptr " concat tmp concat ", align 8
 "
 
@@ -3531,7 +3531,7 @@ numeric-identity is fn ((env : List String, stack : List String, kind : String, 
 # the one evaluated Int payload occupy one aligned 16-byte cell.
 traversal-control is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r" concat stamp
-  line is tmp concat " = call ptr @cons(ptr null, ptr " concat value concat ")
+  line is tmp concat " = call ptr @cell(ptr null, ptr " concat value concat ")
 store i64 " concat (second stack) concat ", ptr " concat tmp concat ", align 8
 "
   kind
@@ -11982,7 +11982,8 @@ runtime is fn (program : String) -> String
 ; The first 65536 bytes hold 8192 initially null short String slots.
 ; The next 65536 bytes hold 8192 immutable product pointers.
 ; The next 131072 bytes hold 16384 linked String pointers.
-@used = internal global i64 262144, align 8
+; The next 65536 bytes hold 8192 immutable List cell pointers.
+@used = internal global i64 327680, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
@@ -12167,7 +12168,7 @@ define internal ptr @list.append(ptr %xs, ptr %x) {
 }
 
 define internal ptr @singleton.cons(i8 %value, ptr %tail) {
-  %node = call ptr @cons(ptr null, ptr %tail)
+  %node = call ptr @cell(ptr null, ptr %tail)
   store i8 %value, ptr %node, align 8
   ret ptr %node
 }
@@ -12458,7 +12459,8 @@ end:
   ret ptr %result
 }
 
-define internal ptr @cons(ptr %x, ptr %y) {
+; Storage filled in by the caller must always be fresh.
+define internal ptr @cell(ptr %x, ptr %y) {
   %node = call ptr @reserve(i64 16)
   store ptr %x, ptr %node, align 8
   %link = getelementptr ptr, ptr %node, i64 1
@@ -12475,12 +12477,20 @@ define internal ptr @r(ptr %p) {
   ret ptr %y
 }
 
-; Only immutable two-pointer products enter this table. List cells,
-; headers and storage initialized after allocation still use @cons.
+; Immutable products and List entries have separate reuse tables.
+; Reserve the last 64 KiB of the table region for List entries.
+define internal ptr @cons(ptr %x, ptr %y) {
+  %node = call ptr @immutable.cell(ptr %x, ptr %y, i64 262144)
+  ret ptr %node
+}
+define internal ptr @p(ptr %x, ptr %y) {
+  %node = call ptr @immutable.cell(ptr %x, ptr %y, i64 65536)
+  ret ptr %node
+}
 ; Mix only offsets within a page so relocation cannot affect reuse.
 ; Both fields must be identical. A collision replaces the table slot,
-; never a product or either of its already evaluated operands.
-define internal ptr @p(ptr %x, ptr %y) {
+; never a cell or either of its already evaluated operands.
+define internal ptr @immutable.cell(ptr %x, ptr %y, i64 %base) {
   %a = ptrtoint ptr %x to i64
   %b = ptrtoint ptr %y to i64
   %lo = and i64 %a, 4095
@@ -12489,7 +12499,7 @@ define internal ptr @p(ptr %x, ptr %y) {
   %second.mix = mul i64 %hi, 37
   %hash = xor i64 %first.mix, %second.mix
   %offset = and i64 %hash, 65528
-  %table = getelementptr i8, ptr @arena, i64 65536
+  %table = getelementptr i8, ptr @arena, i64 %base
   %slot = getelementptr i8, ptr %table, i64 %offset
   %prior = load ptr, ptr %slot, align 8
   %empty = icmp eq ptr %prior, null
@@ -12504,7 +12514,7 @@ compare:
 reuse:
   ret ptr %prior
 make:
-  %node = call ptr @cons(ptr %x, ptr %y)
+  %node = call ptr @cell(ptr %x, ptr %y)
   store ptr %node, ptr %slot, align 8
   ret ptr %node
 }
@@ -15402,7 +15412,7 @@ needs-tag-list is fn (prior : String, x : String) -> String
 tag-list-library is fn (tokens : List String) -> String
   required is tokens fold "" { state, x } state needs-tag-list x
   make is "define internal ptr @tag.cons(i32 %value, ptr %tail) {
-  %node = call ptr @cons(ptr null, ptr %tail)
+  %node = call ptr @cell(ptr null, ptr %tail)
   store i32 %value, ptr %node, align 8
   ret ptr %node
 }
@@ -15422,7 +15432,7 @@ arithmetic-failures is fn (unused : String) -> String
   zero is "@divide.zero = " concat (encode "0")
   source concat zero concat llvm"%topal.ErrorStorage = type {ptr, i32, i32, ptr, ptr, ptr, i64, i64}
 define internal ptr @result.ok(ptr %value) {
-  %ok = call ptr @cons(ptr null, ptr %value)
+  %ok = call ptr @cell(ptr null, ptr %value)
   store i64 0, ptr %ok, align 8
   ret ptr %ok
 }
@@ -15438,7 +15448,7 @@ define internal ptr @result.error(ptr %domain, i32 %number, i64 %line, i64 %colu
   store i64 %line, ptr %row, align 8
   %col = getelementptr %topal.ErrorStorage, ptr %error, i32 0, i32 7
   store i64 %column, ptr %col, align 8
-  %bad = call ptr @cons(ptr null, ptr %error)
+  %bad = call ptr @cell(ptr null, ptr %error)
   store i64 1, ptr %bad, align 8
   ret ptr %bad
 }
@@ -17938,7 +17948,7 @@ recursive-values is fn (family : String) -> String
   %some = call ptr @cons(ptr %optional.box, ptr null)
   %result.box = call ptr @reserve(i64 4)
   store i32 %tag, ptr %result.box, align 4
-  %ok = call ptr @cons(ptr null, ptr %result.box)
+  %ok = call ptr @cell(ptr null, ptr %result.box)
   store i64 0, ptr %ok, align 8
   %one = insertvalue {ptr,ptr} poison, ptr %some, 0
   %both = insertvalue {ptr,ptr} %one, ptr %ok, 1

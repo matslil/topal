@@ -1172,3 +1172,12 @@ then migrate helpers and retire the superseded code as specified by
   The [tests](../topal-bootstrap/src/stages/generators.rs) vary
   names, vocabulary, ordinals and use sites. This brings first-stage
   coverage to 285 of 322. Debug metadata remains open.
+* **Step 1, immutable List entries.** Stage two reached status 71
+  during the nominal generator change. Reserve a separate 64 KiB
+  table inside the same arena for initialized two-pointer cells.
+  Keep all storage that needs a later write on the fresh allocation
+  path, including singleton and Enum entries, control headers and
+  Results. Compare both pointers and leave earlier cells intact
+  on a collision. Check nine passes over a full input, Unicode
+  and an empty source in the [entry test](../topal-bootstrap/tests/fixtures/entry-space.t).
+  The full compiler reached a fixed point with these tables.

@@ -185,6 +185,32 @@ fn repeated_labels_share_their_prefix_in_both_runtimes() {
     }
 }
 
+// TOPAL-LIST-PREPEND-001, TOPAL-BOOT-PROFILE-007. Nine full
+// traversals require 144 MiB if immutable entries cannot be reused.
+#[test]
+fn repeated_entries_share_only_initialized_cells() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let application = work.0.join("application");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let source = include_str!("../tests/fixtures/entry-space.t");
+    let ir = translate(&compiler, source);
+    assert!(ir.contains("call ptr @immutable.cell(ptr %x, ptr %y, i64 262144)"));
+    assert!(!ir.contains("call ptr @cons(ptr null,"));
+    publish(&ir, &application, COMPILER).unwrap();
+    let mut input = vec![b'x'; 1 << 20];
+    *input.last_mut().unwrap() = b'Z';
+    for (text, last) in [
+        (input.as_slice(), "Z"),
+        ("xyx🦊".as_bytes(), "🦊"),
+        (b"", "-"),
+    ] {
+        let output = run(&application, text);
+        assert!(output.status.success(), "{}", output.status);
+        assert_eq!(output.stdout, last.repeat(9).as_bytes());
+    }
+}
+
 // TOPAL-STRING-CONCAT-001. Ab and BA have the same base-33 index.
 // Replacing a slot cannot change an earlier binding. Six passes
 // allocating a fresh aligned 24-byte value per byte exceed 128 MiB.

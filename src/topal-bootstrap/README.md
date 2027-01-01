@@ -832,6 +832,11 @@ for 16,384 pointers to these nodes. Only identical left and right
 operand pointers can reuse a node. The
 [label test](tests/fixtures/join-space.t) builds a long label
 per input scalar across six complete traversals.
+The self-hosted builder uses another 64 KiB for 8,192 immutable
+List cells, with the same exact pointer checks as for products.
+The [entry test](tests/fixtures/entry-space.t) traverses a full
+input nine times. Headers and tag slots that need a subsequent
+store always receive fresh storage.
 Scalar traversal shares one immutable
 value per ASCII byte in the single-threaded runtime. A
 [repeated traversal](tests/fixtures/scalar-space.t) checks nine passes
