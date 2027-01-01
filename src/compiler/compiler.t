@@ -936,10 +936,70 @@ pair-complete is fn ((state : String, x : String)) -> String
     = "" then ""
     otherwise fold-check (x, ")", state)
 
+# TOPAL-COMPILER-LIST-NESTED-INT-001. A nested numeric List is
+# one pointer field. Its private key retains the scalar and one v
+# for each List surrounding the scalar List.
+scalar-list is fn (item : String) -> String
+  item
+    = "i" then "j"
+    otherwise "L$n_"
+
+numeric-list is fn ((depth : String, item : String)) -> String
+  depth
+    = "" then scalar-list item
+    otherwise "_" concat depth concat item concat "_"
+
+depth-state is fn ((phase : String, depth : String, item : String), ch : String) -> (String, String, String)
+  key is phase concat ch
+  key
+    = "_" then ("first", "", "")
+    = "firstv" then ("more", "", "")
+    = "morev" then ("more", depth concat "v", "")
+    = "morei" then ("last", depth, "i")
+    = "moren" then ("last", depth, "n")
+    = "last_" then ("done", depth, item)
+    otherwise ("bad", "", "")
+
+list-level is fn ((phase : String, depth : String, item : String)) -> String
+  phase
+    = "done" then depth concat "v"
+    otherwise ""
+
+list-levels is fn (ty : String) -> String
+  initial is ("", "", "")
+  final is (unicode-scalar-characters ty) fold initial { state, x } state depth-state ("" concat x)
+  list-level final
+
+strip-level is fn ((phase : String, depth : String, item : String)) -> String
+  phase
+    = "done" then numeric-list (depth, item)
+    otherwise ""
+
+nested-element is fn (ty : String) -> String
+  initial is ("", "", "")
+  final is (unicode-scalar-characters ty) fold initial { state, x } state depth-state ("" concat x)
+  strip-level final
+
+list-item is fn (ty : String) -> String
+  element is enum-element ty
+  element
+    = "" then nested-element ty
+    otherwise element
+
+numeric-depth is fn (ty : String) -> String
+  ty byte-count Utf8
+    = 1 then ""
+    otherwise list-levels ty
+
+nested-key is fn ((item : String, depth : String)) -> String
+  depth
+    = "" then item
+    otherwise "/nested"
+
 other-element is fn (ty : String) -> String
   item is pair-item ty
   item
-    = "" then enum-element ty
+    = "" then list-item ty
     otherwise item
 
 element-of is fn (ty : String) -> String
@@ -1232,7 +1292,7 @@ optional-element is fn ((phase : String, env : List String, first : String, name
   next is fold-check (x, "Optional", "list-optional")
   x
     = "(" then ("list-pair", env prepend phase prepend "first", first, names, name, arg, right, out, pack)
-    = "List" then ("list-pair", env prepend phase prepend "nested", first, names, name, arg, right, out, pack)
+    = "List" then ("nested-list", env prepend phase prepend "v", first, names, name, arg, right, out, pack)
     otherwise (next, env prepend phase, first, names, name, arg, right, out, pack)
 
 optional-element-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1248,6 +1308,21 @@ pair-element-type is fn ((phase : String, env : List String, first : String, nam
     = "" then ("list-pair", (tl env) prepend next, first, names, name, arg, right, out, pack)
     = "bad" then reject-signature env
     otherwise container-slot (second env, skip-two env, first, names, name, arg, right, out, pack, ty)
+
+listed-numeric is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, depth : String, item : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  ty is numeric-list (depth, item)
+  container-slot (second env, skip-two env, first, names, name, arg, right, out, pack, ty)
+
+listed-type is fn ((env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  depth is hd env
+  more-levels is (tl env) prepend (depth concat "v")
+  supported is fold-check (depth, "v", "list-pair")
+  x
+    = "Int" then listed-numeric (env, first, names, name, arg, right, out, pack, depth, "i")
+    = "Nat" then listed-numeric (env, first, names, name, arg, right, out, pack, depth, "n")
+    = "List" then ("nested-list", more-levels, first, names, name, arg, right, out, pack)
+    = "(" then (supported, (tl env) prepend "row", first, names, name, arg, right, out, pack)
+    otherwise reject-signature env
 
 compound-start is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   scope is env prepend phase prepend "start"
@@ -1342,6 +1417,7 @@ sig-step is fn ((phase : String, env : List String, first : String, names : List
     = "element" then container-signature (phase, env, first, names, name, arg, right, out, pack, x)
     = "list-optional" then optional-element-type (phase, env, first, names, name, arg, right, out, pack, x)
     = "list-pair" then pair-element-type (phase, env, first, names, name, arg, right, out, pack, x)
+    = "nested-list" then listed-type (env, first, names, name, arg, right, out, pack, x)
     = "field" then after-field (phase, env, first, names, name, arg, right, out, pack, x)
     = "close" then ordinary-end (phase, env, first, names, name, arg, right, out, pack, x)
     = "right" then right-name (phase, env, first, names, name, arg, right, out, pack, x)
@@ -1899,6 +1975,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "e" then (byte-field shape, "")
     = "E" then (tag-field shape, "enum")
     = "L" then (data-field shape, "enum")
+    = "_" then (data-field shape, "enum")
     = "$" then (data-field shape, "enum")
     = "~" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
@@ -1986,6 +2063,7 @@ field-part is fn ((fields : List String, word : String, phase : String, ch : Str
     = "N" then (fields, ch, "slots")
     = "E" then (fields, ch, "name")
     = "L" then (fields, ch, "name")
+    = "_" then (fields, ch, "name")
     = "$" then (fields, ch, "name")
     = "~" then (fields, ch, "name")
     = "." then (fields, "", "")
@@ -2862,7 +2940,9 @@ list-test is fn ((item : String, left : String, right : String)) -> String
 
 container-test is fn ((kind : String, left : String, right : String)) -> String
   item is element-of kind
-  item
+  key is nested-key (item, numeric-depth kind)
+  key
+    = "/nested" then "call i1 @levels.v" concat (numeric-depth kind) concat ".equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "G" then "call i1 @rows.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "4" then "call i1 @optional.ratios.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "q" then "call i1 @ratios.equal(ptr " concat left concat ", ptr " concat right concat ")"
@@ -2938,8 +3018,10 @@ slot-layout is fn (payload : String) -> String
   (unicode-scalar-characters machine) fold "k" { text, ch } text layout-letter ("" concat ch)
 
 slot-code is fn (payload : String) -> String
-  payload byte-count Utf8
-    = 1 then payload
+  fields is raw-fields payload
+  more-fields is second fields
+  more-fields
+    = "" then payload
     otherwise "Q" concat payload
 
 ordinary-slot-test is fn ((payload : String, left : String, right : String, mark : String, result : String)) -> String
@@ -3963,7 +4045,7 @@ nominal-pair-letter is fn ((token : String, prior : String)) -> String
   shape is product-shape token
   shape
     = "sum" then prior
-    otherwise usable ((enum-element token) concat (nominal-field (token, "E")) concat (modular-type token), prior)
+    otherwise usable ((list-item token) concat (nominal-field (token, "E")) concat (modular-type token), prior)
 
 pair-letter is fn (prior : String, token : String) -> String
   token
@@ -5789,7 +5871,89 @@ item-type is fn (ty : String) -> String
     = "s" then "c"
     otherwise element-of ty
 
-fold-action is fn ((env : List String, stream : String, ty : String, tokens : List String, state-type : String, initial : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
+# TOPAL-COLLECTION-FOLD-001. A flat pattern projects the current
+# product once inside the nonempty branch. The two binders share a
+# fresh scope and both projections use the original SSA operands.
+loop-binding is fn ((scope : List String, name : String, ty : String, ref : String)) -> List String
+  bound is field-scope (scope, name, ty)
+  bound prepend ref prepend (key-for ("/operand/" concat name))
+
+project-leaf is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String, x : String)) -> (List String, List String, List String, String, String, String, String)
+  ty is hd fields
+  check is fold-check (parameter-name (seen, x), "ok", fold-check (valid, "field", usable (ty, "comma")))
+  next is field-scope (seen, x, ty)
+  left is ref concat ".prefix"
+  right is ref concat ".field"
+  pair is extract-pair (machine, ref, left, right)
+  remaining is tl fields
+  remaining
+    Empty then (loop-binding (scope, x, ty, ref), next, remaining, "", "", code, fold-check (check, "comma", "ok"))
+    Entry (one, rest) then (loop-binding (scope, x, ty, right), next, remaining, left, "ptr", code concat pair, check)
+
+project-name is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String), x : String) -> (List String, List String, List String, String, String, String, String)
+  x
+    = "," then (scope, seen, fields, ref, machine, code, fold-check (valid, "comma", "field"))
+    otherwise project-leaf (scope, seen, fields, ref, machine, code, valid, x)
+
+project-end is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String)) -> (List String, List String, String, String)
+  (scope, seen, code, valid)
+
+loop-product is fn ((scope : List String, seen : List String, code : String, valid : String, ty : String, ref : String, pattern : List String)) -> (List String, List String, String, String)
+  fields is reversed-fields ty
+  reversed is ordered (tl pattern)
+  start is usable (second fields, fold-check (hd reversed, ")", fold-check (valid, "ok", "field")))
+  initial is (scope, seen, fields, ref, carrier ty, code, start)
+  final is (tl reversed) fold initial { state, x } state project-name x
+  project-end final
+
+loop-group is fn ((scope : List String, seen : List String, code : String, valid : String, ty : String, ref : String, pattern : List String)) -> (List String, List String, String, String)
+  x is hd pattern
+  check is fold-check (second pattern, "", fold-check (parameter-name (seen, x), "ok", valid))
+  x
+    = "(" then loop-product (scope, seen, code, valid, ty, ref, pattern)
+    otherwise (loop-binding (scope, x, ty, ref), field-scope (seen, x, ty), code, check)
+
+loop-second is fn ((scope : List String, seen : List String, code : String, valid : String), tail : List String) -> (List String, List String, String, String)
+  loop-group (scope, seen, code, valid, hd tail, second tail, skip-two tail)
+
+loop-inputs is fn ((scope : List String, seen : List String, code : String, valid : String), frame : List String) -> (String, String, String, String, String)
+  mark is hd frame
+  ty is second frame
+  expected is third frame
+  data is hd (more frame)
+  step is simple-expr (scope, tl (more frame), code, data, increment mark)
+  check is fold-result (valid, ty, expected, expr-type step)
+  body is (expr-code step) concat (loop-end (ty, mark, expr-value step, expected))
+  check
+    = "control" then step control-loop mark
+    = "ok" then (expected, "%acc." concat mark, body, expr-data step, expr-stamp step)
+    otherwise ("bad", "", "", "", "")
+
+fold-groups is fn (tokens : List String) -> List String
+  head is hd tokens
+  split is cut-at (tokens, ")")
+  second-part is after-tokens split
+  first is (before-tokens split)
+  head
+    = "(" then prepend-all (tl second-part, ((ordered first) prepend ")") prepend (fold-check (hd second-part, ",", "/item")))
+    otherwise (skip-two tokens) prepend (fold-check (second tokens, ",", "/item")) prepend head
+
+pattern-fold is fn ((env : List String, stream : String, ty : String, tokens : List String, state-type : String, initial : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
+  parts is cut-at (tokens, "}")
+  groups is cut-at (fold-groups (before-tokens parts), "/item")
+  prefix is code concat (loop-body (stream, ty, mark, initial, state-type))
+  first is loop-group (env, Empty String, prefix, "ok", state-type, "%acc." concat mark, before-tokens groups)
+  second-part is (after-tokens groups) prepend ("%item." concat mark) prepend (item-type ty)
+  result is (after-tokens parts) prepend data prepend state-type prepend ty prepend mark
+  (first loop-second second-part) loop-inputs result
+
+fold-pattern is fn (tokens : List String) -> String
+  head is hd tokens
+  head
+    = "(" then head
+    otherwise third tokens
+
+named-fold is fn ((env : List String, stream : String, ty : String, tokens : List String, state-type : String, initial : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
   acc is hd tokens
   item is third tokens
   rest is more tokens
@@ -5825,6 +5989,12 @@ anonymous-record is fn ((env : List String, name : String)) -> (String, List Str
   rest is after-tokens (cut-at (env, "//anonymous/" concat name))
   info is cut-at (rest, "//captured")
   info result-context (find-name (env, "/returned-context/" concat name))
+
+fold-action is fn ((env : List String, stream : String, ty : String, tokens : List String, state-type : String, initial : String, code : String, data : String, mark : String)) -> (String, String, String, String, String)
+  kind is fold-pattern tokens
+  kind
+    = "(" then pattern-fold (env, stream, ty, tokens, state-type, initial, code, data, mark)
+    otherwise named-fold (env, stream, ty, tokens, state-type, initial, code, data, mark)
 
 bound-fold is fn ((env : List String, ref : String, tokens : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   reversed is ordered tokens
@@ -10238,10 +10408,19 @@ named-payload is fn ((pubs : List String, token : String)) -> String
     = "" then sum-classifier token
     otherwise ty
 
+listed-payload is fn ((pubs : List String, fields : List String)) -> String
+  ty is binding-classifier (pubs, fields)
+  depth is numeric-depth ty
+  ty
+    = "j" then ty
+    = "L$n_" then ty
+    otherwise usable (depth, ty)
+
 payload-type is fn (pubs : List String, line : List String) -> String
   token is third line
   token
     = "(" then pair-payload (more line)
+    = "List" then listed-payload (pubs, skip-two line)
     otherwise fold-check (hd (more line), "", named-payload (pubs, token))
 
 sum-payload is fn (pubs : List String, line : List String) -> String
@@ -11870,16 +12049,37 @@ top-line is fn ((pubs : List String, env : List String, mode : String, result-ty
     = "fn" then new-function (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise root-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+# A Union declaration can follow evaluated entry bindings. Retain
+# the entry's code and SSA position while checking its alternatives.
+entry-union is fn ((env : List String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  key is "/entry/" concat (hd line)
+  saved is env prepend body prepend (key-for (key concat "/body")) prepend stamp prepend (key-for key)
+  sum-start (saved, saved, "initial", "", "", "", "", globals, "", line)
+
+root-declaration is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  form is fold-check (second line, "is", third line)
+  form
+    = "Union" then entry-union (env, body, globals, stamp, line)
+    otherwise root-statement (pubs, env, body, globals, stamp, line)
+
+resume-sum is fn ((scope : List String, name : String, globals : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  key is "/entry/" concat name
+  stamp is find-name (scope, key)
+  data is globals concat (sum-comparison (scope, name))
+  stamp
+    = "" then top-line (scope, scope, "initial", "", "", "", "", data, "", line)
+    otherwise root-declaration (scope, scope, find-name (scope, key concat "/body"), data, stamp, line)
+
 after-sum is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   scope is finish-sum (pubs, env, result-ty, subject-ty, body)
   env
     Empty then bad-file line
-    Entry (one, rest) then top-line (scope, scope, "initial", "", "", "", "", globals concat (sum-comparison (scope, result-ty)), "", line)
+    Entry (one, rest) then resume-sum (scope, result-ty, globals, line)
 
 unindented is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
     = "union" then after-sum (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
-    = "root" then root-statement (pubs, env, body, globals, stamp, line)
+    = "root" then root-declaration (pubs, env, body, globals, stamp, line)
     otherwise top-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 read-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -12863,7 +13063,10 @@ list-text is fn ((item : String, value : String, mark : String)) -> String
 
 plain-display is fn ((ty : String, value : String, mark : String)) -> String
   item is element-of ty
-  item
+  key is nested-key (item, numeric-depth ty)
+  key
+    = "/nested" then "%show." concat mark concat " = call ptr @levels.v" concat (numeric-depth ty) concat ".text(ptr " concat value concat ")
+"
     = "G" then "%show." concat mark concat " = call ptr @rows.text(ptr " concat value concat ")
 "
     = "A" then "%show." concat mark concat " = call ptr @tag.list.text(ptr " concat value concat ", ptr @arithmetic.text)
@@ -12911,7 +13114,7 @@ show-tree is fn ((ty : String, value : String, mark : String)) -> String
 plain-payload is fn ((payload : String, item : String, index : String)) -> String
   ty is slot-code payload
   ty
-    = payload then scalar-display (payload, item, index)
+    = payload then plain-display (payload, item, index)
     otherwise show-tree (ty, item, index)
 
 # Emit one private display function per observed nominal type. A switch
@@ -13366,6 +13569,7 @@ start-type is fn ((out : String, ch : String)) -> (String, String)
     = "f" then (out concat "i", "")
     = "E" then (out concat ch, "name")
     = "L" then (out concat ch, "name")
+    = "_" then (out concat ch, "name")
     = "$" then (out concat ch, "name")
     = "~" then (out concat ch, "name")
     = "N" then (out concat ch, "slots")
@@ -16032,11 +16236,63 @@ range-support is fn ((tokens : List String, numbers : String)) -> String
     = "yes" then range-library tokens
     otherwise required-library (numbers, "int")
 
+# Instantiate a finite chain of direct equality and display routines.
+# The same immutable node layout applies at every numeric List depth.
+level-library is fn ((prior : String, depth : String, code : String)) -> String
+  name is "@levels." concat depth
+  nested is "  %item.value = call ptr @left(ptr %xs)
+  %text = call ptr " concat prior concat ".text(ptr %item.value)"
+  eq is name concat ".equal"
+  render is name concat ".text"
+  prior
+    = "" then code concat (ratio-entries (eq, "@equal")) concat (display-loop (render, "", "@r", "  %text = call ptr @left(ptr %xs)"))
+    otherwise code concat (ratio-entries (eq, prior concat ".equal")) concat (display-loop (render, "", "@r", nested))
+
+prior-library is fn (depth : String) -> String
+  depth
+    = "" then ""
+    otherwise "@levels." concat depth
+
+level-step is fn ((depth : String, seen : List String, code : String), x : String) -> (String, List String, String)
+  prior is prior-library depth
+  next is depth concat "v"
+  made is find-name (seen, next)
+  made
+    = "" then (next, seen prepend "yes" prepend (key-for next), level-library (prior, next, code))
+    otherwise (next, seen, code)
+
+level-token is fn ((depth : String, seen : List String, code : String), x : String) -> (String, List String, String)
+  x
+    = "List" then (depth, seen, code) level-step x
+    otherwise ("", seen, code)
+
+level-end is fn ((depth : String, seen : List String, code : String)) -> String
+  code
+
+nested-token is fn (status : String, x : String) -> String
+  x
+    = "List" then status concat "v"
+    otherwise ""
+
+nested-use is fn (status : String, x : String) -> String
+  status
+    = "vv" then status
+    otherwise status nested-token x
+
+nested-library is fn (tokens : List String) -> String
+  needed is tokens fold "" { state, x } state nested-use x
+  needed
+    = "vv" then level-end (tokens fold ("", Empty String, "") { state, x } state level-token x)
+    otherwise ""
+
 program-support is fn (tokens : List String) -> String
   numbers is tokens fold "no" { state, x } state arithmetic-library x
   queries is tokens fold "no" { state, x } state needs-search x
   changes is tokens fold "no" { state, x } state needs-removal x
-  with-libraries (tokens, range-support (tokens, numbers), required-library (queries, "search"), required-library (changes, "removal"))
+  support is with-libraries (tokens, range-support (tokens, numbers), required-library (queries, "search"), required-library (changes, "removal"))
+  support
+    = "" then ""
+    otherwise support concat (nested-library tokens)
 
 program-source is fn ((tokens : List String, context : List String)) -> String
   support is program-support tokens

@@ -307,7 +307,11 @@ lexical contexts remain open.
   A fold seed sees the caller's bindings. The compiler checks the
   body before accepting a definition and checks its result against
   each operation. Its display includes the arity.
-  Nested Lists remain unsupported.
+  [Nested numeric Lists](../../examples/language/nested-list-sum-fold.t)
+  preserve both depth and the Int or Nat leaf. Equality checks
+  corresponding entries before advancing at each level. A fold
+  can retain a nominal sum or unpack a flat accumulator. A Union
+  declared after entry bindings preserves their evaluated operands.
 * [Direct nested functions](../../examples/language/nested-functions.t)
   support one ordinary unary declaration and an expression body.
   Int, Rational, Boolean, String and Unit can cross this boundary.

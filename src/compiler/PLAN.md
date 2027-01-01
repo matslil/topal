@@ -1181,3 +1181,16 @@ then migrate helpers and retire the superseded code as specified by
   on a collision. Check nine passes over a full input, Unicode
   and an empty source in the [entry test](../topal-bootstrap/tests/fixtures/entry-space.t).
   The full compiler reached a fixed point with these tables.
+* **Step 2, nested numeric Lists and fold binders.** Keep the
+  depth and Int or Nat leaf in a single classifier. Under
+  `TOPAL-COMPILER-LIST-NESTED-INT-001`, generate a direct display
+  and equality loop for each depth. Check empty, equal and differing
+  rows, distinct leaf types and the count. The previously rejected
+  empty nested List now has positive coverage. Keep the invalid
+  scalar append as a separate rejection. Under
+  `TOPAL-COLLECTION-FOLD-001` and `TOPAL-COMPILER-SUM-001`, unpack
+  flat accumulator fields inside the loop and preserve evaluated
+  entry bindings across a later Union declaration. The
+  [example](../../examples/language/nested-list-sum-fold.t) brings
+  first-stage coverage to 286 of 322. Arbitrary product rows and
+  nested binder patterns still need separate handling.

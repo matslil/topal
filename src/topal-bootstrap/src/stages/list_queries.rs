@@ -104,7 +104,7 @@ tail : Optional List Int is tail-of xs
         "r : Optional (Int, List Boolean) is None\nr",
         "r : Optional (Int, List Int) is Some (1, 2)\nr",
         "r : Optional List Int is None\nr = (None Int)",
-        "r : List List Int is Empty\nr",
+        "r : List List Int is Empty\nr append 1",
         "None (Int, List)",
     ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());

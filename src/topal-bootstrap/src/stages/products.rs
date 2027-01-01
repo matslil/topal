@@ -13,6 +13,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     packaged_snapshots(compiler, application);
     packaged_functions(compiler, application);
     symbolic_values(compiler, application);
+    nested_numbers(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -407,6 +408,7 @@ fn check_first_stage() {
     packaged_snapshots(&compiler, &work.0.join("application"));
     packaged_functions(&compiler, &work.0.join("application"));
     symbolic_values(&compiler, &work.0.join("application"));
+    nested_numbers(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -549,6 +551,48 @@ fn symbolic_values(compiler: &Path, application: &Path) {
         source.replace("power (2, 10)", "power (2, -1)"),
         source.replace("open (0, 3)", "open (false, true)"),
         source.replace("multiply (6, 7)", "multiply 6"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COLLECTION-FOLD-001, TOPAL-COMPILER-LIST-NESTED-INT-001,
+// TOPAL-COMPILER-SUM-001.
+fn nested_numbers(compiler: &Path, application: &Path) {
+    let base = format!(
+        "{HEADER}a : List Int is Entry (7, Empty)\nb : List Int is Entry (8, Empty)\nr : List List Int is Empty\n"
+    );
+    check_closed(compiler, application, &format!("{base}r"), "Empty\n");
+    let values = format!(
+        "{base}same : List Int is Entry (7, Empty)\nxs is r append a\nys is r append same\nzs is r append b\n(entry-count xs, xs = ys, xs = zs, xs = r, xs)"
+    );
+    check_closed(
+        compiler,
+        application,
+        &values,
+        "(1, true, false, false, Entry ( Entry ( 7, Empty ), Empty ))\n",
+    );
+    let source = include_str!("../../../../examples/language/nested-list-sum-fold.t");
+    let values = "Entry ( -3, Entry ( 0, Entry ( 7, Empty ) ) )";
+    let group = "Entry ( Entry ( 7, Empty ), Empty )";
+    let expected = format!(
+        "(Collecting Empty, Collecting {values}, Stopped {values}, Stopped Empty, (2, {values}), Entry ( {group}, Empty ), Group {group})\n"
+    );
+    check_closed(compiler, application, source, &expected);
+    let ir = translate(compiler, source);
+    assert!(ir.contains("phi {i32,ptr,ptr}"));
+    assert!(ir.contains("call ptr @levels.vvv.text("));
+    for bad in [
+        source.replace("Group : List List Nat", "Group : List List Int"),
+        source.replace("row : List Nat", "row : List Int"),
+        source.replace("Group current", "Group groups"),
+        source.replace("(count, values), row", "(count, count), row"),
+        source.replace("(count, values), row", "(count, values), values"),
+        source.replace("(count, values), row", "(count, values, extra), row"),
+        source.replace("(count, values), row", "(count), row"),
+        source.replace("Entry (7, Empty)", "Entry (-7, Empty)"),
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");
