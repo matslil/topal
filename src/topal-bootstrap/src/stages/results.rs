@@ -188,7 +188,7 @@ fn division(compiler: &Path, application: &Path) {
         .split_once("\n}")
         .unwrap()
         .0;
-    let (before, after) = function.split_once(" = call ptr @f.divide(").unwrap();
+    let (before, after) = function.split_once("=call ptr @f.divide(").unwrap();
     let original = before.lines().last().unwrap().trim();
     assert!(
         original

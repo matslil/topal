@@ -1558,7 +1558,7 @@ call-arg is fn ((env : List String, stack : List String, kind : String, value : 
 
 make-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r" concat stamp
-  line is tmp concat " = call ptr @" concat op concat "(ptr " concat left concat ", ptr " concat value concat ")
+  line is tmp concat "=call ptr @" concat op concat "(ptr " concat left concat ", ptr " concat value concat ")
 "
   (env, stack, "s", tmp, body concat line, globals, increment stamp)
 
@@ -2089,7 +2089,7 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
   symbol is qualified-symbol (env, name, inputs, mode)
   tmp is "%r" concat stamp
   convention is find-name (env, "/convention/" concat symbol)
-  line is tmp concat " = call " concat convention concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
+  line is tmp concat "=call " concat convention concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
 "
   form is call-form (env, symbol, output)
   form
@@ -8908,14 +8908,14 @@ statement is fn ((pubs : List String, env : List String, mode : String, result-t
 branch-in is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, test : String, next-mode : String, scope : List String, projection : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   begin is body concat "%t." concat stamp concat "=" concat test concat "
-br i1 %t." concat stamp concat ",label %y." concat stamp concat ",label %n." concat stamp concat "
-y." concat stamp concat ":
+br i1 %t." concat stamp concat ",label %y" concat stamp concat ",label %n" concat stamp concat "
+y" concat stamp concat ":
 "
   raw is expected-expression (scope, action-operand line, begin concat projection, globals, increment stamp, result-ty)
   answer is raw result-contract result-ty
   ty is expr-type answer
   code is (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
-n." concat stamp concat ":
+n" concat stamp concat ":
 "
   ty
     = result-ty then (pubs, next-arm (env, line), next-mode, result-ty, subject-ty, value, code, expr-data answer, expr-stamp answer, nil)

@@ -956,3 +956,13 @@ then migrate helpers and retire the superseded code as specified by
   [shared example](../../examples/language/capability-composition.t)
   brings coverage to 257 of 322 and 251 of the original 306. Generic
   evidence and library metadata remain open.
+* **Step 1, self-build size and literal indexing.** Under
+  `TOPAL-BOOT-PROFILE-006`, `88e00a9` emits 2,081,475 bytes. Omit
+  redundant spaces in direct calls and separators in numbered
+  branch labels while retaining the same prototypes, arm order and
+  operands. Keep the scalar fold input in a named binding. The
+  conservative literal-index scan treats a local called `upper`
+  as a possible Unicode operation. That spelling caused status 71
+  during self-translation. The more precise name `capitalized`
+  avoids that work. Resolving names before choosing the index remains
+  open for large input units.
