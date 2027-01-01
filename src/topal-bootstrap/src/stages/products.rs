@@ -13,6 +13,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     tuple_containers(compiler, application);
     records(compiler, application);
     repeated(compiler, application);
+    repeated_symbols(compiler, application);
     patterns(compiler, application);
     let arguments = include_str!("../../../../examples/language/tuple-function-parameters.t");
     check_closed(
@@ -395,6 +396,7 @@ fn check_first_stage() {
     let module = super::emit::module(&super::compiler_program());
     super::publish(&module, &compiler, super::COMPILER).unwrap();
     packaged_containers(&compiler, &work.0.join("application"));
+    repeated_symbols(&compiler, &work.0.join("application"));
 }
 
 // TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001.
@@ -836,6 +838,47 @@ fn repeated(compiler: &Path, application: &Path) {
             b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
         );
     }
+}
+
+// TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001.
+// Both tag arguments are observable, but the selected operator is static.
+fn repeated_symbols(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/repeated-anonymous-patterns.t");
+    check_closed(compiler, application, source, "(42, 20, 7, \"same\", 42)\n");
+    let ir = translate(compiler, source);
+    let matcher = ir
+        .split_once("(i32 %x.operation, i32 %again.")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    let guard = matcher.find("icmp eq i32 %x.operation, %again.").unwrap();
+    let fail = matcher.find("call void @pattern_error").unwrap();
+    let multiply = matcher.find("@f..int.multiply(").unwrap();
+    assert!(guard < fail && fail < multiply);
+    let addition = format!("{HEADER}same : Function is {{ op, op }} op (3, 5)\nsame (+, +)");
+    check_closed(compiler, application, &addition, "8\n");
+    for bad in [
+        source.replace("(*, *)", "(*, 7)"),
+        source.replace("(*, *)", "(1, *)"),
+        source.replace("operation (6, 7)", "operation (true, 7)"),
+        source.replace("operation (6, 7)", "operation 7"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+    let mismatch = addition.replace("(+, +)", "(+, *)");
+    let ir = translate(compiler, &mismatch);
+    publish(&ir, application, Entry::Closed).unwrap();
+    let output = run(application, b"");
+    assert_eq!(output.status.code(), Some(65));
+    assert!(output.stdout.is_empty());
+    assert_eq!(
+        output.stderr,
+        b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
+    );
 }
 
 // TOPAL-COMPILER-ANONYMOUS-PRODUCT-001 and

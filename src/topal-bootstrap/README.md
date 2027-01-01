@@ -324,8 +324,11 @@ lexical contexts remain open.
   first binding. Each later occurrence requires the same classifier.
   The callee checks exact identity in source order before the body.
   A mismatch writes `E-ANONYMOUS-PATTERN-IDENTITY` to standard error
-  and exits 65. Repetition in collection callbacks, repeated aggregate
-  and Function values, and general escaping closures remain unsupported.
+  and exits 65. A [repeated symbolic Function](../../examples/language/repeated-anonymous-patterns.t)
+  applied to an Int pair takes two private identity tags. The first
+  symbol determines the operation statically. Repeated aggregates,
+  captured Functions, collection callbacks and general escaping
+  closures remain open.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports

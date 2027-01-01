@@ -3570,11 +3570,24 @@ call-member is fn ((env : List String, stack : List String, kind : String, value
     = "invoke" then refined-input (env, second stack, position, kind, value)
     otherwise member-code (env, kind)
 
+operator-field is fn ((stack : List String, action : String)) -> String
+  key is fold-check (second stack, "f", fold-check (action, ")", hd (more stack)))
+  key
+    = "apply" then "operators"
+    otherwise "f"
+
+field-route is fn ((field : String, stack : List String, action : String)) -> String
+  field
+    = "f" then operator-field (stack, action)
+    otherwise field
+
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   field is call-member (env, more stack, kind, value, "right")
   combined is make-pair (env, more stack, field, value, body, globals, stamp, second stack, third stack, action)
-  field
+  route is field-route (field, stack, action)
+  route
     = "bad" then bad-expr env
+    = "operators" then (env, (more stack) prepend (third stack) prepend "operators", "ff", value, body, globals, stamp)
     otherwise combined continue-tuple action
 
 first-part is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -4439,6 +4452,39 @@ named-literal is fn ((env : List String, stack : List String, ty : String, body 
   tag is find-name (env, "/index/" concat x)
   accept-value (env, stack, ty, tag, body, globals, stamp)
 
+# TOPAL-COMPILER-SYMBOLIC-CALLABLE-VALUE-001. A retained symbol
+# selects the ordinary checked operator. Only its display is a value
+# in the generated program.
+symbolic-operation is fn (x : String) -> String
+  x
+    = "+" then x
+    = "-" then x
+    = "<=>" then x
+    = "*" then x
+    = "<" then x
+    = ">" then x
+    = "<=" then x
+    = ">=" then x
+    = "=" then x
+    = "!=" then x
+    otherwise ""
+
+offered-symbol is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, ref : String, frame : String)) -> (List String, List String, String, String, String, String, String)
+  frame
+    = "(" then (env, stack, "f", ref, body, globals, stamp)
+    = "," then (env, stack, "f", ref, body, globals, stamp)
+    otherwise bad-expr env
+
+symbolic-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  op is symbolic-operation x
+  tag is find-name (env, "/identity/" concat op)
+  ref is "@observed." concat tag
+  frame is hd stack
+  valid is usable (tag, frame)
+  op
+    = "" then integer-literal (env, stack, body, globals, stamp, x)
+    otherwise offered-symbol (env, stack, body, globals, stamp, ref, valid)
+
 builtin-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "lang" then (env, stack, "language", "", body, globals, stamp)
@@ -4460,7 +4506,7 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "range-lower-inclusive?" then (env, stack prepend x, "", "", body, globals, stamp)
     = "range-upper-inclusive?" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
-    otherwise integer-literal (env, stack, body, globals, stamp, x)
+    otherwise symbolic-literal (env, stack, body, globals, stamp, x)
 
 # Resolve an alias once. The observation value is never loaded to
 # determine which function to call.
@@ -5526,13 +5572,51 @@ hidden-arguments is fn ((env : List String, pattern : List String, tokens : List
   final is tokens fold initial { state, x } state capture-name x
   capture-arguments final
 
+symbolic-right is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), right : String) -> (List String, List String, String, String, String, String, String)
+  frame is hd stack
+  frame
+    = "integer" then accept-value (env, stack, "i", right, body, globals, stamp)
+    = "=" then accept-value (env, stack, second stack, right, body, globals, stamp)
+    = "!=" then accept-value (env, stack, second stack, right, body, globals, stamp)
+    otherwise bad-expr env
+
+apply-symbol-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  fields is raw-fields kind
+  ty is hd fields
+  valid is fold-check (third fields, "", fold-check (second fields, ty, product-kind (env, ty)))
+  left is "%left." concat stamp
+  right is "%right." concat stamp
+  code is body concat (extract-pair (carrier kind, value, left, right))
+  prior is after-value (env, skip-two stack, ty, left, code, globals, stamp, op)
+  valid
+    = "ok" then prior symbolic-right right
+    otherwise bad-expr env
+
+apply-symbol is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  unary is fold-check (kind, "i", op)
+  unary
+    = "-" then call-arg (env, skip-two stack, kind, value, body, globals, stamp, "i", "i", ".int.opposite")
+    otherwise apply-symbol-pair (env, stack, kind, value, body, globals, stamp, op)
+
+symbol-application is fn ((ty : String, value : String, code : String, data : String, stamp : String), context : List String) -> (String, String, String, String, String)
+  valid is usable (value, hd context)
+  valid
+    = "bad" then ("bad", "", "", "", "")
+    otherwise end-expr (apply-symbol (tl context, Empty String, ty, value, code, data, stamp, valid))
+
+guarded-expression is fn ((local : List String, tokens : List String, guards : String, globals : String)) -> (String, String, String, String, String)
+  op is find-name (local, "/guarded/" concat (hd tokens))
+  op
+    = "" then simple-expr (local, tokens, guards, globals, "0")
+    otherwise (simple-expr (local, tl tokens, guards, globals, "0")) symbol-application (local prepend op)
+
 # TOPAL-COMPILER-ANONYMOUS-DIRECT-001. Each use gets an exact
 # private signature. The explicit operand has already run, so projection
 # and capture passing cannot repeat a call or change evaluation order.
 specialized-body is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, symbol : String, params : String, args : String, tokens : List String, scope : List String)) -> (List String, List String, String, String, String, String, String)
   local is scope prepend symbol prepend (key-for "/function")
   guards is find-name (scope, "/pattern-guards")
-  result is simple-expr (local, tokens, guards, globals, "0")
+  result is guarded-expression (local, tokens, guards, globals)
   ty is expr-type result
   tmp is "%r" concat stamp
   signature is (carrier ty) concat " @anon." concat symbol concat "("
@@ -5607,9 +5691,8 @@ pattern-types is fn ((kind : String, names : List String)) -> List String
 # occurrence gets a machine argument but never a new source binding.
 # Admitted scalar leaves have exact representations. No source
 # overload or conversion participates in this identity check.
-pattern-guard is fn ((scope : List String, name : String, ty : String, mark : String)) -> List String
+identity-guard is fn ((scope : List String, test : String, mark : String)) -> List String
   prior is find-name (scope, "/pattern-guards")
-  test is equality-test (ty, "%x." concat name, "%again." concat mark)
   next is prior concat "%identical." concat mark concat " = " concat test concat "
 br i1 %identical." concat mark concat ", label %matched." concat mark concat ", label %mismatch." concat mark concat "
 mismatch." concat mark concat ":
@@ -5623,7 +5706,7 @@ pattern-bind is fn ((scope : List String, name : String, ty : String, mark : Str
   first is field-scope (scope, name, ty)
   prior
     = "" then field-scope (first, "/pattern/" concat name, ty)
-    = ty then pattern-guard (scope, name, ty, mark)
+    = ty then identity-guard (scope, equality-test (ty, "%x." concat name, "%again." concat mark), mark)
     otherwise scope prepend "bad" prepend (key-for "/pattern-error")
 
 pattern-prior is fn ((scope : List String, name : String)) -> String
@@ -5762,49 +5845,6 @@ apply-anonymous is fn ((env : List String, stack : List String, kind : String, v
     = "pattern" then specialized-pattern (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden, actual)
     = "," then specialized-pair (env, stack, kind, value, body, globals, stamp, symbol, outer, pattern, tokens, hidden, actual)
     otherwise specialized-body (env, stack, kind, value, body, globals, stamp, symbol, params, args, tokens, scope)
-
-# TOPAL-COMPILER-SYMBOLIC-CALLABLE-VALUE-001. A retained symbol
-# selects the ordinary checked operator. Only its display is a value
-# in the generated program.
-symbolic-operation is fn (x : String) -> String
-  x
-    = "+" then x
-    = "-" then x
-    = "<=>" then x
-    = "*" then x
-    = "<" then x
-    = ">" then x
-    = "<=" then x
-    = ">=" then x
-    = "=" then x
-    = "!=" then x
-    otherwise ""
-
-symbolic-right is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), right : String) -> (List String, List String, String, String, String, String, String)
-  frame is hd stack
-  frame
-    = "integer" then accept-value (env, stack, "i", right, body, globals, stamp)
-    = "=" then accept-value (env, stack, second stack, right, body, globals, stamp)
-    = "!=" then accept-value (env, stack, second stack, right, body, globals, stamp)
-    otherwise bad-expr env
-
-apply-symbol-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
-  fields is raw-fields kind
-  ty is hd fields
-  valid is fold-check (third fields, "", fold-check (second fields, ty, product-kind (env, ty)))
-  left is "%left." concat stamp
-  right is "%right." concat stamp
-  code is body concat (extract-pair (carrier kind, value, left, right))
-  prior is after-value (env, skip-two stack, ty, left, code, globals, stamp, op)
-  valid
-    = "ok" then prior symbolic-right right
-    otherwise bad-expr env
-
-apply-symbol is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
-  unary is fold-check (kind, "i", op)
-  unary
-    = "-" then call-arg (env, skip-two stack, kind, value, body, globals, stamp, "i", "i", ".int.opposite")
-    otherwise apply-symbol-pair (env, stack, kind, value, body, globals, stamp, op)
 
 # TOPAL-COMPILER-NAMED-FUNCTION-VALUE-001. The retained root name
 # selects the original declaration set, including static overloads.
@@ -6042,10 +6082,43 @@ apply-scope is fn ((env : List String, stack : List String, kind : String, value
     = "bad" then bad-expr env
     otherwise emit-scope (scope, scope-params fields, scope-args fields, env, stack, origin, body, globals, stamp)
 
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001. A symbolic
+# Function has two separate facts. The body uses the first static
+# operation. The guard compares its private tag with the second tag.
+operator-argument is fn ((env : List String, ref : String)) -> String
+  symbolic-operation (find-name (env, "/operation/" concat ref))
+
+repeated-operators is fn ((env : List String, stack : List String, left : String, right : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  info is anonymous-record (env, second stack)
+  parts is cut-at (tl (before-tokens info), "}")
+  pattern is before-tokens parts
+  names is tl (pattern-info pattern)
+  name is second names
+  tokens is after-tokens parts
+  first is operator-argument (env, left)
+  other is operator-argument (env, right)
+  a is find-name (env, "/identity/" concat first)
+  b is find-name (env, "/identity/" concat other)
+  args is "i32 " concat a concat ", i32 " concat b
+  params is "i32 %x." concat name concat ", i32 %again." concat stamp
+  test is "icmp eq i32 %x." concat name concat ", %again." concat stamp
+  outer is after-tokens info
+  hidden is hidden-arguments (outer, pattern, tokens)
+  scope is identity-guard (outer, test, stamp)
+  bound is scope prepend first prepend (key-for ("/guarded/" concat name))
+  symbol is constant-name (env, "call.", stamp)
+  shape is fold-check (hd names, "Q", fold-check (hd (more names), "", fold-check (third names, name, id-name name)))
+  valid is usable (first, usable (other, usable (a, usable (b, fold-check (hidden, "", shape)))))
+  check is fold-check (hd tokens, name, valid)
+  check
+    = "ok" then specialized-body (env, stack, "", "", body, globals, stamp, symbol, params, args, tokens, bound)
+    otherwise bad-expr env
+
 finish-application is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   action is usable (value, hd stack)
   action
     = "scope-argument" then apply-scope (env, stack, kind, value, body, globals, stamp)
+    = "operators" then repeated-operators (env, skip-two stack, second stack, value, body, globals, stamp)
     = "apply" then apply-function (env, stack, kind, value, body, globals, stamp)
     = "parameter" then apply-parameter (env, stack, kind, value, body, globals, stamp)
     otherwise (env, stack, kind, value, body, globals, stamp)
@@ -7763,6 +7836,17 @@ probe-fields is fn (inputs : String) -> List String
   final is (unicode-scalar-characters inputs) fold ("", "", "left") { state, ch } state probe-letter ("" concat ch)
   probe-types final
 
+# A repeated Function binder can be applied to an already checked
+# pair. The call site still has to resolve the actual operator.
+probe-operator is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
+  name is second pattern
+  operand is simple-expr (env, tl tokens, "", "", "0")
+  form is fold-check (hd pattern, "Q", fold-check (hd (more pattern), "", id-name name))
+  valid is fold-check (hd tokens, name, fold-check (expr-type operand, "ii", form))
+  valid
+    = "ok" then usable (expr-value operand, arity)
+    otherwise "bad"
+
 probe-forward is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String
   inputs is find-name (env, (hd tokens) concat "/first")
   fields is probe-fields inputs
@@ -7774,7 +7858,7 @@ probe-forward is fn ((env : List String, pattern : List String, arity : String, 
   count is fold-check (third fields, "", usable (second fields, arity))
   shape is fold-check (hd pattern, "Q", fold-check (hd (more pattern), "", usable (right, count)))
   left
-    = right then "bad"
+    = right then probe-operator (env, pattern, arity, tokens)
     otherwise usable (expr-value answer, shape)
 
 probe-logical is fn ((env : List String, pattern : List String, arity : String, tokens : List String)) -> String

@@ -986,3 +986,12 @@ then migrate helpers and retire the superseded code as specified by
   [shared example](../../examples/language/container-packaged-fields.t)
   reaches 259 of 322 and 253 of the original 306. Compound packages,
   general nested products and debug evidence remain open.
+* **Step 2, repeated symbolic Functions.** Under
+  `TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001`, check a repeated
+  binder applied to a pair of Int operands. Give each occurrence an
+  independent tag argument. Compare the tags before entering the
+  statically selected operator. Test addition, multiplication, mixed
+  classifiers and native mismatch reporting. The
+  [shared example](../../examples/language/repeated-anonymous-patterns.t)
+  reaches 260 of 322 and 254 of the original 306. General Function
+  values, captures and aggregate identity remain open.
