@@ -442,6 +442,13 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Native serialization](../../examples/language/native-serialization.t)
+  accepts known Unit, Boolean, Int and ASCII String literals and
+  their direct Tuple or Record products. A v0.1 serialization
+  operation can produce multiple named streams. Deserialization
+  checks the length and content of the private copy against the
+  protocol 1.0 bytes before returning the retained value. Input
+  streams from outside the program remain unsupported.
 * The [closed external location](../../examples/language/external-layout-location.t)
   has an unsigned little-endian 32-bit word and a four-byte aligned
   positive offset. The compiler checks all five layout declarations

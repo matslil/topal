@@ -22,6 +22,7 @@ mod reader;
 mod recursion;
 mod results;
 mod roots;
+mod serialization;
 mod singletons;
 mod tasks;
 mod traversals;
@@ -689,6 +690,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
     locations::check(compiler, application);
+    serialization::check(compiler, application);
     nested::check(compiler, application);
     interfaces::check(compiler, application);
     traversals::check(compiler, application);

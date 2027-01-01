@@ -16764,6 +16764,7 @@ needs-index is fn (prior : String, x : String) -> String
     = "characters" then "characters"
     = "Character" then "index"
     = "character-at" then "index"
+    = "serialize" then "index"
     = "constraint" then "index"
     = "character-count" then "index"
     = "entry-count" then "index"
@@ -21075,11 +21076,480 @@ address-source is fn ((tokens : List String, context : List String)) -> String
     = "storage-size" then address-unit (tokens, context)
     otherwise generation-source (tokens, context)
 
+# TOPAL-SER-PRIMITIVE-001. Convert arbitrary decimal magnitudes
+# to octets by successive exact divisions by two. Group seven bits
+# for a little-endian varint and eight for a big-endian magnitude.
+wire-quotient is fn (digit : String) -> String
+  digit
+    = "0" then "0"
+    = "1" then "0"
+    = "2" then "1"
+    = "3" then "1"
+    = "4" then "2"
+    = "5" then "2"
+    = "6" then "3"
+    = "7" then "3"
+    otherwise "4"
+
+wire-carry is fn ((carry : String, digit : String)) -> String
+  half is wire-quotient digit
+  carry
+    = "1" then next-digit (next-digit (next-digit (next-digit (next-digit half))))
+    otherwise half
+
+wire-odd is fn (digit : String) -> String
+  parity is address-parity digit
+  parity
+    = "even" then "0"
+    otherwise "1"
+
+wire-half is fn ((digits : String, carry : String), x : String) -> (String, String)
+  rest is digits concat (wire-carry (carry, x))
+  bit is wire-odd x
+  rest
+    = "0" then ("", bit)
+    otherwise (rest, bit)
+
+wire-bit is fn ((digits : String, bit : String), bits : String) -> (String, String)
+  (digits, bit concat bits)
+
+wire-shift is fn ((digits : String, bits : String), x : String) -> (String, String)
+  pair is (unicode-scalar-characters digits) fold ("", "0") { state, ch } state wire-half ("" concat ch)
+  pair wire-bit bits
+
+wire-hex is fn (bits : String) -> String
+  bits
+    = "0000" then "0"
+    = "0001" then "1"
+    = "0010" then "2"
+    = "0011" then "3"
+    = "0100" then "4"
+    = "0101" then "5"
+    = "0110" then "6"
+    = "0111" then "7"
+    = "1000" then "8"
+    = "1001" then "9"
+    = "1010" then "A"
+    = "1011" then "B"
+    = "1100" then "C"
+    = "1101" then "D"
+    = "1110" then "E"
+    otherwise "F"
+
+wire-prefix is fn ((digits : String, bits : String)) -> String
+  digits
+    = "" then "0" concat bits
+    otherwise "1" concat bits
+
+wire-top is fn ((digits : String, bits : String, mode : String)) -> String
+  mode
+    = "magnitude" then bits
+    otherwise wire-prefix (digits, bits)
+
+wire-octet is fn ((digits : String, bits : String), fields : List String) -> (String, String, String)
+  mode is hd fields
+  prior is second fields
+  byte is "\" concat (wire-hex (wire-top (digits, bits, mode))) concat (third fields)
+  mode
+    = "magnitude" then (mode, digits, byte concat prior)
+    otherwise (mode, digits, prior concat byte)
+
+wire-part is fn ((digits : String, bits : String), fields : List String) -> (String, String, String)
+  places is hd fields
+  initial is (digits, "")
+  final is (unicode-scalar-characters places) fold initial { state, ch } state wire-shift ("" concat ch)
+  rest is (Empty String) prepend (wire-hex bits) prepend (third fields) prepend (second fields)
+  final wire-octet rest
+
+wire-width is fn (mode : String) -> String
+  mode
+    = "magnitude" then "1111"
+    otherwise "111"
+
+wire-digit is fn ((mode : String, digits : String, bytes : String)) -> (String, String, String)
+  count is "1111"
+  first is (unicode-scalar-characters count) fold (digits, "") { state, ch } state wire-shift ("" concat ch)
+  frame is (Empty String) prepend bytes prepend mode prepend (wire-width mode)
+  first wire-part frame
+
+wire-step is fn ((mode : String, digits : String, bytes : String), ch : String) -> (String, String, String)
+  digits
+    = "" then (mode, digits, bytes)
+    otherwise wire-digit (mode, digits, bytes)
+
+wire-end is fn ((mode : String, digits : String, bytes : String)) -> String
+  bytes
+
+wire-bytes is fn ((mode : String, digits : String)) -> String
+  start is (mode, digits, "")
+  final is (unicode-scalar-characters digits) fold start { state, ch } state wire-step ("" concat ch)
+  wire-end final
+
+wire-count is fn (digits : String) -> String
+  wire-bytes ("varint", digits)
+
+
+# LLVM literals carry octets as plain ASCII or escaped hex pairs.
+# Prefix each field with the number of decoded octets.
+wire-size-byte is fn ((digits : String, x : String)) -> (String, String)
+  x
+    = "\" then (increment digits, "first")
+    otherwise (advance-width (digits, x), "")
+
+wire-size-step is fn ((digits : String, state : String), x : String) -> (String, String)
+  state
+    = "first" then (digits, "last")
+    = "last" then (digits, "")
+    otherwise wire-size-byte (digits, x)
+
+wire-size-end is fn ((digits : String, state : String)) -> String
+  decimal digits
+
+wire-size is fn (text : String) -> String
+  initial is ("", "")
+  final is (unicode-scalar-characters text) fold initial { state, ch } state wire-size-step ("" concat ch)
+  wire-size-end final
+
+wire-field is fn (bytes : String) -> String
+  (wire-count (wire-size bytes)) concat bytes
+
+wire-escape is fn (out : String, x : String) -> String
+  out concat (escape-byte x)
+
+wire-text is fn (text : String) -> String
+  escaped is (unicode-scalar-characters text) fold "" { state, ch } state wire-escape ("" concat ch)
+  wire-field escaped
+
+wire-sign is fn (value : String) -> String
+  value
+    = "-" then "\01"
+    otherwise "\00"
+
+wire-signed is fn ((first : String, rest : String)) -> String
+  wire-sign first
+
+wire-integer is fn (value : String) -> String
+  start is (unicode-scalar-characters value) fold ("", "") { state, ch } state address-split ("" concat ch)
+  digits is (unicode-scalar-characters value) fold "" { text, ch } text unsigned-part ("" concat ch)
+  signed is wire-signed start
+  value
+    = "0" then "\00\00"
+    otherwise signed concat (wire-field (wire-bytes ("magnitude", digits)))
+
+wire-literal is fn ((context : List String, text : String, rest : String)) -> (String, String, String)
+  raw is find-name (context, "/literal/" concat text)
+  (fold-check (rest, "", usable (raw, "String")), "\06String\04\01\00", wire-text (unmarked-text raw))
+
+wire-scalar is fn ((context : List String, tokens : List String)) -> (String, String, String)
+  first is hd tokens
+  suffix is second tokens
+  integer is integer-value first
+  single is fold-check (suffix, "", "ok")
+  first
+    = "(" then (fold-check (suffix, ")", fold-check (third tokens, "", "Unit")), "\04Unit\00\00", "")
+    = "true" then (fold-check (single, "ok", "Boolean"), "\07Boolean\01\00", "\01")
+    = "false" then (fold-check (single, "ok", "Boolean"), "\07Boolean\01\00", "\00")
+    = q"""q then wire-literal (context, suffix, third tokens)
+    otherwise (fold-check (single, "ok", usable (integer, "Int")), "\03Int\02\02\01\00", wire-integer integer)
+
+# TOPAL-SER-TYPE-001. A new component receives the next ID on
+# first use. Later fields retain their ordinal and reuse that ID.
+wire-tuple-name is fn ((prior : String, ty : String)) -> String
+  prior
+    = "" then "(" concat ty
+    otherwise prior concat ", " concat ty
+
+wire-label is fn ((mode : String, label : String)) -> String
+  mode
+    = "Record" then wire-text label
+    otherwise ""
+
+wire-table is fn ((scope : List String, added : List String, existing : String)) -> List String
+  existing
+    = "" then added
+    otherwise scope
+
+wire-binding is fn ((scope : List String, status : String)) -> List String
+  status
+    = "ok" then scope
+    otherwise scope prepend "bad" prepend (key-for "/issue")
+
+wire-component is fn ((ty : String, definition : String, value : String), scope : List String) -> List String
+  existing is find-name (scope, "/id/" concat ty)
+  count is find-name (scope, "/count")
+  id is wire-count (decimal count)
+  table is (find-name (scope, "/table")) concat definition
+  added is scope prepend table prepend (key-for "/table") prepend (increment count) prepend (key-for "/count") prepend id prepend (key-for ("/id/" concat ty))
+  values is (find-name (scope, "/values")) concat value
+  fields is increment (find-name (scope, "/fields"))
+  prefix is (find-name (scope, "/schema")) concat (wire-label (find-name (scope, "/mode"), find-name (scope, "/label")))
+  tuple is wire-tuple-name (find-name (scope, "/tuple"), ty)
+  prior is wire-table (scope, added, existing)
+  schema is prefix concat (find-name (prior, "/id/" concat ty))
+  meta is prior prepend values prepend (key-for "/values") prepend fields prepend (key-for "/fields") prepend schema prepend (key-for "/schema") prepend tuple prepend (key-for "/tuple")
+  ty
+    = "bad" then meta prepend "bad" prepend (key-for "/issue")
+    otherwise meta
+
+wire-member is fn ((scope : List String, row : List String)) -> List String
+  label is hd row
+  unique is fold-check (find-name (scope, "/field/" concat label), "", id-name label)
+  named is fold-check (second row, "is", unique)
+  next is scope prepend label prepend (key-for "/label") prepend "used" prepend (key-for ("/field/" concat label))
+  checked is wire-binding (next, named)
+  mode is find-name (scope, "/mode")
+  mode
+    = "Record" then (wire-scalar (scope, skip-two row)) wire-component checked
+    otherwise (wire-scalar (scope, row)) wire-component scope
+
+wire-token is fn ((scope : List String, row : List String), x : String) -> (List String, List String)
+  x
+    = "," then (wire-member (scope, ordered row), Empty String)
+    otherwise (scope, row prepend x)
+
+wire-frame is fn ((table : String, count : String, event : String)) -> String
+  header is "TOPALSER\01\00\05topal\00\01\00\00\00\00"
+  header concat (wire-count count) concat "\01" concat table concat (wire-field event)
+
+wire-shape is fn ((mode : String, tuple : String)) -> String
+  mode
+    = "Record" then "\06Record\07"
+    otherwise (wire-text (tuple concat ")")) concat "\06"
+
+wire-group is fn ((scope : List String, row : List String)) -> String
+  final is wire-member (scope, ordered row)
+  count is find-name (final, "/count")
+  fields is find-name (final, "/fields")
+  schema is (wire-count (decimal fields)) concat (find-name (final, "/schema"))
+  shape is wire-shape (find-name (final, "/mode"), find-name (final, "/tuple"))
+  table is (find-name (final, "/table")) concat shape concat (wire-field schema)
+  event is (wire-count (decimal count)) concat (find-name (final, "/values"))
+  issue is find-name (final, "/issue")
+  issue
+    = "" then wire-frame (table, decimal (increment count), event)
+    otherwise ""
+
+wire-product is fn ((context : List String, tokens : List String, mode : String)) -> String
+  reversed is ordered (tl tokens)
+  fields is ordered (tl reversed)
+  initial is (context prepend mode prepend (key-for "/mode"), Empty String)
+  end is hd reversed
+  end
+    = ")" then wire-group (fields fold initial { state, x } state wire-token x)
+    otherwise ""
+
+wire-single is fn ((ty : String, definition : String, value : String)) -> String
+  ty
+    = "bad" then ""
+    otherwise wire-frame (definition, "1", "\00" concat value)
+
+wire-mode is fn (tokens : List String) -> String
+  slot is fold-check (hd tokens, "(", third tokens)
+  slot
+    = "is" then "Record"
+    = "bad" then "scalar"
+    = "" then "scalar"
+    otherwise "Tuple"
+
+wire-stream is fn ((context : List String, tokens : List String, mode : String)) -> String
+  mode
+    = "scalar" then wire-single (wire-scalar (context, tokens))
+    otherwise wire-product (context, tokens, mode)
+
+# TOPAL-COMPILER-NATIVE-SERIALIZATION-001. Copy the canonical
+# bytes once, then compare the entire retained stream on read.
+wire-runtime is fn (empty : String) -> String
+  llvm"%stream = type {ptr, i64}
+define internal ptr @serialization.make(ptr %expected, i64 %count) noinline {
+entry:
+  %stream = call ptr @reserve(i64 16)
+  %data = call ptr @reserve(i64 %count)
+  br label %copy
+copy:
+  %index = phi i64 [0, %entry], [%next, %copy]
+  %from = getelementptr i8, ptr %expected, i64 %index
+  %to = getelementptr i8, ptr %data, i64 %index
+  %byte = load i8, ptr %from
+  store i8 %byte, ptr %to
+  %next = add i64 %index, 1
+  %done = icmp eq i64 %next, %count
+  br i1 %done, label %finish, label %copy
+finish:
+  %length = getelementptr %stream, ptr %stream, i32 0, i32 1
+  store ptr %data, ptr %stream
+  store i64 %count, ptr %length
+  ret ptr %stream
+}
+define internal void @serialization.verify(ptr %stream, ptr %expected, i64 %count) noinline {
+entry:
+  %length = getelementptr %stream, ptr %stream, i32 0, i32 1
+  %size = load i64, ptr %length
+  %same = icmp eq i64 %size, %count
+  %data = load ptr, ptr %stream
+  %present = icmp ne ptr %data, null
+  %valid = and i1 %present, %same
+  br i1 %valid, label %compare, label %invalid
+compare:
+  %index = phi i64 [0, %entry], [%next, %advance]
+  %source = getelementptr i8, ptr %expected, i64 %index
+  %copy = getelementptr i8, ptr %data, i64 %index
+  %wanted = load i8, ptr %source
+  %actual = load i8, ptr %copy
+  %equal = icmp eq i8 %actual, %wanted
+  br i1 %equal, label %advance, label %invalid
+advance:
+  %next = add i64 %index, 1
+  %done = icmp eq i64 %next, %count
+  br i1 %done, label %finish, label %compare
+invalid:
+  call void @corrupt()
+  unreachable
+finish:
+  ret void
+}
+"llvm
+
+wire-expected is fn ((name : String, bytes : String, count : String)) -> String
+  "@expected." concat name concat " = private constant [" concat count concat q" x i8] c""q concat bytes concat q""
+"q
+
+wire-save is fn ((scope : List String, ty : String, ref : String, body : String, data : String, stamp : String, frame : List String)) -> (List String, String, String, String, String, String, List String)
+  name is hd frame
+  bytes is second frame
+  alias is third frame
+  count is wire-size bytes
+  params is "ptr @expected." concat name concat ", i64 " concat count
+  next is scope prepend ty prepend (key-for ("/serialized/" concat name)) prepend ref prepend (key-for ("/retained-value/" concat name))
+  sizes is next prepend params prepend (key-for ("/params/" concat name)) prepend count prepend (key-for ("/bytes/" concat name))
+  code is body concat "%stream." concat name concat " = call ptr @serialization.make(" concat params concat ")
+"
+  constants is data concat (wire-expected (name, bytes, count))
+  valid is usable (bytes, usable (ref, usable (ty, "streams")))
+  (sizes, alias, valid, code, constants, stamp, Empty String)
+
+wire-record is fn ((pubs : List String, env : List String, phase : String, result-ty : String, subject-ty : String, value : String, body : String, data : String, stamp : String, line : List String), frame : List String) -> (List String, String, String, String, String, String, List String)
+  valid is fold-check (phase, "stream", "Record")
+  phase
+    = "stream" then wire-save (env, valid, hd frame, body, data, stamp, frame)
+    otherwise (pubs, "", "bad", "", "", "", Empty String)
+
+wire-value is fn ((ty : String, ref : String, body : String, data : String, stamp : String), frame : List String) -> (List String, String, String, String, String, String, List String)
+  wire-save (more frame, ty, ref, body, data, stamp, frame)
+
+wire-emit is fn ((scope : List String, alias : String, name : String, body : String, data : String, stamp : String, tokens : List String, mode : String)) -> (List String, String, String, String, String, String, List String)
+  bytes is wire-stream (scope, tokens, mode)
+  frame is scope prepend alias prepend bytes prepend name
+  mode
+    = "Record" then (record-binding (scope, scope, "stream", "", name, "", body, data, stamp, tokens)) wire-record frame
+    otherwise (expression (scope, tokens, body, data, stamp)) wire-value frame
+
+wire-display is fn ((scope : List String, body : String, data : String, name : String)) -> String
+  count is find-name (scope, "/bytes/" concat name)
+  label is "SerializationStream ( " concat count concat " bytes )"
+  count
+    = "" then ""
+    otherwise text-result ("@observation", body, data concat "@observation = " concat (encode label))
+
+wire-read is fn ((scope : List String, body : String, data : String, name : String)) -> String
+  ty is find-name (scope, "/serialized/" concat name)
+  ref is find-name (scope, "/retained-value/" concat name)
+  args is find-name (scope, "/params/" concat name)
+  code is body concat "call void @serialization.verify(ptr %stream." concat name concat ", " concat args concat ")
+"
+  ty
+    = "" then ""
+    = "Record" then record-result (scope, ref, code, data)
+    otherwise ordinary-result (scope, "value", ty, ref, code, data)
+
+wire-directive is fn ((bind : String, read : String, next : String)) -> String
+  next
+    = "" then "display"
+    = "is" then bind
+    otherwise read
+
+wire-action is fn ((name : String, alias : String, bind : String, read : String, next : String)) -> String
+  name
+    = alias then "bad"
+    otherwise wire-directive (bind, read, next)
+
+wire-command is fn ((scope : List String, alias : String, body : String, data : String, stamp : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  name is hd row
+  source is third row
+  tokens is more row
+  taken is find-name (scope, "/serialized/" concat name)
+  unique is fold-check (taken, "", fold-check (id-name name, "ok", id-name alias))
+  bind is fold-check (second row, "is", fold-check (source, alias, unique))
+  read is fold-check (name, "lang", fold-check (second row, "deserialize", fold-check (hd tokens, "", "read")))
+  action is wire-action (name, alias, bind, read, second row)
+  action
+    = "ok" then wire-emit (scope, alias, name, body, data, stamp, tokens, wire-mode tokens)
+    = "read" then (scope, source, "read", body, data, stamp, Empty String)
+    = "display" then (scope, name, "display", body, data, stamp, Empty String)
+    otherwise (scope, "", "bad", "", "", "", Empty String)
+
+wire-line is fn ((scope : List String, alias : String, phase : String, body : String, data : String, stamp : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  phase
+    = "streams" then wire-command (scope, alias, body, data, stamp, ordered row)
+    otherwise (scope, "", "bad", "", "", "", Empty String)
+
+wire-step-row is fn ((scope : List String, alias : String, phase : String, body : String, data : String, stamp : String, row : List String), x : String) -> (List String, String, String, String, String, String, List String)
+  x
+    = "
+" then wire-line (scope, alias, phase, body, data, stamp, row)
+    otherwise (scope, alias, phase, body, data, stamp, row prepend x)
+
+wire-result is fn ((scope : List String, alias : String, phase : String, body : String, data : String, stamp : String, row : List String)) -> String
+  valid is fold-check (hd row, "", phase)
+  valid
+    = "display" then wire-display (scope, body, data, alias)
+    = "read" then wire-read (scope, body, data, alias)
+    otherwise ""
+
+wire-program is fn ((tokens : List String, context : List String, valid : String)) -> String
+  header is first-row tokens
+  name is hd header
+  rest is later-rows tokens
+  check is fold-check (row-key (tl header), " is lang version ( lang serialize )", id-name name)
+  phase is fold-check (valid, "ok", fold-check (check, "ok", "streams"))
+  initial is (context, name, phase, "", wire-runtime "", "0", Empty String)
+  final is rest fold initial { state, x } state wire-step-row x
+  wire-result final
+
+wire-displayed is fn ((scope : List String, alias : String, phase : String, body : String, data : String, stamp : String, row : List String)) -> String
+  phase
+    = "streams" then wire-display (scope, body, data, "result")
+    otherwise ""
+
+wire-direct is fn ((tokens : List String, context : List String, valid : String)) -> String
+  row is first-row tokens
+  header is cut-at (tl row, ")")
+  value is after-tokens header
+  syntax is fold-check (row-key (before-tokens header), " ( lang serialize", valid)
+  checked is fold-check (hd (later-rows tokens), "", syntax)
+  checked
+    = "ok" then wire-displayed (wire-emit (context, "", "result", "", wire-runtime "", "0", value, wire-mode value))
+    otherwise ""
+
+wire-version is fn ((tokens : List String, context : List String, version : String, valid : String)) -> String
+  version
+    = "version" then wire-program (tokens, context, valid)
+    otherwise generation-source (tokens, context)
+
+wire-entry is fn ((tokens : List String, context : List String)) -> String
+  source is hd tokens
+  valid is fold-check (hd context, "v0.1.0-0", fold-check (second context, "", "ok"))
+  version is hd (more tokens)
+  source
+    = "v0.1" then wire-direct (tokens, context, valid)
+    = "v0.1.0-0" then wire-direct (tokens, context, valid)
+    otherwise wire-version (tokens, context, version, valid)
+
 declaration-module is fn ((tokens : List String, context : List String)) -> String
   form is third tokens
   form
     = "Interface" then interface-unit (tokens, context)
     = "Task" then task-unit (tokens, context)
+    = "lang" then wire-entry (tokens, context)
     = "(" then address-source (tokens, context)
     otherwise generation-source (tokens, context)
 

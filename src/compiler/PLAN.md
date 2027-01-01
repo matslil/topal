@@ -33,7 +33,7 @@ never increase the count of successful shared programs.
 1. **Keep the self-build reproducible as it grows.** Measure compiler
    source and emitted module size, avoid retaining temporary comparisons
    and redundant LLVM values, and test the resource boundaries in
-   [TOPAL-BOOT-PROFILE-004 through 007](../../spec/compiler-bootstrap.md). Rebuild
+   [TOPAL-BOOT-PROFILE-004 through 008](../../spec/compiler-bootstrap.md). Rebuild
    twice after stage one and compare both outputs. Before exceeding a
    private limit, assess a smaller encoding or separate compilation.
    Record a concrete need and compatibility tests for any profile change.
@@ -1342,3 +1342,14 @@ then migrate helpers and retire the superseded code as specified by
   Check exact and excessive source lengths, normalization boundaries
   and linked capacities in both emitters. Exercise the original
   allocation regression tests at the revision 7 limits.
+* **Step 2, native serialization.** Under
+  `TOPAL-COMPILER-NATIVE-SERIALIZATION-001`, encode a closed
+  protocol 1.0 stream with exact decimal division, shortest
+  varints, first-use type IDs and source-ordered Record fields.
+  Copy the immutable expected bytes to a private descriptor.
+  Verify the count and each byte before returning the retained
+  value. Check the complete canonical example, a reused partial
+  application, repeated IDs, large signed magnitudes, multi-byte
+  lengths and rejected schemas. The [stream example](../../examples/language/native-serialization.t)
+  brings first-stage coverage to 306 of 322 and 290 of the original
+  306. General NFC text, dynamic streams and debug views remain open.
