@@ -1229,3 +1229,13 @@ then migrate helpers and retire the superseded code as specified by
   Keep a returned row intact inside a larger product. First-stage
   coverage reaches 295 of 322 and 280 of the original 306. Debug
   information and recursive aggregate environments remain open.
+* **Step 2, nested row reports.** Preserve each embedded product
+  as one typed field. Under `TOPAL-COLLECTION-FOLD-001`, suspend
+  the enclosing pattern during nested projections and check names
+  across both levels. Under `TOPAL-LIST-CONTAINS-ENTRY-001`, emit
+  typed comparisons for inner Lists, Optionals and products. Check
+  missing values, equal contents, unequal fields and both length
+  mismatches. The [example](../../examples/language/nested-row-reports.t)
+  brings first-stage coverage to 296 of 322, including all 16 added
+  since the 306-file inventory. General structural equality and
+  debugger coverage remain open.

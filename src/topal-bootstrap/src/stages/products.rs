@@ -18,6 +18,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     selected_rows(compiler, application);
     second_operand(compiler, application);
     sum_rows(compiler, application);
+    nested_reports(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -417,6 +418,7 @@ fn check_first_stage() {
     selected_rows(&compiler, &work.0.join("application"));
     second_operand(&compiler, &work.0.join("application"));
     sum_rows(&compiler, &work.0.join("application"));
+    nested_reports(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -774,6 +776,46 @@ fn sum_rows(compiler: &Path, application: &Path) {
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COLLECTION-FOLD-001, TOPAL-LIST-CONTAINS-ENTRY-001,
+// TOPAL-TYPE-PRODUCT-001.
+fn nested_reports(compiler: &Path, application: &Path) {
+    let optional = format!("{HEADER}points : List (Int, Optional (Int, Int, Int)) is Empty
+missing : Optional (Int, Int, Int) is None
+with-point is points append (2, Some (0, 0, 0))
+without is points append (2, missing)
+same is Some (0, 0, 0)
+other is Some (0, 0, 1)
+(with-point contains-entry (2, same), with-point contains-entry (2, other), with-point contains-entry (2, missing), without contains-entry (2, missing), without contains-entry (2, same))
+");
+    check_closed(
+        compiler,
+        application,
+        &optional,
+        "(true, false, false, true, false)\n",
+    );
+    let source = include_str!("../../../../examples/language/nested-row-reports.t");
+    let values = "Entry ( 7, Empty )";
+    let good = format!("(5, (None, Entry ( (1, 2, {values}), Empty )))");
+    let bad = "(8, (Some (3, \"missing\"), Empty))";
+    let index = "Entry ( (5, 1), Entry ( (8, 0), Empty ) )";
+    let items = format!("Entry ( {good}, Entry ( {bad}, Empty ) )");
+    let flags = "(true, false, false, false, true)";
+    let expected =
+        format!("(Some (Some Empty, Empty), Some (Some {index}, {items}), Some {good}, {flags})\n");
+    check_closed(compiler, application, source, &expected);
+    for invalid in [
+        source.replace("(error, rows)", "(id, rows)"),
+        source.replace("(error, rows)", "(error, rows, extra)"),
+        source.replace("(error, rows)", "(rows)"),
+        source.replace("(5, good)", "(5, measurements)"),
+        source.replace("(no-error, matching)", "(no-error, again)"),
+    ] {
+        let result = run(compiler, invalid.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{invalid}");
         assert!(result.stdout.is_empty());
     }
 }

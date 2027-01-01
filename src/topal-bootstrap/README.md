@@ -329,6 +329,9 @@ lexical contexts remain open.
   [Union alternative](../../examples/language/list-product-sum-fold.t)
   can retain an entire flat row across a fold. The active alternative
   determines which row fields to compare or display.
+  [Nested row reports](../../examples/language/nested-row-reports.t)
+  unpack a product inside a fold binder. Containment checks nested
+  field values, Optional presence and the lengths of inner Lists.
 * [Recursive scalar captures](../../examples/language/recursive-scalar-environments.t)
   keep the defining context and live root in distinct hidden
   arguments. Once a cycle passes its ordinary termination check,

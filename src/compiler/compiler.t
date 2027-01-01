@@ -1655,17 +1655,30 @@ row-word is fn ((tail : String, saved : List String, form : String, ty : String,
     = "need" then (tail, saved, usable (scalar, "value"), scalar)
     otherwise (tail, saved, usable (item, "value"), item)
 
+# A parenthesized row without another List or Optional constructor
+# is itself one field. Keep that boundary when resuming the parent.
+row-leaf is fn ((form : String, ty : String)) -> String
+  form
+    = "value" then ty
+    = "group" then row-product ("D", ty)
+    otherwise ""
+
+row-comma is fn ((tail : String, saved : List String, form : String, ty : String)) -> (String, List String, String, String)
+  field is row-leaf (form, ty)
+  (field concat tail, saved, usable (field, "need"), "")
+
 row-open is fn ((tail : String, saved : List String, form : String, ty : String)) -> (String, List String, String, String)
-  check is fold-check (form, "value", usable (tail, "group"))
+  field is row-leaf (form, ty)
+  check is usable (field, usable (tail, "group"))
   saved
     Empty then ("", saved, "pending", "")
-    Entry (outer, rest) then (outer, rest, check, ty concat tail)
+    Entry (outer, rest) then (outer, rest, check, field concat tail)
 
 row-token is fn ((tail : String, saved : List String, form : String, ty : String), x : String) -> (String, List String, String, String)
   x
     = ")" then ("", saved prepend tail, fold-check (form, "need", "need"), "")
     = "(" then row-open (tail, saved, form, ty)
-    = "," then (ty concat tail, saved, fold-check (form, "value", "need"), "")
+    = "," then row-comma (tail, saved, form, ty)
     otherwise row-word (tail, saved, form, ty, x)
 
 row-op is fn (slot : String) -> String
@@ -1677,10 +1690,11 @@ row-op is fn (slot : String) -> String
 
 row-close is fn ((tail : String, saved : List String, form : String, ty : String), slot : String) -> String
   mode is row-op slot
-  whole is ty concat tail
+  field is row-leaf (form, ty)
+  whole is field concat tail
   group is row-container (mode, whole, "group")
   single is fold-check (whole, "j", fold-check (mode, "Optional", "J"))
-  valid is fold-check (form, "value", hd saved)
+  valid is usable (field, hd saved)
   fields is fold-check (valid, "", tail)
   fields
     = "bad" then ""
@@ -3448,12 +3462,18 @@ compare-sum is fn ((env : List String, stamp : String, kind : String, left : Str
   final is labels fold initial { state, tag } state compare-label tag
   compare-end final
 
+comparison-call is fn ((env : List String, kind : String, left : String, right : String)) -> String
+  fields is row-family kind
+  fields
+    = "" then equality-test (kind, left, right)
+    otherwise "call i1 " concat (find-name (env, "/row-prefix")) concat kind concat "(ptr " concat left concat ", ptr " concat right concat ")"
+
 compare-value is fn ((env : List String, stamp : String, kind : String, left : String, right : String)) -> String
   shape is product-shape kind
   shape
     = "sum" then compare-sum (env, stamp, kind, left, right)
     = "tree" then tree-equality (kind, left, right, stamp, "%same." concat stamp)
-    otherwise "%same." concat stamp concat " = " concat (equality-test (kind, left, right))
+    otherwise "%same." concat stamp concat " = " concat (comparison-call (env, kind, left, right))
 
 compare-pair is fn ((env : List String, stamp : String, kind : String, left : String, right : String, fields : List String)) -> String
   machine is carrier kind
@@ -3919,14 +3939,126 @@ present-value is fn ((env : List String, stack : List String, kind : String, val
     = "" then bad-expr env
     otherwise (env, tl stack, ty, tmp, code, globals, increment stamp)
 
+# Compare corresponding entries until the first mismatch. If either
+# list ends, equal lengths require both lists to have ended together.
+entry-comparison is fn ((name : String, advance : String, compare : String)) -> String
+  "define internal i1 " concat name concat "(ptr %left, ptr %right) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%left, %entry], [%next.x, %advance]
+  %ys = phi ptr [%right, %entry], [%next.y, %advance]
+  %x.empty = icmp eq ptr %xs, null
+  %y.empty = icmp eq ptr %ys, null
+  %end = or i1 %x.empty, %y.empty
+  br i1 %end, label %length, label %items
+length:
+  %same = icmp eq i1 %x.empty, %y.empty
+  ret i1 %same
+items:
+" concat compare concat "
+  br i1 %equal, label %advance, label %different
+advance:
+  %next.x = call ptr " concat advance concat "(ptr %xs)
+  %next.y = call ptr " concat advance concat "(ptr %ys)
+  br label %walk
+different:
+  ret i1 false
+}
+"
+
+# A containment comparison has a private name for each reachable
+# row shape. Compare the inner fields at their own depth. Avoid
+# reading an absent value or the head of an empty List.
+row-comparison is fn ((label : String, test : String)) -> String
+  "define internal i1 " concat label concat "(ptr %a, ptr %b) {
+entry:
+" concat test concat "
+ret i1 %same.row
+}
+"
+
+present-comparison is fn ((label : String, test : String)) -> String
+  "define internal i1 " concat label concat "(ptr %x, ptr %y) {
+entry:
+  %same = icmp eq ptr %x, %y
+  br i1 %same, label %equal, label %check
+check:
+  %left = icmp ne ptr %x, null
+  %right = icmp ne ptr %y, null
+  %both = and i1 %left, %right
+  br i1 %both, label %item, label %different
+item:
+  %a = call ptr @left(ptr %x)
+  %b = call ptr @left(ptr %y)
+" concat test concat "
+  ret i1 %same.row
+equal:
+  ret i1 true
+different:
+  ret i1 false
+}
+"
+
+table-comparison is fn ((label : String, test : String)) -> String
+  check is "  %a = call ptr @left(ptr %xs)
+  %b = call ptr @left(ptr %ys)
+" concat test concat "
+  %equal = freeze i1 %same.row"
+  entry-comparison (label, "@r", check)
+
+boxed-comparison is fn ((ty : String, label : String, test : String)) -> String
+  fields is row-fields (ty, "P")
+  fields
+    = "" then row-comparison (label, test)
+    otherwise present-comparison (label, test)
+
+compare-routine is fn ((ty : String, label : String, test : String)) -> String
+  fields is row-fields (ty, "R")
+  fields
+    = "" then boxed-comparison (ty, label, test)
+    otherwise table-comparison (label, test)
+
+nested-comparison is fn ((seen : List String, pending : List String, code : String, ty : String, fields : List String)) -> (List String, List String, String)
+  label is (find-name (seen, "/row-prefix")) concat ty
+  test is compare-product (seen, "row", "%a", "%b", fields)
+  next is prepend-all (pending, fields)
+  (seen prepend "done" prepend (key-for ty), next, code concat (compare-routine (ty, label, test)))
+
+comparison-step is fn ((seen : List String, pending : List String, code : String), x : String) -> (List String, List String, String)
+  ty is hd pending
+  fields is row-family ty
+  valid is usable (fields, find-name (seen, ty))
+  valid
+    = "" then nested-comparison (seen, tl pending, code, ty, raw-fields fields)
+    otherwise (seen, tl pending, code)
+
+comparison-end is fn ((seen : List String, pending : List String, code : String)) -> String
+  code
+
+comparison-library is fn ((env : List String, fields : String)) -> String
+  initial is (env, raw-fields fields, "")
+  final is (unicode-scalar-characters fields) fold initial { state, ch } state comparison-step ("" concat ch)
+  comparison-end final
+
+row-comparison-scope is fn ((env : List String, stamp : String)) -> List String
+  prefix is "@has." concat (find-name (env, "/function")) concat "." concat stamp concat "."
+  (Empty String) prepend prefix prepend (key-for "/row-prefix")
+
+query-library is fn ((env : List String, op : String, fields : String, stamp : String)) -> String
+  op
+    = "/contains" then comparison-library (row-comparison-scope (env, stamp), fields)
+    otherwise ""
+
 # TOPAL-LIST-CONTAINS-ENTRY-001. Both operands are
 # evaluated before the loop. Compare actual field values, including
 # the presence tags of Optional fields, and stop at the first match.
+
 row-search is fn ((env : List String, fields : String, source : String, value : String, stamp : String, tmp : String)) -> String
   mark is "search." concat stamp
   current is "%current." concat mark
   item is "%item." concat mark
-  test is compare-product (env, mark, item, value, reversed-fields fields)
+  test is compare-product (row-comparison-scope (env, stamp), mark, item, value, reversed-fields fields)
   start is "br label %start." concat mark concat "
 start." concat mark concat ":
 br label %walk." concat mark concat "
@@ -3952,10 +4084,8 @@ query-code is fn ((env : List String, op : String, fields : String, source : Str
 
 row-needle is fn ((op : String, ty : String)) -> String
   fields is row-fields (ty, "R")
-  items is raw-fields fields
-  valid is items fold fields { status, field } status equality-field field
   op
-    = "contains-entry" then valid
+    = "contains-entry" then fields
     otherwise ""
 
 # TOPAL-COMPILER-LIST-INT-CONTAINMENT-001 and
@@ -3980,8 +4110,9 @@ query-value is fn ((env : List String, stack : List String, kind : String, value
   rest is more stack
   tmp is "%r" concat stamp
   line is query-code (env, second stack, expected, second rest, value, stamp, tmp)
+  support is query-library (env, second stack, expected, stamp)
   kind
-    = expected then (env, skip-two rest, hd rest, tmp, body concat line, globals, increment stamp)
+    = expected then (env, skip-two rest, hd rest, tmp, body concat line, globals concat support, increment stamp)
     otherwise bad-expr env
 
 # A tag is zero based. Field zero stores it, so payload slots start at
@@ -4552,18 +4683,23 @@ member-code is fn ((env : List String, ty : String)) -> String
 # the call from one taking the same fields as separate arguments.
 row-argument is fn (ty : String) -> String
   fields is reversed-fields ty
-  valid is fields fold (usable (third fields, product-shape ty)) { status, field } status row-member field
+  valid is fields fold (usable (second fields, product-shape ty)) { status, field } status row-member field
   valid
     = "ptr" then wrapped-row ("D", ty)
     otherwise "bad"
+
+nested-argument is fn ((ty : String, member : String)) -> String
+  shape is product-shape ty
+  shape
+    = "ptr" then row-argument ty
+    otherwise member
 
 argument-member is fn ((env : List String, ty : String)) -> String
   member is member-code (env, ty)
   member
     = "bad" then row-argument ty
-    otherwise member
-
-
+    = ty then member
+    otherwise nested-argument (ty, member)
 call-member is fn ((env : List String, stack : List String, kind : String, value : String, position : String)) -> String
   context is fold-check (kind, "i", hd stack)
   context
@@ -6348,15 +6484,45 @@ project-name is fn ((scope : List String, seen : List String, fields : List Stri
     = "," then (scope, seen, fields, ref, machine, code, fold-check (valid, "comma", "field"))
     otherwise project-leaf (scope, seen, fields, ref, machine, code, valid, x)
 
-project-end is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String)) -> (List String, List String, String, String)
-  (scope, seen, code, valid)
+# TOPAL-COLLECTION-FOLD-001. A nested group consumes one
+# field. Suspend the outer pattern while projecting this group.
+# All levels share one name set for duplicate checking.
+begin-projection is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String, parents : List String)) -> (List String, List String, List String, String, String, String, String, List String)
+  inner is row-fields (hd fields, "D")
+  check is usable (inner, fold-check (valid, "field", "field"))
+  rest is tl fields
+  saved is prepend-all (parents prepend "//parent", ordered rest)
+  part is ref concat ".field"
+  path is ref concat ".prefix"
+  next is reversed-fields inner
+  load is extract-pair (machine, ref, path, part)
+  rest
+    Empty then (scope, seen, next, ref, "ptr", code, check, saved prepend "" prepend "ok")
+    Entry (one, others) then (scope, seen, next, part, "ptr", code concat load, check, saved prepend path prepend "comma")
+
+end-projection is fn ((scope : List String, seen : List String, code : String, valid : String, parents : List String)) -> (List String, List String, List String, String, String, String, String, List String)
+  parts is cut-at (skip-two parents, "//parent")
+  checked is usable (hd parents, fold-check (valid, "ok", hd parents))
+  (scope, seen, before-tokens parts, second parents, "ptr", code, checked, after-tokens parts)
+
+continue-projection is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String), parents : List String) -> (List String, List String, List String, String, String, String, String, List String)
+  (scope, seen, fields, ref, machine, code, valid, parents)
+
+projection-step is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String, parents : List String), x : String) -> (List String, List String, List String, String, String, String, String, List String)
+  x
+    = ")" then begin-projection (scope, seen, fields, ref, machine, code, valid, parents)
+    = "(" then end-projection (scope, seen, code, valid, parents)
+    otherwise ((scope, seen, fields, ref, machine, code, valid) project-name x) continue-projection parents
+
+project-end is fn ((scope : List String, seen : List String, fields : List String, ref : String, machine : String, code : String, valid : String, parents : List String)) -> (List String, List String, String, String)
+  (scope, seen, code, fold-check (hd parents, "", valid))
 
 loop-product is fn ((scope : List String, seen : List String, code : String, valid : String, ty : String, ref : String, pattern : List String)) -> (List String, List String, String, String)
   fields is reversed-fields ty
   reversed is ordered (tl pattern)
   start is usable (second fields, fold-check (hd reversed, ")", fold-check (valid, "ok", "field")))
-  initial is (scope, seen, fields, ref, carrier ty, code, start)
-  final is (tl reversed) fold initial { state, x } state project-name x
+  initial is (scope, seen, fields, ref, carrier ty, code, start, Empty String)
+  final is (tl reversed) fold initial { state, x } state projection-step x
   project-end final
 
 loop-group is fn ((scope : List String, seen : List String, code : String, valid : String, ty : String, ref : String, pattern : List String)) -> (List String, List String, String, String)
@@ -14830,34 +14996,6 @@ ratio-text is fn (n : String, d : String) -> String
     true then n
     false then "Rational ( " concat n concat ", " concat d concat " )"
 "rational
-
-# Store the two immutable digit strings behind one value reference.
-# Changing only the numerator sign preserves the reduced form.
-entry-comparison is fn ((name : String, advance : String, compare : String)) -> String
-  "define internal i1 " concat name concat "(ptr %left, ptr %right) {
-entry:
-  br label %walk
-walk:
-  %xs = phi ptr [%left, %entry], [%next.x, %advance]
-  %ys = phi ptr [%right, %entry], [%next.y, %advance]
-  %x.empty = icmp eq ptr %xs, null
-  %y.empty = icmp eq ptr %ys, null
-  %end = or i1 %x.empty, %y.empty
-  br i1 %end, label %length, label %items
-length:
-  %same = icmp eq i1 %x.empty, %y.empty
-  ret i1 %same
-items:
-" concat compare concat "
-  br i1 %equal, label %advance, label %different
-advance:
-  %next.x = call ptr " concat advance concat "(ptr %xs)
-  %next.y = call ptr " concat advance concat "(ptr %ys)
-  br label %walk
-different:
-  ret i1 false
-}
-"
 
 # TOPAL-COMPILER-LIST-OPTIONAL-RATIONAL-CORE-001. A present
 # Entry may contain None. Compare alternatives before payloads.
