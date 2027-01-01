@@ -13,6 +13,7 @@ fn check_first_stage() {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    local_scope(compiler, application);
     examples(compiler, application);
     ordering(compiler, application);
     pipelines(compiler, application);
@@ -22,6 +23,48 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     transfers(compiler, application);
     close(compiler, application);
     nested_results(compiler, application);
+}
+
+// TOPAL-COMPILER-GENERATOR-LOCAL-FUNCTION-001 and LOCAL-CLOSE-001
+fn local_scope(compiler: &Path, application: &Path) {
+    let decision = include_str!("../../../../examples/language/custom-generator-local-function.t");
+    let cleanup =
+        include_str!("../../../../examples/language/custom-generator-local-close-handler.t");
+    check_closed(compiler, application, decision, "\"accepted\"\n");
+    let wide = decision
+        .replace("      Accepted", "         Accepted")
+        .replace("      Rejected", "         Rejected");
+    check_closed(compiler, application, &wide, "\"accepted\"\n");
+    check_closed(
+        compiler,
+        application,
+        &decision.replace("label Accepted", "label Rejected"),
+        "\"rejected\"\n",
+    );
+    check_closed(compiler, application, cleanup, "()\n");
+    let ir = translate(compiler, cleanup);
+    let tag = ir.find("icmp eq i32 %generator.closed, 0").unwrap();
+    assert!(tag < ir.find("call fastcc void @local.cleanup(i32 0)").unwrap());
+    let reversed = cleanup.replace("Closed, Continued", "Continued, Closed");
+    check_closed(compiler, application, &reversed, "()\n");
+    assert!(translate(compiler, &reversed).contains("call fastcc void @local.cleanup(i32 1)"));
+    for bad in [
+        decision.replace("label Accepted", "label Missing"),
+        decision.replace("Rejected then", "Accepted then"),
+        wide.replace("         Rejected", "       Rejected"),
+        decision.replace("  _ is yield", "   _ is yield"),
+        decision.replace("not value", "not initial"),
+        decision.replace("describe true", "describe Accepted"),
+        cleanup.replace("cleanup Closed", "cleanup Unknown"),
+        cleanup.replace("cleanup Continued", "cleanup Unknown"),
+        cleanup.replace("choice : CloseChoice", "choice : Int"),
+        cleanup.replace("    ()", "    false"),
+        format!("{cleanup}cleanup Closed\n"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-GENERATOR-NESTED-RESULT-001

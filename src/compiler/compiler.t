@@ -278,7 +278,7 @@ lex-step is fn ((tag : String, suffix : String, mode : String, tokens : List Str
     otherwise ("", "", "bad", tokens, "")
 
 # TOPAL-SYN-INDENT-001. A line marker carries the exact count as a
-# run of spaces. Normalize the two supported block levels only after
+# run of spaces. Normalize the three supported block levels only after
 # checking that an indent grows and a dedent returns to a known width.
 width-step is fn ((spaces : String, expected : String, result : String), symbol : String) -> (String, String, String)
   next is spaces concat symbol
@@ -294,32 +294,45 @@ deeper is fn ((outer : String, inner : String)) -> String
   final is (unicode-scalar-characters inner) fold initial { state, ch } state width-step ("" concat ch)
   width-result final
 
-new-block is fn ((outer : String, spaces : String, stack : List String, out : List String)) -> (String, String, String, List String, List String)
+new-block is fn ((outer : String, spaces : String, stack : List String, out : List String)) -> (String, String, List String, List String, List String)
   valid is deeper (outer, spaces)
+  nil is Empty String
   outer
-    = "" then ("code", spaces, "", stack, out prepend "  ")
-    otherwise (valid, outer, spaces, stack, out prepend "    ")
+    = "" then ("code", spaces, nil, stack, out prepend "  ")
+    otherwise (valid, outer, nil prepend spaces, stack, out prepend "    ")
 
-check-width is fn ((outer : String, inner : String, stack : List String, out : List String, spaces : String)) -> (String, String, String, List String, List String)
-  inner
-    = "" then new-block (outer, spaces, stack, out)
-    otherwise ("bad", "", "", stack, out)
+fold-check is fn ((needle : String, test : String, before : String)) -> String
+  needle
+    = test then before
+    otherwise "bad"
 
-width is fn ((outer : String, inner : String, stack : List String, out : List String, spaces : String)) -> (String, String, String, List String, List String)
+# Preserve the parent width across a nested local decision. A
+# dedent may return only to a width still active in this block.
+inner-width is fn ((outer : String, inner : List String, stack : List String, out : List String, spaces : String, parent : String, child : String)) -> (String, String, List String, List String, List String)
   spaces
-    = "" then ("code", "", "", stack, out)
-    = outer then ("code", outer, "", stack, out prepend "  ")
-    = inner then ("code", outer, inner, stack, out prepend "    ")
+    = parent then ("code", outer, (Empty String) prepend parent, stack, out prepend "    ")
+    = child then ("code", outer, inner, stack, out prepend "      ")
+    otherwise (fold-check (child, "", deeper (parent, spaces)), outer, (Empty String) prepend spaces prepend parent, stack, out prepend "      ")
+
+check-width is fn ((outer : String, inner : List String, stack : List String, out : List String, spaces : String)) -> (String, String, List String, List String, List String)
+  inner
+    Empty then new-block (outer, spaces, stack, out)
+    Entry (one, rest) then inner-width (outer, inner, stack, out, spaces, one, hd rest)
+
+width is fn ((outer : String, inner : List String, stack : List String, out : List String, spaces : String)) -> (String, String, List String, List String, List String)
+  spaces
+    = "" then ("code", "", Empty String, stack, out)
+    = outer then ("code", outer, Empty String, stack, out prepend "  ")
     otherwise check-width (outer, inner, stack, out, spaces)
 
-line-break is fn ((outer : String, inner : String, stack : List String, out : List String, symbol : String)) -> (String, String, String, List String, List String)
+line-break is fn ((outer : String, inner : List String, stack : List String, out : List String, symbol : String)) -> (String, String, List String, List String, List String)
   prior is hd out
   prior
     = "" then ("code", outer, inner, stack, out)
     = symbol then ("code", outer, inner, stack, out)
     otherwise ("code", outer, inner, stack, out prepend symbol)
 
-outside-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+outside-pair is fn ((outer : String, inner : List String, stack : List String, out : List String, x : String)) -> (String, String, List String, List String, List String)
   x
     = "/indent" then ("width", outer, inner, stack, out)
     otherwise line-break (outer, inner, stack, out, x)
@@ -345,21 +358,21 @@ strip-break is fn (out : List String) -> List String
     = "/line" then tl out
     otherwise out
 
-inside-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+inside-pair is fn ((outer : String, inner : List String, stack : List String, out : List String, x : String)) -> (String, String, List String, List String, List String)
   x
     = "/indent" then ("skip", outer, inner, stack, out)
     otherwise ("code", outer, inner, stack, inner-break (hd stack, out))
 
-line-marker is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+line-marker is fn ((outer : String, inner : List String, stack : List String, out : List String, x : String)) -> (String, String, List String, List String, List String)
   stack
     Empty then outside-pair (outer, inner, stack, out, x)
     Entry (one, rest) then inside-pair (outer, inner, stack, out, x)
 
-close-pair is fn ((outer : String, inner : String, stack : List String, out : List String, x : String)) -> (String, String, String, List String, List String)
+close-pair is fn ((outer : String, inner : List String, stack : List String, out : List String, x : String)) -> (String, String, List String, List String, List String)
   expected is hd stack
   x
     = expected then ("code", outer, inner, tl stack, out prepend x)
-    otherwise ("bad", "", "", stack, out)
+    otherwise ("bad", "", Empty String, stack, out)
 
 # TOPAL-STRING-LITERAL-COMPOSE-001. Distinguish tokens from raw
 # contents, including empty Strings and apparent layout markers.
@@ -410,7 +423,7 @@ layout-action is fn (mode : String, x : String) -> String
     = "code" then layout-symbol x
     otherwise mode
 
-layout-step is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String), x : String) -> (String, String, String, List String, List String)
+layout-step is fn ((mode : String, outer : String, inner : List String, stack : List String, out : List String), x : String) -> (String, String, List String, List String, List String)
   action is mode layout-action x
   action
     = "" then (mode, outer, inner, stack, out prepend x)
@@ -424,14 +437,14 @@ layout-step is fn ((mode : String, outer : String, inner : String, stack : List 
     = "raw" then ("code", outer, inner, stack, literal-token (out, x))
     = "skip" then ("code", outer, inner, stack, out)
     = "width" then width (outer, inner, stack, out, x)
-    otherwise ("bad", "", "", stack, out)
+    otherwise ("bad", "", Empty String, stack, out)
 
 balanced is fn ((expected : String, out : List String)) -> List String
   expected
     = "" then encode-tokens out
     otherwise Empty String
 
-layout-end is fn ((mode : String, outer : String, inner : String, stack : List String, out : List String)) -> List String
+layout-end is fn ((mode : String, outer : String, inner : List String, stack : List String, out : List String)) -> List String
   expected is hd stack
   mode
     = "bad" then Empty String
@@ -439,7 +452,7 @@ layout-end is fn ((mode : String, outer : String, inner : String, stack : List S
 
 layout is fn (tokens : List String) -> List String
   nil is Empty String
-  initial is ("code", "", "", nil, nil)
+  initial is ("code", "", nil, nil, nil)
   final is tokens fold initial { state, x } state layout-step x
   layout-end final
 
@@ -756,11 +769,6 @@ usable is fn ((ref : String, ok : String)) -> String
   ref
     = "" then "bad"
     otherwise ok
-
-fold-check is fn ((needle : String, test : String, before : String)) -> String
-  needle
-    = test then before
-    otherwise "bad"
 
 # EName_ is one nominal field, LName_ its List. Consume the entire
 # field so a product beginning with either is never a scalar.
@@ -12094,6 +12102,7 @@ control-read is fn ((out : List String, line : List String, frame : List String,
   indent
     = "  " then control-body (out, line, frame, parent, index)
     = "    " then control-other (out, line, frame, parent, index)
+    = "      " then control-other (out, line, frame, parent, index)
     otherwise control-top (out, line, frame, parent, index)
 
 control-next is fn ((out : List String, line : List String, frame : List String, parent : List String, index : String, x : String)) -> (List String, List String, List String, List String, String, List String)
@@ -12427,6 +12436,7 @@ body-start is fn ((before : List String, after : List String, x : String)) -> (S
   x
     = "  " then ("row", before prepend x, after)
     = "    " then ("row", before prepend x, after)
+    = "      " then ("row", before prepend x, after)
     otherwise ("", before, after prepend x)
 
 body-phase is fn (x : String) -> String
@@ -12670,7 +12680,7 @@ handler-choice is fn (rows : List String) -> String
     = " Error ( code is lang generator generator-closed ) then ( )" then fold-check (close-fallback (later-rows rows), "ok", "code")
     otherwise fold-check (close-fallback rows, "ok", "error")
 
-handler-site is fn ((name : String, param : String, line : List String, rows : List String)) -> List String
+handler-site is fn ((name : String, param : String, line : List String, rows : List String, mode : String)) -> List String
   subject is first-row rows
   binding is second line
   tail is more line
@@ -12679,7 +12689,7 @@ handler-site is fn ((name : String, param : String, line : List String, rows : L
   b is fold-check (a, "yield", fold-check (second tail, param, hd site))
   c is fold-check (b, "/yield-site", fold-check (hd (more site), "", generator-owner (param, binding)))
   d is fold-check (hd subject, "  ", fold-check (second subject, binding, fold-check (third subject, "", c)))
-  choice is fold-check (d, "ok", handler-choice (later-rows rows))
+  choice is fold-check (d, "ok", mode)
   choice
     = "bad" then Empty String
     otherwise (single-word (third site)) prepend (second site) prepend choice prepend name
@@ -12690,7 +12700,7 @@ close-behavior is fn ((name : String, param : String, actions : List String)) ->
   plain is fold-check (suspension (param, actions), "ok", unit-action (first-row rest, "  "))
   plain
     = "ok" then (single-word "discard") prepend name
-    otherwise handler-site (name, param, line, rest)
+    otherwise handler-site (name, param, line, rest, handler-choice (later-rows rest))
 
 # Only a function boundary can abandon the sole suspended instance.
 # The transfer form consumes the caller binding. The local form
@@ -12820,11 +12830,134 @@ direct-plan is fn ((name : String, param : String, input : List String, ty : Lis
     = " Result ( Rational , lang arithmetic ArithmeticErrorCode )" then rational-sequence (name, param, input, actions, rows)
     otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
 
-generator-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+# TOPAL-COMPILER-GENERATOR-LOCAL-FUNCTION-001. Validate the
+# nominal parameter against the generator's own declaration. Only
+# the argument literal and checked action belong to the caller.
+local-enum is fn ((line : List String, header : List String, output : String)) -> List String
+  ty is second line
+  labels is enum-declaration (Empty String, tl line)
+  signature is row-key (more (more (tl header)))
+  expected is " " concat ty concat " ) -> " concat output
+  shape is fold-check (hd line, "  ", hd (more line))
+  a is fold-check (shape, "Enum", fold-check (hd header, "  ", transfer-parameter (tl header)))
+  size is enum-size (labels, "E" concat ty concat "_")
+  valid is fold-check (size, "2", fold-check (signature, expected, usable (a, a)))
+  valid
+    = "bad" then Empty String
+    otherwise labels
+
+local-case is fn ((out : List String, row : List String)) -> List String
+  put-row (out, (tl row) prepend "    ")
+
+local-label is fn ((labels : List String, row : List String)) -> String
+  name is second row
+  known is find-name (labels, "/label/" concat name)
+  a is fold-check (hd row, "      ", fold-check (third row, "then", hd (more row)))
+  b is fold-check (a, q"""q, fold-check (third (more row), "", usable (second (more row), "ok")))
+  fold-check (b, "ok", usable (known, "ok"))
+
+boolean-input is fn (literal : String) -> String
+  literal
+    = "true" then "ok"
+    = "false" then "ok"
+    otherwise "bad"
+
+local-decision is fn ((param : String, decl : List String, header : List String, body : List String, rows : List String)) -> List String
+  labels is local-enum (decl, header, "String")
+  subject is first-row body
+  rest is later-rows body
+  first is first-row rest
+  later is later-rows rest
+  second-arm is first-row later
+  actions is later-rows later
+  call is first-row (later-rows actions)
+  action is generator-consumer (single-word "Boolean", hd rows, later-rows rows)
+  arg is more (first-row rows)
+  local-name is second header
+  a is fold-check (hd subject, "    ", fold-check (third subject, "", second subject))
+  b is fold-check (a, transfer-parameter (tl header), local-label (labels, first))
+  c is fold-check (b, "ok", local-label (labels, second-arm))
+  d is fold-check (hd call, "  ", fold-check (second call, local-name, hd (more call)))
+  e is fold-check (d, "", usable (find-name (labels, "/label/" concat (third call)), c))
+  f is fold-check (e, "ok", suspension (param, actions))
+  g is fold-check (f, "ok", usable (hd action, id-name param))
+  literal is fold-check (second arg, "", fold-check (g, "ok", hd arg))
+  checked is boolean-input literal
+  nil is Empty String
+  signature is put-row (put-row (nil, tl decl), tl header)
+  terms is put-row (signature, (tl subject) prepend "  ")
+  definition is local-case (local-case (terms, first), second-arm)
+  seed is direction-binding (definition, param, single-word "Boolean", arg)
+  used is put-row (seed prepend "_" prepend "is", consumer-expr (param, action))
+  checked
+    = "ok" then ordered (put-row (used, tl call))
+    otherwise nil
+
+# TOPAL-COMPILER-GENERATOR-LOCAL-CLOSE-001. Validate both
+# calls in the saved scope before specializing the close edge.
+cleanup-call is fn ((labels : List String, callee : String, line : List String, prefix : String)) -> String
+  terms is ordered line
+  tag is find-name (labels, "/index/" concat (hd terms))
+  pattern is row-key (ordered (skip-two terms))
+  a is fold-check (second terms, callee, fold-check (hd line, "    ", pattern))
+  fold-check (a, prefix, usable (tag, tag))
+
+cleanup-plan is fn ((labels : List String, callee : String, name : String, param : String, actions : List String, rows : List String)) -> List String
+  line is first-row actions
+  subject is later-rows actions
+  arms is later-rows subject
+  rest is later-rows arms
+  success is later-rows rest
+  ok-row is first-row success
+  close is cleanup-call (labels, callee, first-row arms, "      Error ( code is lang generator generator-closed ) then")
+  ok is cleanup-call (labels, callee, ok-row, "      Ok " concat (third ok-row) concat " then")
+  fallback is close-arm (first-row rest, "Error")
+  valid is fold-check (hd (later-rows success), "", fold-check (id-name (third ok-row), "ok", fallback))
+  known is fold-check (decimal-digit ok, "ok", close)
+  check is fold-check (valid, "ok", known)
+  behavior is handler-site (name, param, line, subject, "code")
+  owner is hd rows
+  binding is close-binding (name, owner, first-row rows, later-rows rows, behavior)
+  plan is (put-tokens (behavior, ordered binding)) prepend owner prepend "//abandon"
+  edge is fold-check (hd binding, "local", usable (hd behavior, check))
+  edge
+    = "bad" then Empty String
+    otherwise ordered ((ordered plan) prepend callee prepend close)
+
+local-mode is fn ((source : String, caller : String, body : List String)) -> String
+  source
+    = " Boolean. Boolean. String" then fold-check (caller, "ok", source)
+    = " Character. Character. Unit" then fold-check (unit-action (body, "    "), "ok", source)
+    otherwise "bad"
+
+local-generator is fn ((name : String, param : String, shape : String, actions : List String, rows : List String)) -> List String
+  decl is first-row actions
+  functions is later-rows actions
+  header is first-row functions
+  body is later-rows functions
+  labels is local-enum (decl, header, "Unit")
+  valid is fold-check (id-name name, "ok", generator-owner (name, second header))
+  initial is first-row rows
+  caller is fold-check (third initial, name, fold-check (second initial, "is", generator-owner (name, hd initial)))
+  source is fold-check (valid, "ok", fold-check (id-name param, "ok", shape))
+  mode is local-mode (source, caller, first-row body)
+  mode
+    = " Boolean. Boolean. String" then local-decision (param, decl, header, body, rows)
+    = " Character. Character. Unit" then cleanup-plan (labels, second header, name, param, later-rows body, rows)
+    otherwise Empty String
+
+ordinary-generator is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
   form is third rows
   form
     = "fn" then function-plan (name, param, input, ty, result, actions, rows)
     otherwise direct-plan (name, param, input, ty, result, actions, rows)
+
+generator-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
+  shape is (row-key input) concat "." concat (row-key ty) concat "." concat (row-key result)
+  first is hd (more actions)
+  first
+    = "Enum" then local-generator (name, param, shape, actions, rows)
+    otherwise ordinary-generator (name, param, input, ty, result, actions, rows)
 
 custom-sequence is fn ((header : List String, rows : List String)) -> List String
   fields is tl (more header)
@@ -13192,14 +13325,35 @@ close-support is fn (choice : String) -> String
     = "discard" then ""
     otherwise (arithmetic-failures "") concat "@generator.domain = " concat (encode "root")
 
+cleanup-action is fn ((action : String, callee : String, tag : String)) -> String
+  callee
+    = "" then action
+    otherwise action concat "%selected = icmp eq i32 %generator.closed, 0
+br i1 %selected, label %cleanup, label %done
+cleanup:
+call fastcc void @local." concat callee concat "(i32 " concat tag concat ")
+br label %done
+done:
+"
+
+cleanup-support is fn (callee : String) -> String
+  callee
+    = "" then ""
+    otherwise "define internal fastcc void @local." concat callee concat "(i32 %choice) noinline {
+ret void
+}
+"
+
 abandon-module is fn (tokens : List String) -> String
   function is "@f." concat (second tokens)
   kind is third tokens
   parts is more tokens
   provenance is tl parts
   choice is second provenance
-  action is close-action (choice, third provenance, hd (more provenance))
-  support is "@initial = " concat (hd parts) concat (close-support choice)
+  location is more provenance
+  callee is second location
+  action is cleanup-action (close-action (choice, third provenance, hd location), callee, third location)
+  support is "@initial = " concat (hd parts) concat (close-support choice) concat (cleanup-support callee)
   body is "define internal fastcc void " concat function
   end is ") {
 " concat action concat "ret void

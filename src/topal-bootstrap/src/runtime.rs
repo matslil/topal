@@ -3,7 +3,8 @@
 //! All sizes originate in bounded input, literals, or checked allocations.
 pub const SUPPORT: &str = r"
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
-@used = internal global i64 0, align 8
+; The first 8 KiB are the short String table inside this arena.
+@used = internal global i64 8192, align 8
 declare void @exhausted() noreturn
 
 define internal ptr @reserve(i64 %bytes) {
@@ -125,6 +126,50 @@ define internal i64 @size(ptr %s) {
   ret i64 %length
 }
 
+; TOPAL-STRING-CONCAT-001. Repeated short words and prefixes are
+; common in the compiler. Index by all bytes, then compare exactly.
+; A collision replaces only the slot. Earlier values remain live.
+define internal ptr @short.join(ptr %a, ptr %b, i64 %n, i64 %m, i64 %size) {
+entry:
+  ; Both operands are nonempty. The caller proved size <= 16.
+  ; Only permanent immutable copies are published to the table.
+  %probe = alloca [24 x i8], align 8
+  store i64 %size, ptr %probe, align 8
+  call void @copy(ptr %probe, ptr %a, i64 %n)
+  %tail = getelementptr i8, ptr %probe, i64 %n
+  call void @copy(ptr %tail, ptr %b, i64 %m)
+  %end = add i64 %size, 8
+  br label %scan
+scan:
+  %i = phi i64 [8, %entry], [%next, %scan]
+  %sum = phi i64 [0, %entry], [%updated, %scan]
+  %p = getelementptr i8, ptr %probe, i64 %i
+  %byte = load i8, ptr %p
+  %value = zext i8 %byte to i64
+  %prior = mul i64 %sum, 33
+  %updated = add i64 %prior, %value
+  %next = add i64 %i, 1
+  %more = icmp ult i64 %next, %end
+  br i1 %more, label %scan, label %lookup
+lookup:
+  %index = and i64 %updated, 1023
+  %slot = getelementptr ptr, ptr @arena, i64 %index
+  %cached = load ptr, ptr %slot, align 8
+  %missing = icmp eq ptr %cached, null
+  br i1 %missing, label %store, label %compare
+compare:
+  %same = call i1 @equal(ptr %probe, ptr %cached)
+  br i1 %same, label %reuse, label %store
+reuse:
+  ret ptr %cached
+store:
+  %result = call ptr @reserve(i64 %end)
+  store i64 %size, ptr %result, align 8
+  call void @copy(ptr %result, ptr %probe, i64 %size)
+  store ptr %result, ptr %slot, align 8
+  ret ptr %result
+}
+
 define internal ptr @join(ptr %a, ptr %b) {
   %n = call i64 @size(ptr %a)
   %m = call i64 @size(ptr %b)
@@ -159,12 +204,7 @@ share:
   store ptr %b, ptr %q, align 8
   ret ptr %node
 copy:
-  %bytes = add i64 %size, 8
-  %result = call ptr @reserve(i64 %bytes)
-  store i64 %size, ptr %result, align 8
-  call void @copy(ptr %result, ptr %a, i64 %n)
-  %tail = getelementptr i8, ptr %result, i64 %n
-  call void @copy(ptr %tail, ptr %b, i64 %m)
+  %result = call ptr @short.join(ptr %a, ptr %b, i64 %n, i64 %m, i64 %size)
   ret ptr %result
 }
 

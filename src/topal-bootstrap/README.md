@@ -413,6 +413,10 @@ lexical contexts remain open.
   An abandoned Character suspension can close locally or at a
   parameter boundary. A [local handler](../../examples/language/custom-generator-close-code-pattern.t)
   receives the structured close error at the original yield site.
+  A local two-label Enum can supply an argument to a local
+  [decision](../../examples/language/custom-generator-local-function.t)
+  after resumption or a [Unit cleanup](../../examples/language/custom-generator-local-close-handler.t)
+  on the close edge.
   General grapheme segmentation, captures, further function shapes
   and debugger inspection remain open.
 * [Lazy Int generators](../../examples/language/iterate-generator.t)
@@ -655,7 +659,7 @@ transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
 for the life of one process. A String join copies up to 16 bytes.
-The Topal emitter reserves the first 8 KiB inside that arena for
+Both emitters reserve the first 8 KiB inside that arena for
 1,024 reusable short String pointers. A candidate must match every
 byte. Replacing the pointer leaves earlier bindings valid. The
 [short join test](tests/fixtures/short-joins.t) covers two different

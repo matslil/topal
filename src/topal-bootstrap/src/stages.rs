@@ -187,15 +187,18 @@ fn repeated_labels_share_their_prefix_in_both_runtimes() {
 // allocating a fresh aligned 24-byte value per byte exceed 128 MiB.
 fn check_short_joins(compiler: &Path, application: &Path) {
     let source = include_str!("../tests/fixtures/short-joins.t");
+    let bootstrap = emit::module(&check::for_revision(source, PROFILE).unwrap());
     let native = translate(compiler, source);
-    publish(&native, application, COMPILER).unwrap();
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';
-    for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
-        let output = run(application, text);
-        assert!(output.status.success(), "{}", output.status);
-        let labels = format!("0123456789ab{last}").repeat(6);
-        assert_eq!(output.stdout, format!("AbBAAb{labels}").as_bytes());
+    for module in [&bootstrap, &native] {
+        publish(module, application, COMPILER).unwrap();
+        for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
+            let output = run(application, text);
+            assert!(output.status.success(), "{}", output.status);
+            let labels = format!("0123456789ab{last}").repeat(6);
+            assert_eq!(output.stdout, format!("AbBAAb{labels}").as_bytes());
+        }
     }
 }
 

@@ -801,3 +801,17 @@ then migrate helpers and retire the superseded code as specified by
   across six families. The stage inventory reaches 224 of 322,
   including 219 of the original 306. General Result equality and
   arbitrary fallible expressions remain open.
+* **Step 2, local declarations.** Check a third indentation level
+  for nested decision arms and require dedents to return to a live
+  width. Under `TOPAL-COMPILER-GENERATOR-LOCAL-FUNCTION-001` and
+  `TOPAL-COMPILER-GENERATOR-LOCAL-CLOSE-001`, check the local Enum
+  and function together, then restore them on resume or close.
+  The [tests](../topal-bootstrap/src/stages/generators.rs) reverse
+  declaration order, change the selected value and reject scope
+  leaks and invalid dormant calls. This reaches 226 of 322, with
+  221 of the original 306. General nested scopes remain open.
+* **Step 1, bootstrap runtime parity.** The compiler exceeded the
+  first stage's private budget at this size. Give the bootstrap
+  runtime the same 8 KiB table inside its existing arena. Test
+  short String collisions and repeated 1 MiB inputs in both
+  runtimes. Retain the source, module and arena limits.
