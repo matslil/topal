@@ -916,3 +916,12 @@ then migrate helpers and retire the superseded code as specified by
   emoji. The [two shared cases](../topal-bootstrap/src/stages/unicode.rs)
   bring coverage to 253 of 322, with 247 of the original 306.
   Dynamic materialization and general Character evidence remain open.
+* **Step 2, extended root identifiers.** Under `TOPAL-SYN-LEX-001`,
+  distinguish embedded plus from a separated operator and preserve
+  the exact token for lookup. Accept precomposed letters and selected
+  pictographs with known NFC spelling. Reject decomposed names,
+  controls, duplicate bindings and mismatched annotations. Reuse
+  the initializer operand to keep these names out of LLVM symbols.
+  [Unicode identifiers](../../examples/language/unicode-identifiers.t)
+  brings coverage to 254 of 322, with 248 of the original 306. Full
+  Unicode identifiers and function names remain open.

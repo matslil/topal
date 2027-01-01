@@ -84,8 +84,11 @@ Both revisions accept an explicitly empty feature collection. Other
 feature selections and assurance clauses are rejected. Both revisions
 accept declarations, a closed program or declarations followed by a
 closed program. The private builder still requires `v0.1` compiler source.
-Its reader accepts UTF-8 in String literals and comments. Identifiers
-and tags remain ASCII. It recognizes blank lines and ordinary and tagged
+Its reader accepts UTF-8 in String literals and comments. Root value
+names also admit a checked subset of NFC Latin and Greek letters,
+pictographs and embedded plus signs. References to these names use
+the checked initializer operand. Function names and literal tags
+remain ASCII. It recognizes blank lines and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
 decision-arm depth, continuing expressions inside parentheses and
 preserving statement boundaries inside braces.

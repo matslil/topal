@@ -203,7 +203,47 @@ fn lists(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-SYN-LEX-001. Use the complete source token for lookup.
+fn identifiers(compiler: &Path, application: &Path) {
+    let example = include_str!("../../../../examples/language/unicode-identifiers.t");
+    check_closed(compiler, application, example, "42\n");
+    check_closed(compiler, application, &format!("{HEADER}é is 1\né"), "1\n");
+    let source = format!(
+        "{HEADER}foo is 9\nbar is 4\nfoo+bar is 7\nπ🙂 : Int is 3\n(foo + bar, foo+bar, π🙂)"
+    );
+    check_closed(compiler, application, &source, "(13, 7, 3)\n");
+    let module = super::translate(compiler, &source);
+    assert!(!module.contains("foo+bar") && !module.contains("π🙂"));
+    for name in [
+        "+",
+        "v1🙂",
+        "2🙂",
+        "e\u{301}",
+        "a\u{200d}",
+        "a\u{fe0f}",
+        "a\u{a0}b",
+        "a\u{202e}b",
+        "🙂/x",
+        "🙂#",
+    ] {
+        let output = run(compiler, format!("{HEADER}{name} is 1\n{name}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{name:?}");
+        assert!(output.stdout.is_empty());
+    }
+    for bad in [
+        "🙂 is 1\n🙂 is 2\n🙂",
+        "🙂 : Boolean is 1\n🙂",
+        "π is 1\nΠ",
+        "true is 1\ntrue",
+    ] {
+        let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    identifiers(compiler, application);
     lists(compiler, application);
     observations(compiler, application);
     traversal(compiler, application);

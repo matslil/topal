@@ -818,7 +818,11 @@ fn check_utf8(compiler: &Path, application: &Path) {
     let output = run(application, "aé月🦊e\u{301}".as_bytes());
     assert!(output.status.success());
     assert_eq!(output.stdout, "1a2é3月4🦊1e2\u{301}".as_bytes());
-    for bad in ["\u{feff}\u{feff}", "e\u{301}\"x\"e\u{301}", "é is 1\né"] {
+    for bad in [
+        "\u{feff}\u{feff}",
+        "e\u{301}\"x\"e\u{301}",
+        "e\u{301} is 1\ne\u{301}",
+    ] {
         let output = run(compiler, format!("{HEADER}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());

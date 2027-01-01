@@ -7556,6 +7556,60 @@ literal-binding is fn ((local : List String, mode : String, ty : String, name : 
     = "roots" then local prepend (third line) prepend (key-for ("/closed/%x." concat name))
     otherwise local
 
+# TOPAL-SYN-LEX-001. Within this repertoire every permitted
+# non-ASCII scalar is an NFC starter with no combining or Hangul
+# context. Unknown classes and marks cannot prove an NFC spelling.
+# Only extend an identifier if an additional character was proved.
+symbol-class is fn (ch : String) -> String
+  ch byte-count Utf8
+    = 1 then "bad"
+    otherwise picture-kind ch
+
+extended-letter is fn ((used : String, ch : String)) -> (String, String)
+  class is symbol-class ch
+  class
+    = "picture" then ("ok", "yes")
+    = "ordinary" then ("ok", "yes")
+    otherwise ("bad", used)
+
+word-scalar is fn ((phase : String, used : String, ch : String)) -> (String, String)
+  next is id-char (phase, ch)
+  next
+    = "bad" then extended-letter (used, ch)
+    otherwise (next, used)
+
+embedded-symbol is fn ((phase : String, used : String), ch : String) -> (String, String)
+  ch
+    = "+" then (id-hyphen phase, "yes")
+    otherwise word-scalar (phase, used, ch)
+
+extended-step is fn ((phase : String, used : String), ch : String) -> (String, String)
+  phase
+    = "bad" then (phase, used)
+    otherwise (phase, used) embedded-symbol ch
+
+extended-proof is fn ((phase : String, used : String)) -> String
+  fold-check (phase, "ok", fold-check (used, "yes", "reuse"))
+
+extended-name is fn ((env : List String, name : String)) -> String
+  status is (unicode-scalar-characters name) fold ("", "") { state, ch } state extended-step ("" concat ch)
+  fold-check (find-name (env, name), "", extended-proof status)
+
+extended-binding is fn ((env : List String, name : String, actual : String, expected : String)) -> String
+  valid is binding-check (expected, actual, "ok")
+  valid
+    = "ok" then extended-name (env, name)
+    otherwise "bad"
+
+# Keep the original root binding as the dictionary key. Only the
+# already checked SSA operand reaches the immutable reference path.
+local-status is fn ((env : List String, mode : String, name : String, actual : String, expected : String, check : String)) -> String
+  status is binding-check (expected, actual, check)
+  key is mode concat status
+  key
+    = "rootbad" then extended-binding (env, name, actual, expected)
+    otherwise binding-form (env, mode, actual, status)
+
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   name is hd line
@@ -7565,7 +7619,7 @@ ordinary-local is fn ((pubs : List String, env : List String, mode : String, res
   code is (expr-code answer) concat "%x." concat name concat " = " concat (alias-value (ty, ref)) concat "
 "
   check is binding-name (env, name)
-  valid is binding-form (env, mode, ty, usable (ref, binding-check (subject-ty, ty, check)))
+  valid is usable (ref, local-status (env, mode, name, ty, subject-ty, check))
   valid
     = "reuse" then (pubs, env prepend ty prepend (key-for name) prepend ref prepend (key-for ("/operand/" concat name)), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
     = "discard" then (pubs, env prepend "yes" prepend (key-for "/statement"), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
