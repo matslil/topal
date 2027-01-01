@@ -976,3 +976,13 @@ then migrate helpers and retire the superseded code as specified by
   [shared example](../../examples/language/strings-and-products.t)
   reaches 258 of 322 and 252 of the original 306. General Record
   containment, expression propagation and dynamic observations remain open.
+* **Step 2, represented container packages.** Under
+  `TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001`, check complete
+  field types, preserve supplied argument order, evaluate omitted
+  closed defaults afterward and pass one operand per declared field.
+  Keep the prefix of a Tuple return type while reading each Result
+  domain and Range endpoint. Reuse typed projections for each wide
+  member of the terminal Tuple. The
+  [shared example](../../examples/language/container-packaged-fields.t)
+  reaches 259 of 322 and 253 of the original 306. Compound packages,
+  general nested products and debug evidence remain open.

@@ -1038,6 +1038,8 @@ output-type is fn ((phase : String, env : List String, first : String, names : L
     = "Unit" then (pack, env, first, names, "", arg, right, out concat "u", pack)
     = "Optional" then ("out-opt", env, first, names, "", arg, right, out, pack)
     = "List" then ("out-element", env, first, names, "", arg, right, out, pack)
+    = "Range" then ("endpoint", env, first, names, out, arg, right, "", "tuple-field")
+    = "Result" then ("result-open", env, first, names, out, arg, right, "", "tuple-field")
     otherwise enum-output (phase, env, first, names, name, arg, right, out, pack, x)
 
 enum-right is fn ((env : List String, first : String, names : List String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -1206,6 +1208,7 @@ result-pair is fn (x : String) -> String
 result-field is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String)) -> (String, List String, String, List String, String, String, String, String, String)
   pack
     = "result-output" then ("done", env, first, names, "", arg, right, out, "done")
+    = "tuple-field" then ("out-field", env, first, names, "", arg, right, name concat out, "out-field")
     = "result-right" then ("right-close", env prepend out prepend (key-for (parameter-slot right)), first, names, "", arg, right, "", "")
     otherwise add-field (phase, env, first, names, name, arg, right, "", pack, out)
 
@@ -6879,6 +6882,23 @@ binding-classifier is fn ((env : List String, classifier : List String)) -> Stri
     = "done" then ty
     otherwise ""
 
+# TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001. One complete
+# classifier per operand. Only the return position admits a sequence.
+package-type is fn (valid : String, ty : String) -> String
+  ty
+    = "7" then valid
+    = "8" then valid
+    = "y" then valid
+    = "z" then valid
+    = "v" then valid
+    = "p" then valid
+    = "6" then valid
+    otherwise record-field-type (ty, valid)
+
+package-output is fn ((ty : String, valid : String)) -> String
+  fields is reversed-fields ty
+  fields fold (usable (ty, valid)) { prior, field } prior package-type field
+
 # TOPAL-COMPILER-PACKAGED-OPERAND-001. Validate even an unused
 # default in the enclosing declaration scope, before the parameters
 # exist. Its private thunk runs only for an omitted field.
@@ -6903,7 +6923,7 @@ package-member is fn ((pubs : List String, scope : List String, name : String, l
   key is package-key (name, label)
   ty is binding-classifier (pubs, skip-two header)
   syntax is fold-check (second header, ":", fold-check (id-name label, "ok", valid))
-  check is fold-check (find-name (scope, key), "", record-field-type (ty, syntax))
+  check is fold-check (find-name (scope, key), "", syntax package-type ty)
   typed is scope prepend ty prepend (key-for key)
   fields is typed prepend label prepend (key-for (package-key (name, "/" concat index)))
   missing is split-remaining parts
@@ -6911,10 +6931,19 @@ package-member is fn ((pubs : List String, scope : List String, name : String, l
     = "" then field-default (pubs, fields, name, labels prepend label, Empty String, closers, index concat "p", code, data, check, label, after-tokens parts)
     otherwise (pubs, fields, name, labels prepend label, Empty String, closers, index concat "p", code, data, check)
 
+# A field default following Int or Nat is a delimiter here.
+# Drop only its speculative numeric conversion position.
+package-prefix is fn (pending : List String) -> List String
+  marker is third pending
+  marker
+    = "/check" then more pending
+    otherwise pending
+
 package-field is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String), x : String) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
   token is traversal-delimiter (closers, x)
   token
     = "," then package-member (pubs, scope, name, labels, pending, closers, index, code, data, valid)
+    = "default" then (pubs, scope, name, labels, (package-prefix pending) prepend x, closers, index, code, data, valid)
     = ")" then (pubs, scope, name, labels, pending, closers, index, code, data, "bad")
     otherwise (pubs, scope, name, labels, pending prepend x, traversal-stack (closers, x), index, code, data, valid)
 
@@ -6940,7 +6969,7 @@ package-definition is fn ((pubs : List String, scope : List String, name : Strin
   names is labels fold (scope prepend "//end-package") { state, label } state prepend label
   header is names prepend ("//package/" concat name) prepend ty prepend (key-for (package-key (name, "/result")))
   declared is header prepend "packaged" prepend (key-for name)
-  shape is fold-check (hd closers, "", record-field-type (ty, valid))
+  shape is fold-check (hd closers, "", package-output (ty, valid))
   check is usable (hd labels, shape)
   initial is (declared, name, "", pubs, check)
   final is (ordered labels) fold initial { state, x } state package-parameters x
@@ -7855,7 +7884,7 @@ unchanged-field is fn ((env : List String, scope : List String, name : String, b
     otherwise (env, scope, name, base)
 
 record-scope is fn ((env : List String, scope : List String, name : String, base : String), labels : List String) -> List String
-  remember-body (scope prepend "record" prepend (key-for name) prepend "yes" prepend (key-for "/has-record"), "/labels/" concat name, labels)
+  remember-body (scope prepend "record" prepend (key-for name), "/labels/" concat name, labels)
 
 finish-record is fn ((env : List String, scope : List String, name : String, base : String, labels : List String)) -> List String
   initial is (env, scope, name, base)
@@ -8083,9 +8112,8 @@ classified-line is fn ((pubs : List String, env : List String, mode : String, re
 decomposed-product is fn ((pubs : List String, env : List String, mode : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   reversed is ordered (tl line)
   syntax is fold-check (hd line, "(", fold-check (hd reversed, ")", mode))
-  valid is fold-check (syntax, "root", find-name (env, "/has-record"))
-  valid
-    = "yes" then (pubs, remember-body (env, "/members", record-tokens reversed), "mixed", "root", "", stamp, body, globals, stamp, Empty String)
+  syntax
+    = "root" then (pubs, remember-body (env, "/members", record-tokens reversed), "mixed", "root", "", stamp, body, globals, stamp, Empty String)
     otherwise bad-file line
 
 expression-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -11484,10 +11512,10 @@ display-step is fn ((fields : List String, path : String, suffix : String, code 
     Empty then (fields, path, suffix, code, mark)
     Entry (one, rest) then render-field (fields, path, suffix, code, mark, ty)
 
-display-end is fn ((fields : List String, path : String, suffix : String, code : String, mark : String)) -> String
+display-end is fn ((fields : List String, path : String, suffix : String, code : String, mark : String), index : String) -> String
   show is field-display (hd fields, path, mark)
-  ending is "%fields = call ptr @join(ptr %show." concat mark concat ", ptr " concat suffix concat ")
-%product = call ptr @join(ptr @opening, ptr %fields)
+  ending is "%fields" concat index concat " = call ptr @join(ptr %show." concat mark concat ", ptr " concat suffix concat ")
+%product" concat index concat " = call ptr @join(ptr @opening, ptr %fields" concat index concat ")
 "
   show
     = "" then ""
@@ -11496,7 +11524,7 @@ display-end is fn ((fields : List String, path : String, suffix : String, code :
 product-result is fn ((fields : List String, value : String, body : String, globals : String)) -> String
   initial is (fields, value, "@closing", body, "v")
   final is fields fold initial { state, ty } state display-step ty
-  code is display-end final
+  code is final display-end ""
   code
     = "" then ""
     otherwise text-result ("%product", code, globals)
@@ -11586,8 +11614,8 @@ record-result is fn ((env : List String, name : String, body : String, globals :
   record-text final
 
 # TOPAL-COMPILER-RECORD-001. For a terminal Tuple, a decomposed
-# Record has no machine boundary. Evaluate each member once, in
-# order. Join observations only after checking each member.
+# Record or wide product needs no new machine boundary. Evaluate
+# each member once, in order, and keep disjoint projection names.
 observed-record is fn ((env : List String, name : String, types : String, prior : String, prefix : String, body : String, globals : String), mark : String) -> (String, String, String, String, String)
   ref is "%row." concat mark
   code is body concat ref concat " = call ptr @join(ptr " concat prior concat ", ptr @closing)
@@ -11609,13 +11637,29 @@ observed-type is fn (ty : String) -> String
     = "{ptr,ptr}" then both
     otherwise record-field-type (ty, "ok")
 
-observe-field is fn ((ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
+observe-product is fn ((fields : List String, ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
+  initial is (fields, ref, "@closing", body, "member." concat stamp)
+  final is fields fold initial { state, field } state display-step field
+  code is final display-end stamp
+  valid is usable (code, package-output (ty, "ok"))
+  valid
+    = "ok" then (ty, "%product" concat stamp, code, data, increment stamp)
+    otherwise ("", "", "", "", "")
+
+observe-small is fn ((ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
   mark is "member." concat stamp
   show is record-field-display (ty, ref, mark)
   valid is usable (ref, usable (show, observed-type ty))
   valid
     = "ok" then (ty, "%show." concat mark, body concat show, data, increment stamp)
     otherwise ("", "", "", "", "")
+
+observe-field is fn ((ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
+  fields is reversed-fields ty
+  many is third fields
+  many
+    = "" then observe-small (ty, ref, body, data, stamp)
+    otherwise observe-product (fields, ty, ref, body, data, stamp)
 
 observe-member is fn ((env : List String, tokens : List String, kind : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
   kind
@@ -11624,12 +11668,12 @@ observe-member is fn ((env : List String, tokens : List String, kind : String, b
 
 first-member is fn (kind : String) -> String
   kind
-    = "record" then "single-record"
+    = "aggregate" then "single"
     otherwise "plain"
 
 more-members is fn ((status : String, kind : String)) -> String
   kind
-    = "record" then "record"
+    = "aggregate" then "aggregate"
     otherwise status
 
 before-member is fn ((prior : String, sep : String)) -> String
@@ -11643,8 +11687,19 @@ member-status is fn ((status : String, kind : String)) -> String
   status
     = "bad" then "bad"
     = "" then first-member kind
-    = "single-record" then "record"
+    = "single" then "aggregate"
     otherwise more-members (status, kind)
+
+observed-width is fn (ty : String) -> String
+  many is third (reversed-fields ty)
+  many
+    = "" then "plain"
+    otherwise "aggregate"
+
+observed-shape is fn ((kind : String, ty : String)) -> String
+  kind
+    = "record" then "aggregate"
+    otherwise observed-width ty
 
 mixed-member is fn ((env : List String, pending : List String, closers : List String, status : String, types : String, prior : String, body : String, globals : String, stamp : String)) -> (List String, List String, List String, String, String, String, String, String, String)
   fields is ordered pending
@@ -11655,7 +11710,8 @@ mixed-member is fn ((env : List String, pending : List String, closers : List St
   start is before-member (prior, sep)
   code is (expr-code value) concat start concat next concat " = call ptr @join(ptr " concat sep concat ", ptr " concat (expr-value value) concat ")
 "
-  ok is usable (expr-value value, member-status (status, kind))
+  shape is observed-shape (kind, expr-type value)
+  ok is usable (expr-value value, member-status (status, shape))
   (env, Empty String, closers, ok, types concat (expr-type value), next, code, expr-data value, expr-stamp value)
 
 member-step is fn ((env : List String, pending : List String, closers : List String, status : String, types : String, prior : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, List String, String, String, String, String, String, String)
@@ -11667,7 +11723,7 @@ member-step is fn ((env : List String, pending : List String, closers : List Str
 mixed-end is fn ((env : List String, pending : List String, closers : List String, status : String, types : String, prior : String, body : String, globals : String, stamp : String)) -> String
   checked is fold-check (hd closers, "", status)
   checked
-    = "record" then record-text (env, "", types, prior, "", body, globals)
+    = "aggregate" then record-text (env, "", types, prior, "", body, globals)
     otherwise ""
 
 mixed-result is fn ((env : List String, body : String, globals : String, stamp : String)) -> String

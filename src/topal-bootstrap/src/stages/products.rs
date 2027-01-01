@@ -9,6 +9,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     list_boundaries(compiler, application);
     record_boundaries(compiler, application);
     packages(compiler, application);
+    packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
     repeated(compiler, application);
@@ -383,6 +384,83 @@ fn record_boundaries(compiler: &Path, application: &Path) {
     ] {
         let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
+#[test]
+fn check_first_stage() {
+    let work = super::work();
+    let compiler = work.0.join("compiler");
+    let module = super::emit::module(&super::compiler_program());
+    super::publish(&module, &compiler, super::COMPILER).unwrap();
+    packaged_containers(&compiler, &work.0.join("application"));
+}
+
+// TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001.
+fn packaged_containers(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/container-packaged-fields.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        concat!(
+            "((Entry ( 20, Entry ( 22, Empty ) ), Some 42, 42, 40 ..= 42), ",
+            "(Entry ( 20, Entry ( 22, Empty ) ), None, 42, 40 ..= 42))\n"
+        ),
+    );
+    let ir = translate(compiler, source);
+    let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
+    let first = main.split_once("call fastcc ptr @f.retain(").unwrap().0;
+    let mut before = 0;
+    for name in ["make-span", "make-outcome", "make-maybe", "make-values"] {
+        let call = format!("call ptr @f.{name}(");
+        assert_eq!(first.matches(&call).count(), 1);
+        let at = first.find(&call).unwrap();
+        assert!(at > before);
+        before = at;
+    }
+    assert_eq!(
+        main.matches("call fastcc ptr @.default.retain.maybe()")
+            .count(),
+        1
+    );
+    assert_eq!(main.matches("call fastcc ptr @f.retain(").count(), 2);
+    let (_, second) = main.split_once("call fastcc ptr @f.retain(").unwrap();
+    let explicit = second.find("call ptr @f.make-values(").unwrap();
+    let default = second
+        .find("call fastcc ptr @.default.retain.maybe()")
+        .unwrap();
+    let invoke = second.find("call fastcc ptr @f.retain(").unwrap();
+    assert!(explicit < default && default < invoke);
+    assert!(ir.contains("define internal fastcc ptr @f.retain(ptr %x.values, ptr %x.maybe, ptr %x.outcome, ptr %x.span)"));
+    let wide = format!(
+        "{HEADER}group is fn (x : Int) -> (Int, Boolean, String)\n  (x, true, \"ok\")\n(group 4, group 2)"
+    );
+    check_closed(
+        compiler,
+        application,
+        &wide,
+        "((4, true, \"ok\"), (2, true, \"ok\"))\n",
+    );
+    for invalid in [
+        source.replace("span is make-span ()", "span is 42"),
+        source.replace("outcome is make-outcome ()", "outcome is make-maybe ()"),
+        source.replace("maybe is make-maybe ()", "maybe is make-outcome ()"),
+        source.replace("default None Int", "default None Boolean"),
+        source.replace("span : Range Int", "span : Range Rational"),
+        source.replace("values is make-values ()", "values is make-outcome ()"),
+        source.replace("outcome : Result (Int,", "outcome : Result (Rational,"),
+        source.replace("span : Range Int", "span : Range String"),
+        source.replace("span : Range Int", "span : Range Int default 42"),
+        source.replace(
+            "ArithmeticErrorCode), span :",
+            "ArithmeticErrorCode) default 42, span :",
+        ),
+        wide.replace("group 2", "group true"),
+    ] {
+        let output = run(compiler, invalid.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{invalid}");
         assert!(output.stdout.is_empty());
     }
 }
