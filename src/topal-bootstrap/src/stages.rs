@@ -15,6 +15,7 @@ mod function_containers;
 mod function_products;
 mod generators;
 mod interfaces;
+mod libraries;
 mod list_queries;
 mod locations;
 mod nested;
@@ -693,6 +694,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     record_boundaries::check(compiler, application);
     units::check(compiler, application);
     transfer::check(compiler, application);
+    libraries::check(compiler, application);
     function_products::check(compiler, application);
     function_containers::check(compiler, application);
     check_pair_equality(compiler, application);

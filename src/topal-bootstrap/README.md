@@ -442,6 +442,15 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Published library functions](src/stages/libraries.rs) use a
+  private source request with explicit scope components and the
+  original source for each module. Selection checks the version,
+  complete path and visibility. Follow transitive calls inside the
+  defining module and check the selected graph in isolation before
+  compiling the application. This covers the remaining two transfer
+  programs and a small String-to-Int entry. No runtime filesystem
+  lookup or public dependency manifest is involved. Overloads,
+  generics and general library resolution remain open.
 * [Dependency-only programs](src/stages/transfer.rs) can explicitly
   select v0.1 of `std` and `advent-of-code` without resolving a member.
   Checking the two identities and versions adds no runtime operation.

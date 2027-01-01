@@ -1436,3 +1436,19 @@ then migrate helpers and retire the superseded code as specified by
   noncanonical dependency declarations, collisions in predicate names
   and negative Tuple fields. This is one of three transfer programs.
   Qualified source dependencies and the application suite remain open.
+* **Step 3, published function dependencies.** The
+  [library tests](../topal-bootstrap/src/stages/libraries.rs) execute
+  the two remaining transfer programs from their original application
+  and library sources. Resolve qualified aliases against published
+  members and follow each helper under its defining scope. Check the
+  selected bodies separately from application names. Changing a
+  helper changes the output. Reject private, absent, ambiguous and
+  version-mismatched selections. Preserve field-level Nat evidence and
+  destructure both operands of a pair call. A private application
+  entry also checks fresh String inputs and returns an Int. This
+  also distinguishes Scope from a (Nat, String) prefix. It covers
+  parts of `TOPAL-COMPILER-LIBRARY-SOURCE-001` and
+  `TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001`. First-stage coverage
+  reaches 330 of 353 runnable examples. The 23 Advent of Code
+  applications, public dependency metadata and wider library
+  resolution remain open.

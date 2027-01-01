@@ -1298,7 +1298,7 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
     = "Character" then add-field (phase, env, first, names, name, arg, right, out, pack, "2")
     = "Function" then special-input (env, first, names, name, pack, "param")
-    = "Scope" then special-input (env, first, names, name, pack, "ns")
+    = "Scope" then special-input (env, first, names, name, pack, "$scope_")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
     = "Int" then add-field (phase, env, first, names, name, arg, right, out, pack, "i")
     = "Nat" then add-field (phase, env, first, names, name, arg, right, out, pack, "n")
@@ -1963,6 +1963,35 @@ endpoint-code is fn (x : String) -> String
     = "Rational" then "8"
     otherwise ""
 
+# Retain a destructured pair in the first position while reading
+# the fields of a second destructured parameter.
+saved-left is fn ((env : List String, names : List String, arg : String, out : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  valid is fold-check (second names, "", product-shape arg)
+  scope is env prepend (hd names) prepend (key-for "/saved-field")
+  valid
+    = "{ptr,ptr}" then ("name", scope, "", Empty String, "", "", ".row", out, "pack")
+    otherwise reject-signature env
+
+right-slot is fn ((name : String, index : String)) -> String
+  name
+    = "_" then ""
+    otherwise "%x." concat name concat " = extractvalue {ptr,ptr} %x..row, " concat index concat "
+"
+
+left-fields is fn (env : List String) -> List String
+  field is find-name (env, "/saved-field")
+  field
+    = "" then Empty String
+    otherwise (Empty String) prepend field
+
+right-pair is fn ((env : List String, first : String, names : List String, arg : String, out : String, left : String, ty : String)) -> (String, List String, String, List String, String, String, String, String, String)
+  code is (right-slot (first, "0")) concat (right-slot (hd names, "1"))
+  scope is env prepend arg prepend (key-for ".row") prepend code prepend (key-for "/right-code")
+  valid is second names
+  valid
+    = "" then ("right-close", scope, left, left-fields env, "", ty, ".row", out, "")
+    otherwise reject-signature env
+
 # TOPAL-COMPILER-TUPLE-PARAMETER-001. A destructured second
 # operand is still one typed argument. Retain the checked first
 # operand while reading the fields of the second.
@@ -1970,7 +1999,7 @@ second-input is fn ((env : List String, first : String, names : List String, arg
   saved is env prepend first prepend (key-for "/saved-name") prepend arg prepend (key-for "/saved-type")
   names
     Empty then ("name", saved, "", names, "", "", ".row", out, "pack")
-    Entry (one, rest) then reject-signature env
+    Entry (one, rest) then saved-left (saved, names, arg, out)
 
 next-input is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
@@ -1986,7 +2015,8 @@ finish-second is fn ((env : List String, first : String, names : List String, ar
   scope is env prepend arg prepend (key-for ".row") prepend (unpack-end final) prepend (key-for "/right-code")
   valid is usable (hd names, shape)
   valid
-    = "ptr" then ("right-close", scope, left, Empty String, "", ty, ".row", out, "")
+    = "ptr" then ("right-close", scope, left, left-fields env, "", ty, ".row", out, "")
+    = "{ptr,ptr}" then right-pair (env, first, names, arg, out, left, ty)
     otherwise reject-signature env
 
 input-end is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
@@ -2693,9 +2723,11 @@ pair-prefix is fn ((machine : String, action : String)) -> String
 # TOPAL-EXEC-COMPLETED-001 and TOPAL-COMPILER-EFFECT-EMPTY-001.
 # Completion evidence and the inert empty row share a machine carrier.
 # Their classifier codes remain distinct, including in overload keys.
+# The Scope sentinel cannot be a sequence of field codes. In particular
+# ns is a (Nat, String) pair or the prefix of a wider product.
 carrier is fn (ty : String) -> String
   ty
-    = "ns" then "i32"
+    = "$scope_" then "i32"
     = "d" then "i8"
     = "e" then "i8"
     = "s" then "ptr"
@@ -2927,7 +2959,7 @@ literal-kind is fn (literal : String) -> String
 
 natural-argument is fn ((env : List String, name : String, value : String)) -> String
   step is find-name (env, "/restore")
-  literal is find-name (env, "/natural/" concat value)
+  literal is number-fact (env, value)
   step
     = name then "n"
     otherwise literal-kind literal
@@ -4906,10 +4938,51 @@ argument-member is fn ((env : List String, ty : String)) -> String
     = "bad" then row-argument ty
     = ty then member
     otherwise nested-argument (ty, member)
-call-member is fn ((env : List String, stack : List String, kind : String, value : String, position : String)) -> String
-  context is fold-check (kind, "i", hd stack)
-  context
-    = "invoke" then refined-input (env, second stack, position, kind, value)
+# A pair of independently proven integers may be passed to an
+# unpacked Nat pair without re-evaluating the original binding.
+pair-evidence is fn ((env : List String, stack : List String, position : String, value : String)) -> String
+  key is position concat "/" concat (second stack)
+  expected is find-name (env, "/nat-parameter/" concat key)
+  proof is find-name (env, "/natural-pair/" concat value)
+  valid is fold-check (hd stack, "invoke", fold-check (expected, "nn", proof))
+  valid
+    = "nn" then argument-member (env, "nn")
+    otherwise argument-member (env, "ii")
+
+# TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001. Match the complete
+# checked prefix before using the expected type of a Tuple field.
+# A nonnegative fact applies only to the current evaluated operand.
+unit-expect-step is fn ((prefix : String, prior : String, selected : String), field : String) -> (String, String, String)
+  prior
+    = prefix then (prefix, prior concat field, field)
+    otherwise (prefix, prior concat field, selected)
+
+unit-expect-end is fn ((prefix : String, prior : String, selected : String)) -> String
+  selected
+
+unit-integer is fn ((env : List String, ty : String, prefix : String, value : String, fallback : String)) -> String
+  fields is ordered (reversed-fields ty)
+  initial is (prefix, "", "")
+  final is fields fold initial { state, x } state unit-expect-step x
+  expected is usable (second fields, unit-expect-end final)
+  expected
+    = "n" then literal-kind (number-fact (env, value))
+    otherwise fallback
+
+unit-field is fn ((env : List String, stack : List String, value : String, position : String, prefix : String)) -> String
+  form is hd stack
+  name is second stack
+  form
+    = "invoke" then unit-integer (env, find-name (env, "/tuple-input/" concat name), prefix, value, refined-input (env, name, position, "i", value))
+    = "=" then unit-integer (env, name, prefix, value, "i")
+    = "!=" then unit-integer (env, name, prefix, value, "i")
+    = "" then unit-integer (env, find-name (env, "/tuple-output"), prefix, value, "i")
+    otherwise "i"
+
+call-member is fn ((env : List String, stack : List String, kind : String, value : String, position : String, prefix : String)) -> String
+  kind
+    = "i" then unit-field (env, stack, value, position, prefix)
+    = "ii" then pair-evidence (env, stack, position, value)
     otherwise argument-member (env, kind)
 
 operator-field is fn ((stack : List String, action : String)) -> String
@@ -4991,7 +5064,7 @@ query-collection is fn ((env : List String, stack : List String, kind : String, 
     otherwise (env, skip-two context, collection-result-type mode, tmp, code, globals, increment stamp)
 
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
-  field is call-member (env, more stack, kind, value, "right")
+  field is call-member (env, more stack, kind, value, "right", second stack)
   combined is make-pair (env, more stack, field, value, body, globals, stamp, second stack, third stack, action)
   route is operand-route (env, stack, field, action)
   route
@@ -5002,7 +5075,7 @@ tuple-field is fn ((env : List String, stack : List String, kind : String, value
     otherwise combined continue-tuple action
 
 first-part is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  field is call-member (env, stack, kind, value, "left")
+  field is call-member (env, stack, kind, value, "left", "")
   field
     = "bad" then bad-expr env
     otherwise store-part (env, stack, field, value, body, globals, stamp)
@@ -5141,7 +5214,7 @@ namespace-action is fn ((payload : String, label : String)) -> String
 
 package-origin is fn ((env : List String, kind : String, value : String)) -> String
   kind
-    = "ns" then value
+    = "$scope_" then value
     = "f" then value
     otherwise structure-operand (env, kind, value)
 
@@ -5329,7 +5402,7 @@ invocation is fn (argument : String) -> String
   argument
     = "nullary." then "open-unit"
     = "param." then "function-input"
-    = "ns." then "scope-input"
+    = "$scope_." then "scope-input"
     otherwise ""
 
 nullary-open is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -6338,7 +6411,7 @@ namespace-value is fn ((env : List String, stack : List String, value : String, 
   expected is find-name (env, package-key (third stack, second stack))
   mode is fold-check (hd stack, "package", expected)
   mode
-    = "ns" then package-value (env, stack, "ns", value, body, globals, stamp, x)
+    = "$scope_" then package-value (env, stack, "$scope_", value, body, globals, stamp, x)
     otherwise boundary (env, stack, "w", "@root.scope", body, globals, stamp, x)
 
 scope-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -8049,7 +8122,7 @@ scope-args is fn ((scope : List String, params : String, args : String)) -> Stri
   args
 
 scope-result is fn ((env : List String, name : String)) -> String
-  find-name (env, (call-key (name, "ns.")) concat "/ordinary")
+  find-name (env, (call-key (name, "$scope_.")) concat "/ordinary")
 
 scope-tokens is fn ((env : List String, key : String)) -> List String
   before-tokens (anonymous-record (env, key))
@@ -8245,7 +8318,7 @@ snapshot-parameter is fn ((env : List String, name : String, scope : List String
   operand is typed-operand (ty, "%x." concat label)
   next is pattern-append (params, operand)
   ty
-    = "ns" then (env, name, field-scope (scope, label, "scope"), next concat extra, extra)
+    = "$scope_" then (env, name, field-scope (scope, label, "scope"), next concat extra, extra)
     = "f" then (env, name, field-scope (scope, label, "f"), pattern-append (params, "i32 %x." concat label concat extra), extra)
     otherwise (env, name, field-scope (scope, label, ty), next, extra)
 
@@ -8826,7 +8899,7 @@ unique-inputs is fn ((pubs : List String, name : String, inputs : String, mode :
 
 nonempty-overload is fn ((pubs : List String, name : String, inputs : String, mode : String)) -> String
   inputs
-    = "ns." then "bad"
+    = "$scope_." then "bad"
     = "param." then "bad"
     = "nullary." then "bad"
     otherwise unique-inputs (pubs, name, inputs, mode)
@@ -8835,7 +8908,7 @@ overload-key is fn ((pubs : List String, name : String, inputs : String, mode : 
   first is find-name (pubs, name concat "/first")
   first
     = "" then fold-check (find-name (pubs, name), "", "ok")
-    = "ns." then "bad"
+    = "$scope_." then "bad"
     = "param." then "bad"
     = inputs then unique-inputs (pubs, name, inputs, mode)
     = "nullary." then "bad"
@@ -9009,6 +9082,7 @@ pair-header is fn ((env : List String, name : String, left : String, right : Str
 natural-parameter is fn ((env : List String, name : String, position : String, ty : String)) -> List String
   ty
     = "n" then env prepend ty prepend (key-for ("/nat-parameter/" concat position concat "/" concat name))
+    = "nn" then env prepend ty prepend (key-for ("/nat-parameter/" concat position concat "/" concat name))
     otherwise env
 
 # TOPAL-SYN-ORDER-001. A Nat argument can also use an Int
@@ -9051,22 +9125,24 @@ binary-header is fn ((env : List String, name : String, left : String, right : S
   scope is natural-parameter (first, name, "right", right)
   binary-aliases (scope, name, left, right, inputs, mode)
 
-# TOPAL-COMPILER-LIBRARY-MODULE-SELECTION-001. A single flat
-# Tuple made entirely of Nat fields requires evidence at every
-# position. Refine the first and each subsequent operand separately.
+# Retain a possible contextual Nat at its actual position. A
+# neighboring Int field is still checked using the ordinary rules.
 natural-field is fn (status : String, field : String) -> String
-  fold-check (field, "n", status)
+  field
+    = "n" then "yes"
+    otherwise status
 
-tuple-parameters is fn ((env : List String, name : String, ty : String)) -> List String
+natural-tuple is fn ((env : List String, key : String, ty : String)) -> List String
   fields is reversed-fields ty
-  valid is fields fold (usable (second fields, "ok")) { state, x } state natural-field x
+  present is fields fold "" { state, x } state natural-field x
+  valid is usable (second fields, present)
   valid
-    = "ok" then natural-parameter (natural-parameter (env, name, "left", "n"), name, "right", "n")
+    = "yes" then env prepend ty prepend (key-for key)
     otherwise env
 
 register-call is fn ((env : List String, name : String, left : String, right : String, inputs : String, mode : String)) -> List String
   right
-    = "" then tuple-parameters (env, name, left)
+    = "" then natural-tuple (env, "/tuple-input/" concat name, left)
     otherwise binary-header (env, name, left, right, inputs, mode)
 
 body-context is fn ((env : List String, mode : String)) -> List String
@@ -9121,7 +9197,7 @@ result-kind is fn ((valid : String, ty : String)) -> String
 
 declaration-kind is fn ((valid : String, ty : String, inputs : String)) -> String
   inputs
-    = "ns." then fold-check (valid, "done", "namespace-template")
+    = "$scope_." then fold-check (valid, "done", "namespace-template")
     = "param." then fold-check (valid, "done", "template")
     otherwise result-kind (valid, ty)
 
@@ -9334,7 +9410,7 @@ package-field-type is fn ((pubs : List String, ty : String, syntax : String)) ->
 
 package-action is fn ((ty : String, missing : String)) -> String
   ty
-    = "ns" then "namespace"
+    = "$scope_" then "namespace"
     = "f" then "namespace"
     otherwise missing
 
@@ -9346,7 +9422,7 @@ package-method is fn ((valid : String, label : String)) -> String
 package-classifier is fn ((pubs : List String, tokens : List String)) -> String
   special is fold-check (second tokens, "", hd tokens)
   special
-    = "Scope" then "ns"
+    = "Scope" then "$scope_"
     = "Function" then "f"
     otherwise structure-classifier (pubs, special, tokens)
 
@@ -9354,7 +9430,7 @@ package-default is fn ((pubs : List String, ty : String, source : String)) -> St
   op is symbolic-operation source
   tag is find-name (pubs, "/identity/" concat op)
   ty
-    = "ns" then fold-check (source, "root", source)
+    = "$scope_" then fold-check (source, "root", source)
     otherwise usable (tag, "@observed." concat tag)
 
 closed-field is fn ((operand : String, valid : String)) -> String
@@ -9904,6 +9980,7 @@ plain-expression is fn ((env : List String, line : List String, body : String, g
   constructor is hd line
   constructor
     = "Entry" then expected-entry (env, line, body, globals, stamp, expected)
+    = "(" then contextual-value (natural-tuple (env, "/tuple-output", expected), line, body, globals, stamp, expected)
     otherwise contextual-value (env, line, body, globals, stamp, expected)
 
 # TOPAL-NUM-RATIONAL-INT-EXACT-001. Prove a zero remainder
@@ -10372,10 +10449,22 @@ list-proof is fn ((scope : List String, name : String, line : List String, ty : 
     = "H" then collection-proof (scope, name, line)
     otherwise scope
 
+literal-pair is fn ((scope : List String, name : String, line : List String)) -> List String
+  rest is more line
+  a is fold-check (second line, "(", fold-check (hd rest, ",", "ok"))
+  b is fold-check (third rest, ")", fold-check (hd (more rest), "", a))
+  first is literal-kind (bound-number (scope, third line))
+  last is literal-kind (bound-number (scope, second rest))
+  proof is fold-check (b, "ok", first concat last)
+  proof
+    = "nn" then scope prepend proof prepend (key-for ("/natural-pair/%x." concat name))
+    otherwise scope
+
 literal-binding is fn ((local : List String, mode : String, ty : String, name : String, line : List String)) -> List String
   key is mode concat ty
   literal is fold-check (second line, q"""q, fold-check (hd (more line), "", "yes"))
   key
+    = "rootii" then literal-pair (local, name, line)
     = "rooti" then number-binding (local, name, line)
     = "rootn" then number-binding (local, name, line)
     = "rootq" then number-binding (local, name, line)
@@ -14435,15 +14524,31 @@ ok:
 "llvm
   runtime (adapter concat program)
 
+# TOPAL-SELF-COMP-001. The private application adapter supplies
+# the actual input on each invocation. Exact Int and Nat already
+# carry the canonical decimal text used by the output boundary.
+integer-entry is fn ((globals : String, entry : String)) -> String
+  newline is "@application.line = " concat (encode "
+")
+  code is "define internal ptr @application.value(ptr %input) {
+%value = call ptr " concat entry concat "(ptr %input)
+%answer = call ptr @join(ptr %value, ptr @application.line)
+ret ptr %answer
+}
+"
+  text-module (globals concat newline concat code, "@application.value", "")
+
 function-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
   code is close-function (mode, result-ty, subject-ty, value, body)
   key is call-key ("solve", "s.")
   context is select-mode (pubs, key)
   output is find-name (pubs, key concat "/" concat context)
   entry is "@f." concat (qualified-symbol (pubs, "solve", "s.", context))
-  valid is usable (code, fold-check (output, "s", "ok"))
+  valid is usable (code, output)
   valid
-    = "ok" then text-module (globals concat code, entry, diagnostic-entry pubs)
+    = "s" then text-module (globals concat code, entry, diagnostic-entry pubs)
+    = "i" then integer-entry (globals concat code, entry)
+    = "n" then integer-entry (globals concat code, entry)
     otherwise ""
 
 boolean-result is fn ((value : String, body : String, globals : String)) -> String
@@ -25056,12 +25161,269 @@ unit-pair is fn (request : List String) -> String
     = "ok" then unit-resolve (unit-source (selected-source (lex-source entry)), ordered (tl fields), unit-source (selected-source (lex-source (hd fields))))
     otherwise ""
 
+# TOPAL-COMPILER-LIBRARY-SOURCE-001. Keep each module's declarations
+# under a full path. The catalog contains signatures and original
+# bodies, including private helpers. Only a published function can
+# be the starting point of a qualified selection.
+link-member is fn ((scope : String, name : String)) -> String
+  scope concat " " concat name
+
+link-spelling is fn (word : String) -> String
+  valid is id-name word
+  valid
+    = "ok" then valid
+    otherwise usable (unit-query-word word, "ok")
+
+link-save is fn ((chunks : List String, symbol : String, body : List String)) -> List String
+  symbol
+    = "" then chunks
+    otherwise flow-save (chunks, symbol, "body", ordered body)
+
+link-publish is fn ((env : List String, symbol : String, visibility : String)) -> List String
+  visibility
+    = "pub" then flow-put (env, symbol, "access", "pub")
+    otherwise env
+
+link-unique is fn ((prior : String, symbol : String)) -> String
+  prior
+    = "" then symbol
+    otherwise "/overload"
+
+link-register is fn ((env : List String, chunks : List String, scope : String, mark : String, line : List String, body : List String, symbol : String)) -> (List String, List String, String, String, List String, List String, String)
+  header is root-tokens line
+  name is hd header
+  valid is fold-check (second header, "is", fold-check (third header, "fn", link-spelling name))
+  next is "linked-member-" concat mark
+  key is link-member (scope, name)
+  previous is flow-get (env, "member", key)
+  a is flow-put (env, "member", key, link-unique (previous, next))
+  b is flow-put (a, next, "scope", scope)
+  c is flow-put (b, "reserved", next, "reserved")
+  declared is link-publish (c, next, hd line)
+  entries is link-save (chunks, symbol, body)
+  nil is Empty String
+  valid
+    = "ok" then (declared, entries, scope, increment mark, nil, put-row (nil, header), next)
+    otherwise (env, entries, scope, mark, nil, nil, "")
+
+link-module-row is fn ((env : List String, chunks : List String, scope : String, mark : String, line : List String, body : List String, symbol : String)) -> (List String, List String, String, String, List String, List String, String)
+  indent is hd line
+  nil is Empty String
+  indent
+    = "  " then (env, chunks, scope, mark, nil, put-row (body, line), symbol)
+    = "    " then (env, chunks, scope, mark, nil, put-row (body, line), symbol)
+    = "      " then (env, chunks, scope, mark, nil, put-row (body, line), symbol)
+    otherwise link-register (env, chunks, scope, mark, line, body, symbol)
+
+link-module-token is fn ((env : List String, chunks : List String, scope : String, mark : String, line : List String, body : List String, symbol : String), x : String) -> (List String, List String, String, String, List String, List String, String)
+  x
+    = "
+" then link-module-row (env, chunks, scope, mark, ordered line, body, symbol)
+    otherwise (env, chunks, scope, mark, line prepend x, body, symbol)
+
+link-module-end is fn ((env : List String, chunks : List String, scope : String, mark : String, line : List String, body : List String, symbol : String)) -> (List String, List String, String, List String, String)
+  entries is link-save (chunks, symbol, body)
+  (env, entries, mark, line, "ok")
+
+link-module is fn ((env : List String, chunks : List String, mark : String, path : List String, text : String, valid : String)) -> (List String, List String, String, List String, String)
+  scope is row-key path
+  checked is path fold valid { state, x } state unit-label x
+  identity is flow-get (env, "selected", hd path)
+  prior is flow-get (env, "unit", scope)
+  contents is unit-source (selected-source (lex-source text))
+  verified is fold-check (prior, "", fold-check (identity, "yes", usable (hd contents, checked)))
+  nil is Empty String
+  registered is flow-put (env, "unit", scope, "yes")
+  initial is (registered, chunks, scope, mark, nil, nil, "")
+  final is contents fold initial { state, x } state link-module-token x
+  verified
+    = "ok" then link-module-end final
+    otherwise (env, chunks, mark, nil, "bad")
+
+link-frame is fn ((env : List String, chunks : List String, mark : String, line : List String, valid : String)) -> (List String, List String, String, List String, String)
+  words is ordered (skip-two line)
+  a is fold-check (hd line, "/text", fold-check (hd words, "library", valid))
+  link-module (env, chunks, mark, tl words, second line, a)
+
+link-token is fn ((env : List String, chunks : List String, mark : String, line : List String, valid : String), x : String) -> (List String, List String, String, List String, String)
+  x
+    = "
+" then link-frame (env, chunks, mark, line, valid)
+    otherwise (env, chunks, mark, line prepend x, valid)
+
+# Resolve aliases at their own declaration. The application cannot
+# refer to compiler-assigned symbols, even when it knows the spelling.
+link-queue is fn ((pending : List String, state : String, symbol : String)) -> List String
+  state
+    = "" then pending prepend symbol
+    otherwise pending
+
+link-check-word is fn ((env : List String, word : String, valid : String)) -> String
+  reserved is flow-get (env, "reserved", word)
+  fold-check (reserved, "", valid dependency-word word)
+
+link-reference is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String), word : String) -> (List String, String, List String, List String, String)
+  symbol is flow-get (env, "member", link-member (scope, word))
+  prior is flow-get (env, symbol, "queued")
+  work is link-queue (pending, prior, symbol)
+  status is link-check-word (env, word, valid)
+  symbol
+    = "" then (env, scope, pending, out prepend word, status)
+    = "/overload" then (env, scope, pending, out, "bad")
+    otherwise (flow-put (env, symbol, "queued", "yes"), scope, work, out prepend symbol, status)
+
+link-alias is fn ((env : List String, pending : List String, out : List String, valid : String, line : List String)) -> (List String, List String, List String, String, List String)
+  name is hd line
+  key is link-member ("application", name)
+  symbol is flow-get (env, "member", row-key (skip-two line))
+  access is flow-get (env, symbol, "access")
+  existing is flow-get (env, "member", key)
+  a is fold-check (second line, "is", fold-check (link-spelling name, "ok", valid))
+  b is fold-check (access, "pub", fold-check (existing, "", a))
+  fresh is flow-get (env, symbol, "queued")
+  work is link-queue (pending, fresh, symbol)
+  scope is flow-put (env, "member", key, symbol)
+  registered is flow-put (scope, symbol, "queued", "yes")
+  (registered, work, out, link-check-word (env, name, b), Empty String)
+
+link-statement is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String)) -> (List String, List String, List String, String, List String)
+  (env, pending, out prepend "
+", valid, Empty String)
+
+link-row is fn ((env : List String, pending : List String, out : List String, valid : String, line : List String)) -> (List String, List String, List String, String, List String)
+  identity is flow-get (env, "selected", third line)
+  initial is (env, "application", pending, out, valid)
+  identity
+    = "yes" then link-alias (env, pending, out, valid, line)
+    otherwise link-statement (line fold initial { state, x } state link-reference x)
+
+link-app-token is fn ((env : List String, pending : List String, out : List String, valid : String, line : List String), x : String) -> (List String, List String, List String, String, List String)
+  x
+    = "
+" then link-row (env, pending, out, valid, ordered line)
+    otherwise (env, pending, out, valid, line prepend x)
+
+# Extend the work list while rewriting a selected body under its
+# original namespace. Each helper is reached at most once.
+link-definition is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String), chunks : List String) -> (List String, List String, List String, List String, String)
+  (env, pending, chunks, out, valid)
+
+link-expand is fn ((env : List String, pending : List String, chunks : List String, out : List String, valid : String, symbol : String)) -> (List String, List String, List String, List String, String)
+  scope is flow-get (env, symbol, "scope")
+  words is flow-items (chunks, symbol, "body")
+  initial is (env, scope, tl pending, out, usable (hd words, valid))
+  final is words fold initial { state, x } state link-reference x
+  final link-definition chunks
+
+link-step is fn ((env : List String, pending : List String, chunks : List String, out : List String, valid : String), unused : String) -> (List String, List String, List String, List String, String)
+  pending
+    Empty then (env, pending, chunks, out, valid)
+    Entry (one, rest) then link-expand (env, pending, chunks, out, valid, one)
+
+# TOPAL-COMPILER-FUNCTION-INTERFACE-001. Earlier private declarations
+# remain available to the implementation. Preserve their order while
+# checking every role against the declared shape.
+link-interface is fn ((prefix : List String, suffix : List String)) -> String
+  name is second prefix
+  nil is Empty String
+  a is fold-check (hd prefix, "is", fold-check (enum-name name, "ok", "shape"))
+  b is fold-check (hd suffix, "
+", a)
+  phase is fold-check (third prefix, "
+", b)
+  scope is nil prepend name prepend (key-for "/interface")
+  initial is (scope, nil, skip-two prefix, phase, nil)
+  final is (tl suffix) fold initial { state, x } state interface-token x
+  interface-end final
+
+link-program is fn ((tokens : List String, context : List String)) -> String
+  parts is cut-at (tokens, "Interface")
+  marker is split-remaining parts
+  marker
+    = "" then link-interface (ordered (before-tokens parts), after-tokens parts)
+    otherwise program-source (tokens, context)
+
+# Check the closed module-local dependency graph independently before
+# the application is in scope. A missing helper must not resolve to a
+# declaration supplied by the caller.
+link-compile is fn ((declarations : List String, application : List String)) -> String
+  context is (Empty String) prepend "" prepend "v0.1.0-0"
+  sentinel is (single-word "
+") prepend "true"
+  standalone is program-source (unit-query-names (flow-append (declarations, sentinel)), context)
+  tokens is unit-query-names (flow-append (declarations, application))
+  standalone
+    = "" then ""
+    otherwise link-program (tokens, context)
+
+link-end is fn ((env : List String, pending : List String, chunks : List String, out : List String, valid : String), application : List String) -> String
+  status is fold-check (hd pending, "", usable (hd out, usable (hd application, valid)))
+  status
+    = "ok" then link-compile (ordered out, application)
+    otherwise ""
+
+link-closure is fn ((env : List String, pending : List String, out : List String, valid : String, line : List String), chunks : List String) -> String
+  status is fold-check (hd line, "", valid)
+  initial is (env, pending, chunks, Empty String, status)
+  final is chunks fold initial { state, x } state link-step x
+  final link-end (ordered out)
+
+link-application is fn ((env : List String, chunks : List String, mark : String, line : List String, valid : String), entry : List String) -> String
+  nil is Empty String
+  status is fold-check (hd line, "", valid)
+  initial is (env, nil, nil, status, nil)
+  final is entry fold initial { state, x } state link-app-token x
+  final link-closure chunks
+
+link-inputs is fn ((entry : List String, frames : List String, first : String, last : String)) -> String
+  nil is Empty String
+  a is flow-put (nil, "selected", first, "yes")
+  b is flow-put (a, "selected", last, "yes")
+  initial is (b, nil, "1", nil, usable (first, "ok"))
+  final is frames fold initial { state, x } state link-token x
+  final link-application entry
+
+link-pair is fn ((entry : List String, frames : List String, first : String)) -> String
+  last is library-identity (first-row entry)
+  last
+    = "" then ""
+    = first then ""
+    otherwise link-inputs (later-rows entry, frames, first, last)
+
+link-sources is fn ((entry : List String, frames : List String)) -> String
+  first is library-identity (first-row entry)
+  remaining-rows is later-rows entry
+  next is library-request remaining-rows
+  valid is fold-check (library-request entry, "library", usable (first, "ok"))
+  mode is fold-check (valid, "ok", next)
+  mode
+    = "library" then link-pair (remaining-rows, frames, first)
+    = "" then link-inputs (remaining-rows, frames, first, "/absent")
+    otherwise ""
+
+link-request is fn (request : List String) -> String
+  entry is hd request
+  frames is more request
+  a is fold-check (second request, "/text", fold-check (third request, "
+", "ok"))
+  status is fold-check (hd frames, "library", a)
+  status
+    = "ok" then link-sources (unit-source (selected-source (lex-source entry)), frames)
+    otherwise ""
+
+link-units is fn (request : List String) -> String
+  head is hd (more request)
+  head
+    = "module" then unit-pair request
+    = "library" then link-request request
+    otherwise ""
+
 unit-request is fn (words : List String) -> String
   a is fold-check (hd words, "topal-files-v1", second words)
   key is fold-check (a, "
 ", third words)
   key
-    = "application" then unit-pair (more words)
+    = "application" then link-units (more words)
     otherwise ""
 
 checked-source is fn ((revision : String, features : String, tokens : List String), raw : List String) -> String
