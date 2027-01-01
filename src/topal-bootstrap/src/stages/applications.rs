@@ -72,7 +72,21 @@ fn text_input(compiler: &Path, application: &Path) {
     let twice = generic.replace("  values\n", "  values concat values\n");
     build(compiler, application, &read, &[("std words", &twice)]);
     execute(application, "abc", "6\n");
+    let iteration = count.replace(
+        "entry-count parts",
+        "xs is collect (0 iterate ({ item } item + 1) take-while ({ current } current < 3))\n  xs fold 0 { n, x } n * 10 + x",
+    );
+    build(compiler, application, &read, &[("std words", &iteration)]);
+    execute(application, "", "12\n");
+    let empty = iteration.replace("current < 3", "current < 0");
+    build(compiler, application, &read, &[("std words", &empty)]);
+    execute(application, "x", "0\n");
     for invalid in [
+        iteration.replace("item + 1", "item + (entry-count parts)"),
+        iteration.replace("current < 3", "current + 3"),
+        iteration.replace("item + 1", "false"),
+        iteration.replace(" take-while ({ current } current < 3)", ""),
+        iteration.replace("{ current }", "{ current, other }"),
         generic.replace("List Item", "List Int"),
         generic.replace("copy parts", "absent parts"),
         generic.replace("Item : Type", "Item : Unknown"),
@@ -156,6 +170,8 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     execute(application, "svr: dac\ndac: out\n", "0\n");
     execute(application, "svr: fft\nfft: dac\ndac: out\n", "1\n");
     let beams = &[TEXT, PARSE, SEQUENCE];
+    example!(compiler, application, "day04-part1", beams);
+    execute(application, "@.@", "2\n");
     example!(compiler, application, "day07-part1", beams);
     execute(application, ".S.\n.^.", "1\n");
     example!(compiler, application, "day07-part2", beams);

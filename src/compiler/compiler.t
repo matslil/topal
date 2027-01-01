@@ -26018,14 +26018,30 @@ app-char-op is fn ((env : List String, work : List String, values : List String,
     = "unicode-carriage-return-character" then app-boolean (env, work, values, site, code, data, mark, "call i1 @equal(ptr " concat ref concat ", ptr @app.cr)")
     otherwise app-fail env
 
+# TOPAL-NUM-NAT-001. A dynamic Int must satisfy the refinement
+# before entering a Nat parameter, result or iteration back edge.
+app-check-value is fn ((expected : String, ty : String, ref : String)) -> String
+  check is app-fits (expected, ty)
+  key is expected concat ty concat (app-head ref)
+  check
+    = "ok" then ""
+    otherwise fold-check (key, "ni%", "call void @app.natural(ptr " concat ref concat ")
+")
+
+app-check-status is fn (line : String) -> String
+  line
+    = "bad" then "bad"
+    otherwise "ok"
+
 app-ordinary is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, name : String, ty : String, ref : String)) -> (List String, List String, List String, String, String, String, String)
   param is flow-get (env, "in", name)
   result is flow-get (env, "out", name)
   symbol is flow-get (env, "symbol", name)
   args is ref concat (flow-get (env, "hidden", name))
-  valid is fold-check (app-fits (param, ty), "ok", usable (symbol, usable (result, "ok")))
+  check is app-check-value (param, ty, ref)
+  valid is fold-check (app-check-status check, "ok", usable (symbol, usable (result, "ok")))
   valid
-    = "ok" then app-instruction (env, work, values, site, code, data, mark, result, app-call (symbol, args))
+    = "ok" then app-instruction (env, work, values, site, code concat check, data, mark, result, app-call (symbol, args))
     otherwise app-fail env
 
 app-converted is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, result : String, ref : String, op : String)) -> (List String, List String, List String, String, String, String, String)
@@ -26034,19 +26050,40 @@ app-converted is fn ((env : List String, work : List String, values : List Strin
     otherwise app-instruction (env, work, values, site, code, data, mark, result, app-call (op, ref))
 
 app-convert is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, want : String, result : String, ty : String, ref : String, op : String)) -> (List String, List String, List String, String, String, String, String)
-  valid is app-fits (want, ty)
-  valid
-    = "ok" then app-converted (env, work, values, site, code, data, mark, result, ref, op)
-    otherwise app-fail env
+  check is app-check-value (want, ty, ref)
+  check
+    = "bad" then app-fail env
+    otherwise app-converted (env, work, values, site, code concat check, data, mark, result, ref, op)
 
-# TOPAL-TYPE-LIST-CONSTRUCT-001. The head determines the item
-# type of an unclassified Empty tail. A classified tail retains
-# its declared element when the head admits the same widening.
+app-common-token is fn ((want : List String, out : String, valid : String), x : String) -> (List String, String, String)
+  first is hd want
+  key is first concat x
+  next is fold-check (first, x, valid)
+  key
+    = "in" then (tl want, out concat "i", valid)
+    = "ni" then (tl want, out concat "i", valid)
+    = "sc" then (tl want, out concat "s", valid)
+    = "cs" then (tl want, out concat "s", valid)
+    otherwise (tl want, out concat x, next)
+
+app-common-end is fn ((want : List String, out : String, valid : String)) -> String
+  fold-check (hd want, "", fold-check (valid, "ok", out))
+
+app-common is fn ((a : String, b : String)) -> String
+  start is Empty String
+  fields is (unicode-scalar-characters a) fold start { state, ch } state prepend ("" concat ch)
+  begin is (ordered fields, "", usable (a, "ok"))
+  final is (unicode-scalar-characters b) fold begin { state, ch } state app-common-token ("" concat ch)
+  app-common-end final
+
+# TOPAL-TYPE-LIST-CONSTRUCT-001. Infer the element shape of
+# a chain of constructors from all its fields, including mixed
+# natural and signed coordinates. Check any annotation separately.
 app-entry-type is fn ((item : String, rest : String)) -> String
-  exact is app-fits (app-suffix rest, item)
+  common is app-common (app-suffix rest, item)
   rest
     = "L?" then "L" concat item
-    otherwise fold-check (exact, "ok", rest)
+    otherwise fold-check (app-check-status common, "ok", "L" concat common)
 
 app-entry is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, ty : String, ref : String)) -> (List String, List String, List String, String, String, String, String)
   parts is app-fields ty
@@ -26231,6 +26268,28 @@ app-prefix-mode is fn ((op : String, next : String)) -> String
     = "reverse" then "/reverse"
     otherwise op
 
+# TOPAL-COMPILER-GENERATOR-ITERATE-COLLECT-001. Recognize a
+# direct bounded producer at its only consumer. The anonymous step
+# and predicate keep separate binders and cannot escape.
+app-single-body is fn ((env : List String, group : String, kind : String)) -> List String
+  parts is flow-items (env, group, "parts")
+  valid is fold-check (flow-get (env, group, "kind"), kind, fold-check (second parts, "", usable (hd parts, "ok")))
+  valid
+    = "ok" then flow-items (env, hd parts, "words")
+    otherwise Empty String
+
+app-collect is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, rest : List String)) -> (List String, List String, List String, String, String, String, String)
+  words is app-single-body (env, hd rest, "(")
+  rest-words is more words
+  bound is second rest-words
+  exact is fold-check (hd rest-words, "take-while", fold-check (third rest-words, "", usable (bound, "ok")))
+  mode is fold-check (second rest, "", second words)
+  next is work prepend (third words) prepend bound prepend "/generator"
+  action is fold-check (mode, "iterate", exact)
+  action
+    = "ok" then (env, flow-eval (single-word (hd words), next), values, site, code, data, mark)
+    otherwise (env, flow-eval (rest, work prepend "collect" prepend "/call"), values, site, code, data, mark)
+
 app-prefix is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, words : List String)) -> (List String, List String, List String, String, String, String, String)
   op is hd words
   rest is tl words
@@ -26240,6 +26299,7 @@ app-prefix is fn ((env : List String, work : List String, values : List String, 
     = "" then app-atom (env, work, values, site, code, data, mark, op)
     = q"""q then app-quoted (env, work, values, site, code, data, mark, words)
     = "Empty" then app-empty (env, work, values, site, code, data, mark, "L", rest)
+    = "collect" then app-collect (env, work, values, site, code, data, mark, rest)
     = "None" then app-empty (env, work, values, site, code, data, mark, "O", rest)
     = "/reverse" then (env, flow-eval (single-word op, work prepend "reverse" prepend "/call"), values, site, code, data, mark)
     otherwise (env, flow-eval (rest, work prepend op prepend "/call"), values, site, code, data, mark)
@@ -26298,6 +26358,84 @@ app-distinct is fn ((left : String, right : String, valid : String)) -> String
   left
     = right then "bad"
     otherwise valid
+
+app-free is fn ((env : List String, binder : String, valid : String), word : String) -> (List String, String, String)
+  local is flow-get (env, "local", word)
+  hidden is flow-get (env, "hidden", word)
+  next is fold-check (local, "", fold-check (hidden, "", valid))
+  word
+    = binder then (env, binder, valid)
+    otherwise (env, binder, next)
+
+app-free-end is fn ((env : List String, binder : String, valid : String)) -> String
+  valid
+
+app-callback is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, group : String, ty : String, index : String)) -> (List String, List String, List String, String, String, String, String)
+  words is app-single-body (env, group, "(")
+  params is app-single-body (env, hd words, "{")
+  name is hd params
+  body is tl words
+  status is fold-check (second params, "", usable (hd body, link-spelling name))
+  raw is flow-raw (env, body)
+  initial is (env, name, status)
+  valid is app-free-end (raw fold initial { state, x } state app-free x)
+  scope is app-context (env, name, ty, app-ref index)
+  next is flow-eval (body, (app-saved (env, name, work)) prepend "/leave")
+  valid
+    = "ok" then (scope, next, values, site, code, data, mark)
+    otherwise app-fail env
+
+app-generator is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  ty is hd values
+  seed is second values
+  tmp is app-ref mark
+  loop is "generate." concat mark
+  entry is loop concat ".start"
+  latch is loop concat ".next"
+  header is "br label %" concat entry concat "
+" concat entry concat ":
+br label %" concat loop concat "
+" concat loop concat ":
+" concat tmp concat " = phi ptr [" concat seed concat ", %" concat entry concat "], [" concat tmp concat ".update, %" concat latch concat "]
+" concat tmp concat ".items = phi ptr [null, %" concat entry concat "], [" concat tmp concat ".more, %" concat latch concat "]
+"
+  next is (tl work) prepend ty prepend mark prepend "/candidate"
+  valid is app-numeric ty
+  valid
+    = "ok" then app-callback (env, next, skip-two values, site, code concat header, data, increment mark, hd work, ty, mark)
+    otherwise app-fail env
+
+app-candidate is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  index is hd work
+  ty is second work
+  tmp is app-ref index
+  loop is "generate." concat index
+  choice is tmp concat ".test = icmp ne ptr " concat (second values) concat ", null
+br i1 " concat tmp concat ".test, label %" concat loop concat ".body, label %" concat loop concat ".done
+" concat loop concat ".body:
+" concat tmp concat ".more = call ptr @cons(ptr " concat tmp concat ", ptr " concat tmp concat ".items)
+"
+  next is (more work) prepend ty prepend index prepend "/advance"
+  valid is hd values
+  valid
+    = "b" then app-callback (env, next, skip-two values, site, code concat choice, data, mark, third work, ty, index)
+    otherwise app-fail env
+
+app-advance is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  index is hd work
+  ty is second work
+  tmp is app-ref index
+  loop is "generate." concat index
+  check is app-check-value (ty, hd values, second values)
+  back is check concat "br label %" concat loop concat ".next
+" concat loop concat ".next:
+" concat tmp concat ".update = freeze ptr " concat (second values) concat "
+br label %" concat loop concat "
+" concat loop concat ".done:
+"
+  check
+    = "bad" then app-fail env
+    otherwise app-instruction (env, skip-two work, skip-two values, site, code concat back, data, mark, "L" concat ty, app-two ("reverse.into", tmp concat ".items", "null"))
 
 # TOPAL-COMPILER-CONTEXTUAL-AGGREGATE-001. A direct callback
 # can declare a wider accumulator than the first literal suggests.
@@ -26484,24 +26622,14 @@ app-end-function is fn ((env : List String, work : List String, values : List St
 # Nat only after checking the exact result. Do not claim that a
 # subtraction of natural operands always produces a natural.
 app-result-line is fn ((expected : String, ty : String, ref : String)) -> String
-  check is app-fits (expected, ty)
-  line is "ret ptr " concat ref concat "
-"
-  key is expected concat ty concat (app-head ref)
-  check
-    = "ok" then line
-    otherwise fold-check (key, "ni%", "call void @app.natural(ptr " concat ref concat ")
-" concat line)
-
-app-result-status is fn (line : String) -> String
-  line
-    = "bad" then "bad"
-    otherwise "ok"
+  check is app-check-value (expected, ty, ref)
+  fold-check (app-check-status check, "ok", check concat "ret ptr " concat ref concat "
+")
 
 app-return is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
   ty is flow-get (env, "function", "result")
   line is app-result-line (ty, hd values, second values)
-  valid is fold-check (third values, "", app-result-status line)
+  valid is fold-check (third values, "", app-check-status line)
   result is code concat line
   valid
     = "ok" then (env, work, single-word "/returned", site, result, data, mark)
@@ -26710,7 +26838,7 @@ app-remaining-values is fn ((action : String, values : List String)) -> List Str
 app-arm-return is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
   ty is flow-get (env, "function", "result")
   line is app-result-line (ty, hd values, second values)
-  valid is app-result-status line
+  valid is app-check-status line
   scope is after-tokens (cut-at (env, "/app-arm"))
   result is code concat line
   next is app-remaining-values (hd work, skip-two values)
@@ -26769,6 +26897,10 @@ app-dispatch is fn ((env : List String, work : List String, values : List String
     = "/call" then app-invoke (env, tl work, rest, site, code, data, mark, hd work, hd values, second values)
     = "/binary" then app-binary (env, tl work, base, site, code, data, mark, hd work, hd rest, second rest, hd values, second values)
     = "/next" then app-next (env, work, values, site, code, data, mark)
+    = "/generator" then app-generator (env, work, values, site, code, data, mark)
+    = "/candidate" then app-candidate (env, work, values, site, code, data, mark)
+    = "/advance" then app-advance (env, work, values, site, code, data, mark)
+    = "/leave" then (app-restore (env, work), more work, values, site, code, data, mark)
     = "/binding" then app-binding (env, work, values, site, code, data, mark)
     = "/return" then app-return (env, work, values, site, code, data, mark)
     = "/decision" then app-decision (env, work, values, site, code, data, mark)
@@ -26806,7 +26938,7 @@ app-publish is fn ((env : List String, work : List String, values : List String,
     = "ok" then row
     otherwise Empty String
 
-app-block is fn ((env : List String, data : String, mark : String, tokens : List String)) -> List String
+app-process is fn ((env : List String, data : String, mark : String, tokens : List String)) -> (List String, List String, List String, String, String, String, String)
   nil is Empty String
   groups is tokens fold (env, nil, "1") { state, x } state app-group-token x
   scope is flow-rows groups
@@ -26816,15 +26948,45 @@ app-block is fn ((env : List String, data : String, mark : String, tokens : List
   b is a app-round tokens
   c is b app-round tokens
   d is c app-round tokens
-  e is d app-round tokens
+  d app-round tokens
+
+# Check root data separately from the graph of functions. Copy
+# only the immutable bindings across the boundary. Initializer SSA
+# operands are evaluated once in the application entry frame.
+app-import is fn ((scope : List String, env : List String, valid : String), row : String) -> (List String, List String, String)
+  line is flow-items (env, row, "line")
+  name is hd line
+  ty is flow-get (env, "type", name)
+  ref is flow-get (env, "local", name)
+  ok is usable (ref, usable (ty, fold-check (flow-get (scope, "local", name), "", valid)))
+  locals is app-live (app-context (scope, name, ty, ref), ref)
+  (locals, env, ok)
+
+app-imported is fn ((scope : List String, env : List String, valid : String), details : List String) -> (List String, String, String, List String)
+  visible is flow-put (scope, "function", "initial", hd details)
+  valid
+    = "ok" then (visible, second details, third details, Empty String)
+    otherwise (scope, "", "", Empty String)
+
+app-roots is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String), scope : List String) -> (List String, String, String, List String)
+  details is (Empty String) prepend mark prepend data prepend code
+  rows is flow-lines (env, "root")
+  valid is fold-check (site, "root", fold-check (hd work, "", usable (hd rows, "ok")))
+  initial is (scope, env, valid)
+  final is rows fold initial { state, x } state app-import x
+  final app-imported details
+
+app-block is fn ((env : List String, data : String, mark : String, tokens : List String)) -> List String
+  e is app-process (env, data, mark, tokens)
   e app-publish (hd tokens)
 
 app-accept is fn ((env : List String, row : List String)) -> (List String, String, String, List String)
   parts is more row
   scope is app-declare (env, hd row, second row, third row, hd parts)
+  visible is flow-put (scope, "hidden", hd row, flow-get (env, "function", "args"))
   row
     Empty then (env, "", "", row)
-    Entry (one, rest) then (scope, second parts, third parts, Empty String)
+    Entry (one, rest) then (visible, second parts, third parts, Empty String)
 
 # TOPAL-COMPILER-LIBRARY-GENERIC-001. A checked specialization
 # belongs to the exact argument shape of its declaration. Bind the
@@ -26907,9 +27069,15 @@ app-definitions is fn ((env : List String, data : String, mark : String, tokens 
     = "" then app-accept (env, app-block (env, data, mark, tokens))
     otherwise app-instances-end (types fold initial { state, x } state app-instance x)
 
+app-definition is fn ((env : List String, data : String, mark : String, tokens : List String)) -> (List String, String, String, List String)
+  tag is hd tokens
+  tag
+    = "/initialize" then (app-process (env, data, mark, tl tokens)) app-roots env
+    otherwise app-definitions (env, data, mark, tokens)
+
 app-line is fn ((env : List String, data : String, mark : String, line : List String, x : String)) -> (List String, String, String, List String)
   x
-    = "/end" then app-definitions (env, data, mark, ordered line)
+    = "/end" then app-definition (env, data, mark, ordered line)
     otherwise (env, data, mark, line prepend x)
 
 app-token is fn ((env : List String, data : String, mark : String, line : List String), x : String) -> (List String, String, String, List String)
@@ -26929,36 +27097,26 @@ app-ordered is fn ((phase : String, name : String, out : List String, names : Li
   blocks is tl (ordered (out prepend "/end"))
   ready is order-functions (names, nil, blocks, nil)
   initial is ("line", "", nil, nil, nil)
+  body is app-blocks (ready fold initial { state, x } state mark-step x)
+  startup is ordered (entries prepend "/end")
   entries
-    Empty then app-blocks (ready fold initial { state, x } state mark-step x)
-    Entry (one, rest) then nil
+    Empty then body
+    Entry (one, rest) then flow-append (startup prepend "/initialize", body)
 
 app-program is fn (tokens : List String) -> List String
   nil is Empty String
   initial is ("line", "", nil, nil, nil)
   app-ordered (tokens fold initial { state, x } state mark-step x)
 
-# A pure root initializer before the sole entry is evaluated
-# once in its prologue. Exclude the parameter from the initializer's
-# scope and keep the original order of the body.
-app-initial is fn ((tokens : List String, line : List String)) -> List String
-  rest is later-rows tokens
-  header is first-row rest
-  body is later-rows rest
-  param is second (more header)
-  ok is fold-check (hd header, "solve", fold-check (third header, "fn", fold-check (hd (more header), "(", "ok")))
-  status is fold-check (depends (single-word param, line), "no", ok)
-  row is put-row (put-row (Empty String, header), line prepend "  ")
-  status
-    = "ok" then flow-append (ordered row, body)
-    otherwise Empty String
-
-app-main is fn (tokens : List String) -> List String
-  line is first-row tokens
-  kind is second line
-  kind
-    = ":" then app-program (app-initial (tokens, line))
-    otherwise app-program tokens
+app-entry-point is fn ((env : List String, data : String, symbol : String)) -> String
+  init is flow-get (env, "function", "initial")
+  args is flow-get (env, "hidden", "solve")
+  wrapper is "define internal ptr @app.start(ptr %input) {
+" concat init concat "%answer = call ptr @" concat symbol concat "(ptr %input" concat args concat ")
+ret ptr %answer
+}
+"
+  integer-entry (data concat wrapper, "@app.start")
 
 app-end is fn ((env : List String, data : String, mark : String, line : List String)) -> String
   ty is flow-get (env, "in", "solve")
@@ -26966,12 +27124,12 @@ app-end is fn ((env : List String, data : String, mark : String, line : List Str
   symbol is flow-get (env, "symbol", "solve")
   valid is fold-check (ty, "s", fold-check (app-numeric result, "ok", usable (symbol, usable (mark, "ok"))))
   valid
-    = "ok" then integer-entry (data, "@" concat symbol)
+    = "ok" then app-entry-point (env, data, symbol)
     otherwise ""
 
 app-compile is fn ((declarations : List String, application : List String)) -> String
   body is app-program declarations
-  main is app-main application
+  main is app-program application
   nil is Empty String
   arithmetic is selected-library "division"
   strings is application-string-runtime ""

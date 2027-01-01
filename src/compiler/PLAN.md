@@ -1486,3 +1486,15 @@ then migrate helpers and retire the superseded code as specified by
   publication. Preserve one subject across a sequence of comparison
   cases. This covers part of `TOPAL-COMPILER-LIBRARY-GENERIC-001`.
   First-stage native coverage reaches 338 of 353 runnable examples.
+* **Steps 2 and 3, root data and direct finite iteration.** Check
+  immutable initializers once in the application entry frame, then
+  forward their operands across the ordered call graph. Evaluate
+  each candidate before publishing it and advance only on acceptance
+  under `TOPAL-COMPILER-GENERATOR-ITERATE-COLLECT-001`. Preserve
+  exact integers and check the Nat refinement at the use site.
+  Day 4 part 1 now exercises source-defined decimal formatting,
+  mixed signed coordinate pairs and several root declarations.
+  Regression cases compare yield order and an empty collection,
+  and reject a captured step, a missing bound, a malformed binder
+  and incorrect step and predicate results. First-stage coverage
+  reaches 339 of 353 runnable examples.
