@@ -442,6 +442,11 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Structured package fields](../../examples/language/structured-packaged-function-fields.t)
+  accept pairs and flat structural Records. A Record literal or a
+  nullary Record producer supplies a single parameter. Labels select
+  slots independently of source order. The callee projects fields after
+  entry. An omitted closed Record default runs after the supplied values.
 * [Native serialization](../../examples/language/native-serialization.t)
   accepts known Unit, Boolean, Int and ASCII String literals and
   their direct Tuple or Record products. A v0.1 serialization

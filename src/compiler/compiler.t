@@ -5040,14 +5040,29 @@ package-labels is fn ((env : List String, name : String)) -> List String
   start is after-tokens (cut-at (env, "//package/" concat name))
   before-tokens (cut-at (start, "//end-package"))
 
+# TOPAL-COMPILER-STRUCTURED-PACKAGED-FIELD-001. A structural
+# classifier retains the canonical fields and a display permutation.
+# The same classifier selects the machine type at every boundary.
+structure-machine is fn ((scope : List String, ty : String)) -> String
+  find-name (scope, "/structural/" concat ty)
+
+structure-type is fn ((scope : List String, ty : String)) -> String
+  machine is structure-machine (scope, ty)
+  machine
+    = "" then carrier ty
+    otherwise machine
+
+structure-operand is fn ((scope : List String, ty : String, value : String)) -> String
+  (structure-type (scope, ty)) concat " " concat value
+
 supply-default is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String, key : String)) -> (List String, List String, String, String, String, String, String, String)
   ty is find-name (env, key)
   symbol is find-name (env, key concat "/default")
   ref is "%default." concat stamp
-  line is ref concat " = call fastcc " concat (carrier ty) concat " " concat symbol concat "()
+  line is ref concat " = call fastcc " concat (structure-type (env, ty)) concat " " concat symbol concat "()
 "
   check is fold-check (mode, "named", usable (symbol, valid))
-  (env, fields, name, mode, pattern-append (args, typed-operand (ty, ref)), body concat line, increment stamp, check)
+  (env, fields, name, mode, pattern-append (args, structure-operand (env, ty, ref)), body concat line, increment stamp, check)
 
 package-argument is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String), label : String) -> (List String, List String, String, String, String, String, String, String)
   operand is find-name (fields, label)
@@ -5089,8 +5104,10 @@ constructed-slot is fn ((env : List String, fields : List String, tag : String, 
   line is code concat tmp concat ".tag = " concat (tag-value (env, tag, ty)) concat "
 " concat tmp concat " = insertvalue " concat (carrier ty) concat " " concat tmp concat ".tag, " concat machine concat " " concat prior concat ", " concat slot concat "
 "
-  check
-    = "ok" then accept-value (env, tl frame, ty, tmp, line, hd frame, increment stamp)
+  action is fold-check (check, "ok", structure-machine (env, tag))
+  action
+    = machine then (env, tl frame, tag, prior, code, hd frame, increment stamp)
+    = "" then accept-value (env, tl frame, ty, tmp, line, hd frame, increment stamp)
     otherwise bad-expr env
 
 record-constructor is fn ((env : List String, stack : List String, fields : List String, name : String, mode : String, body : String, globals : String, stamp : String, labels : List String)) -> (List String, List String, String, String, String, String, String)
@@ -5108,11 +5125,11 @@ namespace-action is fn ((payload : String, label : String)) -> String
     = "" then payload
     otherwise "namespace"
 
-package-origin is fn ((kind : String, value : String)) -> String
+package-origin is fn ((env : List String, kind : String, value : String)) -> String
   kind
     = "ns" then value
     = "f" then value
-    otherwise typed-operand (kind, value)
+    otherwise structure-operand (env, kind, value)
 
 package-dispatch is fn ((env : List String, stack : List String, fields : List String, name : String, mode : String, body : String, globals : String, stamp : String, label : String)) -> (List String, List String, String, String, String, String, String)
   mark is (stack prepend mode prepend label prepend "//end-fields")
@@ -5150,7 +5167,7 @@ package-value is fn ((env : List String, stack : List String, kind : String, val
   expected is find-name (env, package-key (name, label))
   fresh is fold-check (find-name (supplied, label), "", id-name label)
   check is fold-check (kind, expected, fold-check (fresh, "ok", action))
-  operand is package-origin (kind, value)
+  operand is package-origin (env, kind, value)
   key is key-for label
   order is key-for ("/order/" concat index)
   check
@@ -6102,6 +6119,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "promise" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "nested" then nested-operand (env, stack, body, globals, stamp, x)
+    = "structure-factory" then (env, stack, "structure-unit", x, body, globals, stamp)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     = "packaged" then (env, stack prepend "//supplied" prepend x, "package-open", "", body, globals, stamp)
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
@@ -6146,6 +6164,33 @@ proof-position is fn ((env : List String, stack : List String, body : String, gl
     = "refine" then (env, skip-two stack, "proof-row", second stack, body, globals, stamp)
     otherwise bad-expr env
 
+structure-input is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  key is package-key (third stack, second stack)
+  ty is find-name (env, key)
+  form is fold-check (hd stack, "package", usable (structure-machine (env, ty), "record"))
+  form
+    = "record" then (env, stack prepend "//supplied" prepend ty, "package-first", "", body, globals, stamp)
+    otherwise (env, stack prepend "(", "", "", body, globals, stamp)
+
+structure-open is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  form is hd stack
+  form
+    = "package" then structure-input (env, stack, body, globals, stamp)
+    otherwise (env, stack prepend "(", "", "", body, globals, stamp)
+
+structure-result is fn ((env : List String, stack : List String, name : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ty is find-name (env, package-key (name, "/result"))
+  machine is structure-machine (env, ty)
+  tmp is "%r" concat stamp
+  code is body concat tmp concat " = call fastcc " concat machine concat " @f." concat name concat "()
+"
+  expected is find-name (env, package-key (third stack, second stack))
+  slot is fold-check (hd stack, "package", fold-check (ty, expected, "ok"))
+  checked is fold-check (x, ")", usable (machine, slot))
+  checked
+    = "ok" then (env, stack, ty, tmp, code, globals, increment stamp)
+    otherwise bad-expr env
+
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "_" then bad-expr env
@@ -6168,7 +6213,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "not" then (env, stack prepend "@truth" prepend "xor", "", "", body, globals, stamp)
     = ")" then unit-value (env, stack, body, globals, stamp)
     = "," then nested-separator (env, stack, body, globals, stamp)
-    = "(" then (env, stack prepend "(", "", "", body, globals, stamp)
+    = "(" then structure-open (env, stack, body, globals, stamp)
     = q"""q then (env, stack, "quote", "", body, globals, stamp)
     = "/intern" then (env, stack, "intern", "", body, globals, stamp)
     = "Empty" then (env, stack, "empty", "", body, globals, stamp)
@@ -6518,6 +6563,8 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "ratio-comma" then (env, stack, fold-check (x, ",", "ratio-last"), "", body, globals, stamp)
     = "ratio-last" then (env, stack, "ratio-end", x, body, globals, stamp)
     = "ratio-end" then ratio-end (env, stack, body, globals, stamp, x, value)
+    = "structure-unit" then (env, stack, fold-check (x, "(", "structure-close"), value, body, globals, stamp)
+    = "structure-close" then structure-result (env, stack, value, body, globals, stamp, x)
     = "package-open" then (env, stack, fold-check (x, "(", "package-first"), "", body, globals, stamp)
     = "package-first" then (env, stack prepend x, "package-choice", "", body, globals, stamp)
     = "package-label" then (env, stack prepend x prepend "package", "package-is", "", body, globals, stamp)
@@ -9210,9 +9257,28 @@ package-type is fn (valid : String, ty : String) -> String
     = "6" then valid
     otherwise record-field-type (ty, valid)
 
+structure-default is fn ((pubs : List String, ty : String, tokens : List String)) -> List String
+  machine is structure-machine (pubs, ty)
+  machine
+    = "" then tokens
+    otherwise tokens prepend ty
+
+structure-classifier is fn ((pubs : List String, special : String, tokens : List String)) -> String
+  machine is structure-machine (pubs, special)
+  machine
+    = "" then binding-classifier (pubs, tokens)
+    otherwise special
+
+# An aggregate result may contain pairs even when those trees are
+# unavailable as packaged parameters. Check each concrete leaf.
+product-leaf is fn (status : String, ty : String) -> String
+  ty
+    = "Q" then status
+    otherwise status package-type ty
+
 package-output is fn ((ty : String, valid : String)) -> String
-  fields is reversed-fields ty
-  fields fold (usable (ty, valid)) { prior, field } prior package-type field
+  fields is raw-fields ty
+  fields fold (usable (ty, valid)) { prior, field } prior product-leaf field
 
 # TOPAL-COMPILER-PACKAGED-OPERAND-001. Validate even an unused
 # default in the enclosing declaration scope, before the parameters
@@ -9222,10 +9288,10 @@ field-default is fn ((pubs : List String, scope : List String, name : String, la
   ty is find-name (scope, key)
   symbol is ".default." concat name concat "." concat field
   outer is pubs prepend symbol prepend (key-for "/function")
-  answer is simple-expr (outer, tokens, "", data, "0")
+  answer is simple-expr (outer, structure-default (pubs, ty, tokens), "", data, "0")
   check is fold-check (expr-type answer, ty, usable (expr-value answer, valid))
-  body is "define internal fastcc " concat (carrier ty) concat " @" concat symbol concat "() {
-" concat (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
+  body is "define internal fastcc " concat (structure-type (pubs, ty)) concat " @" concat symbol concat "() {
+" concat (expr-code answer) concat "ret " concat (structure-operand (pubs, ty, expr-value answer)) concat "
 }
 "
   updated is scope prepend ("@" concat symbol) prepend (key-for (key concat "/default"))
@@ -9234,7 +9300,7 @@ field-default is fn ((pubs : List String, scope : List String, name : String, la
 # TOPAL-COMPILER-SUM-PACKAGED-FIELD-001. A named payload
 # keeps the exact aggregate type of the earlier declaration.
 package-field-type is fn ((pubs : List String, ty : String, syntax : String)) -> String
-  size is find-name (pubs, "/sum/" concat ty)
+  size is (find-name (pubs, "/sum/" concat ty)) concat (structure-machine (pubs, ty))
   size
     = "" then syntax package-type ty
     otherwise syntax
@@ -9255,7 +9321,7 @@ package-classifier is fn ((pubs : List String, tokens : List String)) -> String
   special
     = "Scope" then "ns"
     = "Function" then "f"
-    otherwise binding-classifier (pubs, tokens)
+    otherwise structure-classifier (pubs, special, tokens)
 
 package-default is fn ((pubs : List String, ty : String, source : String)) -> String
   op is symbolic-operation source
@@ -9315,11 +9381,51 @@ package-field is fn ((pubs : List String, scope : List String, name : String, la
     = ")" then (pubs, scope, name, labels, pending, closers, index, code, data, "bad")
     otherwise (pubs, scope, name, labels, pending prepend x, traversal-stack (closers, x), index, code, data, valid)
 
+record-store is fn ((scope : List String, key : String, ty : String, ref : String)) -> List String
+  scope prepend ty prepend (key-for key) prepend ref prepend (key-for ("/operand/" concat key))
+
+record-machine is fn ((scope : List String, name : String)) -> String
+  find-name (scope, package-key (name, "/shape/machine"))
+
+record-keys is fn ((scope : List String, name : String)) -> List String
+  before-tokens (anonymous-record (scope, "/schema/" concat name))
+
+record-projection is fn ((schema : List String, local : List String, name : String, destination : String, operand : String, prefix : String, code : String), label : String) -> (List String, List String, String, String, String, String, String)
+  key is package-key (name, label)
+  index is find-name (schema, key concat "/index")
+  ref is prefix concat "." concat index
+  binding is record-store (local, record-key (destination, label), find-name (schema, key), ref)
+  line is ref concat " = extractvalue " concat operand concat ", " concat index concat "
+"
+  (schema, binding, name, destination, operand, prefix, code concat line)
+
+projected-record is fn ((schema : List String, local : List String, name : String, destination : String, operand : String, prefix : String, code : String)) -> (List String, String)
+  (local prepend "record" prepend (key-for destination), code)
+
+project-record is fn ((schema : List String, local : List String, name : String, destination : String, source : String, code : String)) -> (List String, String)
+  labels is record-keys (schema, name)
+  operand is (record-machine (schema, name)) concat " " concat source
+  initial is (schema, local, name, destination, operand, source concat ".field", code)
+  final is labels fold initial { state, x } state record-projection x
+  projected-record final
+
+# At a package boundary the original field remains one parameter.
+# Projection code runs inside the callee and keeps its labels local.
+structure-bind is fn ((env : List String, code : String), frame : List String) -> (List String, String, String, List String, String)
+  (more frame, hd frame, second frame, env prepend code prepend (key-for "/projections"), third frame)
+
+structure-parameter is fn ((scope : List String, local : List String, name : String, label : String, ty : String, valid : String, params : String), machine : String) -> (List String, String, String, List String, String)
+  ref is "%x." concat label
+  code is find-name (local, "/projections")
+  machine
+    = "" then (scope, name, params, field-scope (local, label, ty), valid)
+    otherwise (project-record (scope, local, ty, label, ref, code)) structure-bind (scope prepend valid prepend params prepend name)
+
 package-parameters is fn ((scope : List String, name : String, params : String, local : List String, valid : String), label : String) -> (List String, String, String, List String, String)
   ty is find-name (scope, package-key (name, label))
-  operand is typed-operand (ty, "%x." concat label)
+  operand is structure-operand (scope, ty, "%x." concat label)
   check is fold-check (vacant (local, label), "ok", valid)
-  (scope, name, pattern-append (params, operand), field-scope (local, label, ty), check)
+  (scope, local, name, label, ty, check, pattern-append (params, operand)) structure-parameter (structure-machine (scope, ty))
 
 package-head is fn ((scope : List String, name : String, params : String, local : List String, valid : String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
   ty is hd frame
@@ -9328,11 +9434,12 @@ package-head is fn ((scope : List String, name : String, params : String, local 
   suffix is find-name (scope, "/hidden/" concat name)
   header is code concat "define internal fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat params concat suffix concat ") {
 "
+  projections is find-name (local, "/projections")
   bindings is local prepend name prepend (key-for "/function") prepend "//function-start"
   label is find-name (scope, "/package-scope/" concat name)
   action is package-method (valid, label)
   action
-    = "ok" then (scope, bindings, "statements", ty, "", "", header, data, "0", Empty String)
+    = "ok" then (scope, bindings, "statements", ty, "", "", header concat projections, data, "0", Empty String)
     = "special" then (scope, bindings, "snapshot-template", ty, "", name, code, data, "0", Empty String)
     otherwise bad-file frame
 
@@ -9362,12 +9469,10 @@ default-marker is fn (prior : String, token : String) -> String
   token
     = "Decreases" then "measured"
     = "Scope" then "named"
+    = "Record" then "named"
     = "Function" then "named"
     = "default" then "named"
     otherwise prior
-
-record-store is fn ((scope : List String, key : String, ty : String, ref : String)) -> List String
-  scope prepend ty prepend (key-for key) prepend ref prepend (key-for ("/operand/" concat key))
 
 # TOPAL-COMPILER-RECORD-BOUNDARY-001. A structural key includes the
 # exact classifier of every labeled field, even when two fields have
@@ -9404,31 +9509,6 @@ record-classifier is fn ((pubs : List String, name : String, tokens : List Strin
   initial is (pubs, pubs, name, nil, nil, nil, "p", "", "", syntax)
   final is fields fold initial { state, x } state package-field x
   record-descriptor (package-member final)
-
-record-machine is fn ((scope : List String, name : String)) -> String
-  find-name (scope, package-key (name, "/shape/machine"))
-
-record-keys is fn ((scope : List String, name : String)) -> List String
-  before-tokens (anonymous-record (scope, "/schema/" concat name))
-
-record-projection is fn ((schema : List String, local : List String, name : String, destination : String, operand : String, prefix : String, code : String), label : String) -> (List String, List String, String, String, String, String, String)
-  key is package-key (name, label)
-  index is find-name (schema, key concat "/index")
-  ref is prefix concat "." concat index
-  binding is record-store (local, record-key (destination, label), find-name (schema, key), ref)
-  line is ref concat " = extractvalue " concat operand concat ", " concat index concat "
-"
-  (schema, binding, name, destination, operand, prefix, code concat line)
-
-projected-record is fn ((schema : List String, local : List String, name : String, destination : String, operand : String, prefix : String, code : String)) -> (List String, String)
-  (local prepend "record" prepend (key-for destination), code)
-
-project-record is fn ((schema : List String, local : List String, name : String, destination : String, source : String, code : String)) -> (List String, String)
-  labels is record-keys (schema, name)
-  operand is (record-machine (schema, name)) concat " " concat source
-  initial is (schema, local, name, destination, operand, source concat ".field", code)
-  final is labels fold initial { state, x } state record-projection x
-  projected-record final
 
 record-output is fn ((pubs : List String, schema : List String, name : String, tokens : List String)) -> String
   result is hd tokens
@@ -9486,6 +9566,118 @@ record-body is fn ((pubs : List String, env : List String, mode : String, result
 ", globals, stamp, Empty String)
     otherwise bad-file line
 
+# Store a shape once under an internal classifier. Repeated
+# declarations must agree in labels and field types, even when
+# their source orders differ. The constructor uses the same slot
+# insertion and label checking as a Record alternative.
+structure-field is fn ((scope : List String, source : String, ty : String), label : String) -> (List String, String, String)
+  before is package-key (source, label)
+  after is package-key (ty, label)
+  field is find-name (scope, before)
+  index is find-name (scope, before concat "/index")
+  declared is scope prepend field prepend (key-for after) prepend index prepend (key-for (after concat "/index"))
+  (declared, source, ty)
+
+structure-table is fn ((scope : List String, source : String, ty : String), labels : List String) -> List String
+  reversed is ordered labels
+  block is reversed fold (scope prepend "//end-package") { acc, x } acc prepend x
+  fields is block prepend ("//package/" concat ty)
+  machine is record-machine (scope, source)
+  key is package-key (ty, "/shape/machine")
+  a is fields prepend machine prepend (key-for key) prepend machine prepend (key-for ("/structural/" concat ty))
+  b is a prepend "record" prepend (key-for ("/payload/" concat ty)) prepend machine prepend (key-for ("/record/" concat ty))
+  named is b prepend "packaged" prepend (key-for ty)
+  remember-body (named, "/schema/" concat ty, labels)
+
+structure-register is fn ((scope : List String, name : String, ty : String)) -> List String
+  keys is record-keys (scope, name)
+  initial is (scope, name, ty)
+  final is keys fold initial { state, x } state structure-field x
+  final structure-table keys
+
+structure-shape is fn ((scope : List String, out : List String, row : List String, index : String)) -> (List String, List String, List String, List String, String, String)
+  name is "/classifier." concat index
+  schema is record-classifier (scope, name, ordered row)
+  key is find-name (schema, package-key (name, "/shape"))
+  ty is "/shape" concat key
+  added is structure-register (schema, name, ty)
+  next is increment index
+  key
+    = "" then (scope, out, Empty String, Empty String, "bad", next)
+    otherwise (added, out prepend ty, Empty String, Empty String, "", next)
+
+structure-field-token is fn ((scope : List String, out : List String, row : List String, closers : List String, phase : String, index : String), x : String) -> (List String, List String, List String, List String, String, String)
+  next is traversal-stack (closers, x)
+  item is fold-check (hd next, "", x)
+  item
+    = ")" then structure-shape (scope, out, row prepend x, index)
+    otherwise (scope, out, row prepend x, next, phase, index)
+
+structure-word is fn ((scope : List String, out : List String, row : List String, closers : List String, index : String, x : String)) -> (List String, List String, List String, List String, String, String)
+  x
+    = "Record" then (scope, out, row prepend x, closers, "fields", index)
+    otherwise (scope, out prepend x, row, closers, "", index)
+
+structure-header is fn ((scope : List String, out : List String, row : List String, closers : List String, phase : String, index : String), x : String) -> (List String, List String, List String, List String, String, String)
+  phase
+    = "bad" then (scope, out, row, closers, phase, index)
+    = "fields" then (scope, out, row, closers, phase, index) structure-field-token x
+    otherwise structure-word (scope, out, row, closers, index, x)
+
+structure-factory is fn ((scope : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  ty is hd (more tokens)
+  machine is structure-machine (scope, ty)
+  a is fold-check (hd tokens, "(", fold-check (second tokens, ")", fold-check (third tokens, "->", vacant (scope, name))))
+  check is fold-check (second (more tokens), "", usable (machine, a))
+  header is code concat "define internal fastcc " concat machine concat " @f." concat name concat "() {
+"
+  declared is scope prepend "structure-factory" prepend (key-for name) prepend ty prepend (key-for (package-key (name, "/result")))
+  local is scope prepend name prepend (key-for "/function")
+  check
+    = "ok" then (declared, local, "structure-body", ty, "", "", header, data, "0", Empty String)
+    otherwise bad-file tokens
+
+structure-body is fn ((pubs : List String, env : List String, ty : String, body : String, data : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  answer is simple-expr (env, (tl line) prepend ty, body, data, "0")
+  valid is fold-check (expr-type answer, ty, fold-check (hd (tl line), "(", usable (expr-value answer, "ok")))
+  result is structure-operand (env, ty, expr-value answer)
+  code is (expr-code answer) concat "ret " concat result concat "
+}
+"
+  valid
+    = "ok" then (pubs, env, "factory-done", ty, "", "", code, expr-data answer, "", Empty String)
+    otherwise bad-file line
+
+structure-end is fn ((scope : List String, out : List String, row : List String, closers : List String, phase : String, index : String), frame : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd frame
+  code is second frame
+  data is third frame
+  tokens is ordered out
+  saved is scope prepend index prepend (key-for "/structure-count")
+  form is fold-check (phase, "", second tokens)
+  form
+    = "(" then package-declaration (saved, name, tokens, code, data)
+    = ")" then structure-factory (saved, name, tokens, code, data)
+    otherwise bad-file tokens
+
+structure-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  nil is Empty String
+  initial is (pubs, nil, nil, nil, "", find-name (pubs, "/structure-count"))
+  final is tokens fold initial { state, x } state structure-header x
+  final structure-end (nil prepend data prepend code prepend name)
+
+structure-parameter-header is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  form is second tokens
+  form
+    = ")" then structure-declaration (pubs, name, tokens, code, data)
+    otherwise record-declaration (pubs, name, tokens, code, data)
+
+selected-package is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  remaining is split-remaining (cut-at (tokens, "Record"))
+  remaining
+    = "" then structure-declaration (pubs, name, tokens, code, data)
+    otherwise package-declaration (pubs, name, tokens, code, data)
+
 declaration-form is fn ((kind : String, form : String)) -> String
   form
     = "measured" then form
@@ -9534,7 +9726,7 @@ ordinary-declaration is fn ((pubs : List String, name : String, tokens : List St
   dispatch is declaration-form (kind, form)
   dispatch
     = "measured" then measured-declaration (pubs, name, tokens, code, data)
-    = "named" then package-declaration (pubs, name, tokens, code, data)
+    = "named" then selected-package (pubs, name, tokens, code, data)
     otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary", "")
 
 # TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001. Reuse the
@@ -9567,7 +9759,7 @@ dispatch-declaration is fn ((pubs : List String, name : String, tokens : List St
   action is callable-shape (shape, form)
   action
     = "Function" then callable-header (pubs, name, tokens, code, data)
-    = "Record" then record-declaration (pubs, name, tokens, code, data)
+    = "Record" then structure-parameter-header (pubs, name, tokens, code, data)
     otherwise ordinary-declaration (pubs, name, tokens, code, data)
 
 declare is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -11998,6 +12190,7 @@ snapshot-template is fn ((pubs : List String, name : String, ty : String, code :
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
     = "record-body" then record-body (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "structure-body" then structure-body (pubs, env, result-ty, body, globals, line)
     = "namespace-template" then scope-template (pubs, env, result-ty, subject-ty, value, body, globals, tl line)
     = "snapshot-template" then snapshot-template (pubs, value, result-ty, body, globals, tl line)
     = "union" then sum-alternative (pubs, env, result-ty, subject-ty, value, body, globals, stamp, tl line)
@@ -15260,18 +15453,11 @@ observed-type is fn (ty : String) -> String
     = "{ptr,ptr}" then both
     otherwise record-field-type (ty, "ok")
 
-# A displayed result may contain pairs even when those trees are
-# unavailable as packaged parameters. Check each concrete leaf.
-display-leaf is fn (status : String, ty : String) -> String
-  ty
-    = "Q" then status
-    otherwise status package-type ty
-
 observe-product is fn ((fields : List String, ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
   initial is (fields, ref, "@closing", body, "member." concat stamp)
   final is fields fold initial { state, field } state display-step field
   code is final display-end stamp
-  check is (raw-fields ty) fold "ok" { status, token } status display-leaf token
+  check is package-output (ty, "ok")
   valid is usable (ref, usable (code, check))
   valid
     = "ok" then (ty, "%product" concat stamp, code, data, increment stamp)
@@ -15287,7 +15473,7 @@ observe-small is fn ((ty : String, ref : String, body : String, data : String, s
 
 observe-field is fn ((ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
   fields is reversed-fields ty
-  many is third fields
+  many is third (raw-fields ty)
   many
     = "" then observe-small (ty, ref, body, data, stamp)
     otherwise observe-product (fields, ty, ref, body, data, stamp)
@@ -15428,7 +15614,7 @@ member-status is fn ((status : String, kind : String)) -> String
     otherwise more-members (status, kind)
 
 observed-width is fn (ty : String) -> String
-  many is third (reversed-fields ty)
+  many is third (raw-fields ty)
   many
     = "" then "plain"
     otherwise "aggregate"
@@ -21538,7 +21724,8 @@ wire-version is fn ((tokens : List String, context : List String, version : Stri
 wire-entry is fn ((tokens : List String, context : List String)) -> String
   source is hd tokens
   valid is fold-check (hd context, "v0.1.0-0", fold-check (second context, "", "ok"))
-  version is hd (more tokens)
+  form is row-key (tl (first-row tokens))
+  version is fold-check (form, " is lang version ( lang serialize )", "version")
   source
     = "v0.1" then wire-direct (tokens, context, valid)
     = "v0.1.0-0" then wire-direct (tokens, context, valid)

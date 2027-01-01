@@ -3,6 +3,54 @@
 use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
+// TOPAL-COMPILER-STRUCTURED-PACKAGED-FIELD-001.
+fn structured_packages(compiler: &Path, application: &Path) {
+    let source =
+        include_str!("../../../../examples/language/structured-packaged-function-fields.t");
+    let expected = "(((20, 22), \"Ada\"), ((20, 22), \"Ada\", true), ((21, 21), \"default\", false), ((20, 22), \"Grace\", true))\n";
+    check_closed(compiler, application, source, expected);
+    let ir = translate(compiler, source);
+    let record = "{ptr, ptr, i32, i32}";
+    let signature = format!("@f.retain-one({{ptr,ptr}} %x.pair, {record} %x.person)");
+    assert!(
+        ir.contains(&signature),
+        "{:?}",
+        ir.lines().find(|line| line.contains("@f.retain-one"))
+    );
+    let entry = ir.split_once("define internal ptr @f..answer(").unwrap().1;
+    let person = entry.find("@f.make-person()").unwrap();
+    let pair = entry.find("@f.make-pair(ptr @unit)").unwrap();
+    assert!(person < pair);
+    assert_eq!(entry.matches("@f.make-person()").count(), 2);
+    assert_eq!(entry.matches("@f.make-pair(ptr @unit)").count(), 2);
+    assert_eq!(entry.matches("@.default.retain-mixed.person()").count(), 1);
+    let reordered = source
+        .replace(
+            "name is \"Ada\", active is true",
+            "active is true, name is \"Ada\"",
+        )
+        .replace(
+            "name : String, active : Boolean",
+            "active : Boolean, name : String",
+        );
+    check_closed(compiler, application, &reordered, expected);
+    for bad in [
+        source.replace("name is \"Ada\"", "name is 42"),
+        source.replace("name is \"Ada\"", "other is \"Ada\""),
+        source.replace("active is false", "active is 42"),
+        source.replace("name is \"default\"", "name is pair"),
+        source.replace("name is \"default\"", "other is \"default\""),
+        source.replace("name is \"Grace\"", "name is \"Grace\", name is \"Ann\""),
+        source.replace("pair is (21, 21)", "pair is (21, true)"),
+        source.replace("person is make-person ()", "person is make-pair ()"),
+        source.replace("(pair, person name)", "(pair, person missing)"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
     pair_lists(compiler, application);
     nested_lists(compiler, application);
@@ -10,6 +58,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     record_boundaries(compiler, application);
     packages(compiler, application);
     compound_packages(compiler, application);
+    structured_packages(compiler, application);
     packaged_snapshots(compiler, application);
     packaged_functions(compiler, application);
     symbolic_values(compiler, application);
@@ -413,6 +462,7 @@ fn check_first_stage() {
     let compiler = work.0.join("compiler");
     let module = super::emit::module(&super::compiler_program());
     super::publish(&module, &compiler, super::COMPILER).unwrap();
+    structured_packages(&compiler, &work.0.join("application"));
     packaged_containers(&compiler, &work.0.join("application"));
     compound_packages(&compiler, &work.0.join("application"));
     packaged_snapshots(&compiler, &work.0.join("application"));

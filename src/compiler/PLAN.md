@@ -1353,3 +1353,13 @@ then migrate helpers and retire the superseded code as specified by
   lengths and rejected schemas. The [stream example](../../examples/language/native-serialization.t)
   brings first-stage coverage to 306 of 322 and 290 of the original
   306. General NFC text, dynamic streams and debug views remain open.
+* **Step 2, structured package fields.** Under
+  `TOPAL-COMPILER-STRUCTURED-PACKAGED-FIELD-001`, keep a complete
+  Tuple or Record in one parameter. Use the same canonical Record
+  schema for constructors, defaults, calls and local projections.
+  Test the order and number of initializer calls, reordered labels,
+  nested result display and rejected field types. A named `lang version`
+  only selects serialization with the complete serialization operator.
+  The [structured fields example](../../examples/language/structured-packaged-function-fields.t)
+  brings first-stage coverage to 307 of 322 and 291 of the original
+  306. Recursive Record fields and debug views remain open.
