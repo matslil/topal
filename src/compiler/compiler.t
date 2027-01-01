@@ -514,6 +514,41 @@ id-hyphen is fn (status : String) -> String
     = "" then "bad"
     otherwise "ok"
 
+capital is fn (symbol : String) -> String
+  symbol
+    = "A" then "ok"
+    = "B" then "ok"
+    = "C" then "ok"
+    = "D" then "ok"
+    = "E" then "ok"
+    = "F" then "ok"
+    = "G" then "ok"
+    = "H" then "ok"
+    = "I" then "ok"
+    = "J" then "ok"
+    = "K" then "ok"
+    = "L" then "ok"
+    = "M" then "ok"
+    = "N" then "ok"
+    = "O" then "ok"
+    = "P" then "ok"
+    = "Q" then "ok"
+    = "R" then "ok"
+    = "S" then "ok"
+    = "T" then "ok"
+    = "U" then "ok"
+    = "V" then "ok"
+    = "W" then "ok"
+    = "X" then "ok"
+    = "Y" then "ok"
+    = "Z" then "ok"
+    otherwise "bad"
+
+continuation is fn (status : String, symbol : String) -> String
+  status
+    = "" then "bad"
+    otherwise capital symbol
+
 id-char is fn ((status : String, symbol : String)) -> String
   symbol
     = "a" then "ok"
@@ -553,7 +588,7 @@ id-char is fn ((status : String, symbol : String)) -> String
     = "7" then id-extra status
     = "8" then id-extra status
     = "9" then id-extra status
-    otherwise "bad"
+    otherwise status continuation symbol
 
 id-step is fn (status : String, symbol : String) -> String
   status
@@ -754,6 +789,8 @@ optional-name is fn (name : String) -> String
 # List String retains the code used by the compiler's own token lists.
 list-name is fn (name : String) -> String
   name
+    = "Rational" then "L$q_"
+    = "Nat" then "L$n_"
     = "Character" then "0"
     = "Comparison" then "K"
     = "ErrorCode" then "D"
@@ -768,6 +805,7 @@ list-name is fn (name : String) -> String
 
 optional-elements is fn (item : String) -> String
   item
+    = "4" then "1"
     = "I" then "O"
     = "S" then "R"
     otherwise ""
@@ -866,11 +904,14 @@ other-element is fn (ty : String) -> String
 
 element-of is fn (ty : String) -> String
   ty
+    = "L$q_" then "q"
+    = "L$n_" then "n"
     = "0" then "2"
     = "X" then "G"
     = "K" then "C"
     = "D" then "A"
     = "T" then "t"
+    = "1" then "4"
     = "O" then "I"
     = "R" then "S"
     = "h" then "e"
@@ -883,6 +924,8 @@ element-of is fn (ty : String) -> String
 
 list-of is fn (item : String) -> String
   item
+    = "q" then "L$q_"
+    = "n" then "L$n_"
     = "2" then "0"
     = "e" then "h"
     = "d" then "g"
@@ -1362,8 +1405,29 @@ ratio-fields is fn ((frame : String, value : String, n : String, d : String)) ->
 " concat d concat " = getelementptr i8, ptr @ratio.one, i64 0
 "
 
+# A private call can hide the actual numeric value. Guard
+# indeterminate operations before invoking the total helper.
+number-guard is fn ((op : String, left : String, right : String)) -> String
+  line is "call void @number.guard(ptr " concat left concat ", ptr " concat right concat ", i8 "
+  op
+    = "f..int.add" then line concat "1)
+"
+    = "f..int.subtract" then line concat "2)
+"
+    = "f..int.multiply" then line concat "3)
+"
+    = "f..int.modulo" then line concat "0)
+"
+    = "f..int.quotient-modulo" then line concat "0)
+"
+    = "f..int.power" then line concat "0)
+"
+    = "divide" then line concat "0)
+"
+    otherwise ""
+
 numeric-call is fn ((result : String, ty : String, op : String, left : String, right : String)) -> String
-  result concat " = call " concat (arithmetic-result ty) concat " @" concat op concat "(ptr " concat left concat ", ptr " concat right concat ")
+  (number-guard (op, left, right)) concat result concat " = call " concat (arithmetic-result ty) concat " @" concat op concat "(ptr " concat left concat ", ptr " concat right concat ")
 "
 
 ratio-product is fn ((result : String, a : String, b : String)) -> String
@@ -1386,7 +1450,7 @@ ratio-lines is fn ((op : String, ty : String, tmp : String, a : String, b : Stri
   den is tmp concat ".den"
   op
     = "multiply" then (ratio-product (x, a, c)) concat (ratio-product (y, b, d)) concat make
-    = "divide" then cross concat make
+    = "divide" then (number-guard (op, a, c)) concat cross concat make
     = "modulo" then ""
     = "quotient-modulo" then ""
     otherwise ratio-combination (cross, op, ty, tmp, x, y, b, d, n, den)
@@ -1475,9 +1539,77 @@ power-op is fn ((env : List String, stack : List String, kind : String, value : 
     = "integer" then integral-right (env, stack, kind, value, body, globals, stamp)
     otherwise (env, tl rest, "q", tmp, body concat (ratio-power (tmp, hd rest, value, direction)), globals, increment stamp)
 
-integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  op is second stack
+# TOPAL-NUM-INFINITY-ARITHMETIC-001. Keep ordinary finite
+# arithmetic separate. Only a finite integer can be widened.
+number-fact is fn ((env : List String, ref : String)) -> String
+  bound is find-name (env, "/exact/" concat ref)
+  bound
+    = "" then find-name (env, "/natural/" concat ref)
+    otherwise bound
+
+number-direction is fn (fact : String) -> String
+  fact
+    = "+" then fact
+    = "-" then fact
+    otherwise ""
+
+product-proof is fn (fact : String) -> String
+  fact
+    = "zero" then "bad"
+    = "" then "dynamic"
+    otherwise "multiply"
+
+factor-proof is fn (left : String, right : String) -> String
+  first is number-direction left
+  first
+    = "" then product-proof left
+    otherwise product-proof right
+
+infinite-operation is fn (op : String, directions : String) -> String
+  key is op concat directions
+  key
+    = "add+-" then "bad"
+    = "add-+" then "bad"
+    = "subtract++" then "bad"
+    = "subtract--" then "bad"
+    otherwise op
+
+infinite-arithmetic is fn ((op : String, directions : String, left : String, right : String)) -> String
   op
+    = "power" then "bad"
+    = "divide" then "bad"
+    = "modulo" then "bad"
+    = "quotient-modulo" then "bad"
+    = "multiply" then left factor-proof right
+    otherwise op infinite-operation directions
+
+compatible-direction is fn ((frame : String, kind : String, first : String, last : String)) -> String
+  pair is frame concat (integer-base kind)
+  pair
+    = "integerq" then fold-check (first, "", last)
+    = "ratioi" then fold-check (last, "", first)
+    = "integeri" then first concat last
+    = "ratioq" then first concat last
+    otherwise ""
+
+checked-operation is fn ((env : List String, stack : List String, kind : String, value : String)) -> String
+  left is number-fact (env, hd (more stack))
+  right is number-fact (env, value)
+  first is number-direction left
+  last is number-direction right
+  directions is first concat last
+  op is second stack
+  compatible is compatible-direction (hd stack, kind, first, last)
+  directions
+    = "" then op
+    = compatible then infinite-arithmetic (op, directions, left, right)
+    otherwise "bad"
+
+integer-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  op is checked-operation (env, stack, kind, value)
+  op
+    = "bad" then bad-expr env
+    = "dynamic" then bad-expr env
     = "power" then power-op (env, stack, kind, value, body, globals, stamp)
     otherwise binary-number (env, stack, kind, value, body, globals, stamp)
 
@@ -1532,11 +1664,50 @@ dynamic-modulo is fn ((env : List String, stack : List String, kind : String, va
     = "integer" then (env, tl rest, expected, tmp, code, globals, increment stamp)
     otherwise integer-op (env, frame, kind, value, body, globals, stamp)
 
+product-mode is fn ((frame : String, kind : String)) -> String
+  domain is frame number-domain (integer-base kind)
+  domain
+    = "integer" then "y"
+    = "ratio" then "v"
+    otherwise ""
+
+product-numerator is fn ((frame : String, ref : String, name : String)) -> String
+  frame
+    = "ratio" then name concat " = call ptr @left(ptr " concat ref concat ")
+"
+    otherwise name concat " = getelementptr i8, ptr " concat ref concat ", i64 0
+"
+
+# TOPAL-COMPILER-INFINITY-001. Both operands have already run.
+# The finite factor may depend on the result of a private call.
+dynamic-product is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  frame is more stack
+  rest is more frame
+  tmp is "%r" concat stamp
+  ty is product-mode (hd frame, kind)
+  a is tmp concat ".x"
+  b is tmp concat ".y"
+  left is product-numerator (hd frame, hd rest, a)
+  right is product-numerator (number-frame kind, value, b)
+  line is located-pair-call (tmp, "try.multiply." concat ty, a, b, second stack, third stack)
+  ty
+    = "" then bad-expr env
+    otherwise (env, tl rest, ty, tmp, body concat left concat right concat line, globals, increment stamp)
+
+located-product is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  frame is more stack
+  op is checked-operation (env, frame, kind, value)
+  op
+    = "dynamic" then dynamic-product (env, stack, kind, value, body, globals, stamp)
+    = "multiply" then binary-number (env, frame, kind, value, body, globals, stamp)
+    otherwise bad-expr env
+
 located-quotient is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   valid is usable (second stack, usable (third stack, second (more stack)))
   valid
     = "divide" then dynamic-quotient (env, stack, kind, value, body, globals, stamp)
     = "power" then dynamic-power (env, stack, kind, value, body, globals, stamp)
+    = "multiply" then located-product (env, stack, kind, value, body, globals, stamp)
     = "modulo" then dynamic-modulo (env, stack, kind, value, body, globals, stamp, "y")
     = "quotient-modulo" then dynamic-modulo (env, stack, kind, value, body, globals, stamp, "p")
     otherwise bad-expr env
@@ -1689,6 +1860,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "g" then (data-field shape, "")
     = "h" then (data-field shape, "")
     = "O" then (data-field shape, "")
+    = "1" then (data-field shape, "")
     = "R" then (data-field shape, "")
     = "B" then (data-field shape, "")
     = "U" then (data-field shape, "")
@@ -2586,6 +2758,8 @@ container-test is fn ((kind : String, left : String, right : String)) -> String
   item is element-of kind
   item
     = "G" then "call i1 @rows.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "4" then "call i1 @optional.ratios.equal(ptr " concat left concat ", ptr " concat right concat ")"
+    = "q" then "call i1 @ratios.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "I" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "S" then "call i1 @optional.entries.equal(ptr " concat left concat ", ptr " concat right concat ")"
     = "" then cell-test ("optional", payload-of kind, left, right)
@@ -2785,13 +2959,19 @@ compare-operands is fn ((env : List String, stamp : String, kind : String, left 
     = "" then compare-value (env, stamp, kind, left, right)
     otherwise compare-aggregate (env, stamp, kind, left, right, fields)
 
+finite-domain is fn ((env : List String, ref : String, ty : String)) -> String
+  direction is number-direction (number-fact (env, ref))
+  direction
+    = "" then ty
+    otherwise ""
+
 mixed-equality is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left : String, right : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r" concat stamp
   whole is tmp concat ".whole"
   line is (numeric-call (whole, "q", "cons", left, "@ratio.one")) concat "%same." concat stamp concat " = " concat (equality-test ("q", whole, right)) concat "
 " concat tmp concat " = select i1 %same." concat stamp concat (equality-result (hd stack)) concat "
 "
-  pair is (second stack) concat (integer-base kind)
+  pair is finite-domain (env, left, (second stack) concat (integer-base kind))
   pair
     = "iq" then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
     = "qi" then (env, more stack, "b", tmp, body concat line, globals, increment stamp)
@@ -2907,6 +3087,13 @@ range-domain is fn ((a : String, b : String)) -> String
     = "qq" then "8"
     otherwise ""
 
+checked-interval is fn ((env : List String, first : String, kind : String, left : String, right : String)) -> String
+  pair is first concat kind
+  pair
+    = "iq" then finite-domain (env, left, "8")
+    = "qi" then finite-domain (env, right, "8")
+    otherwise range-domain (first, kind)
+
 convert-bound is fn ((ty : String, kind : String, tmp : String)) -> String
   pair is ty concat kind
   pair
@@ -2929,7 +3116,7 @@ range-creation is fn ((env : List String, stack : List String, kind : String, va
   first is third stack
   rest is more stack
   left is hd rest
-  ty is range-domain (first, kind)
+  ty is checked-interval (env, first, kind, left, value)
   a is convert-bound (ty, first, tmp concat ".lo")
   b is convert-bound (ty, kind, tmp concat ".hi")
   code is body concat (range-conversion (a, left)) concat (range-conversion (b, value))
@@ -2946,7 +3133,7 @@ range-membership is fn ((env : List String, stack : List String, kind : String, 
   line is tmp concat " = call ptr @range.contains(ptr " concat interval concat ", ptr " concat (range-operand (converted, value)) concat ", ptr " concat (range-comparator ty) concat ")
 "
   domain is endpoint-type ty
-  valid is usable (domain, fold-check (range-domain (domain, kind), ty, "ok"))
+  valid is usable (domain, fold-check (checked-interval (env, domain, kind, interval, value), ty, "ok"))
   valid
     = "ok" then (env, stack, "b", tmp, code concat line, globals, increment stamp)
     otherwise bad-expr env
@@ -3492,7 +3679,10 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "T" then "ok"
     = "K" then "ok"
     = "O" then "ok"
+    = "1" then "ok"
     = "R" then "ok"
+    = "L$q_" then "ok"
+    = "L$n_" then "ok"
     otherwise single-field (env, ty)
 
 pair-letter is fn (prior : String, token : String) -> String
@@ -3516,6 +3706,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "t" then prior
     = "A" then prior
     = "O" then prior
+    = "1" then prior
     = "R" then prior
     = "B" then prior
     = "U" then prior
@@ -3607,6 +3798,7 @@ entry-classifier is fn ((env : List String, expected : String, kind : String, va
   key is expected concat kind
   key
     = "2s" then checked-character (one-cluster (exact-string (env, value)))
+    = "ni" then literal-kind (find-name (env, "/natural/" concat value))
     otherwise kind
 
 entry-separator is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
@@ -4326,7 +4518,7 @@ embed-integer is fn ((tmp : String, value : String)) -> String
   numeric-call (tmp, "q", "cons", value, "@ratio.one")
 
 ratio-name is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  base is integer-base (find-name (env, x))
+  base is finite-domain (env, local-reference (env, x), integer-base (find-name (env, x)))
   tmp is "%r" concat stamp
   base
     = "i" then accept-value (env, stack, "q", tmp, body concat (embed-integer (tmp, local-reference (env, x))), globals, increment stamp)
@@ -4600,6 +4792,7 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "Completed" then accept-value (env, stack, "d", "0", body, globals, stamp)
     = "Effects" then (env, stack, "open-row", "", body, globals, stamp)
     = "/site" then (env, stack, "site-line", "", body, globals, stamp)
+    = "/product" then (env, stack, "site-line", "", body, globals, stamp)
     = "/power" then (env, stack, "site-line", "", body, globals, stamp)
     = "/modulo" then (env, stack, "site-line", "", body, globals, stamp)
     = "Some" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -6409,36 +6602,6 @@ expression is fn ((env : List String, xs : List String, body : String, globals :
     = "unicode-scalar-characters" then text-fold (env, xs, body, globals, stamp)
     otherwise materialize (env, xs, body, globals, stamp)
 
-capital is fn (symbol : String) -> String
-  symbol
-    = "A" then "ok"
-    = "B" then "ok"
-    = "C" then "ok"
-    = "D" then "ok"
-    = "E" then "ok"
-    = "F" then "ok"
-    = "G" then "ok"
-    = "H" then "ok"
-    = "I" then "ok"
-    = "J" then "ok"
-    = "K" then "ok"
-    = "L" then "ok"
-    = "M" then "ok"
-    = "N" then "ok"
-    = "O" then "ok"
-    = "P" then "ok"
-    = "Q" then "ok"
-    = "R" then "ok"
-    = "S" then "ok"
-    = "T" then "ok"
-    = "U" then "ok"
-    = "V" then "ok"
-    = "W" then "ok"
-    = "X" then "ok"
-    = "Y" then "ok"
-    = "Z" then "ok"
-    otherwise "bad"
-
 enum-char is fn (state : String, ch : String) -> String
   low-end is id-char (state, ch)
   low-end
@@ -7045,6 +7208,8 @@ typed-declaration is fn ((pubs : List String, name : String, tokens : List Strin
 
 record-field-type is fn ((ty : String, valid : String)) -> String
   ty
+    = "n" then valid
+    = "q" then valid
     = "C" then valid
     = "A" then valid
     = "t" then valid
@@ -7429,8 +7594,8 @@ natural-value is fn ((ty : String, value : String, body : String, globals : Stri
     = "yes" then ("n", value, body, globals, stamp)
     otherwise (ty, value, body, globals, stamp)
 
-ratio-context is fn ((ty : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
-  base is integer-base ty
+ratio-context is fn ((ty : String, value : String, body : String, globals : String, stamp : String), env : List String) -> (String, String, String, String, String)
+  base is finite-domain (env, value, integer-base ty)
   tmp is "%r" concat stamp
   base
     = "i" then ("q", tmp, body concat (embed-integer (tmp, value)), globals, increment stamp)
@@ -7448,15 +7613,31 @@ character-evidence is fn ((env : List String, line : List String)) -> String
 scalar-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String, token : String)) -> (String, String, String, String, String)
   expected
     = "2" then (expression (env, line, body, globals, stamp)) classified-character (character-evidence (env, line))
-    = "q" then ratio-context (expression (env, line, body, globals, stamp))
-    = "v" then ratio-context (expression (env, line, body, globals, stamp))
+    = "q" then (expression (env, line, body, globals, stamp)) ratio-context env
+    = "v" then (expression (env, line, body, globals, stamp)) ratio-context env
     = "z" then (expression (env, line, body, globals, stamp)) natural-value (natural-form (line, token))
     = "n" then (expression (env, line, body, globals, stamp)) natural-value (natural-form (line, token))
     otherwise expression (env, line, body, globals, stamp)
 
+# TOPAL-NUM-INFINITY-001. A direction needs a single expected
+# domain. Store its reserved spelling outside the finite digits.
+# An infinite Rational has the same denominator-one wrapper as
+# an exact integral embedding, constructed in the current frame.
+infinite-value is fn ((env : List String, expected : String, token : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  ref is constant-name (env, "@infinity.", stamp)
+  data is globals concat ref concat " = " concat (encode token)
+  next is increment stamp
+  expected
+    = "i" then ("i", ref, body, data, next)
+    = "n" then (fold-check (token, "+Infinity", "n"), ref, body, data, next)
+    = "q" then ("i", ref, body, data, next) ratio-context env
+    otherwise ("bad", "", "", "", "")
+
 contextual-value is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String)) -> (String, String, String, String, String)
   only is fold-check (second line, "", hd line)
   only
+    = "+Infinity" then infinite-value (env, expected, only, body, globals, stamp)
+    = "-Infinity" then infinite-value (env, expected, only, body, globals, stamp)
     = "None" then absent-result (expected, payload-of expected, body, globals, stamp)
     = "Empty" then absent-result (expected, element-of expected, body, globals, stamp)
     otherwise scalar-expression (env, line, body, globals, stamp, expected, only)
@@ -7850,12 +8031,40 @@ field-text is fn ((env : List String, fields : List String, ty : String, ref : S
     = "s" then keep-text (fields, ref, binding-text (env, xs))
     otherwise fields
 
+# A direction belongs to the exact binding, independently of its
+# ordinary numeric type. An alias retains the same evidence.
+bound-number is fn ((scope : List String, token : String)) -> String
+  digits is integer-value token
+  digits
+    = "" then find-name (scope, "/exact/%x." concat token)
+    otherwise literal-sign digits
+
+bound-direction is fn ((scope : List String, token : String)) -> String
+  token
+    = "+Infinity" then "+"
+    = "-Infinity" then "-"
+    otherwise bound-number (scope, token)
+
+number-binding is fn ((scope : List String, name : String, line : List String)) -> List String
+  fact is fold-check (third line, "", bound-direction (scope, second line))
+  fact
+    = "bad" then scope
+    = "" then scope
+    otherwise scope prepend fact prepend (key-for ("/exact/%x." concat name))
+
+text-evidence is fn ((local : List String, name : String, line : List String, valid : String, ty : String)) -> List String
+  valid
+    = "yes" then local prepend (third line) prepend (key-for ("/closed/%x." concat name))
+    otherwise field-text (local, local, ty, "%x." concat name, tl line)
+
 literal-binding is fn ((local : List String, mode : String, ty : String, name : String, line : List String)) -> List String
   key is mode concat ty
-  valid is fold-check (second line, q"""q, fold-check (hd (more line), "", key))
-  valid
-    = "roots" then local prepend (third line) prepend (key-for ("/closed/%x." concat name))
-    otherwise field-text (local, local, fold-check (mode, "root", ty), "%x." concat name, tl line)
+  literal is fold-check (second line, q"""q, fold-check (hd (more line), "", "yes"))
+  key
+    = "rooti" then number-binding (local, name, line)
+    = "rootn" then number-binding (local, name, line)
+    = "rootq" then number-binding (local, name, line)
+    otherwise text-evidence (local, name, line, fold-check (key, "roots", literal), fold-check (mode, "root", ty))
 
 # TOPAL-SYN-LEX-001. Within this repertoire every permitted
 # non-ASCII scalar is an NFC starter with no combining or Hangul
@@ -11333,7 +11542,7 @@ renderer-needed is fn ((prior : String, field : String, item : String)) -> Strin
     otherwise prior
 
 optional-renderer is fn ((types : String, item : String, element : String)) -> String
-  needed is (unicode-scalar-characters types) fold "" { prior, ch } renderer-needed (prior, "" concat ch, item)
+  needed is (raw-fields types) fold "" { prior, field } renderer-needed (prior, field, item)
   needed
     = "yes" then "define internal ptr @optional." concat element concat ".text(ptr %value) {
 " concat (show-option (element, "%value", "entry")) concat "ret ptr %show.entry
@@ -11345,11 +11554,13 @@ display-library is fn (ty : String) -> String
   library is string-display-library ty
   library
     = "" then ""
-    otherwise library concat (optional-renderer (ty, "O", "i")) concat (optional-renderer (ty, "R", "s"))
+    otherwise library concat (optional-renderer (ty, "O", "i")) concat (optional-renderer (ty, "R", "s")) concat (optional-renderer (ty, "1", "q"))
 
 list-renderer is fn (item : String) -> String
   item
     = "I" then "@optional.i.text"
+    = "4" then "@optional.q.text"
+    = "q" then "@ratio.text"
     = "S" then "@optional.s.text"
     = "e" then "@effect.text"
     = "d" then "@completed.text"
@@ -12105,7 +12316,9 @@ collect is fn (digits : String, digit : String) -> String
     otherwise digits concat digit
 
 magnitude is fn (n : String) -> String
-  (unicode-scalar-characters n) fold "" { digits, ch } digits collect ("" concat ch)
+  n
+    = "-Infinity" then "+Infinity"
+    otherwise (unicode-scalar-characters n) fold "" { digits, ch } digits collect ("" concat ch)
 
 find-sign is fn (sign : String, digit : String) -> String
   digit
@@ -12120,9 +12333,15 @@ invert is fn (sign : String) -> String
     = "-" then ""
     otherwise "-"
 
+infinite-sign is fn (sign : String) -> String
+  sign
+    = "-" then "-Infinity"
+    otherwise "+Infinity"
+
 signed is fn (sign : String, digits : String) -> String
   digits
     = "0" then digits
+    = "+Infinity" then infinite-sign sign
     otherwise sign concat digits
 
 opposite is fn (n : String) -> String
@@ -12255,8 +12474,21 @@ sum is fn ((a : String, b : String, left : String, right : String)) -> String
     = b then a signed (combine (left, right, "+", "0"))
     otherwise difference (left, right, a)
 
+infinite is fn (value : String) -> Boolean
+  value
+    = "-Infinity" then true
+    = "+Infinity" then true
+    otherwise false
+
+finite-left is fn (left : String, right : String) -> String
+  infinite right
+    true then right
+    false then sum (polarity left, polarity right, magnitude left, magnitude right)
+
 add is fn (left : String, right : String) -> String
-  sum (polarity left, polarity right, magnitude left, magnitude right)
+  infinite left
+    true then left
+    false then left finite-left right
 
 subtract is fn (left : String, right : String) -> String
   left add (opposite right)
@@ -12275,12 +12507,24 @@ product-sign is fn (left : String, right : String) -> String
     = right then ""
     otherwise "-"
 
+infinite-factor is fn (left : String, right : String) -> Boolean
+  infinite left
+    true then true
+    false then infinite right
+
 multiply is fn (left : String, right : String) -> String
   sign is (polarity left) product-sign (polarity right)
-  sign signed ((magnitude left) unsigned-product (magnitude right))
+  left infinite-factor right
+    true then infinite-sign sign
+    false then sign signed ((magnitude left) unsigned-product (magnitude right))
+
+order-delta is fn (left : String, right : String) -> String
+  left
+    = right then "0"
+    otherwise left subtract right
 
 less is fn (left : String, right : String) -> Boolean
-  (polarity (left subtract right)) = "-"
+  (polarity (left order-delta right)) = "-"
 
 greater is fn (left : String, right : String) -> Boolean
   right less left
@@ -12298,7 +12542,7 @@ describe-order is fn (sign : String) -> Comparison
 
 # TOPAL-NUM-THREE-WAY-COMPARE-001. Decide from the exact difference.
 compare is fn (left : String, right : String) -> Comparison
-  delta is left subtract right
+  delta is left order-delta right
   sign is polarity delta
   delta
     = "0" then Equal
@@ -12404,7 +12648,7 @@ common-divisor is fn (a : String, b : String) -> String
   final is (unicode-scalar-characters ticks) fold (a, b) { state, ch } reduce-ratio state
   place final
 
-ratio is fn (left : String, right : String) -> (String, String)
+finite-ratio is fn (left : String, right : String) -> (String, String)
   a is canonical (magnitude left)
   b is canonical (magnitude right)
   divisor is a common-divisor b
@@ -12413,16 +12657,57 @@ ratio is fn (left : String, right : String) -> (String, String)
   sign is (polarity left) product-sign (polarity right)
   (sign signed n, d)
 
+ratio is fn (left : String, right : String) -> (String, String)
+  infinite left
+    true then (left, "1")
+    false then left finite-ratio right
+
 ratio-text is fn (n : String, d : String) -> String
-  "Rational ( " concat n concat ", " concat d concat " )"
+  infinite n
+    true then n
+    false then "Rational ( " concat n concat ", " concat d concat " )"
 "rational
 
 # Store the two immutable digit strings behind one value reference.
 # Changing only the numerator sign preserves the reduced form.
+entry-comparison is fn ((name : String, advance : String, compare : String)) -> String
+  "define internal i1 " concat name concat "(ptr %left, ptr %right) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%left, %entry], [%next.x, %advance]
+  %ys = phi ptr [%right, %entry], [%next.y, %advance]
+  %x.empty = icmp eq ptr %xs, null
+  %y.empty = icmp eq ptr %ys, null
+  %end = or i1 %x.empty, %y.empty
+  br i1 %end, label %length, label %items
+length:
+  %same = icmp eq i1 %x.empty, %y.empty
+  ret i1 %same
+items:
+" concat compare concat "
+  br i1 %equal, label %advance, label %different
+advance:
+  %next.x = call ptr " concat advance concat "(ptr %xs)
+  %next.y = call ptr " concat advance concat "(ptr %ys)
+  br label %walk
+different:
+  ret i1 false
+}
+"
+
+# TOPAL-COMPILER-LIST-OPTIONAL-RATIONAL-CORE-001. A present
+# Entry may contain None. Compare alternatives before payloads.
+ratio-entries is fn ((name : String, test : String)) -> String
+  compare is "  %x = call ptr @left(ptr %xs)
+  %y = call ptr @left(ptr %ys)
+  %equal = call i1 " concat test concat "(ptr %x, ptr %y)"
+  entry-comparison (name, "@r", compare)
+
 ratio-support is fn (library : String) -> String
   library
     = "" then ""
-    otherwise library concat llvm"@ratio.one = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"1"}, align 8
+    otherwise library concat (ratio-entries ("@ratios.equal", "@ratio.equal")) concat (ratio-entries ("@optional.ratios.equal", "@optional.ratio.equal")) concat llvm"@ratio.one = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"1"}, align 8
 define internal ptr @ratio.new(ptr %n, ptr %d) {
   %pair = call fastcc {ptr,ptr} @f..int.ratio(ptr %n, ptr %d)
   %a = extractvalue {ptr,ptr} %pair, 0
@@ -12859,6 +13144,7 @@ declaration-order is fn ((tokens : List String, scope : List String)) -> (List S
 header-table is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> List String
   mode
     = "statements" then pubs
+    = "record-body" then pubs
     otherwise Empty String
 
 header-block is fn ((pubs : List String, block : List String)) -> List String
@@ -12881,6 +13167,8 @@ header-step is fn ((pubs : List String, pending : List String), x : String) -> (
 entry-table is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> List String
   mode
     = "value" then env
+    = "mixed" then env
+    = "record-value" then env
     otherwise Empty String
 
 entry-types is fn ((pubs : List String, pending : List String), entries : List String) -> List String
@@ -13251,11 +13539,48 @@ compile-unit is fn ((tokens : List String, support : String, context : List Stri
     = "characters" then ordered-unit (tokens, support, context)
     otherwise intern-unit (tokens, support, context)
 
+guarded-arithmetic is fn (source : String) -> String
+  library is private-library (source, ".int.")
+  zero is "@guard.zero = " concat (encode "0")
+  library
+    = "" then ""
+    otherwise library concat zero concat llvm"define internal void @number.guard(ptr %a, ptr %b, i8 %operation) {
+  %left = call ptr @f..int.infinite(ptr %a)
+  %right = call ptr @f..int.infinite(ptr %b)
+  %x = icmp ne ptr %left, null
+  %y = icmp ne ptr %right, null
+  %any = or i1 %x, %y
+  br i1 %any, label %check, label %valid
+check:
+  switch i8 %operation, label %invalid [
+    i8 1, label %sum
+    i8 2, label %sum
+    i8 3, label %product
+  ]
+sum:
+  %both = and i1 %x, %y
+  %equal = call i1 @equal(ptr %a, ptr %b)
+  %add = icmp eq i8 %operation, 1
+  %conflict = xor i1 %equal, %add
+  %bad = and i1 %both, %conflict
+  br i1 %bad, label %invalid, label %valid
+product:
+  %factor = select i1 %x, ptr %b, ptr %a
+  %zero = call i1 @equal(ptr %factor, ptr @guard.zero)
+  br i1 %zero, label %invalid, label %valid
+invalid:
+  call void @corrupt()
+  unreachable
+valid:
+  ret void
+}
+"llvm
+
 selected-library is fn (name : String) -> String
   name
-    = "fraction" then ratio-support (private-library ((integer-source "") concat (division-source "") concat (fraction-source ""), ".int."))
-    = "division" then private-library ((integer-source "") concat (division-source ""), ".int.")
-    = "int" then private-library (integer-source "", ".int.")
+    = "fraction" then ratio-support (guarded-arithmetic ((integer-source "") concat (division-source "") concat (fraction-source "")))
+    = "division" then guarded-arithmetic ((integer-source "") concat (division-source ""))
+    = "int" then guarded-arithmetic (integer-source "")
     = "search" then private-library (search-source "", ".list.")
     = "removal" then private-library (removal-source "", ".list.")
     otherwise ""
@@ -13277,32 +13602,6 @@ needs-optional-comparison is fn (prior : String, token : String) -> String
     = "Optional" then "yes"
     = "one" then "yes"
     otherwise prior
-
-entry-comparison is fn ((name : String, advance : String, compare : String)) -> String
-  "define internal i1 " concat name concat "(ptr %left, ptr %right) {
-entry:
-  br label %walk
-walk:
-  %xs = phi ptr [%left, %entry], [%next.x, %advance]
-  %ys = phi ptr [%right, %entry], [%next.y, %advance]
-  %x.empty = icmp eq ptr %xs, null
-  %y.empty = icmp eq ptr %ys, null
-  %end = or i1 %x.empty, %y.empty
-  br i1 %end, label %length, label %items
-length:
-  %same = icmp eq i1 %x.empty, %y.empty
-  ret i1 %same
-items:
-" concat compare concat "
-  br i1 %equal, label %advance, label %different
-advance:
-  %next.x = call ptr " concat advance concat "(ptr %xs)
-  %next.y = call ptr " concat advance concat "(ptr %ys)
-  br label %walk
-different:
-  ret i1 false
-}
-"
 
 # A present row can contain a null inner List. Test presence
 # before reading either payload and compare only the inner Lists.
@@ -13653,7 +13952,45 @@ arithmetic-site is fn (needed : List String, token : String) -> List String
     = "/site" then needed prepend "yes" prepend (key-for token)
     = "/make" then needed prepend "yes" prepend (key-for token)
     = "/power" then needed prepend "yes" prepend (key-for token)
+    = "/product" then needed prepend "yes" prepend (key-for token)
     otherwise needed
+
+# Confirm the distinguished operand before checking the other
+# factor. A zero selects a located indeterminate Error. Only a
+# successful product can form a denominator-one Rational.
+product-runtime is fn ((suffix : String, domain : String, wrap : String, payload : String)) -> String
+  label is "@multiply." concat suffix
+  declaration is label concat " = " concat (encode domain)
+  declaration concat "define internal ptr @try.multiply." concat suffix concat "(ptr %a, ptr %b, i64 %line, i64 %column) {
+  %x = call ptr @f..int.infinite(ptr %a)
+  %y = call ptr @f..int.infinite(ptr %b)
+  %first = icmp ne ptr %x, null
+  %last = icmp ne ptr %y, null
+  %valid = or i1 %first, %last
+  br i1 %valid, label %test, label %invalid
+invalid:
+  call void @corrupt()
+  unreachable
+test:
+  %factor = select i1 %first, ptr %b, ptr %a
+  %zero = call i1 @equal(ptr %factor, ptr @divide.zero)
+  br i1 %zero, label %failure, label %success
+failure:
+  %bad = call ptr @result.error(ptr " concat label concat ", i32 3, i64 %line, i64 %column)
+  ret ptr %bad
+success:
+  %n = call ptr @f..int.multiply(ptr %a, ptr %b)
+" concat wrap concat "  %ok = call ptr @result.ok(ptr " concat payload concat ")
+  ret ptr %ok
+}
+"
+
+include-products is fn (needed : String) -> String
+  wrap is "  %q = call ptr @cons(ptr %n, ptr @ratio.one)
+"
+  needed
+    = "yes" then (product-runtime ("y", "root.*(Int,Int)", "", "%n")) concat (product-runtime ("v", "root.*(Rational,Rational)", wrap, "%q"))
+    otherwise ""
 
 include-construction is fn (needed : String) -> String
   needed
@@ -13713,7 +14050,8 @@ arithmetic-results is fn (tokens : List String) -> String
   checks is include-validation (find-name (sites, "/check"))
   modulo is include-modulo (find-name (sites, "/modulo"))
   fields is include-provenance (find-name (sites, "/provenance"))
-  code is division concat make concat power concat checks concat modulo
+  products is include-products (find-name (sites, "/product"))
+  code is division concat make concat power concat checks concat modulo concat products
   code
     = "" then fields
     otherwise fields concat (arithmetic-failures "") concat code
@@ -13755,6 +14093,7 @@ decimal-library is fn (needed : String, token : String) -> String
 numeric-library is fn (needed : String, token : String) -> String
   token
     = "/power" then "fraction"
+    = "/product" then "fraction"
     = "/check" then "fraction"
     = "/narrow" then "fraction"
     = q"""q then needed concat "-quoted"
@@ -13796,6 +14135,7 @@ constructor-library is fn (needed : String, token : String) -> String
 
 domain-library is fn (needed : String, token : String) -> String
   token
+    = "List" then needed concat "-domain"
     = "(" then needed concat "-domain"
     = "Rational" then "fraction"
     otherwise needed number-library token
@@ -16212,24 +16552,32 @@ positioned-token is fn ((out : List String, token : String, row : String, col : 
     = "Rational" then constructor-position (out, token, row, col)
     otherwise power-position (out, token, prior)
 
-position-step is fn ((sites : List String, out : List String, prior : List String), token : String) -> (List String, List String, List String)
+# A dynamic infinity product reports the original operator site.
+# Keep both the token and its position until overload selection.
+located-token is fn ((sites : List String, out : List String, prior : List String, mode : String, token : String)) -> List String
+  product is fold-check (mode, "infinity", token)
+  product
+    = "*" then out prepend token prepend "/product" prepend (second sites) prepend (third sites)
+    otherwise positioned-token (out, token, second sites, third sites, prior)
+
+position-step is fn ((sites : List String, out : List String, prior : List String, mode : String), token : String) -> (List String, List String, List String, String)
   word is hd sites
   token
-    = word then (more sites, positioned-token (out, token, second sites, third sites, prior), sites)
-    otherwise (sites, out prepend token, prior)
+    = word then (more sites, located-token (sites, out, prior, mode, token), sites, mode)
+    otherwise (sites, out prepend token, prior, mode)
 
-position-end is fn ((sites : List String, out : List String, prior : List String)) -> List String
+position-end is fn ((sites : List String, out : List String, prior : List String, mode : String)) -> List String
   sites
     Empty then ordered out
     Entry (one, rest) then Empty String
 
-located-source is fn (source : String, tokens : List String) -> List String
+located-source is fn ((source : String, tokens : List String, mode : String)) -> List String
   nil is Empty String
   initial is ("start", "", "", "", "1", "1", "1", "1", nil prepend "positions")
   text is source concat "
 "
   final is (unicode-scalar-characters text) fold initial { state, ch } state diagnostic-step ("" concat ch)
-  paired is tokens fold (position-list final, nil, nil) { state, token } state position-step token
+  paired is tokens fold (position-list final, nil, nil, mode) { state, token } state position-step token
   position-end paired
 
 location-yield is fn (prior : String) -> String
@@ -16242,17 +16590,25 @@ location-handler is fn (prior : String) -> String
     = "suspended" then "yes"
     otherwise prior
 
-location-need is fn (prior : String, token : String) -> String
+location-token is fn (prior : String, token : String) -> String
   token
+    = "+Infinity" then "infinity"
+    = "-Infinity" then "infinity"
     = "yield" then location-yield prior
     = "Error" then location-handler prior
     = "Result" then "yes"
     otherwise prior
 
+location-need is fn (prior : String, token : String) -> String
+  prior
+    = "infinity" then prior
+    otherwise prior location-token token
+
 source-tokens is fn (source : String, tokens : List String) -> List String
   needs is tokens fold "" { state, token } state location-need token
   needs
-    = "yes" then source located-source tokens
+    = "yes" then located-source (source, tokens, needs)
+    = "infinity" then located-source (source, tokens, needs)
     otherwise tokens
 
 solve is fn (source : String) -> String

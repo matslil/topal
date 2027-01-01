@@ -33,7 +33,7 @@ never increase the count of successful shared programs.
 1. **Keep the self-build reproducible as it grows.** Measure compiler
    source and emitted module size, avoid retaining temporary comparisons
    and redundant LLVM values, and test the resource boundaries in
-   [TOPAL-BOOT-PROFILE-004 through 006](../../spec/compiler-bootstrap.md). Rebuild
+   [TOPAL-BOOT-PROFILE-004 through 007](../../spec/compiler-bootstrap.md). Rebuild
    twice after stage one and compare both outputs. Before exceeding a
    private limit, assess a smaller encoding or separate compilation.
    Record a concrete need and compatibility tests for any profile change.
@@ -1031,3 +1031,23 @@ then migrate helpers and retire the superseded code as specified by
   and [nested](../../examples/language/repeated-captured-named-function-patterns.t)
   examples reach 263 of 322 and 257 of the original 306. General
   capture schemas, escaping environments and debug frames remain open.
+* **Step 2, exact infinities and numeric Lists.** Under
+  `TOPAL-COMPILER-INFINITY-001`, `TOPAL-NUM-INFINITY-001` and
+  `TOPAL-NUM-INFINITY-ARITHMETIC-001`, retain the expected domain
+  and direction. Compare total arithmetic, both kinds of range,
+  private calls and Record returns. Check the original operator
+  coordinates and both operand orders for a
+  [dynamic product](../../examples/language/dynamic-infinity-results.t).
+  Reject known indeterminate cases. Test the runtime guard when an
+  invalid operand reaches a private helper. The shared input also
+  exercises mixed-case identifier continuations under `TOPAL-SYN-LEX-001`.
+  Under `TOPAL-COMPILER-LIST-NAT-CORE-001`,
+  `TOPAL-COMPILER-LIST-RATIONAL-CORE-001` and
+  `TOPAL-COMPILER-LIST-OPTIONAL-RATIONAL-CORE-001`, preserve the
+  element type through calls, decomposition and aggregate fields.
+  Compare reduced fractions after testing Optional alternatives.
+  The [numeric tests](../topal-bootstrap/src/stages/rational.rs) add
+  eight examples for 271 of 322 and 265 of the original 306.
+  General propagation of numeric evidence through calls, products
+  and expressions, recursive boundary diagnostics and debug metadata
+  remain open.

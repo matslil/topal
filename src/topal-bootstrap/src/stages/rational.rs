@@ -1,5 +1,5 @@
 //! TOPAL-COMPILER-EXACT-001, TOPAL-SYN-NUM-001.
-use super::{HEADER, check_closed, run, translate};
+use super::{Entry, HEADER, check_closed, publish, run, translate};
 use std::path::Path;
 
 #[test]
@@ -13,6 +13,10 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     structural_equality(compiler, application);
+    dynamic_infinity(compiler, application);
+    infinities(compiler, application);
+    numeric_lists(compiler, application);
+    optional_rationals(compiler, application);
     powers(compiler, application);
     decimal_literals(compiler, application);
     narrowing(compiler, application);
@@ -141,6 +145,189 @@ fn structural_equality(compiler: &Path, application: &Path) {
         let output = run(compiler, format!("{HEADER}{bad}\n").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty(), "{bad}");
+    }
+}
+
+// TOPAL-COMPILER-LIST-OPTIONAL-RATIONAL-CORE-001.
+fn optional_rationals(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/list-optional-rational-values.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        concat!(
+            "(Some Rational ( 1, 2 ), None, true, true, true, 3, true, ",
+            "Some Rational ( 7, 3 ), Some Rational ( 1, 2 ), Some Rational ( 8, 5 ), ",
+            "Entry ( Some Rational ( 1, 2 ), Entry ( None, Entry ( Some Rational ( -3, 4 ), Empty ) ) ))\n"
+        ),
+    );
+    let ir = translate(compiler, source);
+    assert!(ir.contains("call i1 @optional.ratios.equal("));
+    assert!(ir.contains("call i1 @optional.ratio.equal(ptr %x, ptr %y)"));
+    assert!(ir.contains(", ptr @optional.q.text)"));
+    let equal = "a : List Optional Rational is Entry (Some (Rational (2, 4)), Empty)\n\
+                 b : List Optional Rational is Entry (Some (Rational (-3, -6)), Empty)\n\
+                 a = b";
+    check_closed(compiler, application, &format!("{HEADER}{equal}"), "true\n");
+    for bad in [
+        "a : List Optional Rational is Entry (Some 1, Empty)\na",
+        "a : List Optional Rational is Entry (None Int, Empty)\na",
+        "a : List Optional Rational is Empty\nb : List Optional String is Empty\na = b",
+    ] {
+        reject(compiler, bad);
+    }
+}
+
+// TOPAL-COMPILER-LIST-NAT-CORE-001 and TOPAL-COMPILER-LIST-RATIONAL-CORE-001.
+fn numeric_lists(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/list-nat-values.t"),
+        concat!(
+            "(0, 123456789012345678901234567890, true, true, 3, true, 5, 0, 6, ",
+            "Entry ( 0, Entry ( 123456789012345678901234567890, Entry ( +Infinity, Empty ) ) ))\n"
+        ),
+    );
+    let ratios = include_str!("../../../../examples/language/list-rational-values.t");
+    check_closed(
+        compiler,
+        application,
+        ratios,
+        concat!(
+            "(Rational ( 1, 2 ), Rational ( 17636684144620811271604938270, 1 ), ",
+            "true, true, 3, true, Rational ( 5, 1 ), Rational ( 1, 2 ), Rational ( 6, 1 ), ",
+            "Entry ( Rational ( 1, 2 ), Entry ( Rational ( 17636684144620811271604938270, 1 ), ",
+            "Entry ( +Infinity, Empty ) ) ))\n"
+        ),
+    );
+    assert!(translate(compiler, ratios).contains("call i1 @ratios.equal("));
+    for bad in [
+        "a : List Nat is Entry (-1, Empty)\na",
+        "a : List Nat is Empty\nb : List Int is Empty\na = b",
+        "a : List Rational is Entry (true, Empty)\na",
+        "a : List Nat is Empty\nb : List Rational is Empty\na = b",
+        "a : List Optional Rational is Empty\nb : List Rational is Empty\na = b",
+    ] {
+        reject(compiler, bad);
+    }
+}
+
+// TOPAL-COMPILER-INFINITY-001 and TOPAL-NUM-INFINITY-ARITHMETIC-001.
+fn infinities(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/infinity-values-and-ranges.t"),
+        concat!(
+            "(-Infinity, +Infinity, +Infinity, true, true, Less, true, -Infinity, +Infinity, ",
+            "true, true, true, -Infinity ..= +Infinity, 0, false, 0 ..= +Infinity, false, ",
+            "0 ..= 10, false, true)\n"
+        ),
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/rational-infinity-values-and-ranges.t"),
+        concat!(
+            "(-Infinity, +Infinity, true, true, Less, true, -Infinity, +Infinity, true, true, true, ",
+            "-Infinity ..= +Infinity, Rational ( 0, 1 ), false, Rational ( 0, 1 ) ..= +Infinity, ",
+            "false, Rational ( -2, 1 ) .. Rational ( 2, 1 ), false, true, Rational ( -1, 1 ) ..= +Infinity)\n"
+        ),
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/infinity-arithmetic.t"),
+        concat!(
+            "(+Infinity, -Infinity, +Infinity, +Infinity, -Infinity, +Infinity, -Infinity, ",
+            "+Infinity, -Infinity, +Infinity, +Infinity, +Infinity, +Infinity, -Infinity, ",
+            "-Infinity, +Infinity, -Infinity, -Infinity, +Infinity)\n"
+        ),
+    );
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/infinity-private-boundaries.t"),
+        concat!(
+            "(+Infinity, +Infinity, -Infinity, +Infinity, (+Infinity, -Infinity), ",
+            "(integer is +Infinity, ratio is -Infinity), -Infinity, +Infinity, +Infinity)\n"
+        ),
+    );
+}
+
+// TOPAL-COMPILER-INFINITY-001. A dynamic zero needs an Error with
+// source coordinates. An indeterminate constant cannot emit any IR.
+fn dynamic_infinity(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/dynamic-infinity-results.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        concat!(
+            "(-Infinity, Error ( domain is root.*(Int,Int), code is indeterminate ), ",
+            "+Infinity, Error ( domain is root.*(Rational,Rational), code is indeterminate ))\n"
+        ),
+    );
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("call ptr @try.multiply.y(").count(), 2);
+    assert_eq!(ir.matches("call ptr @try.multiply.v(").count(), 2);
+    for (row, column) in [(16, 25), (17, 25), (18, 39), (19, 39)] {
+        assert!(
+            ir.lines()
+                .any(|line| line.contains("call ptr @try.multiply.")
+                    && line.ends_with(&format!(", i64 {row}, i64 {column})")))
+        );
+    }
+    let reversed = source
+        .replace(
+            "positive * (choose-int true)",
+            "(choose-int true) * positive",
+        )
+        .replace(
+            "rational-negative * (choose-rational true)",
+            "(choose-rational true) * rational-negative",
+        );
+    check_closed(
+        compiler,
+        application,
+        &reversed,
+        concat!(
+            "(-Infinity, Error ( domain is root.*(Int,Int), code is indeterminate ), ",
+            "+Infinity, Error ( domain is root.*(Rational,Rational), code is indeterminate ))\n"
+        ),
+    );
+    for expr in ["n * 0", "n - n", "n % 3"] {
+        let hidden = format!(
+            "{HEADER}evaluate is fn (n : Int) -> Int\n  {expr}\nx : Int is +Infinity\nevaluate x\n"
+        );
+        let ir = translate(compiler, &hidden);
+        publish(&ir, application, Entry::Closed).unwrap();
+        let failed = run(application, b"");
+        assert_eq!(failed.status.code(), Some(70), "{expr}");
+        assert!(failed.stdout.is_empty());
+    }
+    for bad in [
+        "+Infinity",
+        "x is -Infinity\nx",
+        "x : Nat is -Infinity\nx",
+        "x : Boolean is +Infinity\nx",
+        "x : Int is +Infinity\nx * 0",
+        "x : Int is -Infinity\n0 * x",
+        "x : Int is -Infinity\ny is x\ny - x",
+        "x : Int is +Infinity\ny : Int is -Infinity\nx + y",
+        "x : Int is +Infinity\nx + 1.0",
+        "x : Int is +Infinity\nx = 1.0",
+        "x : Int is +Infinity\ny : Rational is x\ny",
+        "x : Int is +Infinity\nx ..= 1.0",
+        "x : Int is +Infinity\nx in (1.0 ..= 2.0)",
+        "x : Int is +Infinity\nx * true",
+        "x : Rational is +Infinity\nx * 0.0",
+        "x : Rational is -Infinity\nx / 2",
+        "x : Int is -Infinity\nx ^ 2",
+        "x : Int is +Infinity\nx % 3",
+    ] {
+        reject(compiler, bad);
     }
 }
 

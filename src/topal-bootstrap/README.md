@@ -264,7 +264,9 @@ lexical contexts remain open.
   support observation and decisions without derived equality.
   Nested Optionals remain unsupported.
 * [Typed lists](tests/fixtures/typed-lists.t) support Int, String, Unit,
-  Boolean, Completed, empty Effect,
+  Boolean, Completed, empty Effect, [Nat](../../examples/language/list-nat-values.t),
+  [Rational](../../examples/language/list-rational-values.t),
+  [Optional Rational](../../examples/language/list-optional-rational-values.t),
   [Optional Int](../../examples/language/list-optional-int-values.t)
   and [Optional String](../../examples/language/list-optional-string-values.t)
   elements. The Optional header stays inside the entry. A null head
@@ -618,7 +620,19 @@ lexical contexts remain open.
   The same restriction applies to [mutual recursion](../../examples/language/nat-mutual-recursion.t).
   [Nat construction](../../examples/language/nat-checked-construction.t)
   checks the sign of a dynamic Int parameter before retaining its digits.
-  Infinity, more general range proofs and full numeric conversions remain open.
+  General range proofs and full numeric conversions remain open.
+* [Exact infinities](../../examples/language/infinity-arithmetic.t)
+  use the expected Int, Nat or Rational domain. Nat excludes negative
+  infinity. The two reserved spellings are distinct from every finite
+  integer. Rational infinities pair them with denominator one. The
+  [numeric tests](src/stages/rational.rs) check ranges, structural
+  equality, Lists, private parameters, aggregate returns and root
+  data. Multiplication by a factor of unknown sign and magnitude can
+  produce a located indeterminate Error for zero. Direct bindings and
+  aliases supply direction evidence. More complex expressions and
+  private calls may lose this evidence. A runtime guard stops an invalid
+  total operation with status 70. This leaves compile-time rejection,
+  dynamic Result selection and debugger coverage incomplete.
 * An [explicit measure](../../examples/language/explicit-multi-parameter-decreases.t)
   can name an Int or Nat parameter in a unary or binary declaration.
   The compiler checks the corresponding argument of every recursive
