@@ -925,3 +925,12 @@ then migrate helpers and retire the superseded code as specified by
   [Unicode identifiers](../../examples/language/unicode-identifiers.t)
   brings coverage to 254 of 322, with 248 of the original 306. Full
   Unicode identifiers and function names remain open.
+* **Step 2, direct nested functions.** For
+  `TOPAL-COMPILER-NESTED-FUNCTION-001`, snapshot represented scalar
+  parameters and earlier locals in declaration order. Pass the
+  already evaluated operands after the nested parameter, excluding
+  any shadowed binding. Check the [direct call](../../examples/language/nested-functions.t),
+  private prototype, repeated calls, elided local copies, shadowing
+  and rejection of escapes and ill-typed unused bodies. This reaches
+  255 of 322 and 249 of the original 306. Additional shapes, aliases,
+  root environments, escape paths and debugger frames remain open.

@@ -295,6 +295,12 @@ lexical contexts remain open.
   body before accepting a definition and checks its result against
   each operation. Its display includes the arity.
   Nested Lists remain unsupported.
+* [Direct nested functions](../../examples/language/nested-functions.t)
+  support one ordinary unary declaration and an expression body.
+  Int, Rational, Boolean, String and Unit can cross this boundary.
+  The parameter precedes the lexical captures in the private call.
+  The same-named outer value is hidden. Aliases, escaping values,
+  siblings and recursive calls through this path remain unsupported.
 * [Direct anonymous calls](../../examples/language/anonymous-function-application.t)
   accept one binding or two bindings supplied in a positional pair.
   Each call infers the argument types, emits one private `fastcc`

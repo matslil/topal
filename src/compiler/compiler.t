@@ -3375,9 +3375,25 @@ forget-character is fn ((env : List String, stack : List String, kind : String, 
     = "2" then (env, tl stack, "s", value, body, globals, stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-NESTED-FUNCTION-001. A lexical name resolves
+# only inside the invocation that has checked the declaration.
+nested-call is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  key is "/nested/" concat (second stack)
+  param is find-name (env, key concat "/in")
+  result is find-name (env, key concat "/out")
+  symbol is find-name (env, key)
+  args is (typed-operand (kind, value)) concat (find-name (env, key concat "/args"))
+  tmp is "%r" concat stamp
+  code is tmp concat " = call fastcc " concat (carrier result) concat " @nested." concat symbol concat "(" concat args concat ")
+"
+  param
+    = kind then (env, skip-two stack, result, tmp, body concat code, globals, increment stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "nested-call" then nested-call (env, stack, kind, value, body, globals, stamp)
     = "control" then traversal-control (env, stack, kind, value, body, globals, stamp)
     = "construct" then sum-value (env, stack, kind, value, body, globals, stamp)
     = "upper" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
@@ -4489,6 +4505,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "type-object" then accept-value (env, stack, "t", find-name (env, "/fundamental/" concat x), body, globals, stamp)
     = "static-object" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
+    = "nested" then (env, stack prepend x prepend "nested-call", "", "", body, globals, stamp)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     = "packaged" then (env, stack prepend "//supplied" prepend x, "package-open", "", body, globals, stamp)
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
@@ -6792,7 +6809,7 @@ arithmetic-boundary is fn ((env : List String, ty : String, left : String, right
 
 typed-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, mode : String, measure : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
-  initial is ("open", measure-header (pubs, measure), "", nil, "", "", "", "", "")
+  initial is ("open", measure-header (pubs prepend "//frame", measure), "", nil, "", "", "", "", "")
   final is tokens fold initial { state, x } state sig-step x
   left is signature-input final
   right is signature-right final
@@ -8354,18 +8371,119 @@ inner-kind is fn (line : List String) -> String
     = "}" then "exited"
     otherwise "operand"
 
+statement-class is fn (line : List String) -> String
+  marker is fold-check (second line, "is", third line)
+  marker
+    = "fn" then "nested"
+    otherwise action-kind line
+
 statement-kind is fn (line : List String) -> String
   start is hd line
   phase is line fold "" { state, x } state exit-position x
   internal is fold-check (phase, "inner", start)
   internal
-    = "bad" then action-kind line
+    = "bad" then statement-class line
     = "return" then "exited"
     otherwise inner-kind line
+
+# The private dictionary prefixes source bindings with three
+# slashes. Metadata keys contain another slash or a separator.
+frame-char is fn ((phase : String, name : String), ch : String) -> (String, String)
+  phase
+    = "///" then (phase, name concat ch)
+    = "bad" then (phase, name)
+    otherwise (fold-check (ch, "/", phase concat ch), name)
+
+frame-name is fn ((phase : String, name : String)) -> String
+  valid is id-name name
+  valid
+    = "ok" then name
+    otherwise ""
+
+# Enumerate the parameter and local keys of just the current
+# declaration, then restore their declaration order.
+frame-binding is fn ((names : List String, token : String)) -> List String
+  final is (unicode-scalar-characters token) fold ("", "") { state, ch } state frame-char ("" concat ch)
+  name is frame-name final
+  name
+    = "" then names
+    otherwise names prepend name
+
+nested-data is fn (ty : String) -> String
+  ty
+    = "i" then "ok"
+    = "s" then "ok"
+    = "b" then "ok"
+    = "q" then "ok"
+    = "u" then "ok"
+    otherwise "bad"
+
+# Use the original SSA operand at the call and a fresh named
+# parameter in the callee. Never inherit a caller-local SSA name
+# from an elided copy, even when the explicit parameter shadows it.
+frame-field is fn ((env : List String, pubs : List String, scope : List String, param : String, params : String, args : String, valid : String), name : String) -> (List String, List String, List String, String, String, String, String)
+  ty is find-name (env, name)
+  operand is local-reference (env, name)
+  decl is typed-operand (ty, "%x." concat name)
+  actual is typed-operand (ty, operand)
+  checked is fold-check (nested-data ty, "ok", valid)
+  name
+    = param then (env, pubs, scope, param, params, args, valid)
+    otherwise (env, pubs, field-scope (scope, name, ty), param, params concat ", " concat decl, args concat ", " concat actual, checked)
+
+frame-definition is fn ((env : List String, pubs : List String, scope : List String, param : String, params : String, args : String, valid : String), state : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd state
+  key is "/nested/" concat name
+  input is find-name (env, key concat "/in")
+  result is find-name (env, key concat "/out")
+  symbol is find-name (env, key)
+  local is (field-scope (scope, param, input)) prepend symbol prepend (key-for "/function")
+  fields is (typed-operand (input, pattern-param (param, "a"))) concat params
+  header is "define internal fastcc " concat (carrier result) concat " @nested." concat symbol concat "(" concat fields concat ") {
+"
+  outer is tl state
+  globals is third outer
+  answer is simple-expr (local, more (tl outer), header, globals, "0")
+  definition is normal-close (result, expr-type answer, expr-value answer, expr-code answer)
+  bound is env prepend args prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
+  checked is usable (expr-value answer, usable (definition, valid))
+  checked
+    = "ok" then (pubs, bound, "statements", hd outer, "", "", second outer, (expr-data answer) concat definition, hd (more outer), Empty String)
+    otherwise bad-file state
+
+nested-body is fn ((pubs : List String, env : List String, result-ty : String, name : String, param : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  frame is cut-at (env, "//frame")
+  locals is before-tokens frame
+  names is locals fold (Empty String) { out, token } frame-binding (out, token)
+  initial is (env, pubs, pubs, param, "", "", fold-check (split-remaining frame, "", "ok"))
+  final is names fold initial { state, x } state frame-field x
+  final frame-definition (line prepend stamp prepend globals prepend body prepend result-ty prepend name)
+
+nested-header is fn ((pubs : List String, env : List String, result-ty : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  nil is Empty String
+  name is hd line
+  key is "/nested/" concat name
+  initial is ("open", nil, "", nil, "", "", "", "", "")
+  final is (more line) fold initial { state, x } state sig-step x
+  param is signature-first final
+  input is signature-input final
+  result is signature-output final
+  owner is find-name (env, "/function")
+  symbol is owner concat "." concat name
+  context is (find-name (env, "/context")) concat (signature-second final)
+  data is fold-check (nested-data input, "ok", nested-data result)
+  form is fold-check (signature-ok final, "done", fold-check (context, "", data))
+  bound is fold-check (find-name (pubs, name), "", vacant (env, name))
+  valid is fold-check (bound, "ok", form)
+  pending is env prepend input prepend (key-for (key concat "/in")) prepend result prepend (key-for (key concat "/out")) prepend symbol prepend (key-for key)
+  valid
+    = "ok" then (pubs, pending, "nested-body", result-ty, name, param, body, globals, stamp, nil)
+    otherwise bad-file line
 
 ordinary-statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   kind is statement-kind line
   kind
+    = "nested" then nested-header (pubs, env, result-ty, body, globals, stamp, line)
     = "operand" then operand-exit (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "exited" then return-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise statement-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
@@ -9580,6 +9698,7 @@ exit-table is fn ((pubs : List String, env : List String, mode : String, result-
 
 decision-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
+    = "nested-body" then nested-body (pubs, env, result-ty, subject-ty, value, body, globals, stamp, line)
     = "subject-exit" then exit-table (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "pending-exit" then exit-table (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "some-arm" then optional-rest (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)

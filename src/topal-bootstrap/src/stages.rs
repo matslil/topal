@@ -13,6 +13,7 @@ mod callables;
 mod exits;
 mod generators;
 mod list_queries;
+mod nested;
 mod products;
 mod rational;
 mod reader;
@@ -645,6 +646,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     roots::check(compiler, application);
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
+    nested::check(compiler, application);
     traversals::check(compiler, application);
     list_queries::check(compiler, application);
     singletons::check(compiler, application);
