@@ -351,7 +351,11 @@ lexical contexts remain open.
   [symbolic binding](../../examples/language/callable-values.t) supports
   finite Int arithmetic with `+`, `-`, `*`, comparison and order
   predicates, plus equality and inequality for supported pairs of
-  matching operands. Minus also takes a single Int. The explicit
+  matching operands. Minus also takes a single Int.
+  [Retained operators](../../examples/language/expanded-callable-values.t)
+  also support the four Int range forms, division, quotient with
+  remainder, modulo and exponentiation. Explicit Int operands
+  retain nonzero and sign evidence at the application. The explicit
   [Function classifier](../../examples/language/function-classifier.t)
   preserves identity. Calls use the retained declaration or operation
   directly. The display value never selects a call.

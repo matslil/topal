@@ -147,6 +147,10 @@ slash is fn ((pending : String, tokens : List String, symbol : String)) -> (Stri
     = "=" then ("", "", "code", tokens, pending concat "/=")
     = "%" then ("", "", "code", tokens, pending concat "/%")
     = " " then ("", "", "code", (word-end (pending, tokens)) prepend "/", "")
+    = "," then ("", "", "code", (word-end (pending, tokens)) prepend "/" prepend symbol, "")
+    = ")" then ("", "", "code", (word-end (pending, tokens)) prepend "/" prepend symbol, "")
+    = "
+" then ("", "", "indent", (word-end (pending, tokens)) prepend "/" prepend symbol, "")
     otherwise ("", "", "bad", tokens, "")
 
 # Literal contents and comments preserve Unicode. Tags are source
@@ -4048,12 +4052,33 @@ field-route is fn ((field : String, stack : List String, action : String)) -> St
     = "f" then operator-field (stack, action)
     otherwise field
 
+# TOPAL-COMPILER-SYMBOLIC-CALLABLE-EXPANDED-001.
+# For two explicit Int operands a projection would lose the checked
+# divisor and exponent facts. Keep the two original SSA references.
+integer-route is fn ((env : List String, ref : String)) -> String
+  op is find-name (env, "/operation/" concat ref)
+  op
+    = "/" then "integral"
+    = "/%" then "integral"
+    = "%" then "integral"
+    = "^" then "integral"
+    otherwise "i"
+
+operand-route is fn ((env : List String, stack : List String, field : String, action : String)) -> String
+  context is more stack
+  match is fold-check (action, ")", (second stack) concat field)
+  call is fold-check (hd context, "apply", match)
+  call
+    = "ii" then integer-route (env, second context)
+    otherwise field-route (field, stack, action)
+
 tuple-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   field is call-member (env, more stack, kind, value, "right")
   combined is make-pair (env, more stack, field, value, body, globals, stamp, second stack, third stack, action)
-  route is field-route (field, stack, action)
+  route is operand-route (env, stack, field, action)
   route
     = "bad" then bad-expr env
+    = "integral" then (env, (tl (more stack)) prepend (third stack) prepend "integral-call", "ii", value, body, globals, stamp)
     = "operators" then (env, (more stack) prepend (third stack) prepend "operators", "ff", value, body, globals, stamp)
     otherwise combined continue-tuple action
 
@@ -5011,6 +5036,14 @@ symbolic-operation is fn (x : String) -> String
     = ">=" then x
     = "=" then x
     = "!=" then x
+    = "/" then x
+    = "/%" then x
+    = "%" then x
+    = "^" then x
+    = ".." then x
+    = "<.." then x
+    = "..=" then x
+    = "<..=" then x
     otherwise ""
 
 offered-symbol is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, ref : String, frame : String)) -> (List String, List String, String, String, String, String, String)
@@ -6208,9 +6241,15 @@ symbolic-right is fn ((env : List String, stack : List String, kind : String, va
   frame is hd stack
   frame
     = "integer" then accept-value (env, stack, "i", right, body, globals, stamp)
+    = "bounds" then accept-value (env, stack, third stack, right, body, globals, stamp)
     = "=" then accept-value (env, stack, second stack, right, body, globals, stamp)
     = "!=" then accept-value (env, stack, second stack, right, body, globals, stamp)
     otherwise bad-expr env
+
+apply-integral is fn ((env : List String, stack : List String, right : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  op is find-name (env, "/operation/" concat (third stack))
+  prior is after-value (env, more stack, "i", second stack, body, globals, stamp, op)
+  prior symbolic-right right
 
 apply-symbol-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
   fields is raw-fields kind
@@ -6991,6 +7030,7 @@ finish-application is fn ((env : List String, stack : List String, kind : String
     = "scope-argument" then apply-scope (env, stack, kind, value, body, globals, stamp)
     = "snapshot-call" then snapshot-call (env, stack, value, body, globals, stamp)
     = "operators" then repeated-operators (env, skip-two stack, second stack, value, body, globals, stamp)
+    = "integral-call" then apply-integral (env, stack, value, body, globals, stamp)
     = "apply" then apply-function (env, stack, kind, value, body, globals, stamp)
     = "parameter" then apply-parameter (env, stack, kind, value, body, globals, stamp)
     otherwise (env, stack, kind, value, body, globals, stamp)
@@ -14675,7 +14715,8 @@ declaration-token is fn ((names : List String, prior : String, last : String), x
 
 observation-order is fn ((names : List String, prior : String, last : String)) -> List String
   all is names prepend "+" prepend "-" prepend "<=>" prepend "=" prepend "!=" prepend "<" prepend ">" prepend "<=" prepend ">=" prepend "*"
-  ordered all
+  extended is all prepend "/" prepend "/%" prepend "%" prepend "^" prepend ".." prepend "<.." prepend "..=" prepend "<..="
+  ordered extended
 
 observation-step is fn ((env : List String, data : String, count : String), name : String) -> (List String, String, String)
   key is "/identity/" concat name

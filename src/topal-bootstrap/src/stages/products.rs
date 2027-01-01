@@ -12,6 +12,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     compound_packages(compiler, application);
     packaged_snapshots(compiler, application);
     packaged_functions(compiler, application);
+    symbolic_values(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -405,6 +406,7 @@ fn check_first_stage() {
     compound_packages(&compiler, &work.0.join("application"));
     packaged_snapshots(&compiler, &work.0.join("application"));
     packaged_functions(&compiler, &work.0.join("application"));
+    symbolic_values(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -525,6 +527,28 @@ fn packaged_functions(compiler: &Path, application: &Path) {
         source.replace("operation is make-operation ()", "operation is 0"),
         source.replace("operation is add-offset", "operation is +"),
         source.replace("operation (value, 2)", "operation value"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-SYMBOLIC-CALLABLE-EXPANDED-001.
+fn symbolic_values(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/expanded-callable-values.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(true, true, true, true, true, true, 42, Rational ( 3, 4 ), (3, 2), 3, 1024, 0 .. 3, 0 <.. 3, 0 ..= 3, 0 <..= 3, 42)\n",
+    );
+    for bad in [
+        source.replace("divide (6, 8)", "divide (6, 0)"),
+        source.replace("modulo (-17, 5)", "modulo (-17, 0)"),
+        source.replace("power (2, 10)", "power (2, -1)"),
+        source.replace("open (0, 3)", "open (false, true)"),
+        source.replace("multiply (6, 7)", "multiply 6"),
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");

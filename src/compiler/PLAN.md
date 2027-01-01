@@ -1155,3 +1155,11 @@ then migrate helpers and retire the superseded code as specified by
   invalid operands in the [example](../../examples/language/function-packaged-fields.t).
   This brings first-stage coverage to 283 of 322. Aggregate fields
   containing functions still need their own capture transport.
+* **Step 2, remaining symbolic operators.** Keep the first tags
+  stable under `TOPAL-COMPILER-SYMBOLIC-CALLABLE-EXPANDED-001`.
+  Preserve proofs on both original operands for exact division,
+  remainder and powers. Apply the existing range policy to each
+  endpoint. Check zero divisors, negative exponents, invalid
+  endpoints and arity. The [example](../../examples/language/expanded-callable-values.t)
+  brings first-stage coverage to 284 of 322. Dynamic Result paths
+  and evidence through arbitrary product bindings remain open.
