@@ -6742,12 +6742,16 @@ definition-start is fn (suffix : String) -> String
     = "" then "define internal "
     otherwise "define internal fastcc "
 
+declared-convention is fn ((pubs : List String, symbol : String, ordinary : String)) -> String
+  ordinary
+    = "" then find-name (pubs, "/convention/" concat symbol)
+    otherwise ordinary
+
 private-convention is fn ((pubs : List String, symbol : String, inputs : String, ordinary : String)) -> String
   mode is inputs concat ordinary
   mode
-    = "i." then find-name (pubs, "/convention/" concat symbol)
     = "n." then "fastcc "
-    otherwise ordinary
+    otherwise declared-convention (pubs, symbol, ordinary)
 
 # A named measure must select a parameter in this declaration. Keep
 # the position, signature and convention local to the function body.
@@ -15114,8 +15118,95 @@ generation-source is fn ((tokens : List String, context : List String)) -> Strin
     = "//abandon" then abandon-module tokens
     otherwise character-route (tokens, context)
 
+# TOPAL-COMPILER-FUNCTION-INTERFACE-001. Compare classifiers,
+# independent of parameter spelling and operation order. Retain the
+# nominal identity and the role-to-declaration map in the checked
+# context. Only the implementation rows enter ordinary lowering.
+role-shape is fn (line : List String) -> String
+  nil is Empty String
+  initial is ("open", nil, "", nil, "", "", "", "", "")
+  final is (more line) fold initial { state, x } state sig-step x
+  inputs is (signature-input final) concat "." concat (signature-right final)
+  shape is inputs concat "/" concat (signature-output final)
+  pattern is fold-check (second line, "is", fold-check (third line, "fn", id-name (hd line)))
+  status is fold-check (pattern, "ok", fold-check (signature-ok final, "done", hd (more line)))
+  status
+    = "(" then shape
+    otherwise ""
+
+role-row is fn ((scope : List String, pending : List String, out : List String, phase : String, words : List String)) -> (List String, List String, List String, String, List String)
+  nil is Empty String
+  name is hd words
+  key is "/role/" concat name
+  shape is role-shape words
+  required is find-name (scope, key)
+  unique is find-name (scope, "/selected/" concat name)
+  declared is fold-check (required, "", "shape")
+  selected is fold-check (unique, "", fold-check (required, shape, usable (hd pending, "body")))
+  mode is usable (shape, phase)
+  next is (register-convention (scope, name, "fastcc ")) prepend ("root." concat name concat "/" concat shape) prepend (key-for ("/selected/" concat name))
+  mode
+    = "shape" then (scope prepend shape prepend (key-for key), pending prepend name, out, declared, nil)
+    = "body" then (next, tl pending, put-row (out, words), selected, nil)
+    otherwise (scope, pending, out, "bad", nil)
+
+implementation-row is fn ((scope : List String, pending : List String, out : List String, phase : String, row : List String)) -> (List String, List String, List String, String, List String)
+  head is hd row
+  kept is put-row (out, row)
+  nil is Empty String
+  head
+    = "  " then role-row (scope, pending, out, phase, tl row)
+    = "    " then (scope, pending, put-row (out, (tl row) prepend "  "), phase, nil)
+    = "      " then (scope, pending, put-row (out, (tl row) prepend "    "), phase, nil)
+    otherwise (scope, pending, kept, "tail", nil)
+
+interface-row is fn ((scope : List String, pending : List String, out : List String, phase : String, row : List String)) -> (List String, List String, List String, String, List String)
+  nil is Empty String
+  selected is fold-check (hd row, find-name (scope, "/interface"), fold-check (second row, "", usable (hd pending, "body")))
+  mode is hd row
+  mode
+    = "  " then role-row (scope, pending, out, phase, tl row)
+    otherwise (scope, pending, out, selected, nil)
+
+interface-line is fn ((scope : List String, pending : List String, out : List String, phase : String, row : List String)) -> (List String, List String, List String, String, List String)
+  phase
+    = "shape" then interface-row (scope, pending, out, phase, row)
+    = "body" then implementation-row (scope, pending, out, phase, row)
+    otherwise (scope, pending, put-row (out, row), phase, Empty String)
+
+interface-token is fn ((scope : List String, pending : List String, out : List String, phase : String, line : List String), token : String) -> (List String, List String, List String, String, List String)
+  token
+    = "
+" then interface-line (scope, pending, out, phase, ordered line)
+    otherwise (scope, pending, out, phase, line prepend token)
+
+interface-end is fn ((scope : List String, pending : List String, out : List String, phase : String, line : List String)) -> String
+  checked is fold-check (hd pending, "", fold-check (hd line, "", phase))
+  context is scope prepend "" prepend "v0.1.0-0"
+  checked
+    = "body" then program-source (ordered out, context)
+    = "tail" then program-source (ordered out, context)
+    otherwise ""
+
+interface-unit is fn ((tokens : List String, context : List String)) -> String
+  header is first-row tokens
+  name is hd header
+  nil is Empty String
+  version is fold-check (hd context, "v0.1.0-0", fold-check (second context, "", "shape"))
+  valid is fold-check (enum-name name, "ok", fold-check (second header, "is", fold-check (hd (more header), "", version)))
+  scope is (skip-two context) prepend name prepend (key-for "/interface")
+  start is (scope, nil, nil, valid, nil)
+  final is (later-rows tokens) fold start { state, x } state interface-token x
+  interface-end final
+
+declaration-module is fn ((tokens : List String, context : List String)) -> String
+  form is third tokens
+  form
+    = "Interface" then interface-unit (tokens, context)
+    otherwise generation-source (tokens, context)
+
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
-  module is generation-source (tokens, context)
+  module is declaration-module (tokens, context)
   module
     = "" then ""
     otherwise module concat "

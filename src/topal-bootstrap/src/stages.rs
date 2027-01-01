@@ -12,6 +12,7 @@ use std::process::{Command, Output, Stdio};
 mod callables;
 mod exits;
 mod generators;
+mod interfaces;
 mod list_queries;
 mod nested;
 mod products;
@@ -647,6 +648,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
     nested::check(compiler, application);
+    interfaces::check(compiler, application);
     traversals::check(compiler, application);
     list_queries::check(compiler, application);
     singletons::check(compiler, application);

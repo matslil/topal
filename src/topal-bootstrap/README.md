@@ -359,6 +359,11 @@ lexical contexts remain open.
   The private `i32` parameter records identity and never selects an
   operation. General higher-order bodies and mixed Function and data
   parameters remain unsupported.
+* A [v0.1 function interface](../../examples/language/function-interface.t)
+  at the beginning of a unit can precede its direct implementation.
+  Compare the set of unique operation names and signatures before
+  lowering the ordinary functions. The interface itself has no
+  runtime descriptor. Multiple interfaces and library metadata are open.
 * At source root, [qualified calls](../../examples/language/root-namespace.t)
   use the ordinary direct call machinery. [Aliases](../../examples/language/namespace-alias-chain.t),
   including bindings with [Scope](../../examples/language/scope-classifier.t)

@@ -934,3 +934,12 @@ then migrate helpers and retire the superseded code as specified by
   and rejection of escapes and ill-typed unused bodies. This reaches
   255 of 322 and 249 of the original 306. Additional shapes, aliases,
   root environments, escape paths and debugger frames remain open.
+* **Step 2, direct interfaces.** Check each v0.1 operation under
+  `TOPAL-COMPILER-FUNCTION-INTERFACE-001`. Compare roles and classifier
+  sequences independently of parameter spelling and declaration order,
+  require exactly one implementation per role, and keep the selected
+  identities with the checked context. Verify direct private calls,
+  body checking, explicit empty effects and erasure of the interface.
+  The [shared example](../../examples/language/function-interface.t)
+  reaches 256 of 322 and 250 of the original 306. Additional interfaces,
+  contract evidence and debugger inspection remain open.
