@@ -1,4 +1,4 @@
-//! TOPAL-BOOT-PROFILE-001 through 007 and TOPAL-BOOT-NATIVE-001.
+//! TOPAL-BOOT-PROFILE-001 through 008 and TOPAL-BOOT-NATIVE-001.
 //! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
@@ -31,6 +31,7 @@ mod tasks;
 mod traversals;
 mod unicode;
 mod unions;
+mod units;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
@@ -430,11 +431,13 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         second == translate(&compiler, SOURCE),
         "published compiler did not reproduce the module"
     );
+    PASSED.take();
     check_programs(&compiler, &application);
     recursion::check(&compiler, &application);
     rational::check(&compiler, &application);
     results::check(&compiler, &application);
     generators::check(&compiler, &application);
+    check_language_inventory();
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
     publish(&ir, &application, Entry::Transform).unwrap();
     let value = run(&application, b"fresh");
@@ -687,6 +690,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     check_binding_reuse(compiler, application);
     products::check(compiler, application);
     record_boundaries::check(compiler, application);
+    units::check(compiler, application);
     function_products::check(compiler, application);
     function_containers::check(compiler, application);
     check_pair_equality(compiler, application);
@@ -1542,6 +1546,43 @@ fn check_closed(compiler: &Path, application: &Path, source: &str, expected: &st
     let output = run(application, b"");
     assert!(output.status.success());
     assert_eq!(output.stdout, expected.as_bytes());
+    PASSED.with_borrow_mut(|passed| {
+        passed.insert(source.to_owned());
+    });
+}
+
+// TOPAL-SELF-COMP-001. Count observations only after native execution
+// and output comparison. The inventory never supplies an executable
+// input. A new file needs its own reviewed positive test first.
+thread_local! {
+    static PASSED: std::cell::RefCell<std::collections::BTreeSet<String>> = const {
+        std::cell::RefCell::new(std::collections::BTreeSet::new())
+    };
+}
+
+fn check_language_inventory() {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/language");
+    let passed = PASSED.take();
+    let mut missing = Vec::new();
+    let mut total = 0;
+    for file in std::fs::read_dir(path).unwrap() {
+        let file = file.unwrap();
+        let path = file.path();
+        if path.extension().is_none_or(|ext| ext != "t") {
+            continue;
+        }
+        assert!(file.file_type().unwrap().is_file(), "{path:?}");
+        total += 1;
+        if !passed.contains(&std::fs::read_to_string(&path).unwrap()) {
+            missing.push(file.file_name());
+        }
+    }
+    missing.sort();
+    assert!(
+        missing.is_empty(),
+        "missing rebuilt compiler runs for {missing:?}"
+    );
+    assert!(total > 0, "missing shared language inventory");
 }
 
 // TOPAL-STRING-LITERAL-COMPOSE-001. A generated label must never be

@@ -232,10 +232,22 @@ first-action is fn (symbol : String) -> String
     = "#" then "initial-hash"
     otherwise indent-action symbol
 
+# TOPAL-DOC-LEX-001. A documentation marker may start only in
+# indentation position. A hash after code still needs a space.
+comment-lead is fn ((tokens : List String, symbol : String)) -> (String, List String)
+  symbol
+    = "#" then ("", tokens prepend "two-hashes")
+    otherwise after-hash (tokens, symbol)
+
+comment-third is fn ((tokens : List String, symbol : String)) -> (String, List String)
+  symbol
+    = "#" then ("", tokens prepend "comment")
+    otherwise ("", tokens prepend "bad")
+
 first-hash is fn ((tokens : List String, symbol : String)) -> (String, List String)
   symbol
     = "!" then ("", tokens prepend "comment")
-    otherwise after-hash (tokens, symbol)
+    otherwise comment-lead (tokens, symbol)
 
 lex-action is fn (mode : String, symbol : String) -> String
   mode
@@ -294,7 +306,9 @@ lex-step is fn ((pending : String, frame : List String), symbol : String) -> (St
     = "slash-start" then (pending, tokens prepend "slash")
     = "slash" then slash (pending, tokens, symbol)
     = "end-code" then ("", (word-end (pending, tokens)) prepend "hash")
-    = "comment-start" then ("", tokens prepend "hash")
+    = "comment-start" then ("", tokens prepend "line-hash")
+    = "line-hash" then comment-lead (tokens, symbol)
+    = "two-hashes" then comment-third (tokens, symbol)
     = "hash" then after-hash (tokens, symbol)
     = "comment" then (pending, frame)
     = "comment-end" then ("", tokens prepend symbol prepend "indent")
@@ -13580,9 +13594,17 @@ numeric-declaration is fn (line : List String) -> String
     = "..=" then interval-declaration line
     otherwise declaration-head (third line, tail)
 
+published-form is fn ((published : String, head : String)) -> String
+  published
+    = "fn" then "//published"
+    otherwise head
+
 top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  published is fold-check (hd line, "pub", fold-check (third line, "is", hd (more line)))
   head is numeric-declaration line
-  head
+  dispatch is published-form (published, head)
+  dispatch
+    = "//published" then new-function (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "//interval" then interval-definition (pubs, mode, result-ty, subject-ty, value, body, globals, line)
     = "//constructor" then constructor-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Union" then sum-start (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
@@ -23646,6 +23668,9 @@ flow-data-union is fn ((env : List String, work : List String, values : List Str
   b is flow-put (a, last, "type", " String")
   flow-sum-declare (b, work, values, site, code, data, mark, name, "data", first, last, "{i32, ptr, ptr}", status)
 
+# The active payload travels alongside its nominal tag.
+# Inactive slots stay zeroed.
+
 flow-data-sum is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, tag : String)) -> (List String, List String, List String, String, String, String, String)
   family is flow-get (env, tag, "family")
   op is hd values
@@ -23870,9 +23895,6 @@ recur:
   checked
     = "ok" then (scope, work, (tl values) prepend mark, site, code concat line, data, increment mark)
     otherwise flow-fail env
-
-# The active payload of a represented data union is transported
-# alongside its nominal tag. Inactive slots stay zeroed.
 
 # Dynamic Record decisions keep the source order permutation
 # alongside the ordinary fields. Each alternative has its own block
@@ -24765,13 +24787,97 @@ index-scope is fn ((mode : String, raw : List String)) -> List String
     = "index" then index-context (raw fold ("", nil) { state, x } state literal-index x)
     otherwise nil
 
+# TOPAL-SELF-COMP-001. A private request frames exact source texts as
+# tagged strings. The harness supplies scope components, never filenames
+# for a compiler to open. Parse each unit under its own language header.
+unit-source is fn ((revision : String, features : String, tokens : List String)) -> List String
+  valid is fold-check (revision, "v0.1.0-0", features)
+  valid
+    = "" then tokens
+    otherwise Empty String
+
+# TOPAL-NAMESPACE-ROOT-001. Retain private dependencies in their
+# original unit. Resolve one published terminal only after matching
+# every path component against the requested source scope.
+unit-match is fn ((selected : String, prior : String)) -> String
+  selected
+    = "found" then selected
+    otherwise prior
+
+unit-visible is fn ((prior : String, name : String, line : List String)) -> String
+  declaration is root-tokens line
+  access is fold-check (hd line, "pub", fold-check (hd declaration, name, "found"))
+  valid is fold-check (second declaration, "is", fold-check (id-name (hd declaration), "ok", prior))
+  valid
+    = "bad" then valid
+    otherwise unit-match (access, prior)
+
+unit-line is fn ((name : String, seen : String, row : List String), x : String) -> (String, String, List String)
+  x
+    = "
+" then (name, unit-visible (seen, name, ordered row), Empty String)
+    otherwise (name, seen, row prepend x)
+
+unit-terminal is fn ((name : String, seen : String, row : List String)) -> String
+  fold-check (hd row, "", seen)
+
+unit-label is fn (prior : String, x : String) -> String
+  x
+    = "root" then "bad"
+    = "lang" then "bad"
+    = "pub" then "bad"
+    otherwise fold-check (id-name x, "ok", prior)
+
+unit-resolve is fn ((entry : List String, path : List String, declarations : List String)) -> String
+  selection is first-row entry
+  name is hd (ordered selection)
+  last is (single-word "
+") prepend name
+  qualified is flow-append (path, single-word name)
+  body is flow-append (declarations, last)
+  nil is Empty String
+  context is nil prepend "" prepend "v0.1.0-0"
+  initial is (name, "", nil)
+  lines-state is declarations fold initial { state, x } state unit-line x
+  visible is unit-terminal lines-state
+  matched is fold-check (row-key selection, row-key qualified, visible)
+  valid is fold-check (hd (later-rows entry), "", usable (hd path, matched))
+  status is qualified fold valid { state, x } state unit-label x
+  status
+    = "found" then (controlled body) controlled-module context
+    otherwise ""
+
+# Keep source bytes opaque until the closing frame has been checked.
+unit-pair is fn (request : List String) -> String
+  entry is hd request
+  module-row is more request
+  parts is cut-at (tl module-row, "/text")
+  module-end is after-tokens parts
+  fields is ordered (before-tokens parts)
+  a is fold-check (second request, "/text", fold-check (third request, "
+", "ok"))
+  b is fold-check (hd module-row, "module", fold-check (split-remaining parts, "", a))
+  valid is fold-check (hd module-end, "
+", fold-check (flow-arity module-end, "1", b))
+  valid
+    = "ok" then unit-resolve (unit-source (selected-source (lex-source entry)), ordered (tl fields), unit-source (selected-source (lex-source (hd fields))))
+    otherwise ""
+
+unit-request is fn (words : List String) -> String
+  a is fold-check (hd words, "topal-files-v1", second words)
+  key is fold-check (a, "
+", third words)
+  key
+    = "application" then unit-pair (more words)
+    otherwise ""
+
 checked-source is fn ((revision : String, features : String, tokens : List String), raw : List String) -> String
   label is context-label (revision, features)
   mode is tokens fold "" { state, x } state needs-index x
   context is (index-scope (mode, raw)) prepend features prepend revision
   valid is usable (revision, label)
   valid
-    = "bad" then ""
+    = "bad" then unit-request (ordered raw)
     otherwise (controlled tokens) controlled-module context
 
 # TOPAL-SYN-STRING-001. After checking the rejected token stream,

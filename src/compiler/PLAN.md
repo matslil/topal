@@ -1402,3 +1402,15 @@ then migrate helpers and retire the superseded code as specified by
   sources, including all 306 in the original inventory. Cross-file
   applications, wider branch and recursion forms and source debug
   views remain separate obligations.
+* **Steps 2 and 3, additional application inventory.** The
+  [unit tests](../topal-bootstrap/src/stages/units.rs) execute the three
+  successful debugger sources and the two directory applications. Check
+  line-leading documentation trivia under `TOPAL-DOC-LEX-001`, preserve
+  private module bindings and match a complete published path under
+  `TOPAL-NAMESPACE-ROOT-001`. Changing the dependency changes the result.
+  The two diagnostic programs and failing debugger history reject with
+  status 65 and no module. Precise diagnostics and debugger behavior
+  remain separate. The rebuilt compiler test now compares the bytes of
+  successful native cases with the shared language inventory. Directory
+  discovery supplies no compiler input. The first call to stage two on
+  the 322-example revision exhausted storage before a fixed point.

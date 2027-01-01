@@ -442,6 +442,18 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Private source requests](src/stages/units.rs) admit a single
+  application selecting one published value of a sibling or nested
+  module. The input starts with `topal-files-v1` on its own line,
+  followed by `application` and a tagged String containing the complete
+  entry source. The third line starts with `module`, the space-separated
+  scope components and a tagged String containing that unit's source.
+  Use a tag absent from the source's closing delimiters. Each unit
+  selects v0.1 independently. The compiler does no filesystem discovery.
+  This private framing belongs to the compiler input channel. It
+  introduces no source syntax, artifact format or runtime authority.
+  Documentation lines are trivia for native execution. Attaching
+  documentation to declaration views remains open.
 * [Aggregate environments and Record results](src/stages/record_boundaries.rs)
   forward defining and live root Tuples, Records and two-way data Unions.
   Guarded subtraction by one supports direct recursion over one captured
