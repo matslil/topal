@@ -359,6 +359,10 @@ lexical contexts remain open.
   The private `i32` parameter records identity and never selects an
   operation. General higher-order bodies and mixed Function and data
   parameters remain unsupported.
+* Closed [Capability expressions](../../examples/language/capability-composition.t)
+  at source root support all six atomic promises in v0.1, aliases,
+  explicit classification, conjunction and alternatives. The compiler
+  erases the static values and can display a final canonical result.
 * A [v0.1 function interface](../../examples/language/function-interface.t)
   at the beginning of a unit can precede its direct implementation.
   Compare the set of unique operation names and signatures before

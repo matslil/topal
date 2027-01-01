@@ -11,7 +11,64 @@ fn check_first_stage() {
     check(&compiler, &work.0.join("application"));
 }
 
+// TOPAL-COMPILER-CAPABILITY-COMPOSE-001. Erase the entire proof.
+fn promises(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/capability-composition.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "Equality and Ordering or Foldable and Membership\n",
+    );
+    let ir = translate(compiler, source);
+    for erased in ["Comparable", "Searchable", "Capability"] {
+        assert!(!ir.contains(erased));
+    }
+    for (input, expected) in [
+        (
+            "Ordering and Equality and Ordering",
+            "Equality and Ordering\n",
+        ),
+        (
+            "Left is Keyed or Indexed\nRight is Ordering or Equality\nLeft and Right",
+            "Equality and Indexed or Equality and Keyed or Indexed and Ordering or Keyed and Ordering\n",
+        ),
+        (
+            "Same is Equality and Equality\nRepeated : Capability is Same or Equality\nMembership or Repeated",
+            "Equality or Membership\n",
+        ),
+        (
+            "Equality or Ordering and Foldable",
+            "Equality and Foldable or Foldable and Ordering\n",
+        ),
+        (
+            "Ordering or (Membership and Indexed)",
+            "Indexed and Membership or Ordering\n",
+        ),
+        ("_ is Foldable\n42", "42\n"),
+    ] {
+        check_closed(compiler, application, &format!("{HEADER}{input}"), expected);
+    }
+    for input in [
+        "(Equality, true)",
+        "Equality xor Ordering",
+        "value : Boolean is Equality\n42",
+        "Ordering and",
+        "Ordering or false",
+        "Ordering ()",
+        "Equality or ()",
+        "Choice is Equality\nChoice is Indexed\nChoice",
+        "Ordering and (Keyed or)",
+        "value is Equality\n(value, true)",
+    ] {
+        let output = run(compiler, format!("{HEADER}{input}").as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{input}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    promises(compiler, application);
     let source = include_str!("../../../../examples/language/function-interface.t");
     check_closed(compiler, application, source, "true\n");
     let ir = translate(compiler, source);

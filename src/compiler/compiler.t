@@ -4504,6 +4504,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
     = "type-object" then accept-value (env, stack, "t", find-name (env, "/fundamental/" concat x), body, globals, stamp)
     = "static-object" then bad-expr env
+    = "promise" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "nested" then (env, stack prepend x prepend "nested-call", "", "", body, globals, stamp)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
@@ -9856,12 +9857,174 @@ constraint-form is fn ((line : List String, form : String)) -> String
     = "Constraint" then "//rule"
     otherwise form
 
+# TOPAL-COMPILER-CAPABILITY-COMPOSE-001. A sorted sequence of
+# letters denotes one set of promises. A sorted, duplicate-free
+# List of those sequences denotes the alternatives. Their private
+# spellings never become target symbols or runtime values.
+promise-code is fn (name : String) -> String
+  name
+    = "Equality" then "e"
+    = "Foldable" then "f"
+    = "Indexed" then "i"
+    = "Keyed" then "k"
+    = "Membership" then "m"
+    = "Ordering" then "o"
+    otherwise ""
+
+promise-label is fn (letter : String) -> String
+  letter
+    = "e" then "Equality"
+    = "f" then "Foldable"
+    = "i" then "Indexed"
+    = "k" then "Keyed"
+    = "m" then "Membership"
+    otherwise "Ordering"
+
+promise-separator is fn ((prior : String, separator : String, text : String)) -> String
+  prior
+    = "" then text
+    otherwise prior concat separator concat text
+
+promise-choice is fn (prior : String, group : String) -> String
+  text is (unicode-scalar-characters group) fold "" { out, ch } promise-separator (out, " and ", promise-label ("" concat ch))
+  promise-separator (prior, " or ", text)
+
+promise-insert is fn (groups : List String, item : String) -> List String
+  missing is split-remaining (cut-at (groups, item))
+  missing
+    = "" then groups
+    otherwise add-capture (groups, item)
+
+promise-pair is fn ((groups : List String, left : String), right : String) -> (List String, String)
+  both is left concat right
+  letters is (unicode-scalar-characters both) fold (Empty String) { out, ch } out promise-insert ("" concat ch)
+  item is letters fold "" { text, letter } text concat letter
+  (groups promise-insert item, left)
+
+promise-groups is fn ((groups : List String, left : String)) -> List String
+  groups
+
+promise-cross is fn ((groups : List String, right : List String), left : String) -> (List String, List String)
+  final is right fold (groups, left) { state, x } state promise-pair x
+  (promise-groups final, right)
+
+promise-product is fn ((groups : List String, right : List String)) -> List String
+  groups
+
+promise-combine is fn ((left : List String, op : String, right : List String)) -> List String
+  nil is Empty String
+  valid is usable (hd right, op)
+  valid
+    = "start" then right
+    = "and" then promise-product (left fold (nil, right) { state, x } state promise-cross x)
+    = "or" then right fold left { out, x } out promise-insert x
+    otherwise nil
+
+promise-atom is fn ((env : List String, token : String)) -> List String
+  code is promise-code token
+  code
+    = "" then scope-tokens (env, "/promise/" concat token)
+    otherwise (Empty String) prepend code
+
+promise-operator is fn (token : String) -> String
+  token
+    = "and" then token
+    = "or" then token
+    otherwise "bad"
+
+# The pending operator and the alternatives to its left are
+# restored together. Both operators associate to the left.
+promise-after is fn ((env : List String, stack : List String, prior : List String, token : String)) -> (List String, List String, List String, String)
+  saved is cut-at (tl stack, "/open")
+  left is ordered (before-tokens saved)
+  terms is promise-combine (left, hd stack, prior)
+  token
+    = ")" then (env, after-tokens saved, terms, usable (hd terms, "next"))
+    otherwise (env, stack, prior, promise-operator token)
+
+promise-next is fn ((env : List String, stack : List String, prior : List String, op : String), token : String) -> (List String, List String, List String, String)
+  terms is promise-combine (prior, op, promise-atom (env, token))
+  saved is prior fold (stack prepend "/open") { out, x } out prepend x
+  token
+    = "(" then (env, saved prepend op, Empty String, "start")
+    otherwise (env, stack, terms, usable (hd terms, "next"))
+
+promise-step is fn ((env : List String, stack : List String, prior : List String, op : String), token : String) -> (List String, List String, List String, String)
+  op
+    = "bad" then (env, stack, prior, op)
+    = "next" then promise-after (env, stack, prior, token)
+    otherwise (env, stack, prior, op) promise-next token
+
+promise-end is fn ((env : List String, stack : List String, prior : List String, op : String)) -> List String
+  valid is fold-check (hd stack, "", op)
+  valid
+    = "next" then prior
+    otherwise Empty String
+
+promise-expression is fn (tokens : List String) -> List String
+  marker is second tokens
+  marker
+    = "is" then skip-two tokens
+    = ":" then tl (more tokens)
+    otherwise tokens
+
+promise-head is fn (prior : String, token : String) -> String
+  prior
+    = "(" then token
+    otherwise prior
+
+promise-route is fn ((kind : String, form : String)) -> String
+  kind
+    = "promise" then "//promise"
+    otherwise form
+
+promise-form is fn ((env : List String, line : List String, form : String)) -> String
+  token is (promise-expression line) fold "(" { prior, x } prior promise-head x
+  code is promise-code token
+  kind is find-name (env, token)
+  mode is usable (code, "promise")
+  mode
+    = "promise" then "//promise"
+    otherwise promise-route (kind, form)
+
+promise-name is fn ((env : List String, name : String)) -> String
+  capitalized is enum-name name
+  valid is fold-check (find-name (env, name), "", fold-check (promise-code name, "", capitalized))
+  valid
+    = "ok" then valid
+    otherwise binding-name (env, name)
+
+promise-binding is fn ((env : List String, line : List String)) -> String
+  a is fold-check (third line, "Capability", fold-check (hd (more line), "is", "ok"))
+  key is second line
+  key
+    = "is" then promise-name (env, hd line)
+    = ":" then fold-check (a, "ok", promise-name (env, hd line))
+    otherwise "observe"
+
+promise-line is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  nil is Empty String
+  tokens is promise-expression line
+  final is tokens fold (env, nil, nil, "start") { state, x } state promise-step x
+  terms is promise-end final
+  name is hd line
+  scope is env prepend "promise" prepend (key-for name)
+  next is remember-body (scope, "/promise/" concat name, terms)
+  allowed is fold-check (find-name (env, "/features"), "", context-revision env)
+  valid is fold-check (allowed, "ok", usable (hd terms, promise-binding (env, line)))
+  valid
+    = "observe" then (pubs, env, "promise", "root", "", terms fold "" { prior, x } prior promise-choice x, body, globals, stamp, nil)
+    = "discard" then (pubs, env, "root", "root", "", "", body, globals, stamp, nil)
+    = "ok" then (pubs, next, "root", "root", "", "", body, globals, stamp, nil)
+    otherwise bad-file line
+
 root-statement is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   line is root-tokens tokens
   source is root-action (env, line)
   name is hd line
-  form is constraint-form (line, root-form (name, source))
+  form is promise-form (env, line, constraint-form (line, root-form (name, source)))
   form
+    = "//promise" then promise-line (pubs, env, body, globals, stamp, line)
     = "//rule" then constraint-binding (pubs, env, body, globals, stamp, tokens)
     = "static-object" then static-binding (pubs, env, body, globals, stamp, tokens)
     = "invalid" then bad-file tokens
@@ -11369,6 +11532,7 @@ ordinary-result is fn ((env : List String, mode : String, ty : String, value : S
 
 root-result is fn ((env : List String, mode : String, ty : String, value : String, body : String, globals : String)) -> String
   mode
+    = "promise" then text-result ("@observation", body, globals concat "@observation = " concat (encode value))
     = "record-value" then record-result (env, value, body, globals)
     otherwise ordinary-result (env, mode, ty, value, body, globals)
 

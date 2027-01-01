@@ -948,3 +948,11 @@ then migrate helpers and retire the superseded code as specified by
   helper. Shorten its private symbol by three bytes. Preserve
   the call counts, product reuse assertions, target layout and
   all `TOPAL-BOOT-PROFILE-006` limits.
+* **Step 2, Capability composition.** Under
+  `TOPAL-COMPILER-CAPABILITY-COMPOSE-001`, normalize the six
+  v0.1 atoms and aliases to sorted sets of conjunctions. Test
+  idempotence, grouped and left-associated expressions, distribution,
+  discards, invalid uses and absence of runtime names. The
+  [shared example](../../examples/language/capability-composition.t)
+  brings coverage to 257 of 322 and 251 of the original 306. Generic
+  evidence and library metadata remain open.
