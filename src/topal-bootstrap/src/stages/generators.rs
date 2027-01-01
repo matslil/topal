@@ -13,6 +13,7 @@ fn check_first_stage() {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    range_selection(compiler, application);
     traversal_control(compiler, application);
     ranges(compiler, application);
     local_scope(compiler, application);
@@ -26,6 +27,58 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     transfers(compiler, application);
     close(compiler, application);
     nested_results(compiler, application);
+}
+
+// TOPAL-COMPILER-RANGE-SELECTION-001
+fn range_selection(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/range-selection.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(Entry ( 2, Entry ( 4, Entry ( 3, Empty ) ) ), Entry ( 2, Entry ( 4, Entry ( 7, Empty ) ) ), \"opa\")\n",
+    );
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("call ptr @range.select(").count(), 2);
+    let header = super::HEADER;
+    let text = format!(
+        "{header}letters is \"abcd\"\n(letters select-index (0 ..= 0), letters select-index (0 <..= 2), letters select-index (2 .. 1), letters select-index (-2 .. 2))\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &text,
+        "(\"a\", \"bc\", \"\", \"ab\")\n",
+    );
+    let slashes = text.replace("\"abcd\"", "\"///k\"");
+    check_closed(
+        compiler,
+        application,
+        &slashes,
+        "(\"/\", \"//\", \"\", \"//\")\n",
+    );
+    let empty = text.replace("\"abcd\"", "\"\"");
+    check_closed(compiler, application, &empty, "(\"\", \"\", \"\", \"\")\n");
+    let list = format!(
+        "{header}xs : List Int is Entry (7, Entry (7, Empty))\ninterval is 7 ..= 7\n(xs select interval, xs select-index interval, xs)\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &list,
+        "(Entry ( 7, Entry ( 7, Empty ) ), Empty, Entry ( 7, Entry ( 7, Empty ) ))\n",
+    );
+    for bad in [
+        source.replace("2 ..= 4", "2.0 ..= 4"),
+        source.replace("text select-index", "text select"),
+        text.replace("\"abcd\"", "\"ab\" concat \"cd\""),
+        text.replace("0 ..= 0", "0 ..= 0.1"),
+        text.replace("\"abcd\"", "\"a\u{030a}b\""),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-TRAVERSAL-CONTROL-001 and TOPAL-EXEC-TRAVERSAL-CONTROL-001

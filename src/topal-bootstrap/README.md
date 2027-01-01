@@ -401,6 +401,9 @@ lexical contexts remain open.
   [Rational endpoints](../../examples/language/rational-ranges.t)
   use an exact denominator of one for an Int. A closed inclusive Int
   range can also cross one [suspension](../../examples/language/custom-generator-range-values.t).
+  [Range selection](../../examples/language/range-selection.t) supports
+  List Int values and indexes. String index selection requires a
+  closed root ASCII literal and a literal finite Int range.
 * [Custom generators](src/stages/generators.rs) support a closed
   declaration with a single input, Unit resumption and one direct
   consuming root `foreach`. The compiler expands the checked sequence

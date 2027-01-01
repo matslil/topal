@@ -840,3 +840,12 @@ then migrate helpers and retire the superseded code as specified by
   Continue across every entry, an empty List with a nonzero seed,
   and mismatched payloads. Stage coverage reaches 232 of 322,
   including 227 of the original 306. Debug history remains open.
+* **Step 2, range selection.** Under
+  `TOPAL-COMPILER-RANGE-SELECTION-001`, use one ordered input
+  traversal for List Int entry or index selection. Apply closed
+  index ranges to a retained ASCII String literal before emission.
+  [Regressions](../topal-bootstrap/src/stages/generators.rs) check
+  repeated entries, untouched inputs, equal and inverted endpoints,
+  empty text and private-key spellings. Stage coverage reaches
+  233 of 322, with 228 of the original 306. General grapheme
+  segmentation and dynamic String selection remain open.

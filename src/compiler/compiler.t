@@ -441,7 +441,7 @@ layout-step is fn ((mode : String, outer : String, inner : List String, stack : 
 
 balanced is fn ((expected : String, out : List String)) -> List String
   expected
-    = "" then encode-tokens out
+    = "" then out
     otherwise Empty String
 
 layout-end is fn ((mode : String, outer : String, inner : List String, stack : List String, out : List String)) -> List String
@@ -461,13 +461,16 @@ lex-end is fn ((tag : String, suffix : String, mode : String, tokens : List Stri
     = "indent" then layout (ordered tokens)
     otherwise Empty String
 
-lex-source is fn (source : String) -> List String
+raw-source is fn (source : String) -> List String
   nil is Empty String
   initial is ("", "", "start", nil, "")
   text is source concat "
 "
   final is (unicode-scalar-characters text) fold initial { state, ch } state lex-step ("" concat ch)
   lex-end final
+
+lex-source is fn (source : String) -> List String
+  encode-tokens (raw-source source)
 
 # Names and function signatures. s means String and l means List String.
 # Juxtaposed field codes describe a flat positional product. Function
@@ -4686,8 +4689,113 @@ apply-traversal is fn ((env : List String, ref : String, body : String, globals 
     = "f" then bound-traversal (env, name, ref, body, globals, stamp, op)
     otherwise map-action (env, ref, body, globals, stamp, op, tokens)
 
-traverse is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+# Static index comparisons need only equality against successive
+# decimal positions. Advance the lower and upper boundary states
+# independently, including when both bounds occur at the same index.
+start-index is fn ((digits : String, active : String, inactive : String)) -> String
+  natural is natural-digits digits
+  natural
+    = "yes" then inactive
+    otherwise active
+
+index-next is fn ((before : String, position : String, bound : String, reached : String)) -> String
+  position
+    = bound then reached
+    otherwise before
+
+include-index is fn ((before : String, after : String, flags : String)) -> String
+  flags
+    = "..=" then after
+    = ".." then after
+    otherwise before
+
+exclude-index is fn ((before : String, after : String, flags : String)) -> String
+  flags
+    = "..=" then before
+    = "<..=" then before
+    otherwise after
+
+keep-index is fn ((out : String, symbol : String, accept : String)) -> String
+  accept
+    = "yesyes" then out concat symbol
+    otherwise out
+
+index-letter is fn ((lower : String, upper : String, flags : String, lo : String, hi : String, digits : String, out : String), symbol : String) -> (String, String, String, String, String, String, String)
+  position is decimal digits
+  left is index-next (lo, position, lower, "yes")
+  right is index-next (hi, position, upper, "no")
+  accept is (include-index (lo, left, flags)) concat (exclude-index (hi, right, flags))
+  (lower, upper, flags, left, right, increment digits, keep-index (out, symbol, accept))
+
+index-byte is fn ((lower : String, upper : String, flags : String, lo : String, hi : String, digits : String, out : String), symbol : String) -> (String, String, String, String, String, String, String)
+  digits
+    = "prefix" then (lower, upper, flags, lo, hi, "", out)
+    otherwise (lower, upper, flags, lo, hi, digits, out) index-letter symbol
+
+index-answer is fn ((lower : String, upper : String, flags : String, lo : String, hi : String, digits : String, out : String)) -> List String
+  (Empty String) prepend (encode out) prepend q"""q
+
+index-string is fn ((text : String, lower : String, upper : String, flags : String)) -> List String
+  lo is start-index (lower, "yes", "no")
+  hi is start-index (upper, "no", "yes")
+  initial is (lower, upper, flags, lo, hi, "prefix", "")
+  final is (unicode-scalar-characters text) fold initial { state, x } state index-byte ("" concat x)
+  index-answer final
+
+select-literal is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, tokens : List String)) -> (String, String, String, String, String)
+  key is find-name (env, "/closed/" concat ref)
+  text is find-name (env, "/literal/" concat key)
+  lower is integer-value (second tokens)
+  flags is range-flags (third tokens)
+  tail is more tokens
+  upper is integer-value (hd tail)
+  a is fold-check (hd tokens, "(", fold-check (second tail, ")", third tail))
+  b is fold-check (a, "", usable (lower, usable (flags, usable (upper, "ok"))))
+  valid is usable (text, b)
+  valid
+    = "ok" then simple-expr (env, index-string (text, lower, upper, third tokens), body, globals, stamp)
+    otherwise ("bad", "", "", "", "")
+
+range-index-flag is fn (op : String) -> String
   op
+    = "select" then "false"
+    otherwise "true"
+
+select-range is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  interval is simple-expr (env, tokens, body, globals, stamp)
+  mark is expr-stamp interval
+  tmp is "%r." concat mark
+  line is tmp concat " = call ptr @range.select(ptr " concat ref concat ", ptr " concat (expr-value interval) concat ", i1 " concat (range-index-flag op) concat ")
+"
+  ty is expr-type interval
+  ty
+    = "7" then ("j", tmp, (expr-code interval) concat line, expr-data interval, increment mark)
+    otherwise ("bad", "", "", "", "")
+
+selection-head is fn (first : String) -> String
+  first
+    = "(" then "interval"
+    otherwise "select"
+
+selection-kind is fn ((first : String, kind : String)) -> String
+  kind
+    = "7" then "interval"
+    otherwise selection-head first
+
+selection-mode is fn ((env : List String, first : String, kind : String, op : String)) -> String
+  key is kind concat op
+  input is find-name (env, first)
+  key
+    = "sselect-index" then "static"
+    = "jselect-index" then "interval"
+    = "jselect" then selection-kind (first, input)
+    otherwise op
+
+traverse is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  mode is selection-mode (env, hd tokens, kind, op)
+  mode
+    = "static" then select-literal (env, ref, body, globals, stamp, tokens)
+    = "interval" then select-range (env, ref, body, globals, stamp, op, tokens)
     = "fold" then fold-code (env, ref, kind, tokens, body, globals, stamp)
     otherwise apply-traversal (env, ref, body, globals, stamp, op, tokens)
 
@@ -4709,6 +4817,7 @@ traversal-op is fn (x : String) -> String
   x
     = "map" then x
     = "select" then x
+    = "select-index" then x
     = "fold" then x
     otherwise ""
 
@@ -4729,8 +4838,14 @@ pair-operation is fn (op : String) -> String
     = "map" then "pair-map"
     otherwise ""
 
+string-traversal is fn ((env : List String, x : String)) -> String
+  x
+    = "select-index" then unbound-op (env, x)
+    otherwise ""
+
 int-traversal is fn ((env : List String, kind : String, x : String)) -> String
   kind
+    = "s" then string-traversal (env, x)
     = "j" then unbound-op (env, x)
     = "F" then pair-operation (unbound-op (env, x))
     otherwise ""
@@ -6878,6 +6993,13 @@ binding-form is fn ((env : List String, mode : String, ty : String, valid : Stri
     = "statements.l" then reusable-local (env, valid)
     otherwise valid
 
+literal-binding is fn ((local : List String, mode : String, ty : String, name : String, line : List String)) -> List String
+  key is mode concat ty
+  valid is fold-check (second line, q"""q, fold-check (hd (more line), "", key))
+  valid
+    = "roots" then local prepend (third line) prepend (key-for ("/closed/%x." concat name))
+    otherwise local
+
 ordinary-local is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
   name is hd line
@@ -6891,7 +7013,7 @@ ordinary-local is fn ((pubs : List String, env : List String, mode : String, res
   valid
     = "reuse" then (pubs, env prepend ty prepend (key-for name) prepend ref prepend (key-for ("/operand/" concat name)), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
     = "discard" then (pubs, env prepend "yes" prepend (key-for "/statement"), mode, result-ty, "", "", expr-code answer, expr-data answer, expr-stamp answer, nil)
-    = "ok" then (pubs, local-binding (env, name, ty, ref, mode), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
+    = "ok" then (pubs, literal-binding (local-binding (env, name, ty, ref, mode), mode, ty, name, line), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, nil)
     otherwise bad-file line
 
 # Check a retained body before accepting its declaration, even when
@@ -11405,7 +11527,8 @@ retry-scope is fn (tokens : List String) -> List String
     otherwise Empty String
 
 language-scope is fn ((order : List String, context : List String)) -> List String
-  base is order prepend (hd context) prepend (key-for "/revision")
+  scope is (ordered (skip-two context)) fold order { state, x } state prepend x
+  base is scope prepend (hd context) prepend (key-for "/revision")
   feature is second context
   feature
     = "" then base
@@ -11493,6 +11616,7 @@ intern-unit is fn ((tokens : List String, support : String, context : List Strin
 # emitting those units on demand until exit analysis precedes pooling.
 literal-mode is fn (mode : String, x : String) -> String
   x
+    = "select-index" then "direct"
     = "return" then "direct"
     otherwise mode
 
@@ -12165,10 +12289,57 @@ range-use is fn (prior : String, x : String) -> String
     = "<..=" then "yes"
     otherwise prior
 
+# TOPAL-COMPILER-RANGE-SELECTION-001. Read only the original
+# List during selection. The private reverse builder restores the
+# chosen entries in order without changing a retained input.
+range-list-library is fn (prefix : String) -> String
+  prefix concat llvm"define internal ptr @range.select(ptr %values, ptr %interval, i1 %by.index) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%values, %entry], [%rest, %advance]
+  %out = phi ptr [null, %entry], [%kept, %advance]
+  %i = phi i64 [0, %entry], [%next, %advance]
+  %end = icmp eq ptr %xs, null
+  br i1 %end, label %done, label %read
+read:
+  %value = call ptr @left(ptr %xs)
+  br i1 %by.index, label %position, label %advance
+position:
+  %index = call ptr @decimal(i64 %i)
+  br label %advance
+advance:
+  %key = phi ptr [%index, %position], [%value, %read]
+  %match = call ptr @range.contains(ptr %interval, ptr %key, ptr @f..int.compare)
+  %kept = call ptr @retain.if(ptr %match, ptr %value, ptr %out)
+  %rest = call ptr @right(ptr %xs)
+  %next = add i64 %i, 1
+  br label %walk
+done:
+  %ordered = call ptr @reverse.into(ptr %out, ptr null)
+  ret ptr %ordered
+}
+"llvm
+
+selection-runtime is fn ((mode : String, prefix : String)) -> String
+  mode
+    = "yes" then range-list-library prefix
+    otherwise prefix
+
+needs-selection is fn (prior : String, x : String) -> String
+  x
+    = "select-index" then "yes"
+    = "select" then "yes"
+    otherwise prior
+
+range-library is fn (tokens : List String) -> String
+  mode is tokens fold "" { state, x } state needs-selection x
+  selection-runtime (mode, range-runtime (selected-library "fraction"))
+
 range-support is fn ((tokens : List String, numbers : String)) -> String
   needed is tokens fold "" { state, x } state range-use x
   needed
-    = "yes" then range-runtime (selected-library "fraction")
+    = "yes" then range-library tokens
     otherwise required-library (numbers, "int")
 
 program-support is fn (tokens : List String) -> String
@@ -13861,9 +14032,51 @@ controlled-module is fn ((tokens : List String, issue : List String), context : 
     Empty then versioned-module (custom-source tokens, context, label)
     Entry (one, rest) then ""
 
-checked-source is fn ((revision : String, features : String, tokens : List String)) -> String
+# TOPAL-COMPILER-RANGE-SELECTION-001. Preserve the normalized
+# literal only for closed String selection. Prefix the raw value
+# so even empty text and private key spellings remain unambiguous.
+# In normalized ASCII each grapheme consists of one byte.
+ascii-indexable is fn (status : String, ch : String) -> String
+  ch byte-count Utf8
+    = 1 then status
+    otherwise "bad"
+
+remember-ascii is fn ((scope : List String, text : String)) -> List String
+  state is (unicode-scalar-characters text) fold "ok" { prior, ch } prior ascii-indexable ("" concat ch)
+  encoded-value is encode text
+  key is "/literal/" concat encoded-value
+  state
+    = "ok" then scope prepend (":" concat text) prepend (key-for key)
+    otherwise scope
+
+token-mode is fn ((env : List String, token : String)) -> (String, List String)
+  token
+    = "/text" then ("raw", env)
+    otherwise ("", env)
+
+literal-index is fn ((mode : String, env : List String), token : String) -> (String, List String)
+  mode
+    = "raw" then ("", remember-ascii (env, token))
+    otherwise token-mode (env, token)
+
+index-context is fn ((mode : String, env : List String)) -> List String
+  env
+
+index-scope is fn ((mode : String, raw : List String)) -> List String
+  nil is Empty String
+  mode
+    = "index" then index-context (raw fold ("", nil) { state, x } state literal-index x)
+    otherwise nil
+
+needs-index is fn (prior : String, x : String) -> String
+  x
+    = "select-index" then "index"
+    otherwise prior
+
+checked-source is fn ((revision : String, features : String, tokens : List String), raw : List String) -> String
   label is context-label (revision, features)
-  context is (Empty String) prepend features prepend revision
+  mode is tokens fold "" { state, x } state needs-index x
+  context is (index-scope (mode, raw)) prepend features prepend revision
   valid is usable (revision, label)
   valid
     = "bad" then ""
@@ -14142,4 +14355,5 @@ source-tokens is fn (source : String, tokens : List String) -> List String
     otherwise tokens
 
 solve is fn (source : String) -> String
-  checked-source (selected-source (source source-tokens (lex-source source)))
+  raw is raw-source source
+  (selected-source (source source-tokens (encode-tokens raw))) checked-source raw
