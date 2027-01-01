@@ -502,6 +502,11 @@ lexical contexts remain open.
   exact finite numbers, Comparison, Enum, Optional Int, positional
   products, [Optional pairs](../../examples/language/custom-generator-nested-optional-values.t)
   and [successful Result pairs](../../examples/language/custom-generator-nested-result-values.t).
+  In the [recursive nominal example](../../examples/language/custom-generator-recursive-nominal-values.t),
+  the initial value, comparison operand and result each hold two
+  boxed Choice tags. The action checks both wrappers before loading
+  either payload. Only the closed successful path specified for
+  this generator is supported.
   A promoted Rational can resume into a [fallible division](../../examples/language/custom-generator-result-values.t).
   A successful Unit resumption can introduce its own local. A final
   Boolean decision can select a String. The generator can be called

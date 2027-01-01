@@ -17042,10 +17042,49 @@ range-plan is fn ((name : String, param : String, actions : List String, rows : 
     = "ok" then ordered (put-row (used, tl result))
     otherwise Empty String
 
+# TOPAL-COMPILER-GENERATOR-RECURSIVE-NOMINAL-001. Check the
+# recursive classifier in all three directions. Only a successful
+# Result and a present Optional with the same label are admitted.
+recursive-label is fn (tokens : List String) -> String
+  members is more tokens
+  a is fold-check (hd tokens, "(", fold-check (second tokens, "Some", hd members))
+  b is fold-check (a, ",", fold-check (third members, ")", hd (more members)))
+  label is third tokens
+  fold-check (b, "", fold-check (second members, label, label))
+
+recursive-action is fn ((owner : String, rows : List String)) -> String
+  loop is first-row rows
+  rest is later-rows rows
+  action is first-row rest
+  binder is hd (more loop)
+  a is fold-check (hd loop, owner, fold-check (second loop, "foreach", id-name binder))
+  b is fold-check (third loop, "{", fold-check (row-key (tl (more loop)), " }", a))
+  c is fold-check (hd (later-rows rest), "", fold-check (hd action, "  ", b))
+  d is fold-check (second action, "_", fold-check (third action, "is", c))
+  test is more action
+  e is fold-check (hd test, binder, fold-check (second test, "=", d))
+  fold-check (e, "ok", recursive-label (skip-two test))
+
+recursive-sequence is fn ((name : String, param : String, actions : List String, rows : List String)) -> List String
+  call is first-row rows
+  owner is hd call
+  source is recursive-label (more call)
+  compared is recursive-action (owner, later-rows rows)
+  result is first-row (later-rows actions)
+  last is recursive-label (tl result)
+  a is fold-check (id-name param, "ok", fold-check (id-name name, "ok", generator-owner (name, owner)))
+  b is fold-check (second call, "is", fold-check (third call, name, a))
+  c is fold-check (suspension (param, actions), "ok", fold-check (hd result, "  ", b))
+  valid is fold-check (source, compared, c)
+  valid
+    = "ok" then (Empty String) prepend last prepend compared prepend source prepend owner prepend param prepend name prepend "//recursive"
+    otherwise Empty String
+
 direct-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
   source is row-key input
   same is fold-check (row-key ty, source, fold-check (row-key result, source, source))
   same
+    = " ( Optional Choice , Result ( Choice , lang arithmetic ArithmeticErrorCode ) )" then recursive-sequence (name, param, actions, rows)
     = " Result ( Rational , lang arithmetic ArithmeticErrorCode )" then rational-sequence (name, param, input, actions, rows)
     = " Range Int" then range-plan (name, param, actions, rows)
     otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
@@ -17300,10 +17339,16 @@ custom-sequence is fn ((header : List String, rows : List String)) -> List Strin
     = "->" then generator-plan (hd header, hd fields, input, skip-two yields-row, skip-two result-row, before-tokens parts, after-tokens parts)
     otherwise Empty String
 
+enum-plan is fn ((declaration : List String, plan : List String)) -> List String
+  flag is hd plan
+  flag
+    = "//recursive" then ordered (put-tokens (ordered plan, declaration))
+    otherwise put-tokens (plan, put-row (Empty String, declaration))
+
 enum-sequence is fn ((tokens : List String, rows : List String)) -> List String
   kind is third rows
   kind
-    = "generator" then put-tokens (custom-sequence (first-row rows, later-rows rows), put-row (Empty String, first-row tokens))
+    = "generator" then enum-plan (first-row tokens, custom-sequence (first-row rows, later-rows rows))
     otherwise tokens
 
 custom-source is fn (tokens : List String) -> List String
@@ -17883,10 +17928,116 @@ character-route is fn ((tokens : List String, context : List String)) -> String
     = "yes" then character-unit (tokens, context)
     otherwise generation-body (tokens, context)
 
+# Both wrappers own a distinct aligned enum box. In a present
+# Optional the first word points to the box. In a successful Result
+# the first word is the zero discriminator and the second is the box.
+recursive-values is fn (family : String) -> String
+  llvm"define internal fastcc {ptr,ptr} @recursive.make(i32 %tag) {
+  %optional.box = call ptr @reserve(i64 4)
+  store i32 %tag, ptr %optional.box, align 4
+  %some = call ptr @cons(ptr %optional.box, ptr null)
+  %result.box = call ptr @reserve(i64 4)
+  store i32 %tag, ptr %result.box, align 4
+  %ok = call ptr @cons(ptr null, ptr %result.box)
+  store i64 0, ptr %ok, align 8
+  %one = insertvalue {ptr,ptr} poison, ptr %some, 0
+  %both = insertvalue {ptr,ptr} %one, ptr %ok, 1
+  ret {ptr,ptr} %both
+}
+define internal fastcc i1 @recursive.equal({ptr,ptr} %a, {ptr,ptr} %b) {
+  %x = extractvalue {ptr,ptr} %a, 0
+  %y = extractvalue {ptr,ptr} %b, 0
+  %p = extractvalue {ptr,ptr} %a, 1
+  %q = extractvalue {ptr,ptr} %b, 1
+  %left.some = icmp ne ptr %x, null
+  %right.some = icmp ne ptr %y, null
+  %both.some = and i1 %left.some, %right.some
+  %left.tag = load i64, ptr %p, align 8
+  %right.tag = load i64, ptr %q, align 8
+  %left.ok = icmp eq i64 %left.tag, 0
+  %right.ok = icmp eq i64 %right.tag, 0
+  %both.ok = and i1 %left.ok, %right.ok
+  %present = and i1 %both.some, %both.ok
+  br i1 %present, label %payload, label %mismatch
+payload:
+  %l = call ptr @left(ptr %x)
+  %r = call ptr @left(ptr %y)
+  %lt = load i32, ptr %l, align 4
+  %rt = load i32, ptr %r, align 4
+  %same = icmp eq i32 %lt, %rt
+  br i1 %same, label %result, label %mismatch
+result:
+  %c = call ptr @r(ptr %p)
+  %d = call ptr @r(ptr %q)
+  %ct = load i32, ptr %c, align 4
+  %dt = load i32, ptr %d, align 4
+  %equal = icmp eq i32 %ct, %dt
+  ret i1 %equal
+mismatch:
+  ret i1 false
+}
+define internal fastcc ptr @recursive.text({ptr,ptr} %both) {
+  %some = extractvalue {ptr,ptr} %both, 0
+  %ok = extractvalue {ptr,ptr} %both, 1
+  %a = call ptr @left(ptr %some)
+  %b = call ptr @r(ptr %ok)
+  %x = load i32, ptr %a, align 4
+  %y = load i32, ptr %b, align 4
+  %l = call ptr @"llvm concat family concat ".text(i32 %x)
+  %r = call ptr @" concat family concat ".text(i32 %y)
+  %shown = call ptr @join(ptr @some.text, ptr %l)
+  %first = call ptr @join(ptr @opening, ptr %shown)
+  %sep = call ptr @join(ptr %first, ptr @separator)
+  %next = call ptr @join(ptr %sep, ptr %r)
+  %end = call ptr @join(ptr %next, ptr @closing)
+  ret ptr %end
+}
+"
+
+recursive-program is fn ((family : String, names : List String, initial : String, compared : String, last : String)) -> String
+  code is identity-display (family, "", names)
+  start is "  %captured = alloca {ptr,ptr}, align 8
+  %yielded = alloca {ptr,ptr}, align 8
+  %initial = call fastcc {ptr,ptr} @recursive.make(i32 " concat initial concat ")
+  store {ptr,ptr} %initial, ptr %captured, align 8
+  %owner = freeze i32 1
+  br label %suspend
+suspend:
+  store {ptr,ptr} %initial, ptr %yielded, align 8
+  %operand = call fastcc {ptr,ptr} @recursive.make(i32 " concat compared concat ")
+  %discarded = call fastcc i1 @recursive.equal({ptr,ptr} %initial, {ptr,ptr} %operand)
+  br label %resume
+resume:
+  %final = call fastcc {ptr,ptr} @recursive.make(i32 " concat last concat ")
+  %rendered = call fastcc ptr @recursive.text({ptr,ptr} %final)
+"
+  text-result ("%rendered", start, code concat (recursive-values family))
+
+# This direction has an intentionally closed vocabulary. Check
+# declaration identity and ordinals before constructing the boxes.
+recursive-module is fn (tokens : List String) -> String
+  args is tl (more tokens)
+  decl is more args
+  env is enum-declaration (Empty String, decl)
+  family is find-name (env, "/type/" concat (hd decl))
+  initial is find-name (env, "/index/" concat (hd args))
+  compared is find-name (env, "/index/" concat (second args))
+  last is find-name (env, "/index/" concat (third args))
+  key is "//enum/" concat family
+  labels is env fold (key, "", Empty String) { state, x } state enum-option x
+  names is enum-options labels
+  a is fold-check (family, "EChoice_", fold-check (row-key names, " First Second", initial))
+  b is fold-check (a, "0", fold-check (compared, initial, last))
+  valid is fold-check (third decl, "Enum", b)
+  valid
+    = "1" then recursive-program (family, names, initial, compared, last)
+    otherwise ""
+
 generation-source is fn ((tokens : List String, context : List String)) -> String
   first is hd tokens
   first
     = "//transfer" then transfer-module (tokens, context)
+    = "//recursive" then recursive-module tokens
     = "//abandon" then abandon-module tokens
     otherwise character-route (tokens, context)
 

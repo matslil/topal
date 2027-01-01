@@ -12,6 +12,68 @@ fn check_first_stage() {
     check(&compiler, &work.0.join("application"));
 }
 
+// TOPAL-COMPILER-GENERATOR-RECURSIVE-NOMINAL-001.
+fn recursive_nominal(compiler: &Path, application: &Path) {
+    let source =
+        include_str!("../../../../examples/language/custom-generator-recursive-nominal-values.t");
+    check_closed(compiler, application, source, "(Some Second, Second)\n");
+    let renamed = source
+        .replace("both", "send")
+        .replace("initial", "start")
+        .replace("candidate", "entry");
+    check_closed(compiler, application, &renamed, "(Some Second, Second)\n");
+    let ir = translate(compiler, source);
+    let maker = ir
+        .split_once("@recursive.make(i32 %tag)")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert_eq!(maker.matches("@reserve(i64 4)").count(), 2);
+    let equality = ir.split_once("@recursive.equal({ptr,ptr} %a,").unwrap().1;
+    let (tags, payload) = equality.split_once("payload:").unwrap();
+    assert_eq!(tags.matches("load i64").count(), 2);
+    assert!(!tags.contains("load i32"));
+    assert_eq!(
+        payload
+            .split_once("\n}")
+            .unwrap()
+            .0
+            .matches("load i32")
+            .count(),
+        4
+    );
+    let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
+    assert_eq!(
+        main.matches("call fastcc {ptr,ptr} @recursive.make(")
+            .count(),
+        3
+    );
+    let (action, finish) = main.split_once("resume:").unwrap();
+    assert_eq!(action.matches("@recursive.make(i32 0)").count(), 2);
+    assert!(action.contains("@recursive.equal({ptr,ptr} %initial"));
+    assert!(finish.contains("@recursive.make(i32 1)"));
+    for bad in [
+        source.replace("First, Second", "Second, First"),
+        source.replace("First, Second", "First, Second, Third"),
+        source.replace("Choice", "Other"),
+        source.replacen("Optional Choice", "Optional Int", 1),
+        source.replacen("ArithmeticErrorCode", "ErrorCode", 1),
+        source.replace("Some Second, Second", "Some Second, First"),
+        source.replace("Some First, First", "Some Second, Second"),
+        source.replace("candidate = (Some First", "candidate = (Some Second"),
+        source.replace("Some First", "None"),
+        source.replace("yield initial", "yield other"),
+        source.replace("resumes Unit", "resumes Int"),
+        format!("{source}generated foreach {{ c }}\n  _ is c\n"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
     range_selection(compiler, application);
     traversal_control(compiler, application);
@@ -22,6 +84,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     ordering(compiler, application);
     pipelines(compiler, application);
     optional_pairs(compiler, application);
+    recursive_nominal(compiler, application);
     namespaces(compiler, application);
     final_decision(compiler, application);
     transfers(compiler, application);

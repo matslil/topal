@@ -1163,3 +1163,12 @@ then migrate helpers and retire the superseded code as specified by
   endpoints and arity. The [example](../../examples/language/expanded-callable-values.t)
   brings first-stage coverage to 284 of 322. Dynamic Result paths
   and evidence through arbitrary product bindings remain open.
+* **Step 2, nominal values across a suspension.** Under
+  `TOPAL-COMPILER-GENERATOR-RECURSIVE-NOMINAL-001`, check the
+  declared enum, all three directions, the single consumption site,
+  and the tag of each operand before emission. Load boxed tags only
+  after the wrapper guards. Construct the final product after
+  resumption and render each member through the enum declaration.
+  The [tests](../topal-bootstrap/src/stages/generators.rs) vary
+  names, vocabulary, ordinals and use sites. This brings first-stage
+  coverage to 285 of 322. Debug metadata remains open.
