@@ -1207,3 +1207,14 @@ then migrate helpers and retire the superseded code as specified by
   Nat lists and mismatched field types. These six examples bring
   first-stage coverage to 292 of 322. Equality of entire row containers
   and nested product binders remain open.
+* **Step 2, row operands and Union alternatives.** Under
+  `TOPAL-COMPILER-TUPLE-PARAMETER-001`, pass the second operand as
+  one typed argument and project its fields at function entry. Keep
+  flat row payloads distinct from inline pairs under
+  `TOPAL-COMPILER-SUM-001` and `TOPAL-COMPILER-SUM-EQUALITY-001`.
+  [Tests](../topal-bootstrap/src/stages/products.rs) compare selected
+  payload fields and check prior values after `TOPAL-LIST-APPEND-001`
+  on a List of inline pairs. A nested display visits the entire field
+  graph before emitting text. These two examples bring first-stage
+  coverage to 294 of 322. Further nested row patterns and mixed
+  machine representations remain open.

@@ -16,6 +16,8 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     nested_numbers(compiler, application);
     flat_rows(compiler, application);
     selected_rows(compiler, application);
+    second_operand(compiler, application);
+    sum_rows(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -226,7 +228,7 @@ fn pair_lists(compiler: &Path, application: &Path) {
         "xs : List (Int, String) is Entry ((\"x\", 42), Empty)\nxs",
         "xs : List (String, Int) is Empty (String, String)\nxs",
         "xs : List (Int, Int) is Empty\nxs reverse",
-        "xs : List (Int, String) is Empty\nxs append (1, \"x\")",
+        "xs : List (Int, String) is Empty\nxs append (1, 2)",
         "xs : List (Int,) is Empty\n42",
         "xs : List (Int String) is Empty\n42",
         "xs : List (Int, String,) is Empty\n42",
@@ -413,6 +415,8 @@ fn check_first_stage() {
     nested_numbers(&compiler, &work.0.join("application"));
     flat_rows(&compiler, &work.0.join("application"));
     selected_rows(&compiler, &work.0.join("application"));
+    second_operand(&compiler, &work.0.join("application"));
+    sum_rows(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -699,6 +703,74 @@ fn selected_rows(compiler: &Path, application: &Path) {
         source.replace("contains-entry flag", "contains-entry reading"),
         product.replace("score, include) } include", "score) } true"),
         product.replace("contains-entry (3,", "contains-entry (false,"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-TUPLE-PARAMETER-001, TOPAL-LIST-APPEND-001.
+fn second_operand(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}xs : List (Int, String) is Empty\nys is xs append (1, \"x\")\n(ys append (2, \"y\"), ys, xs)"
+        ),
+        "(Entry ( (1, \"x\"), Entry ( (2, \"y\"), Empty ) ), Entry ( (1, \"x\"), Empty ), Empty)\n",
+    );
+    let source = include_str!("../../../../examples/language/optional-tables.t");
+    let pair = "Entry ( (7, 1), Empty )";
+    let name = "Entry ( 7, Empty )";
+    let rows = format!("Entry ( (7, -1, {name}), Empty )");
+    let labels = format!("Entry ( (7, {name}, Empty), Empty )");
+    check_closed(
+        compiler,
+        application,
+        source,
+        &format!(
+            "(None, Some (0, Empty, Empty, Empty), Some (3, {pair}, {rows}, {labels}), -1, 0, 1)\n"
+        ),
+    );
+    for bad in [
+        source.replace("report (3, tables 7)", "report (3, 7)"),
+        source.replace("edges append (key, 1)", "edges append (1, false)"),
+        source.replace("fn (id : Int, (edges", "fn (id : Int, (id"),
+        source.replace("edges, rows, labels)", "edges, labels, rows)"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-SUM-001, TOPAL-COMPILER-SUM-EQUALITY-001,
+// TOPAL-COLLECTION-FOLD-001.
+fn sum_rows(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/list-product-sum-fold.t");
+    let values = "Entry ( -3, Entry ( 9, Empty ) )";
+    let longer = "Entry ( -3, Entry ( 9, Entry ( 7, Empty ) ) )";
+    let chosen = format!("Selected (2, {values}, Some 0)");
+    check_closed(
+        compiler,
+        application,
+        source,
+        &format!("(Unset, Unset, {chosen}, {chosen}, Selected (3, {longer}, Some 11))\n"),
+    );
+    let (prefix, _) = source.split_once("(pick empty,").unwrap();
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{prefix}((pick first) = (pick empty), (pick second) = (pick all), (pick all) = last)\n"
+        ),
+        "(true, true, false)\n",
+    );
+    for bad in [
+        source.replace("score : Optional Int))", "score : Optional String))"),
+        source.replace("Selected (id, items, score)", "Selected (id, items, id)"),
+        source.replace("(id : Int, values :", "(id : Int, id :"),
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");

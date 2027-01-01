@@ -323,6 +323,12 @@ lexical contexts remain open.
   absence distinct from a missing field or an empty table. These
   cases use pointer-valued rows. The compact scalar pair layout
   remains unchanged. Whole row container equality remains unsupported.
+  [Optional tables](../../examples/language/optional-tables.t)
+  pass a group of Lists as one argument to a binary function. Appending
+  an inline pair preserves both fields and the previous List. A
+  [Union alternative](../../examples/language/list-product-sum-fold.t)
+  can retain an entire flat row across a fold. The active alternative
+  determines which row fields to compare or display.
 * [Direct nested functions](../../examples/language/nested-functions.t)
   support one ordinary unary declaration and an expression body.
   Int, Rational, Boolean, String and Unit can cross this boundary.
