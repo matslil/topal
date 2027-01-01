@@ -391,6 +391,12 @@ lexical contexts remain open.
   The [generator code](../../examples/language/generator-error-codes.t)
   has its own identity and can occur in an immutable binding or product.
   Qualify each code with its namespace.
+* [Named constraints](../../examples/language/constraint-classifier.t)
+  support an Int base, closed Boolean predicate and separately
+  named Constraint observation. A return inside a named Int
+  constraint or modular constructor or reduction requires an
+  already checked declaration. These [exit tests](src/stages/exits.rs)
+  do not qualify execution of the abandoned operation.
 * [Traversal control](../../examples/language/traversal-control.t)
   supports Continue and Finish with an Int payload in a List Int
   fold. Finish returns from the current action without invoking the

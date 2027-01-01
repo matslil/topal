@@ -849,3 +849,13 @@ then migrate helpers and retire the superseded code as specified by
   empty text and private-key spellings. Stage coverage reaches
   233 of 322, with 228 of the original 306. General grapheme
   segmentation and dynamic String selection remain open.
+* **Step 2, nominal declarations and operand exits.** Under
+  `TOPAL-COMPILER-CONSTRAINT-VALUE-001`, check a closed predicate
+  with one Int parameter and retain the binding's own observation
+  name. Check modular bounds and require an earlier declaration
+  before a return inside a named constructor or reduction. The
+  [tests](../topal-bootstrap/src/stages/exits.rs) check omitted
+  calls, arithmetic and function tails under the three related
+  lexical return rules. This reaches 237 of 322, with 232 of the
+  original 306. General application of constraints and modular
+  arithmetic remain open.

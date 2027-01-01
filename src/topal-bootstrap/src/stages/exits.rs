@@ -3,10 +3,70 @@
 use super::{check_closed, run, translate};
 use std::path::Path;
 
+#[test]
+fn check_first_stage() {
+    let work = super::work();
+    let compiler = work.0.join("compiler");
+    let module = super::emit::module(&super::compiler_program());
+    super::publish(&module, &compiler, super::COMPILER).unwrap();
+    check(&compiler, &work.0.join("application"));
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    constructors(compiler, application);
     decision_subjects(compiler, application);
     operand_exits(compiler, application);
     construction_exits(compiler, application);
+}
+
+// TOPAL-COMPILER-CONSTRAINT-VALUE-001 and lexical returns through
+// named constraint, modular construction and modular reduction operands.
+fn constructors(compiler: &Path, application: &Path) {
+    let rule = include_str!("../../../../examples/language/constraint-classifier.t");
+    let constraint =
+        include_str!("../../../../examples/language/function-return-constraint-constructor.t");
+    let modular =
+        include_str!("../../../../examples/language/function-return-modular-constructor.t");
+    let reduction =
+        include_str!("../../../../examples/language/function-return-modular-reduction.t");
+    check_closed(compiler, application, rule, "<Constraint rule>\n");
+    check_closed(
+        compiler,
+        application,
+        &rule.replace("rule", "predicate"),
+        "<Constraint predicate>\n",
+    );
+    let signed = reduction.replace("ModNat (0", "ModInt (-128");
+    for source in [constraint, modular, reduction, &signed] {
+        check_closed(compiler, application, source, "42\n");
+        let ir = translate(compiler, source);
+        let body = function(&ir, "answer");
+        assert_eq!(body.matches("ret ptr").count(), 1);
+        assert_eq!(body.matches("call ptr @f..int.add(").count(), 1);
+        assert!(
+            !body.contains("abandoned") && !body.contains("modulo") && !body.contains("compare")
+        );
+        assert!(!ir.contains("c\"1000\""));
+    }
+    let decl = "Counter is ModNat (0 ..= 255)\n";
+    for bad in [
+        rule.replace("value > 0", "value + 1"),
+        rule.replace("value > 0", "missing > 0"),
+        rule.replace("is Positive", "is Missing"),
+        constraint.replace("Int constraint", "String constraint"),
+        constraint.replace("is Positive {", "is Missing {"),
+        modular.replace("is Counter {", "is Unknown {"),
+        modular.replace("0 ..=", "1 ..="),
+        modular.replace("0 ..=", "0 .."),
+        modular.replace("255", "-1"),
+        reduction.replace("modulo Counter", "modulo Unknown"),
+        reduction
+            .replace(decl, "")
+            .replace("answer 41", &format!("{decl}answer 41")),
+        reduction.replace(decl, "Counter is Int constraint { a } a > 0\n"),
+    ] {
+        reject(compiler, &bad);
+    }
 }
 
 fn function<'a>(module: &'a str, name: &str) -> &'a str {

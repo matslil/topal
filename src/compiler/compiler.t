@@ -7517,6 +7517,16 @@ binary-position is fn ((env : List String, op : String)) -> String
     = "<=>" then "ok"
     otherwise fold-check (find-name (env, "/arity/" concat op), "binary", "ok")
 
+# TOPAL-COMPILER-LEXICAL-RETURN-CONSTRAINT-001 and
+# TOPAL-COMPILER-LEXICAL-RETURN-MODULAR-001. Resolve the name
+# in the incoming scope before entering the returning operand.
+declared-constructor is fn ((env : List String, op : String, fallback : String)) -> String
+  kind is find-name (env, "/constructor/" concat op)
+  kind
+    = "int" then "ok"
+    = "modular" then "ok"
+    otherwise fallback
+
 unary-position is fn ((env : List String, op : String)) -> String
   op
     = "Some" then "ok"
@@ -7528,7 +7538,7 @@ unary-position is fn ((env : List String, op : String)) -> String
     = "collect" then fold-check (find-name (env, op), "", "ok")
     = "collect-set" then fold-check (find-name (env, op), "", "ok")
     = "collect-bag" then fold-check (find-name (env, op), "", "ok")
-    otherwise fold-check (find-name (env, "/arity/" concat op), "unary", "ok")
+    otherwise declared-constructor (env, op, fold-check (find-name (env, "/arity/" concat op), "unary", "ok"))
 
 # A collection target or collision policy is selected before its
 # source. An unknown policy cannot be hidden behind a returning block.
@@ -7548,6 +7558,7 @@ collection-target is fn (target-name : String) -> String
 exit-suffix is fn ((env : List String, after : List String)) -> String
   op is hd after
   op
+    = "modulo" then fold-check (third after, "", fold-check (find-name (env, "/constructor/" concat (second after)), "modular", "ok"))
     = "" then "ok"
     = "collect" then fold-check (find-name (env, op), "", fold-check (third after, "", collection-target (second after)))
     otherwise usable (second after, binary-position (env, op))
@@ -7690,7 +7701,7 @@ abandoned-type is fn ((env : List String, xs : List String)) -> String
   phase is signature-ok final
   phase
     = "done" then "ok"
-    otherwise erased-type xs
+    otherwise declared-constructor (env, fold-check (second xs, "", hd xs), erased-type xs)
 
 exit-binding is fn ((env : List String, xs : List String, check : String)) -> List String
   parts is cut-at (skip-two xs, "is")
@@ -9088,12 +9099,37 @@ static-binding is fn ((pubs : List String, env : List String, body : String, glo
     = "discard" then (pubs, env, "root", "root", "", "", body, globals, stamp, Empty String)
     otherwise bad-file tokens
 
+# A separately named Constraint value has its own identity.
+# Only its display descriptor is needed at run time. Keep the
+# predicate and its classifier reachable in the checked scope.
+constraint-binding is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd tokens
+  source is more tokens
+  owner is second source
+  kind is find-name (env, "/constructor/" concat owner)
+  a is fold-check (second tokens, ":", fold-check (hd source, "is", third source))
+  b is fold-check (a, "", fold-check (kind, "int", vacant (env, name)))
+  label is "@constraint." concat name
+  data is globals concat label concat " = " concat (encode ("<Constraint " concat name concat ">"))
+  scope is env prepend "!" prepend (key-for name) prepend label prepend (key-for ("/operand/" concat name))
+  next is scope prepend owner prepend (key-for ("/evidence/" concat name))
+  b
+    = "ok" then (pubs, next, "root", "root", "", "", body, data, stamp, Empty String)
+    otherwise bad-file tokens
+
+constraint-form is fn ((line : List String, form : String)) -> String
+  field is fold-check (second line, ":", third line)
+  field
+    = "Constraint" then "//rule"
+    otherwise form
+
 root-statement is fn ((pubs : List String, env : List String, body : String, globals : String, stamp : String, tokens : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   line is root-tokens tokens
   source is root-action (env, line)
   name is hd line
-  form is root-form (name, source)
+  form is constraint-form (line, root-form (name, source))
   form
+    = "//rule" then constraint-binding (pubs, env, body, globals, stamp, tokens)
     = "static-object" then static-binding (pubs, env, body, globals, stamp, tokens)
     = "invalid" then bad-file tokens
     = "use" then use-scope (pubs, env, body, globals, stamp, line)
@@ -9117,9 +9153,73 @@ enum-line is fn ((pubs : List String, env : List String, mode : String, result-t
     = "ok" then (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
     otherwise bad-file line
 
+# TOPAL-COMPILER-CONSTRAINT-VALUE-001. The only name in
+# scope while checking this predicate is its Int parameter.
+# Retain the checked source separately from the observation name.
+int-constraint is fn (tokens : List String) -> String
+  form is more tokens
+  param is third form
+  tail is more form
+  a is fold-check (hd form, "constraint", fold-check (second form, "{", id-name param))
+  b is fold-check (a, "ok", fold-check (hd tail, "}", "int"))
+  scope is (Empty String) prepend "i" prepend (key-for param)
+  result is simple-expr (scope, tl tail, "", "", "0")
+  fold-check (expr-type result, "b", usable (expr-value result, b))
+
+# A nonempty finite interval containing zero needs no comparison
+# of arbitrary magnitudes. ModNat additionally fixes its lower bound.
+modular-start is fn ((family : String, lower : String)) -> String
+  positive is natural-digits lower
+  valid is fold-check (family, "ModInt", usable (lower, "modular"))
+  lower
+    = "0" then "modular"
+    otherwise fold-check (positive, "bad", valid)
+
+modular-limits is fn ((family : String, tokens : List String)) -> String
+  lower is integer-value (second tokens)
+  tail is more tokens
+  upper is integer-value (hd tail)
+  a is fold-check (hd tokens, "(", fold-check (third tokens, "..=", second tail))
+  b is fold-check (a, ")", fold-check (third tail, "", natural-digits upper))
+  fold-check (b, "yes", modular-start (family, lower))
+
+constructor-family is fn (line : List String) -> String
+  family is third line
+  family
+    = "ModNat" then modular-limits (family, more line)
+    = "ModInt" then modular-limits (family, more line)
+    = "Int" then int-constraint line
+    otherwise "bad"
+
+constructor-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd line
+  a is fold-check (second line, "is", available-label (pubs, name))
+  kind is fold-check (a, "ok", constructor-family line)
+  scope is pubs prepend "static-object" prepend (key-for name)
+  definition is remember-body (scope, "/nominal/" concat name, skip-two line)
+  next is definition prepend kind prepend (key-for ("/constructor/" concat name))
+  prior is close-function (mode, result-ty, subject-ty, value, body)
+  valid is usable (prior, kind)
+  valid
+    = "bad" then bad-file line
+    otherwise (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
+
+constraint-head is fn (tail : String) -> String
+  tail
+    = "constraint" then "//constructor"
+    otherwise ""
+
+declaration-head is fn ((form : String, tail : String)) -> String
+  form
+    = "ModInt" then "//constructor"
+    = "ModNat" then "//constructor"
+    = "Int" then constraint-head tail
+    otherwise form
+
 top-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
-  head is third line
+  head is declaration-head (third line, hd (more line))
   head
+    = "//constructor" then constructor-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Union" then sum-start (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Variant" then variant-declaration (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "Enum" then enum-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
@@ -10416,6 +10516,7 @@ closed-result is fn ((mode : String, ty : String, value : String, body : String,
   valid
     = "b" then boolean-result (value, body, globals)
     = "i" then text-result (value, body, globals)
+    = "!" then text-result (value, body, globals)
     = "s" then text-result ("%display", body concat "%display = call ptr @f..display.render(ptr " concat value concat ")
 ", globals)
     = "d" then text-result ("@completed", body, globals)
