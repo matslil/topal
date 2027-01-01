@@ -943,3 +943,8 @@ then migrate helpers and retire the superseded code as specified by
   The [shared example](../../examples/language/function-interface.t)
   reaches 256 of 322 and 250 of the original 306. Additional interfaces,
   contract evidence and debugger inspection remain open.
+* **Step 1, product call size.** At `e99f72d` the self-build emits
+  2,084,587 bytes, including 8,518 calls to the immutable product
+  helper. Shorten its private symbol by three bytes. Preserve
+  the call counts, product reuse assertions, target layout and
+  all `TOPAL-BOOT-PROFILE-006` limits.

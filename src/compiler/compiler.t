@@ -1895,7 +1895,7 @@ left-machine is fn (ty : String) -> String
 pair-code is fn ((machine : String, tmp : String, left : String, right : String, a : String, b : String)) -> String
   first is tmp concat ".i"
   machine
-    = "ptr" then tmp concat "=call ptr @pair(ptr " concat left concat ",ptr " concat right concat ")
+    = "ptr" then tmp concat "=call ptr @p(ptr " concat left concat ",ptr " concat right concat ")
 "
     otherwise first concat "=insertvalue " concat machine concat " poison, " concat (left-machine a) concat " " concat left concat ", 0
 " concat tmp concat "=insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
@@ -10540,7 +10540,7 @@ define internal ptr @right(ptr %p) {
 ; Mix only offsets within a page so relocation cannot affect reuse.
 ; Both fields must be identical. A collision replaces the table slot,
 ; never a product or either of its already evaluated operands.
-define internal ptr @pair(ptr %x, ptr %y) {
+define internal ptr @p(ptr %x, ptr %y) {
   %a = ptrtoint ptr %x to i64
   %b = ptrtoint ptr %y to i64
   %salt = mul i64 %a, 33
