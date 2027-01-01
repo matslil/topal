@@ -18,7 +18,78 @@ fn reject(compiler: &Path, bad: &str) {
     assert!(result.stdout.is_empty(), "{bad}");
 }
 
+// TOPAL-COMPILER-RECURSIVE-SCALAR-ENVIRONMENT-001.
+fn recursive_scalars(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/recursive-scalar-environments.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "((false, 0, 2), (true, 40, 0))\n",
+    );
+    let module = translate(compiler, source);
+    for function in ["cycle-even", "cycle-odd"] {
+        let start = format!("define internal fastcc ptr @f.{function}(");
+        let definition = module
+            .split_once(&start)
+            .unwrap()
+            .1
+            .split_once("\n}")
+            .unwrap()
+            .0;
+        assert!(definition.starts_with("ptr %arg, ptr %root.context.captured, ptr %root.live)"));
+        assert!(!definition.contains("norecurse"));
+        assert!(
+            definition
+                .split_once(')')
+                .unwrap()
+                .1
+                .contains(", ptr %root.context.captured, ptr %root.live)")
+        );
+        let call = format!("call fastcc ptr @f.{function}(");
+        let calls = module.matches(&call).count();
+        assert_eq!(calls, 2, "{function}");
+    }
+    let three = format!(
+        "{HEADER}earlier is 38
+alpha is fn (n : Int) -> Int
+  n
+    <= 0 then @ earlier
+    otherwise beta (n - 1)
+beta is fn (n : Int) -> Int
+  n
+    <= 0 then 0
+    otherwise gamma (n - 1)
+gamma is fn (n : Int) -> Int
+  n
+    <= 0 then root later
+    otherwise alpha (n - 1)
+later is 4
+(beta 2, alpha 2, gamma 2)
+"
+    );
+    check_closed(compiler, application, &three, "(38, 4, 0)\n");
+    let ir = translate(compiler, &three);
+    for name in ["alpha", "beta", "gamma"] {
+        assert!(ir.contains(&format!("define internal fastcc ptr @f.{name}(ptr %arg, ptr %root.context.earlier, ptr %root.later)")));
+    }
+    for bad in [
+        source.replace("value - 1", "value + 1"),
+        source.replace("cycle-even (value - 1)", "cycle-even value"),
+        source.replace("live is 2", "live is false"),
+        source.replace("live is 2", "live is cycle-even 1"),
+        source
+            .replace("captured is 40", "")
+            .replace("live is 2", "captured is 40\nlive is 2"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    recursive_scalars(compiler, application);
     euclidean(compiler, application);
     measured(compiler, application);
     natural_numbers(compiler, application);

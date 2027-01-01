@@ -329,6 +329,12 @@ lexical contexts remain open.
   [Union alternative](../../examples/language/list-product-sum-fold.t)
   can retain an entire flat row across a fold. The active alternative
   determines which row fields to compare or display.
+* [Recursive scalar captures](../../examples/language/recursive-scalar-environments.t)
+  keep the defining context and live root in distinct hidden
+  arguments. Once a cycle passes its ordinary termination check,
+  every member forwards the required values, including a member
+  that reads neither directly. The entry point can retain each
+  returned row as a distinct field of the result.
 * [Direct nested functions](../../examples/language/nested-functions.t)
   support one ordinary unary declaration and an expression body.
   Int, Rational, Boolean, String and Unit can cross this boundary.

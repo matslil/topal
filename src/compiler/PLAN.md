@@ -1218,3 +1218,14 @@ then migrate helpers and retire the superseded code as specified by
   graph before emitting text. These two examples bring first-stage
   coverage to 294 of 322. Further nested row patterns and mixed
   machine representations remain open.
+* **Step 2, recursive scalar environments.** Under
+  `TOPAL-COMPILER-RECURSIVE-SCALAR-ENVIRONMENT-001`, preserve both
+  the termination proof and declaration visibility on the ordering
+  pass. Propagate hidden scalar inputs across the certified graph
+  before emitting direct calls. Check the [two-function example](../../examples/language/recursive-scalar-environments.t)
+  and a [three-function cycle](../topal-bootstrap/src/stages/recursion.rs)
+  with an intermediate function that selects neither value. Inspect
+  parameter order and reject unproven edges and unavailable captures.
+  Keep a returned row intact inside a larger product. First-stage
+  coverage reaches 295 of 322 and 280 of the original 306. Debug
+  information and recursive aggregate environments remain open.

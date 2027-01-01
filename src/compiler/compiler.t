@@ -833,10 +833,16 @@ row-option is fn (ty : String) -> String
     = "F" then wrapped-row ("P", ty)
     otherwise optional-table (ty, child)
 
+embedded-fields is fn (ty : String) -> String
+  payload is row-fields (ty, "P")
+  payload
+    = "" then row-fields (ty, "D")
+    otherwise payload
+
 row-family is fn (ty : String) -> String
   fields is row-fields (ty, "R")
   fields
-    = "" then row-fields (ty, "P")
+    = "" then embedded-fields ty
     otherwise fields
 
 payload-of is fn (ty : String) -> String
@@ -4557,16 +4563,12 @@ argument-member is fn ((env : List String, ty : String)) -> String
     = "bad" then row-argument ty
     otherwise member
 
-argument-element is fn ((env : List String, context : String, kind : String)) -> String
-  context
-    = "invoke" then argument-member (env, kind)
-    otherwise member-code (env, kind)
 
 call-member is fn ((env : List String, stack : List String, kind : String, value : String, position : String)) -> String
   context is fold-check (kind, "i", hd stack)
   context
     = "invoke" then refined-input (env, second stack, position, kind, value)
-    otherwise argument-element (env, hd stack, kind)
+    otherwise argument-member (env, kind)
 
 operator-field is fn ((stack : List String, action : String)) -> String
   key is fold-check (second stack, "f", fold-check (action, ")", hd (more stack)))
@@ -14076,10 +14078,19 @@ some:
 }
 "
 
+row-box is fn ((label : String, fields : String)) -> String
+  fields
+    = "" then row-text-optional label
+    otherwise "define internal ptr " concat label concat "(ptr %value) {
+  %text = call ptr " concat label concat ".entry(ptr %value)
+  ret ptr %text
+}
+"
+
 row-text-kind is fn ((label : String, ty : String)) -> String
   list is row-fields (ty, "R")
   list
-    = "" then row-text-optional label
+    = "" then row-box (label, row-fields (ty, "D"))
     otherwise row-text-list label
 
 emit-row-text is fn ((seen : List String, pending : List String, code : String, ty : String, fields : List String)) -> (List String, List String, String)
@@ -15273,13 +15284,15 @@ order-cycles is fn ((names : List String, table : List String, block : List Stri
   initial is (names, table, nil, nil, nil, nil, nil)
   blocks fold initial { state, x } state partition-step x
 
+with-visibility is fn ((tokens : List String, proofs : List String), scope : List String) -> (List String, List String)
+  (tokens, prepend-all (proofs, ordered scope))
+
 order-declarations is fn ((phase : String, name : String, out : List String, names : List String, entries : List String), scope : List String) -> (List String, List String)
   nil is Empty String
   blocks is tl (ordered (out prepend "/end"))
   initial is (names, nil, nil)
-  scope
-    Empty then ((blocks fold initial { state, x } state candidate-step x) order-cycles blocks) partition-end entries
-    Entry (one, rest) then (order-functions (names, nil, blocks, entries), scope)
+  result is ((blocks fold initial { state, x } state candidate-step x) order-cycles blocks) partition-end entries
+  result with-visibility scope
 
 declaration-order is fn ((tokens : List String, scope : List String)) -> (List String, List String)
   nil is Empty String
@@ -15415,6 +15428,30 @@ dependencies is fn ((scope : List String, types : List String, names : List Stri
     Empty then Empty String
     Entry (one, rest) then scope
 
+# TOPAL-COMPILER-RECURSIVE-SCALAR-ENVIRONMENT-001. Acyclic
+# dependencies close in one pass over the ordered functions. For
+# certified cycles, propagate each requirement over at most one edge
+# per declaration. Recompute the suffix in the original member order.
+capture-cycle is fn ((scope : List String, status : String), name : String) -> (List String, String)
+  proof is find-name (scope, "/next/" concat name)
+  proof
+    = "" then (scope, status)
+    otherwise (scope, "cycle")
+
+capture-cycle-mode is fn ((scope : List String, status : String)) -> String
+  status
+
+capture-pass is fn ((scope : List String, types : List String, names : List String, pending : List String), blocks : List String) -> (List String, List String, List String, List String)
+  initial is (scope, types, names, pending)
+  blocks fold initial { state, x } state dependency-step x
+
+capture-closure is fn ((scope : List String, types : List String, names : List String, blocks : List String, functions : List String)) -> List String
+  mode is capture-cycle-mode (functions fold (scope, "") { state, x } state capture-cycle x)
+  initial is (scope, types, names, Empty String)
+  mode
+    = "cycle" then dependencies (functions fold initial { state, x } state capture-pass blocks)
+    otherwise dependencies (initial capture-pass blocks)
+
 live-scope is fn ((phase : String, name : String, out : List String, functions : List String, entries : List String), scope : List String) -> List String
   nil is Empty String
   blocks is tl (ordered (out prepend "/end"))
@@ -15423,9 +15460,7 @@ live-scope is fn ((phase : String, name : String, out : List String, functions :
   types is headers entry-types program
   root-order is program fold (nil, "", "start") { state, x } state member-order x
   names is ordered-members root-order
-  initial is (scope, types, names, nil)
-  final is blocks fold initial { state, x } state dependency-step x
-  dependencies final
+  capture-closure (scope, types, names, blocks, functions)
 
 root-token is fn (status : String, token : String) -> String
   token
