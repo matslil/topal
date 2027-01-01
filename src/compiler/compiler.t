@@ -25953,10 +25953,24 @@ app-slice is fn ((env : List String, work : List String, values : List String, s
     = "L" then app-instruction (env, work, values, site, code, data, mark, kind, app-two ("range.select", ref, range concat ", i1 true"))
     otherwise app-fail env
 
+app-check-value is fn ((expected : String, ty : String, ref : String)) -> String
+  check is app-fits (expected, ty)
+  key is expected concat ty concat (app-head ref)
+  check
+    = "ok" then ""
+    otherwise fold-check (key, "ni%", "call void @app.natural(ptr " concat ref concat ")
+")
+
+app-check-status is fn (line : String) -> String
+  line
+    = "bad" then "bad"
+    otherwise "ok"
+
 app-append is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, kind : String, ref : String, ty : String, item : String)) -> (List String, List String, List String, String, String, String, String)
-  valid is fold-check (app-head kind, "L", app-fits (app-suffix kind, ty))
+  check is app-check-value (app-suffix kind, ty, item)
+  valid is fold-check (app-head kind, "L", app-check-status check)
   valid
-    = "ok" then app-instruction (env, work, values, site, code, data, mark, kind, app-two ("list.append", ref, item))
+    = "ok" then app-instruction (env, work, values, site, code concat check, data, mark, kind, app-two ("list.append", ref, item))
     otherwise app-fail env
 
 app-concat-mode is fn ((valid : String, text : String)) -> String
@@ -26116,19 +26130,6 @@ app-contains is fn ((env : List String, work : List String, values : List String
   valid
     = "ok" then app-instruction (env, work, values, site, code, data, mark, "b", app-two (target-name concat op, a, b))
     otherwise app-fail env
-
-app-check-value is fn ((expected : String, ty : String, ref : String)) -> String
-  check is app-fits (expected, ty)
-  key is expected concat ty concat (app-head ref)
-  check
-    = "ok" then ""
-    otherwise fold-check (key, "ni%", "call void @app.natural(ptr " concat ref concat ")
-")
-
-app-check-status is fn (line : String) -> String
-  line
-    = "bad" then "bad"
-    otherwise "ok"
 
 # TOPAL-NUM-POW-001. Validate the natural exponent before
 # entering the same exact decimal implementation as closed code.
@@ -26617,6 +26618,59 @@ app-free is fn ((env : List String, binder : String, valid : String), word : Str
 app-free-end is fn ((env : List String, binder : String, valid : String)) -> String
   valid
 
+# TOPAL-COMPILER-GENERATOR-ITERATE-COLLECT-001. In a predicate
+# with outer operands, prove progress toward a finite invariant
+# bound. Keep the original predicate evaluation inside the loop.
+app-ascending is fn ((env : List String, group : String)) -> String
+  words is app-single-body (env, group, "(")
+  params is app-single-body (env, hd words, "{")
+  step is tl words
+  status is fold-check (second step, "+", fold-check (third step, "1", fold-check (hd (more step), "", "ok")))
+  fold-check (hd step, hd params, fold-check (second params, "", status))
+
+app-bound-call is fn ((env : List String, binder : String, bound : String)) -> String
+  words is app-single-body (env, bound, "(")
+  op is hd words
+  input is second words
+  argument is flow-get (env, "local", input)
+  hidden is flow-get (env, "hidden", op)
+  valid is fold-check (third words, "", usable (argument, fold-check (hidden, "", "ok")))
+  distinct is app-distinct (input, binder, app-distinct (op, binder, valid))
+  op
+    = "entry-count" then distinct
+    otherwise usable ((flow-get (env, "symbol", op)) concat (flow-get (env, "pattern", op)), distinct)
+
+app-bound-ref is fn ((env : List String, binder : String, bound : String)) -> String
+  kind is flow-get (env, bound, "kind")
+  ty is flow-get (env, "type", bound)
+  proof is usable (flow-get (env, "local", bound), app-numeric ty)
+  kind
+    = "(" then app-bound-call (env, binder, bound)
+    otherwise app-distinct (bound, binder, proof)
+
+app-bound-tail is fn ((env : List String, binder : String, words : List String)) -> String
+  op is hd words
+  proof is fold-check (third words, "", app-bound-ref (env, binder, second words))
+  op
+    = "<" then proof
+    = "<=" then proof
+    otherwise "bad"
+
+app-bounds is fn ((env : List String, binder : String, body : List String)) -> String
+  op is second body
+  extra is third body
+  offset is app-distinct (binder, extra, app-numeric (flow-get (env, "type", extra)))
+  op
+    = "+" then fold-check (offset, "ok", app-bound-tail (env, binder, more body))
+    otherwise app-bound-tail (env, binder, tl body)
+
+app-capture is fn ((env : List String, name : String, body : List String, work : List String, status : String, free : String)) -> String
+  action is fold-check (hd work, "/candidate", fold-check (hd body, name, status))
+  step is hd (more work)
+  free
+    = "ok" then status
+    otherwise fold-check (action, "ok", fold-check (app-ascending (env, step), "ok", app-bounds (env, name, body)))
+
 app-callback is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, group : String, ty : String, index : String)) -> (List String, List String, List String, String, String, String, String)
   words is app-single-body (env, group, "(")
   params is app-single-body (env, hd words, "{")
@@ -26625,7 +26679,8 @@ app-callback is fn ((env : List String, work : List String, values : List String
   status is fold-check (second params, "", usable (hd body, link-spelling name))
   raw is flow-raw (env, body)
   initial is (env, name, status)
-  valid is app-free-end (raw fold initial { state, x } state app-free x)
+  free is app-free-end (raw fold initial { state, x } state app-free x)
+  valid is app-capture (env, name, body, work, status, free)
   scope is app-context (env, name, ty, app-ref index)
   next is flow-eval (body, (app-saved (env, name, work)) prepend "/leave")
   valid
@@ -26709,6 +26764,27 @@ app-seed is fn ((env : List String, words : List String, binder : String, ty : S
     = "ok" then expected
     otherwise ty
 
+# TOPAL-NUM-NAT-ARITHMETIC-001. A literal seed can be a
+# nonnegative Int while the next arithmetic result is signed.
+# Select the accumulator type before compiling its body.
+app-operand-type is fn ((env : List String, operand : String, item : String, ty : String)) -> String
+  group is app-single-body (env, operand, "(")
+  callee is hd group
+  operand
+    = item then ty
+    otherwise flow-get (env, "out", callee)
+
+app-signed-seed is fn ((env : List String, words : List String, binder : String, item : String, element : String, ty : String)) -> String
+  operand is third words
+  rhs is app-operand-type (env, operand, item, element)
+  exact is fold-check (hd words, binder, fold-check (hd (more words), "", fold-check (ty, "n", rhs)))
+  op is fold-check (exact, "i", second words)
+  op
+    = "+" then "i"
+    = "*" then "i"
+    = "-" then "i"
+    otherwise ty
+
 app-fold-single is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, name : String, ty : String, item : String, valid : String)) -> (List String, List String, List String, String, String, String, String)
   valid
     = "ok" then (app-context (env, name, ty, item), work, values, site, code, data, mark)
@@ -26754,7 +26830,8 @@ app-loop is fn ((env : List String, work : List String, values : List String, si
   base is tl (more values)
   left is app-fold-name (env, hd fields)
   right is app-fold-name (env, second fields)
-  ty is app-seed (env, words, left, hd values)
+  contextual is app-seed (env, words, left, hd values)
+  ty is app-signed-seed (env, words, left, right, app-suffix receiver, contextual)
   tmp is app-ref mark
   acc is tmp concat ".acc"
   item is tmp concat ".item"

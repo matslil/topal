@@ -1515,3 +1515,16 @@ then migrate helpers and retire the superseded code as specified by
   List under `TOPAL-NUM-DIVZERO-001`. Synthetic tests do not
   add examples. The remaining 14 programs use immutable outer
   bounds under `TOPAL-COMP-GENERATOR-ITERATE-COLLECT-001`.
+* **Steps 2 and 3, finite iteration with immutable bounds.**
+  With the approved extension to
+  [direct iteration](../../spec/compiler.md#topal-compiler-generator-iterate-collect-001--finite-iterate-collection),
+  capture only invariant upper bounds and offsets for a unit
+  increment. Resolve them in lexical scope and keep predicate
+  evaluation inside the loop. Check the boundary with empty,
+  shadowing, changing-input and rejection cases. Check Nat when
+  appending to a List and infer signed fold results from operands.
+  All 23 original Advent of Code applications pass first-stage
+  compilation, golden output and changed-input runs. The test
+  compares completed runs to the names in the fixture directory.
+  The previous total of 353 omitted the Boolean program under
+  `examples/linter`, which also contains declarations and lint rules.

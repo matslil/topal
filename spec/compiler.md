@@ -536,9 +536,18 @@ The first rejected candidate SHALL NOT be appended and its next value SHALL
 NOT be computed. The resulting List SHALL retain ordinary List equality,
 display, private passage, DWARF, and GDB behavior.
 
-The checked boundary SHALL reject collection of an unbounded iterate, an
-indirect or previously stored Generator value, and an anonymous next or
-predicate body that captures an outer value. The backend SHALL lower the
+In this direct finite composition the predicate MAY refer to immutable
+outer values solely to bound the candidate. A bound may be an integer
+operand, an immutable offset in the comparison, or a pure computation on
+immutable operands independent of the candidate. Each free reference
+SHALL resolve in the defining lexical scope and retain its original
+value. The candidate binder SHALL shadow a like-named outer value.
+Captured operands SHALL remain invariant across the loop. Predicate
+evaluation SHALL retain the order and frequency specified above.
+
+The checked boundary SHALL reject unbounded collection, indirect, stored
+or repeatedly consumed Generator operands, all outer-value captures in
+the next operation, and other predicate captures. The backend SHALL lower the
 accepted direct composition as explicit LLVM control flow whose SSA loop state
 contains the current arbitrary-precision Int and the private List head/tail.
 It MAY allocate the immutable List nodes through the Topal-owned Linux platform

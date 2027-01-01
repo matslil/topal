@@ -455,10 +455,14 @@ lexical contexts remain open.
   Each nested function receives the enclosing operands explicitly.
   Evaluate immutable application data once before calling `solve`.
   A directly collected, bounded integer iteration tests before
-  appending to its result and advancing. The step and predicate
-  must be free of outer values. Tests compile the original programs
-  for days 1, 4 part 1, 7, 9 part 1, 10 part 1 and 11. Both compiler
-  stages run them on the supplied data and on additional inputs.
+  appending to its result and advancing. A unit increment may use
+  a strict or inclusive upper bound from immutable outer data.
+  The predicate can add an invariant offset or compute the bound
+  by a pure call. The step cannot capture outer values.
+  Tests compile all 23 original [Advent of Code programs](../../examples/advent-of-code/2025/).
+  Both compiler stages run them on the supplied data and on additional
+  inputs. The suite compares the successful cases with the source
+  inventory to catch missing programs.
   The input directory is never used to discover executable code.
 * [Published library functions](src/stages/libraries.rs) use a
   private source request with explicit scope components and the

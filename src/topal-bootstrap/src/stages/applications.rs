@@ -29,6 +29,65 @@ fn build(compiler: &Path, application: &Path, source: &str, modules: &[(&str, &s
     publish(&ir, application, Entry::Transform).unwrap();
 }
 
+fn finite_iteration(compiler: &Path, application: &Path, read: &str, count: &str) {
+    let iteration = count.replace(
+        "entry-count parts",
+        "xs is collect (0 iterate ({ item } item + 1) take-while ({ current } current < 3))\n  xs fold 0 { n, x } n * 10 + x",
+    );
+    build(compiler, application, read, &[("std words", &iteration)]);
+    execute(application, "", "12\n");
+    let empty = iteration.replace("current < 3", "current < 0");
+    build(compiler, application, read, &[("std words", &empty)]);
+    execute(application, "x", "0\n");
+    // TOPAL-COMPILER-GENERATOR-ITERATE-COLLECT-001. Only invariant
+    // comparison operands can cross this finite iteration boundary.
+    let bounded = iteration
+        .replace(
+            "  xs is",
+            "  current is 5\n  length is entry-count parts\n  xs is",
+        )
+        .replace("current < 3", "current < length")
+        .replace("xs fold 0", "xs fold current");
+    build(compiler, application, read, &[("std words", &bounded)]);
+    execute(application, "", "5\n");
+    execute(application, "x", "50\n");
+    execute(application, "abc", "5012\n");
+    let offset = bounded
+        .replace("  xs is", "  gap is 2\n  xs is")
+        .replace("current < length", "current + gap <= length");
+    build(compiler, application, read, &[("std words", &offset)]);
+    execute(application, "abc", "501\n");
+    let computed = bounded.replace("current < length", "current < (entry-count parts)");
+    build(compiler, application, read, &[("std words", &computed)]);
+    execute(application, "a\r\nb", "5012\n");
+    for invalid in [
+        bounded.replace("item + 1", "item + length"),
+        bounded.replace("item + 1", "item + 0"),
+        bounded.replace("current < length", "length > 0"),
+        bounded.replace("current < length", "current < (length + current)"),
+        bounded.replace("current < length", "current < s"),
+        bounded.replace("current < length", "current = length"),
+        bounded.replace("xs is collect (", "numbers is (").replace(
+            "  xs fold current",
+            "  xs is collect numbers\n  xs fold current",
+        ),
+        bounded.replace("xs is collect (", "numbers is (").replace(
+            "  xs fold current",
+            "  xs is collect numbers\n  _ is collect numbers\n  xs fold current",
+        ),
+        iteration.replace("item + 1", "item + (entry-count parts)"),
+        iteration.replace("current < 3", "current + 3"),
+        iteration.replace("item + 1", "false"),
+        iteration.replace(" take-while ({ current } current < 3)", ""),
+        iteration.replace("{ current }", "{ current, other }"),
+    ] {
+        let request = bundle(read, &[("std words", &invalid)]);
+        let out = run(compiler, request.as_bytes());
+        assert_eq!(out.status.code(), Some(65), "{invalid}");
+        assert!(out.stdout.is_empty());
+    }
+}
+
 fn text_input(compiler: &Path, application: &Path) {
     let read = format!(
         "{HEADER}use library std (version is v0.1)\nmeasure is std words measure\nsolve is fn (source : String) -> Int\n  measure source\n"
@@ -73,21 +132,8 @@ fn text_input(compiler: &Path, application: &Path) {
     let twice = generic.replace("  values\n", "  values concat values\n");
     build(compiler, application, &read, &[("std words", &twice)]);
     execute(application, "abc", "6\n");
-    let iteration = count.replace(
-        "entry-count parts",
-        "xs is collect (0 iterate ({ item } item + 1) take-while ({ current } current < 3))\n  xs fold 0 { n, x } n * 10 + x",
-    );
-    build(compiler, application, &read, &[("std words", &iteration)]);
-    execute(application, "", "12\n");
-    let empty = iteration.replace("current < 3", "current < 0");
-    build(compiler, application, &read, &[("std words", &empty)]);
-    execute(application, "x", "0\n");
+    finite_iteration(compiler, application, &read, &count);
     for invalid in [
-        iteration.replace("item + 1", "item + (entry-count parts)"),
-        iteration.replace("current < 3", "current + 3"),
-        iteration.replace("item + 1", "false"),
-        iteration.replace(" take-while ({ current } current < 3)", ""),
-        iteration.replace("{ current }", "{ current, other }"),
         generic.replace("List Item", "List Int"),
         generic.replace("copy parts", "absent parts"),
         generic.replace("Item : Type", "Item : Unknown"),
@@ -286,8 +332,24 @@ solve is fn (source : String) -> Int
     }
 }
 
-macro_rules! example {
-    ($compiler:expr, $app:expr, $name:literal, $modules:expr) => {{
+// Read file names only after all explicitly reviewed fixtures ran.
+// A new application requires its own inputs and expected observations.
+fn check_inventory(passed: &std::collections::BTreeSet<String>) {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/advent-of-code/2025");
+    let mut expected = std::collections::BTreeSet::new();
+    for file in std::fs::read_dir(path).unwrap() {
+        let file = file.unwrap();
+        let path = file.path();
+        if path.extension().is_some_and(|ext| ext == "t") {
+            assert!(file.file_type().unwrap().is_file(), "{path:?}");
+            expected.insert(path.file_stem().unwrap().to_str().unwrap().to_owned());
+        }
+    }
+    assert_eq!(passed, &expected, "native application coverage changed");
+}
+
+macro_rules! fixture {
+    ($name:literal) => {{
         let source = include_str!(concat!(
             "../../../../examples/advent-of-code/2025/",
             $name,
@@ -303,8 +365,7 @@ macro_rules! example {
             $name,
             ".output"
         ));
-        build($compiler, $app, source, $modules);
-        execute($app, input, expected);
+        (source, input, expected)
     }};
 }
 
@@ -314,47 +375,103 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     refined_inputs(compiler, application);
     pair_search(compiler, application);
     count_divisor(compiler, application);
+    let mut passed = std::collections::BTreeSet::new();
+    macro_rules! example {
+        ($name:literal, $modules:expr) => {{
+            let (source, input, expected) = fixture!($name);
+            build(compiler, application, source, $modules);
+            execute(application, input, expected);
+            assert!(
+                passed.insert($name.to_owned()),
+                "duplicate run for {}",
+                $name
+            );
+        }};
+    }
+
     let rotations = &[TEXT, SEQUENCE, PATTERN, PARSE];
-    example!(compiler, application, "day01-part1", rotations);
+    example!("day01-part1", rotations);
     execute(application, "L50\nR100\n", "2\n");
     execute(application, "R250", "1\n");
-    example!(compiler, application, "day01-part2", rotations);
+    example!("day01-part2", rotations);
     execute(application, "R250", "3\n");
     execute(application, "L51\n", "1\n");
-    let rectangles = &[
+
+    let identifiers = &[STD, PARSE, PATTERN, SEQUENCE];
+    example!("day02-part1", identifiers);
+    execute(application, "1-11", "11\n");
+    example!("day02-part2", identifiers);
+    execute(application, "1-111", "606\n");
+
+    let sequences = &[TEXT, PARSE, SEQUENCE];
+    example!("day03-part1", sequences);
+    execute(application, "129\n", "29\n");
+    example!("day03-part2", sequences);
+    execute(application, "123456789123\n", "123456789123\n");
+    example!("day04-part1", sequences);
+    execute(application, "@.@", "2\n");
+    example!("day04-part2", sequences);
+    execute(application, "@.@", "2\n");
+
+    example!("day05-part1", &[TEXT, PARSE, PATTERN]);
+    execute(application, "3-5\n\n3\n5\n6", "2\n");
+    example!("day05-part2", &[TEXT, PARSE, PATTERN, STD]);
+    execute(application, "1-2\n2-4\n\n10", "4\n");
+
+    example!("day06-part1", sequences);
+    execute(application, "2\n3\n*\n", "6\n");
+    example!("day06-part2", sequences);
+    execute(application, "2\n3\n+\n", "23\n");
+    example!("day07-part1", sequences);
+    execute(application, ".S.\n.^.", "1\n");
+    example!("day07-part2", sequences);
+    execute(application, ".S.\n.^.", "2\n");
+
+    let geometry = &[
         PARSE,
         (
             "advent-of-code geometry",
             include_str!("../../../../library/advent-of-code/geometry.t"),
         ),
     ];
-    example!(compiler, application, "day09-part1", rectangles);
+    example!("day08-part1", geometry);
+    execute(application, "2,0,0\n5,0,0\n", "2\n");
+    example!("day08-part2", geometry);
+    execute(application, "2,0,0\n5,0,0\n", "10\n");
+    example!("day09-part1", geometry);
     execute(application, "-1,1\n2,3\n", "12\n");
     execute(application, "1,2,3\n", "0\n");
-    let graph = &[(
-        "advent-of-code graph",
-        include_str!("../../../../library/advent-of-code/graph.t"),
-    )];
-    example!(compiler, application, "day11-part1", graph);
-    execute(application, "you: out\n", "1\n");
-    execute(application, "you: a\na: you\n", "0\n");
-    example!(compiler, application, "day11-part2", graph);
-    execute(application, "svr: dac\ndac: out\n", "0\n");
-    execute(application, "svr: fft\nfft: dac\ndac: out\n", "1\n");
-    let beams = &[TEXT, PARSE, SEQUENCE];
-    example!(compiler, application, "day04-part1", beams);
-    execute(application, "@.@", "2\n");
-    example!(compiler, application, "day07-part1", beams);
-    execute(application, ".S.\n.^.", "1\n");
-    example!(compiler, application, "day07-part2", beams);
-    execute(application, ".S.\n.^.", "2\n");
+    example!("day09-part2", geometry);
+    execute(application, "0,0\n2,0\n2,2\n0,2\n", "9\n");
+
     let machine = &[(
         "advent-of-code machine",
         include_str!("../../../../library/advent-of-code/machine.t"),
     )];
-    example!(compiler, application, "day10-part1", machine);
+    example!("day10-part1", machine);
     execute(application, "[##] (0) (1)\n", "2\n");
     execute(application, "[##] (0,1)\n", "1\n");
+    example!("day10-part2", machine);
+    execute(application, "[.] (0) {2}\n", "2\n");
+
+    let graph = &[(
+        "advent-of-code graph",
+        include_str!("../../../../library/advent-of-code/graph.t"),
+    )];
+    example!("day11-part1", graph);
+    execute(application, "you: out\n", "1\n");
+    execute(application, "you: a\na: you\n", "0\n");
+    example!("day11-part2", graph);
+    execute(application, "svr: dac\ndac: out\n", "0\n");
+    execute(application, "svr: fft\nfft: dac\ndac: out\n", "1\n");
+
+    let packing = &[(
+        "advent-of-code packing",
+        include_str!("../../../../library/advent-of-code/packing.t"),
+    )];
+    example!("day12-part1", packing);
+    execute(application, "0:\n##\n\n1x1: 1\n", "0\n");
+    check_inventory(&passed);
 }
 
 #[test]

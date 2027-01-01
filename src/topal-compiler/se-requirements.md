@@ -4170,9 +4170,16 @@ rejected candidate shall neither enter the List nor cause another next
 invocation. The resulting value shall use the already admitted List behavior
 for equality, display, private passage, DWARF, and GDB.
 
-An unbounded iterate, an indirect or stored Generator operand, and an anonymous
-next or predicate body with an outer-value capture shall be rejected before
-LLVM. The Linux x86-64 backend shall carry only the current arbitrary-precision
+For direct finite collection, the `take-while` predicate may use immutable
+outer values to determine the integer bound. The compiler shall resolve
+them in the defining scope and preserve their values throughout traversal.
+This includes an immutable offset in the comparison and a bound computed
+by a pure operation on immutable data. The anonymous step shall remain
+capture-free. The compiler shall reject other predicate captures, unbounded
+iteration, indirect or stored Generator operands and repeated consumption
+before LLVM.
+
+The Linux x86-64 backend shall carry only the current arbitrary-precision
 Int and private List head/tail as explicit SSA loop state, allocate immutable
 List nodes through the Topal platform allocator, and use direct generated
 control flow. It shall allocate no Generator object, use no construction token
