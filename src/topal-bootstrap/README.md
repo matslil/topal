@@ -104,6 +104,17 @@ NFD and canonical equivalence cover ASCII and the explicit Latin
 composition pairs. Unrecognized mappings and dynamic operands fail
 checking. Full Unicode coverage remains open.
 
+The same tests compare closed Character traversal with
+`topal_source::characters`. Supported classes include printable
+ASCII, controls after source normalization, the case table's
+letters, U+0300 through U+036F, variation selectors, emoji
+modifiers, regional indicators and the listed pictographs with
+ZWJ. The compiler rejects unknown classes. A direct unmodified
+collection returns the preserved String. The checked foreach
+action discards the String conversion of the current Character.
+A single named generator can transfer to a consumer or arrive
+from a factory. A Unit-only consumer closes it on return.
+
 The [diagnostic controls](../../examples/language/diagnostic-controls.t)
 are checked at file scope and in ordinary function bodies. Warning
 controls take a single identifier. Structured controls recognize the

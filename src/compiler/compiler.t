@@ -11997,6 +11997,7 @@ intern-unit is fn ((tokens : List String, support : String, context : List Strin
 # emitting those units on demand until exit analysis precedes pooling.
 needs-index is fn (prior : String, x : String) -> String
   x
+    = "characters" then "characters"
     = "select-index" then "index"
     = "upper" then "index"
     = "lower" then "index"
@@ -14402,12 +14403,318 @@ abandon-module is fn (tokens : List String) -> String
 ", support concat body concat "(i32 %owned" concat end)
     otherwise ""
 
+# TOPAL-COMPILER-STRING-CHARACTERS-FOREACH-001. Closed grapheme
+# traversal uses only the classes proved here for Unicode 17. Other
+# scripts, including Hangul and Indic contexts, need further rules.
+class-test is fn ((needle : String, found : String), ch : String) -> (String, String)
+  ch
+    = needle then (needle, "yes")
+    otherwise (needle, found)
+
+class-hit is fn ((needle : String, found : String)) -> String
+  found
+
+member-of is fn ((ch : String, table : String)) -> String
+  final is (unicode-scalar-characters table) fold (ch, "") { state, x } state class-test ("" concat x)
+  class-hit final
+
+# GB4 and GB5. CRLF has already been normalized. Treat all other
+# nonprinting ASCII scalars as controls.
+ascii-break is fn (ch : String) -> String
+  table is ascii" !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~"ascii
+  known is member-of (ch, table)
+  known
+    = "yes" then "ordinary"
+    otherwise "control"
+
+basic-letter is fn (ch : String) -> String
+  class is case-class (case-info ch)
+  class
+    = "letter" then "ordinary"
+    otherwise "bad"
+
+picture-kind is fn (ch : String) -> String
+  symbols is "😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏😐😑😒😓😔😕😖😗😘😙😚😛😜😝😞😟😠😡😢😣😤😥😦😧😨😩😪😫😬😭😮😯😰😱😲😳😴😵😶😷😸😹😺😻😼😽😾😿🙀🙁🙂🙃🙄🙅🙆🙇🙈🙉🙊🙋🙌🙍🙎🙏👦👧👨👩🧑👶💻🔬🚀🌍🌎🌏🐱🐶🦊❤💋🏳🌈"
+  picture is member-of (ch, symbols)
+  picture
+    = "yes" then "picture"
+    otherwise basic-letter ch
+
+regional-kind is fn (ch : String) -> String
+  indicator is member-of (ch, "🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿")
+  indicator
+    = "yes" then "regional"
+    otherwise picture-kind ch
+
+# U+0300..036F, variation selectors and emoji modifiers.
+extend-kind is fn (ch : String) -> String
+  marks is "̴̵̶̷̸̡̢̧̨̛̖̗̘̙̜̝̞̟̠̣̤̥̦̩̪̫̬̭̮̯̰̱̲̳̹̺̻̼͇͈͉͍͎̀́̂̃̄̅̆̇̈̉̊̋̌̍̎̏̐̑̒̓̔̽̾̿̀́͂̓̈́͆͊͋͌̕̚ͅ͏͓͔͕͖͙͚͐͑͒͗͛ͣͤͥͦͧͨͩͪͫͬͭͮͯ͘͜͟͢͝͞͠͡︀︁︂︃︄︅︆︇︈︉︊︋︌︍︎️🏻🏼🏽🏾🏿"
+  modifier is member-of (ch, marks)
+  modifier
+    = "yes" then "extend"
+    otherwise regional-kind ch
+
+nonascii-break is fn (ch : String) -> String
+  ch
+    = "‍" then "joiner"
+    otherwise extend-kind ch
+
+cluster-class is fn (ch : String) -> String
+  ch byte-count Utf8
+    = 1 then ascii-break ch
+    otherwise nonascii-break ch
+
+# GB9 keeps marks and ZWJ with the preceding cluster. GB11 needs
+# a picture with only Extend before its final ZWJ. GB12/13 pair
+# adjacent regional indicators starting at the first one.
+cluster-edge is fn ((prior : String, next : String)) -> String
+  key is prior concat next
+  key
+    = "pictureextend" then "picture"
+    = "picturejoiner" then "joined"
+    = "joinedpicture" then "picture"
+    = "regionalregional" then "paired"
+    otherwise ""
+
+extend-state is fn (edge : String) -> String
+  edge
+    = "" then "ordinary"
+    otherwise edge
+
+control-edge is fn ((prior : String, edge : String)) -> String
+  prior
+    = "control" then ""
+    otherwise edge
+
+cluster-rule is fn ((prior : String, next : String)) -> String
+  edge is cluster-edge (prior, next)
+  next
+    = "bad" then "bad"
+    = "extend" then extend-state edge
+    = "joiner" then extend-state edge
+    otherwise edge
+
+cluster-push is fn ((items : List String, current : String)) -> List String
+  current
+    = "" then items
+    otherwise items prepend current
+
+cluster-scalar is fn ((items : List String, current : String, prior : String, next : String, ch : String)) -> (List String, String, String)
+  edge is cluster-rule (prior, next)
+  mode is control-edge (prior, edge)
+  mode
+    = "" then (cluster-push (items, current), ch, next)
+    otherwise (items, current concat ch, mode)
+
+cluster-step is fn ((items : List String, current : String, prior : String), ch : String) -> (List String, String, String)
+  prior
+    = "start" then (items, "", "")
+    = "bad" then (items, "", prior)
+    otherwise cluster-scalar (items, current, prior, cluster-class ch, ch)
+
+cluster-end is fn ((items : List String, current : String, prior : String)) -> List String
+  prior
+    = "start" then Empty String
+    = "bad" then Empty String
+    otherwise (ordered (cluster-push (items, current))) prepend "ok"
+
+closed-clusters is fn (raw : String) -> List String
+  initial is (Empty String, "", "start")
+  final is (unicode-scalar-characters raw) fold initial { state, ch } state cluster-step ("" concat ch)
+  cluster-end final
+
+# Each inlined action is the checked discard of String character.
+# The conversion preserves its input descriptor. Keep the ordered
+# SSA bindings even though the action has no machine side effects.
+cluster-bind is fn ((globals : String, body : String, stamp : String), item : String) -> (String, String, String)
+  label is "cluster." concat stamp
+  data is globals concat "@" concat label concat " = " concat (encode item)
+  code is body concat "%" concat label concat " = freeze ptr @" concat label concat "
+"
+  (data, code, increment stamp)
+
+cluster-definitions is fn ((globals : String, body : String, stamp : String)) -> String
+  globals
+
+cluster-actions is fn ((globals : String, body : String, stamp : String)) -> String
+  body
+
+cluster-literal is fn (literal : String) -> String
+  literal
+    = "/empty-string" then "@empty"
+    otherwise "@initial"
+
+cluster-initial is fn (literal : String) -> String
+  literal
+    = "/empty-string" then ""
+    otherwise "@initial = " concat literal
+
+# TOPAL-COMPILER-STRING-CHARACTERS-CLOSE-001 and
+# TOPAL-COMPILER-STRING-CHARACTERS-PARAMETER-001. A transferred
+# but unused root.characters continuation closes at Unit return.
+# The observation token represents ownership only. Close requires
+# no generated action for this builtin with no allocated state.
+cluster-parameter is fn ((name : String, globals : String, body : String, caller : String)) -> String
+  declaration is "define internal fastcc void @f." concat name concat "(i32 %owned) {
+" concat body concat "ret void
+}
+"
+  call is caller concat "call fastcc void @f." concat name concat "(i32 %token)
+"
+  text-result ("@unit", call, globals concat declaration)
+
+cluster-factory is fn ((name : String, globals : String, source : String, body : String)) -> String
+  declaration is "define internal fastcc i32 @f." concat name concat "(ptr %source) {
+ret i32 0
+}
+"
+  call is "%token = call fastcc i32 @f." concat name concat "(ptr %source)
+"
+  text-result ("@unit", source concat call concat body, globals concat declaration)
+
+cluster-program is fn ((mode : String, name : String, literal : String, items : List String)) -> String
+  initial is (cluster-initial literal, "", "0")
+  final is items fold initial { state, x } state cluster-bind x
+  data is cluster-definitions final
+  actions is cluster-actions final
+  source is "%source = freeze ptr " concat (cluster-literal literal) concat "
+"
+  owner is source concat "%token = freeze i32 0
+"
+  mode
+    = "parameter" then cluster-parameter (name, data, actions, owner)
+    = "factory" then cluster-factory (name, data, source, actions)
+    = "named" then text-result ("@unit", owner concat actions, data)
+    = "direct" then text-result ("@unit", source concat actions, data)
+    otherwise ""
+
+# TOPAL-COMPILER-STRING-CHARACTERS-COLLECT-001. Only an unchanged
+# direct traversal can forward its one closed String descriptor.
+cluster-checked is fn ((mode : String, name : String, literal : String, items : List String, context : List String)) -> String
+  source is (single-word literal) prepend q"""q
+  mode
+    = "collect" then program-source (ordered (put-row (Empty String, source)), context)
+    = "close" then cluster-parameter (name, cluster-initial literal, "", "%source = freeze ptr " concat (cluster-literal literal) concat "
+%token = freeze i32 0
+")
+    otherwise cluster-program (mode, name, literal, items)
+
+cluster-source is fn ((mode : String, name : String, arg : List String, context : List String)) -> String
+  literal is second arg
+  raw is find-name (skip-two context, "/utf/" concat literal)
+  items is closed-clusters raw
+  valid is fold-check (hd arg, q"""q, fold-check (third arg, "", hd items))
+  valid
+    = "ok" then cluster-checked (mode, name, literal, tl items, context)
+    otherwise ""
+
+cluster-owner is fn (tokens : List String) -> String
+  owner is hd tokens
+  typed is row-key (tl tokens)
+  status is generator-owner ("characters", owner)
+  typed
+    = "" then status
+    = " : Generator Character Unit Unit" then status
+    otherwise "bad"
+
+cluster-binding is fn ((producer : String, line : List String)) -> List String
+  parts is cut-at (line, "is")
+  call is after-tokens parts
+  owner is hd line
+  a is fold-check (hd call, producer, cluster-owner (before-tokens parts))
+  valid is fold-check (a, "ok", generator-owner (producer, owner))
+  valid
+    = "ok" then (tl call) prepend owner
+    otherwise Empty String
+
+cluster-loop is fn ((mode : String, name : String, binding : List String, rows : List String, context : List String)) -> String
+  owner is hd binding
+  action is generator-consumer (single-word "Character", owner, rows)
+  check is usable (owner, hd action)
+  check
+    = "_" then cluster-source (mode, name, tl binding, context)
+    otherwise ""
+
+direct-characters is fn ((line : List String, rest : List String, context : List String)) -> String
+  tail is more line
+  literal is (single-word (third line)) prepend (second line)
+  final is fold-check (hd rest, "", row-key tail)
+  loop is put-row (Empty String, tail prepend "characters")
+  rows is ordered (put-tokens (loop, rest))
+  final
+    = " collect String" then cluster-source ("collect", "", literal, context)
+    otherwise cluster-loop ("direct", "", literal prepend "characters", rows, context)
+
+# TOPAL-COMPILER-STRING-CHARACTERS-RESULT-001. A factory must
+# transfer a fresh generator derived from its sole String parameter.
+factory-characters is fn ((name : String, param : String, body : List String, rows : List String, context : List String)) -> String
+  source is fold-check (hd body, "  ", row-key (tl body))
+  binding is cluster-binding (name, first-row rows)
+  signature is " characters " concat param
+  source
+    = signature then cluster-loop ("factory", name, binding, later-rows rows, context)
+    otherwise ""
+
+cluster-transfer is fn ((mode : String, name : String, rows : List String, context : List String)) -> String
+  binding is cluster-binding ("characters", first-row rows)
+  owner is hd binding
+  rest is later-rows rows
+  call is first-row rest
+  a is fold-check (hd call, name, fold-check (second call, owner, third call))
+  b is fold-check (hd (later-rows rest), "", generator-owner (name, owner))
+  valid is fold-check (a, "", b)
+  valid
+    = "ok" then cluster-source (mode, name, tl binding, context)
+    otherwise ""
+
+cluster-consume is fn ((name : String, param : String, body : List String, rows : List String, context : List String)) -> String
+  action is first-row rows
+  arg is put-row (put-row (Empty String, body), action)
+  loop is transfer-use (param, single-word "Unit", ordered arg, param)
+  accepted is generator-consumer (single-word "Character", param, loop)
+  valid is hd accepted
+  valid
+    = "_" then cluster-transfer ("parameter", name, later-rows rows, context)
+    otherwise ""
+
+cluster-function is fn ((name : String, param : String, header : List String, rows : List String, context : List String)) -> String
+  body is first-row rows
+  tail is later-rows rows
+  shape is transfer-shape (header, single-word "String", " Generator Character Unit Unit", single-word "Unit")
+  close is unit-action (body, "  ")
+  key is shape concat close
+  key
+    = "factorybad" then factory-characters (name, param, body, tail, context)
+    = "consumerok" then cluster-transfer ("close", name, tail, context)
+    = "consumerbad" then cluster-consume (name, param, body, tail, context)
+    otherwise ""
+
+character-declaration is fn ((key : String, name : String, param : String, line : List String, rows : List String, context : List String)) -> String
+  key
+    = "ok" then cluster-function (name, param, line, rows, context)
+    otherwise cluster-loop ("named", "", cluster-binding ("characters", line), rows, context)
+
+character-rows is fn ((line : List String, rows : List String, context : List String)) -> String
+  name is hd line
+  param is transfer-parameter line
+  shape is fold-check (name, "characters", "direct")
+  key is usable (param, generator-owner ("characters", name))
+  shape
+    = "direct" then direct-characters (line, rows, context)
+    otherwise character-declaration (key, name, param, line, rows, context)
+
+character-route is fn ((tokens : List String, context : List String)) -> String
+  enabled is find-name (skip-two context, "/graphemes")
+  enabled
+    = "yes" then character-rows (first-row tokens, later-rows tokens, context)
+    otherwise generation-body (tokens, context)
+
 generation-source is fn ((tokens : List String, context : List String)) -> String
   first is hd tokens
   first
     = "//transfer" then transfer-module (tokens, context)
     = "//abandon" then abandon-module tokens
-    otherwise generation-body (tokens, context)
+    otherwise character-route (tokens, context)
 
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String
   module is generation-source (tokens, context)
@@ -14457,6 +14764,7 @@ index-context is fn ((mode : String, env : List String)) -> List String
 index-scope is fn ((mode : String, raw : List String)) -> List String
   nil is Empty String
   mode
+    = "characters" then (index-context (raw fold ("", nil) { state, x } state literal-index x)) prepend "yes" prepend (key-for "/graphemes")
     = "index" then index-context (raw fold ("", nil) { state, x } state literal-index x)
     otherwise nil
 

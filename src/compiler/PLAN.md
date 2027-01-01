@@ -889,3 +889,12 @@ then migrate helpers and retire the superseded code as specified by
   canonical equivalence. This adds six cases, reaching 243 of 322
   and 238 of the original 306. Full tables, canonical ordering of
   multiple marks and general closed-expression propagation remain open.
+* **Step 2, Character traversal and ownership.** Under the
+  `TOPAL-COMPILER-STRING-CHARACTERS` rules check direct collection,
+  direct and named foreach, parameter transfer with consumption or
+  close, and factory return. Compare the ordered Character constants
+  and uses with the [Unicode 17 library](../topal-source/src/lib.rs)
+  in addition to the observable Unit and String values. This reaches
+  249 of 322, with 244 of the original 306. The admitted repertoire,
+  actions and calls are limited. Debug information, arbitrary closed
+  expressions and the remaining segmentation classes stay open.

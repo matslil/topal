@@ -13,7 +13,105 @@ fn check_first_stage() {
     check(&compiler, &work.0.join("application"));
 }
 
+// TOPAL-COMPILER-STRING-CHARACTERS-{FOREACH,GENERATOR,COLLECT,
+// CLOSE,PARAMETER,RESULT}-001. Unit alone cannot prove traversal.
+fn traversal(compiler: &Path, application: &Path) {
+    let each = include_str!("../../../../examples/language/string-character-foreach.t");
+    let named = include_str!("../../../../examples/language/string-named-character-generator.t");
+    let parameter =
+        include_str!("../../../../examples/language/string-character-generator-parameter.t");
+    let factory = include_str!("../../../../examples/language/string-character-generator-result.t");
+    let close = include_str!("../../../../examples/language/string-character-generator-close.t");
+    let collect = include_str!("../../../../examples/language/string-character-traversal.t");
+    let text = "a\u{301}👩‍🔬🇸🇪";
+    for source in [each, named, parameter, factory, close] {
+        let ir = super::translate(compiler, source);
+        let steps = if source == close { 0 } else { 3 };
+        assert_eq!(ir.matches(" = freeze ptr @cluster.").count(), steps);
+        assert_eq!(ir.matches("@initial = ").count(), 1);
+        assert_eq!(ir.matches("%source = freeze ptr @initial").count(), 1);
+        assert_eq!(ir.contains("%token = "), source != each);
+        check_closed(compiler, application, source, "()\n");
+    }
+    let consumer = super::translate(compiler, parameter);
+    let frame = consumer
+        .split_once("define internal fastcc void @f.consume(i32 %owned)")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert_eq!(frame.matches(" = freeze ptr @cluster.").count(), 3);
+    assert!(consumer.contains("call fastcc void @f.consume(i32 %token)"));
+    let returned = super::translate(compiler, factory);
+    assert!(returned.contains("define internal fastcc i32 @f.generate(ptr %source)"));
+    assert!(returned.contains("%token = call fastcc i32 @f.generate(ptr %source)"));
+    let closed = super::translate(compiler, close);
+    assert!(closed.contains("define internal fastcc void @f.ignore(i32 %owned) {\nret void\n}"));
+    for input in [
+        "",
+        text,
+        "1a\u{301}\u{300}🇦🇧🇨🇩🇪A",
+        "👨🏽‍💻🙂👩‍👩‍👧‍👦",
+        "👩‍\u{301}👩",
+        "🇦\u{301}🇧",
+        "a\n\u{301}b",
+        "\u{308}e\u{301}",
+    ] {
+        let program = each.replace(text, input);
+        let ir = super::translate(compiler, &program);
+        let descriptors: Vec<_> = ir.lines().filter(|s| s.starts_with("@cluster.")).collect();
+        let steps: Vec<_> = ir
+            .lines()
+            .filter(|s| s.contains(" = freeze ptr @cluster."))
+            .collect();
+        assert_eq!(
+            descriptors.len(),
+            topal_source::character_count(input),
+            "{input}"
+        );
+        assert_eq!(steps.len(), descriptors.len());
+        for (i, cluster) in topal_source::characters(input).enumerate() {
+            let stamp: String = i.to_string().chars().rev().collect();
+            let bytes = cluster.replace('\n', "\\0A");
+            assert!(descriptors[i].starts_with(&format!("@cluster.{stamp} = ")));
+            assert!(descriptors[i].contains(&format!("c\"{bytes}\"")), "{input}");
+            assert_eq!(
+                steps[i],
+                format!("%cluster.{stamp} = freeze ptr @cluster.{stamp}")
+            );
+        }
+        check_closed(compiler, application, &program, "()\n");
+    }
+    for input in [text, "", "a\u{301}🇳🇴🌍👨‍🔬"] {
+        let program = collect.replace(text, input);
+        assert!(!super::translate(compiler, &program).contains("@cluster."));
+        check_closed(compiler, application, &program, &format!("\"{input}\"\n"));
+    }
+    for bad in [
+        each.replace(text, "한"),
+        each.replace("String character", "String other"),
+        each.replace("String character", "String character 1"),
+        each.replace(&format!("\"{text}\""), "unbound"),
+        named.replace("Character Unit Unit", "String Unit Unit"),
+        named.split_once("generated foreach").unwrap().0.to_owned(),
+        format!("{named}\ngenerated foreach {{ x }}\n  _ is String x"),
+        parameter.replace("consume generated", "consume other"),
+        parameter.replace("generated foreach", "missing foreach"),
+        factory.replace("characters text", "characters \"changed\""),
+        factory.replace("generate \"", "other \""),
+        close.replace("  ()", "  generated"),
+        format!("{close}\nignore generated"),
+        collect.replace("collect String", "collect Int"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    traversal(compiler, application);
     for (source, expected) in [
         (
             include_str!("../../../../examples/language/string-uppercase.t"),
