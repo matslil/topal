@@ -1,6 +1,6 @@
 # Building the self-hosted Topal compiler
 
-The Rust builder accepts [bootstrap-compiler/7](../../spec/compiler-bootstrap.md)
+The Rust builder accepts [bootstrap-compiler/8](../../spec/compiler-bootstrap.md)
 as a private build argument. It shares only the Rust source and syntax
 crates with the existing tools. Its input is the [compiler written in
 Topal](../compiler/compiler.t). Its output is a native compiler that reads
@@ -19,7 +19,7 @@ self-hosted compiler. It needs no preinstalled Topal or build script.
 The repository's existing bounded runner provides host resource limits.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/7 src/compiler/compiler.t target/topalc-self-hosted
+rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/8 src/compiler/compiler.t target/topalc-self-hosted
 ```
 
 Use `--self-host` only with trusted compiler source. It runs stages 1
@@ -35,7 +35,7 @@ numbered directory under the ignored Cargo output directory.
 rtk proxy mkdir -p target/bootstrap &&
 work=$(rtk scripts/run_bounded.py --reserve-dir target/bootstrap) &&
 rtk scripts/run_bounded.py --memory-limit 1455M -- cargo build --offline --locked -j1 -p topal-bootstrap --target-dir "$work/build" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/7 src/compiler/compiler.t "$work/topalc" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/8 src/compiler/compiler.t "$work/topalc" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- "$work/topalc" < src/topal-bootstrap/tests/fixtures/xor.t
 ```
 
@@ -875,7 +875,8 @@ and tool migration are [separate milestones](../../se/compiler-bootstrap.md).
 Revisions 1 through 5 check ASCII literal contents. Revision 6
 preserves UTF-8 literal contents in the compiler's Unicode data
 and decisions. The builder accepts a compiler file
-up to 1 MiB with at most 64 nested delimiter pairs, 128 local or unpacked
+up to 2 MiB in revision 8 and 1 MiB in earlier revisions. It allows
+at most 64 nested delimiter pairs, 128 local or unpacked
 bindings per function and 257 items per application. Names begin with
 a lowercase ASCII letter and contain lowercase letters, digits and
 hyphens. Revision 1 supports flat products of Strings. Revision 2 adds
@@ -883,18 +884,22 @@ String lists for tokens and scope entries, and comparison against bound
 String values. Revision 3 adds a [byte width decision](tests/fixtures/scalar-width.t).
 Scalar folds consume a complete Unicode scalar per iteration. The
 [Linux adapter](platform/linux-x86_64.s) handles short reads and writes,
-interrupted calls and I/O failure (status 74). It checks up to 1 MiB of
-source bytes before calling the typed Topal `solve` function. Revisions
-1 and 2 require ASCII input with LF line endings. Revisions 3 through 7 validate
+interrupted calls and I/O failure (status 74). It enforces the same
+source byte bound before calling the typed Topal `solve` function.
+Revisions 1 and 2 require ASCII input with LF line endings. Revisions 3 through 8 validate
 UTF-8, remove one initial byte order mark and normalize CRLF to LF.
 It rejects bare CR, NUL, invalid encodings and Unicode noncharacters.
 Status 65 means invalid input or an empty compiler module.
-Revision 7 permits up to 4 MiB of emitted LLVM. Revisions 4 through 6
+Revisions 7 and 8 permit up to 4 MiB of emitted LLVM. Revisions 4 through 6
 permit 2 MiB. Diagnostics still have a 2 MiB limit. Older compiler
 entries and text transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
-output. Temporary immutable values occupy a bounded 128 MiB arena
-for the life of one process. A String join copies up to 16 bytes.
+output. Temporary immutable values occupy a bounded arena for the life
+of one process. Revision 8 reserves 256 MiB for a compiler. Earlier
+revisions and ordinary programs retain 128 MiB. The linker selects
+the storage and allocator bound together. The [retained tails
+test](tests/fixtures/retained-tails.t) checks exhaustion in both
+emitters. A String join copies up to 16 bytes.
 The Rust builder reserves 64 KiB inside that arena for 8,192
 reusable short String pointers. The Topal builder reserves 256 KiB
 for 32,768 slots after the other tables. A candidate must match every

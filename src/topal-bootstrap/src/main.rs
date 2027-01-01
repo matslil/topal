@@ -13,7 +13,19 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::process::ExitCode;
 
-const PROFILE: &str = "bootstrap-compiler/7";
+const PROFILE: &str = "bootstrap-compiler/8";
+
+fn compiler_source(file: impl Read, revision: check::Revision) -> Result<String, String> {
+    let limit = revision.source_bytes();
+    let mut text = String::new();
+    file.take((limit + 1) as u64)
+        .read_to_string(&mut text)
+        .map_err(|e| format!("cannot read compiler source: {e}"))?;
+    if text.len() > limit {
+        return Err(format!("compiler source exceeds {} MiB", limit >> 20));
+    }
+    Ok(text)
+}
 
 fn build() -> Result<(), String> {
     let args: Vec<_> = env::args_os().skip(1).collect();
@@ -33,7 +45,8 @@ fn build() -> Result<(), String> {
         Some("bootstrap-compiler/4") => check::Revision::Four,
         Some("bootstrap-compiler/5") => check::Revision::Five,
         Some("bootstrap-compiler/6") => check::Revision::Six,
-        Some(PROFILE) => check::Revision::Seven,
+        Some("bootstrap-compiler/7") => check::Revision::Seven,
+        Some(PROFILE) => check::Revision::Eight,
         _ => return Err(format!("unsupported compiler profile, expected {PROFILE}")),
     };
     let file = fs::File::open(source).map_err(|e| format!("cannot open compiler source: {e}"))?;
@@ -43,13 +56,7 @@ fn build() -> Result<(), String> {
     {
         return Err("output would replace compiler source".into());
     }
-    let mut text = String::new();
-    file.take(1_048_577)
-        .read_to_string(&mut text)
-        .map_err(|e| format!("cannot read compiler source: {e}"))?;
-    if text.len() > 1_048_576 {
-        return Err("compiler source exceeds 1 MiB".into());
-    }
+    let text = compiler_source(file, revision)?;
     let program = check::for_revision(&text, revision)?;
     let module = emit::module(&program);
     let entry = tools::Entry::Compiler(revision);

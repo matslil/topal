@@ -177,7 +177,18 @@ pub fn publish(module: &str, output: &Path, entry: Entry) -> Result<(), String> 
             if revision.utf8() {
                 assemble.args(["--defsym", "UTF8_INPUT=1"]);
             }
-            if revision == crate::check::Revision::Seven {
+            if revision == crate::check::Revision::Eight {
+                assemble.args([
+                    "--defsym",
+                    &format!("SOURCE_BYTES={}", revision.source_bytes()),
+                    "--defsym",
+                    "ARENA_BYTES=268435456",
+                ]);
+            }
+            if matches!(
+                revision,
+                crate::check::Revision::Seven | crate::check::Revision::Eight
+            ) {
                 assemble.args(["--defsym", "MODULE_BYTES=4194304"]);
             } else if revision == crate::check::Revision::Four || revision.diagnostics() {
                 assemble.args(["--defsym", "MODULE_BYTES=2097152"]);

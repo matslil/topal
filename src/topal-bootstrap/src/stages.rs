@@ -30,7 +30,8 @@ mod unions;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
-const PROFILE: check::Revision = check::Revision::Seven;
+const PROFILE: check::Revision = check::Revision::Eight;
+const PREVIOUS_COMPILER: Entry = Entry::Compiler(check::Revision::Seven);
 const COMPILER: Entry = Entry::Compiler(PROFILE);
 
 fn compiler_program() -> check::Program {
@@ -151,7 +152,7 @@ fn comparison_space_is_reusable_in_both_runtimes() {
     let compiler = work.0.join("compiler");
     let source = include_str!("../tests/fixtures/comparison-space.t");
     let check_output = |module: &str| {
-        publish(module, &application, COMPILER).unwrap();
+        publish(module, &application, PREVIOUS_COMPILER).unwrap();
         let output = run(&application, &vec![b'x'; 1_048_575]);
         assert!(output.status.success(), "{}", output.status);
         assert_eq!(output.stdout, "yn".repeat(65).as_bytes());
@@ -177,7 +178,7 @@ fn repeated_labels_share_their_prefix_in_both_runtimes() {
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';
     for module in [&bootstrap, &native] {
-        publish(module, &application, COMPILER).unwrap();
+        publish(module, &application, PREVIOUS_COMPILER).unwrap();
         for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
             let output = run(&application, text);
             assert!(output.status.success(), "{}", output.status);
@@ -212,7 +213,7 @@ fn repeated_entries_share_only_initialized_cells() {
     }
     assert!(ir.contains("@used = internal global i64 524288, align 8"));
     assert!(!ir.contains("call ptr @cons(ptr null,"));
-    publish(&ir, &application, COMPILER).unwrap();
+    publish(&ir, &application, PREVIOUS_COMPILER).unwrap();
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';
     for (text, last) in [
@@ -236,7 +237,7 @@ fn check_short_joins(compiler: &Path, application: &Path) {
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';
     for module in [&bootstrap, &native] {
-        publish(module, application, COMPILER).unwrap();
+        publish(module, application, PREVIOUS_COMPILER).unwrap();
         for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
             let output = run(application, text);
             assert!(output.status.success(), "{}", output.status);
@@ -260,7 +261,7 @@ fn repeated_ascii_traversal_fits_both_private_arenas() {
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';
     for module in [&bootstrap, &native] {
-        publish(module, &application, COMPILER).unwrap();
+        publish(module, &application, PREVIOUS_COMPILER).unwrap();
         let output = run(&application, &input);
         assert!(output.status.success(), "{}", output.status);
         assert_eq!(output.stdout, b"ZZZZZZZZZ");
@@ -462,7 +463,7 @@ solve is fn (source : String) -> String
         .0;
     assert_eq!(step.matches("call ptr @f0(").count(), 2);
     assert!(!step.contains("@reserve("));
-    publish(&ir, &compiler, COMPILER).unwrap();
+    publish(&ir, &compiler, PREVIOUS_COMPILER).unwrap();
     let mut bytes = vec![b'a'; 1 << 20];
     *bytes.last_mut().unwrap() = b'z';
     let result = run(&compiler, &bytes);
@@ -482,7 +483,7 @@ solve is fn (source : String) -> String
         .unwrap()
         .0;
     assert_eq!(step.matches("call ptr @p(").count(), 16);
-    publish(&native, &application, COMPILER).unwrap();
+    publish(&native, &application, PREVIOUS_COMPILER).unwrap();
     let result = run(&application, &bytes);
     assert!(result.status.success(), "{}", result.status);
     assert_eq!(result.stdout, b"z");
@@ -500,7 +501,7 @@ solve is fn (source : String) -> String
 "#;
     let ir = emit::module(&check::for_revision(source, PROFILE).unwrap());
     assert_eq!(ir.matches("call ptr @f0(").count(), 1);
-    publish(&ir, &compiler, COMPILER).unwrap();
+    publish(&ir, &compiler, PREVIOUS_COMPILER).unwrap();
     let result = run(&compiler, b"a");
     assert!(result.status.success());
     assert_eq!(result.stdout, b"a!?xy");
@@ -540,7 +541,7 @@ solve is fn (text : String) -> String
     let work = work();
     let compiler = work.0.join("compiler");
     let ir = emit::module(&check::for_revision(source, PROFILE).unwrap());
-    publish(&ir, &compiler, COMPILER).unwrap();
+    publish(&ir, &compiler, PREVIOUS_COMPILER).unwrap();
     for (input, expected) in [
         ("", "ababababba"),
         ("a!b!", "ababababba"),
@@ -1940,6 +1941,7 @@ fn module_bound_belongs_to_the_compiler_entry() {
                 (Entry::Compiler(check::Revision::Four), 2 * mib),
                 (Entry::Compiler(check::Revision::Five), 2 * mib),
                 (Entry::Compiler(check::Revision::Six), 2 * mib),
+                (PREVIOUS_COMPILER, 4 * mib),
                 (COMPILER, 4 * mib),
                 (Entry::Transform, mib),
             ] {
@@ -1956,17 +1958,73 @@ fn module_bound_belongs_to_the_compiler_entry() {
             }
         }
     }
-    let identity = format!("{HEADER}solve is fn (text : String) -> String\n  text\n");
-    let module = translate(&compiler, &identity);
-    publish(&module, &app, COMPILER).unwrap();
-    let bytes = "é".repeat(mib / 2);
-    let full = run(&app, bytes.as_bytes());
-    assert!(full.status.success());
-    assert_eq!(full.stdout, bytes.as_bytes());
-    let oversized = run(&app, format!("{bytes}x").as_bytes());
-    assert_eq!(oversized.status.code(), Some(65));
-    assert!(oversized.stdout.is_empty());
-    reject_encoding(&app);
+}
+
+// TOPAL-BOOT-PROFILE-008. Both builders use the same source byte
+// boundary before stripping the initial BOM or folding CRLF.
+#[test]
+fn source_bound_belongs_to_the_compiler_entry() {
+    use check::Revision::{Eight, Seven};
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let app = work.0.join("application");
+    let identity = format!("{HEADER}solve is fn (source : String) -> String\n  source\n");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let bootstrap = emit::module(&check::for_revision(&identity, Seven).unwrap());
+    let native = translate(&compiler, &identity);
+    for (profile, limit) in [(Seven, 1 << 20), (Eight, 2 << 20)] {
+        let bytes = "é".repeat(limit / 2);
+        let too_many = format!("{bytes}x");
+        assert_eq!(
+            super::compiler_source(bytes.as_bytes(), profile).unwrap(),
+            bytes
+        );
+        assert!(super::compiler_source(too_many.as_bytes(), profile).is_err());
+        for module in [&bootstrap, &native] {
+            publish(module, &app, Entry::Compiler(profile)).unwrap();
+            let full = run(&app, bytes.as_bytes());
+            assert!(full.status.success());
+            assert_eq!(full.stdout, bytes.as_bytes());
+            for input in [&too_many, &format!("\u{feff}{}", &bytes[2..])] {
+                let rejected = run(&app, input.as_bytes());
+                assert_eq!(rejected.status.code(), Some(65));
+                assert!(rejected.stdout.is_empty() && rejected.stderr.is_empty());
+            }
+            reject_encoding(&app);
+        }
+    }
+}
+
+// Nine complete immutable lists consume at least 144 MiB for a
+// 1 MiB ASCII source. At twice that length even revision 8 must
+// reject the program without publishing a partial result.
+#[test]
+fn scratch_bound_belongs_to_the_compiler_entry() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let app = work.0.join("application");
+    let source = include_str!("../tests/fixtures/retained-tails.t");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let bootstrap = emit::module(&check::for_revision(source, check::Revision::Seven).unwrap());
+    let native = translate(&compiler, source);
+    let mut bytes = vec![b'a'; 2 << 20];
+    bytes[(1 << 20) - 1] = b'z';
+    for module in [&bootstrap, &native] {
+        for entry in [PREVIOUS_COMPILER, Entry::Transform, COMPILER] {
+            publish(module, &app, entry).unwrap();
+            let result = run(&app, &bytes[..1 << 20]);
+            if matches!(entry, Entry::Compiler(check::Revision::Eight)) {
+                assert!(result.status.success());
+                assert_eq!(result.stdout, b"z");
+                let oversized = run(&app, &bytes);
+                assert_eq!(oversized.status.code(), Some(71));
+                assert!(oversized.stdout.is_empty() && oversized.stderr.is_empty());
+            } else {
+                assert_eq!(result.status.code(), Some(71));
+                assert!(result.stdout.is_empty() && result.stderr.is_empty());
+            }
+        }
+    }
 }
 
 // Place invalid input after a valid prefix, including in an ignored

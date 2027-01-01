@@ -139,3 +139,20 @@ The linker input SHALL select the module bound independently of
 program text. Revisions 4 through 6 SHALL retain their 2 MiB module
 limit. Earlier entries and ordinary text transforms SHALL retain
 their 1 MiB limit.
+
+## TOPAL-BOOT-PROFILE-008 — bootstrap-compiler/8 (provisional)
+
+Revision 8 SHALL accept the same Topal constructs as revision 7.
+The builder SHALL admit a compiler source file up to 2 MiB (2,097,152
+bytes). Its private compiler entry SHALL admit up to that many source
+bytes before normalization. It SHALL reject larger input with status
+65 and no output. Validation and normalization SHALL precede evaluation
+as in revision 3. That entry SHALL have a 256 MiB temporary arena.
+Exhaustion SHALL exit with status 71 before any output. The 4 MiB
+module and 2 MiB diagnostic bounds SHALL remain unchanged.
+
+The selected profile SHALL determine both capacities independently
+of program text. Earlier profiles SHALL retain their 1 MiB source
+and 128 MiB arena bounds. Ordinary transforms SHALL retain their
+1 MiB input and output bounds and 128 MiB arena. These private limits
+SHALL NOT change an application's language version or public ABI.

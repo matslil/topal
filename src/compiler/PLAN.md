@@ -1325,3 +1325,20 @@ then migrate helpers and retire the superseded code as specified by
   ends of the unsigned 32-bit domain. The [location example](../../examples/language/external-layout-location.t)
   brings first-stage coverage to 305 of 322 and 289 of the original
   306. General layouts, device adapters and debug views remain open.
+* **Step 1, compiler input and working storage.** The 1,035,888-byte
+  location revision left 12,688 bytes for new source. Its first pass
+  rejected a scalar fold inside an argument. The retry exhausted
+  working storage in both revisions. Split the fold into a binding.
+  The protocol encoder, stream runtime and source checking together
+  require more than the remaining space. Lexer and lookup pairs and
+  immutable reuse tables had already reduced working storage.
+  Removing comments would save about 68 KiB without reducing the
+  checked declarations or their generated code. Separate compilation
+  would require a new dependency and linkage contract for the single
+  source profile. Under `TOPAL-BOOT-PROFILE-008` retain the same
+  operations, with 2 MiB of compiler source and a 256 MiB private
+  arena to maintain the same temporary space per input byte. Keep
+  the module, diagnostic and application limits unchanged.
+  Check exact and excessive source lengths, normalization boundaries
+  and linked capacities in both emitters. Exercise the original
+  allocation regression tests at the revision 7 limits.

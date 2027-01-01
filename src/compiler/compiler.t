@@ -13533,7 +13533,8 @@ runtime is fn (program : String) -> String
 @separator = private constant {i64, [2 x i8]} {i64 2, [2 x i8] c", "}, align 8
 @opening = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c"("}, align 8
 @closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
-@arena = internal global [134217728 x i8] zeroinitializer, align 8
+@arena = external hidden global [0 x i8], align 8
+@topal_arena_limit = external hidden constant i64, align 8
 ; Reserve the four pointer tables inside the private arena. Place
 ; the 32768 short String slots last so their size is independent of
 ; the immutable product, linked String and List tables before them.
@@ -13547,7 +13548,8 @@ define internal ptr @reserve(i64 %bytes) {
   %before = load i64, ptr @used, align 8
   %plus = add i64 %bytes, 7
   %size = and i64 %plus, -8
-  %remaining = sub i64 134217728, %before
+  %limit = load i64, ptr @topal_arena_limit, align 8
+  %remaining = sub i64 %limit, %before
   %fits = icmp ule i64 %size, %remaining
   br i1 %fits, label %take, label %failure
 failure:
@@ -20946,8 +20948,10 @@ call void @location.write(ptr %location, ptr @stored)
   text-result ("%snapshot", body, info concat header)
 
 address-check is fn ((first : String, last : String, offset : String, value : String, info : String)) -> String
-  a is address-align ((unicode-scalar-characters first) fold ("0", "0") { state, x } state address-last ("" concat x))
-  b is address-align ((unicode-scalar-characters offset) fold ("0", "0") { state, x } state address-last ("" concat x))
+  base is (unicode-scalar-characters first) fold ("0", "0") { state, x } state address-last ("" concat x)
+  delta is (unicode-scalar-characters offset) fold ("0", "0") { state, x } state address-last ("" concat x)
+  a is address-align base
+  b is address-align delta
   end is address-sum (address-sum (first, offset), "3")
   c is fold-check (a, "ok", fold-check (b, "ok", within-limit (end, last)))
   d is fold-check (last magnitude-bound "18446744073709551615", "before", within-limit (value, "4294967295"))

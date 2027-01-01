@@ -1,9 +1,22 @@
 # TOPAL-BOOT-NATIVE-001. Caller of the Topal solve(String) -> String entry.
 # Linux x86-64, standard streams only. No path or command interpretation.
 # TOPAL-BOOT-PROFILE-004 and 007. Both emitters check this private byte limit
-# before flattening the result. The input buffer is unchanged.
+# before flattening the result. TOPAL-BOOT-PROFILE-008 also selects
+# source and scratch capacity here, independently of the program.
+.ifndef SOURCE_BYTES
+    .set SOURCE_BYTES, 1048576
+.endif
+.ifndef ARENA_BYTES
+    .set ARENA_BYTES, 134217728
+.endif
 .section .rodata
 .balign 8
+.global topal_arena_limit
+.hidden topal_arena_limit
+.type topal_arena_limit,@object
+topal_arena_limit:
+    .quad ARENA_BYTES
+.size topal_arena_limit, .-topal_arena_limit
 .global topal_output_limit
 .hidden topal_output_limit
 .type topal_output_limit,@object
@@ -28,8 +41,14 @@ topal_diagnostics_enabled:
 .size topal_diagnostics_enabled, .-topal_diagnostics_enabled
 .section .bss
 .balign 8
+.global arena
+.hidden arena
+.type arena,@object
+arena:
+    .skip ARENA_BYTES
+.size arena, .-arena
 input:
-    .skip 8 + 1048576 + 1
+    .skip 8 + SOURCE_BYTES + 1
 .text
 .global _start
 .type _start,@function
@@ -41,7 +60,7 @@ _start:
     xorl %eax, %eax
     xorl %edi, %edi
     leaq (%r12,%r13), %rsi
-    movl $1048577, %edx
+    movl $(SOURCE_BYTES+1), %edx
     subq %r13, %rdx
     syscall
     cmpq $-4, %rax
@@ -50,7 +69,7 @@ _start:
     js .io
     jz .ready
     addq %rax, %r13
-    cmpq $1048576, %r13
+    cmpq $SOURCE_BYTES, %r13
     ja .reject
 .ifndef UTF8_INPUT
     xorl %ecx, %ecx

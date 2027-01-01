@@ -24,6 +24,7 @@ pub enum Revision {
     Five,
     Six,
     Seven,
+    Eight,
 }
 
 impl Revision {
@@ -32,7 +33,15 @@ impl Revision {
     }
 
     pub fn diagnostics(self) -> bool {
-        matches!(self, Self::Five | Self::Six | Self::Seven)
+        matches!(self, Self::Five | Self::Six | Self::Seven | Self::Eight)
+    }
+
+    pub fn source_bytes(self) -> usize {
+        if self == Self::Eight {
+            2 << 20
+        } else {
+            1 << 20
+        }
     }
 }
 
@@ -324,7 +333,11 @@ impl Checker<'_> {
             .strip_suffix(tag)
             .and_then(|s| s.strip_suffix('"'))
             .ok_or("bad string delimiter")?;
-        if !matches!(self.revision, Revision::Six | Revision::Seven) && !text.is_ascii() {
+        if !matches!(
+            self.revision,
+            Revision::Six | Revision::Seven | Revision::Eight
+        ) && !text.is_ascii()
+        {
             return Err("non-ASCII bootstrap literal".into());
         }
         Ok(text.into())

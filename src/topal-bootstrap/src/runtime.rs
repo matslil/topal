@@ -2,7 +2,8 @@
 //! eight-byte byte count and an immutable tail. Products store pointers.
 //! All sizes originate in bounded input, literals, or checked allocations.
 pub const SUPPORT: &str = r"
-@arena = internal global [134217728 x i8] zeroinitializer, align 8
+@arena = external hidden global [0 x i8], align 8
+@topal_arena_limit = external hidden constant i64, align 8
 ; The first 64 KiB are the short String table inside this arena.
 ; The next 128 KiB hold 16384 linked String pointers.
 @used = internal global i64 196608, align 8
@@ -22,7 +23,8 @@ define internal ptr @reserve(i64 %bytes) {
   %before = load i64, ptr @used, align 8
   %plus = add i64 %bytes, 7
   %size = and i64 %plus, -8
-  %remaining = sub i64 134217728, %before
+  %limit = load i64, ptr @topal_arena_limit, align 8
+  %remaining = sub i64 %limit, %before
   %fits = icmp ule i64 %size, %remaining
   br i1 %fits, label %take, label %failure
 failure:
