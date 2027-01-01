@@ -6425,11 +6425,17 @@ generator-code is fn ((env : List String, stack : List String, kind : String, va
 snapshot-key is fn (name : String) -> String
   "scope." concat name
 
+enclosing-frame is fn ((owner : String, parent : String)) -> String
+  parent
+    = "" then owner
+    otherwise parent
+
 context-member is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, member : String)) -> (List String, List String, String, String, String, String, String)
   owner is find-name (env, "/function")
   slot is context-slot member
   ty is find-name (env, live-key (owner, slot))
-  declared is cut-at (env, "//function/" concat owner)
+  origin is enclosing-frame (owner, find-name (env, "/enclosing/" concat owner))
+  declared is cut-at (env, "//function/" concat origin)
   visible is cut-at (before-tokens declared, "//position/" concat (snapshot-key member))
   check is (split-remaining declared) concat (split-remaining visible)
   valid is fold-check (check, "", usable (ty, "ok"))
@@ -11340,14 +11346,57 @@ frame-field is fn ((env : List String, pubs : List String, scope : List String, 
     = "nested" then (env, pubs, scope, param, params, args, valid)
     otherwise (env, pubs, field-scope (frame-slot (scope, ty), name, ty), param, params concat ", " concat decl, args concat ", " concat actual, checked)
 
+# TOPAL-COMPILER-LOCAL-FUNCTION-ENVIRONMENT-001. Within this
+# frame each qualified read selects a slot in the enclosing
+# function's ordered environment. Keep it separate from locals.
+frame-read is fn ((needle : String, marker : String, previous : String, found : String), x : String) -> (String, String, String, String)
+  matched is fold-check (previous, marker, fold-check (x, needle, "yes"))
+  matched
+    = "yes" then (needle, marker, x, matched)
+    otherwise (needle, marker, x, found)
+
+frame-required is fn ((needle : String, marker : String, previous : String, found : String)) -> String
+  found
+
+frame-source is fn ((member : String, name : String)) -> (String, String, String, String)
+  member
+    = "" then (name, "root", "", "")
+    otherwise (member, "@", "", "")
+
+frame-member is fn ((env : List String, scope : List String, owner : String, symbol : String, tokens : List String, extra : String), slot : String) -> (List String, List String, String, String, List String, String)
+  origin is find-name (env, "/context-source/" concat slot)
+  initial is frame-source (origin, slot)
+  required is frame-required (tokens fold initial { state, x } state frame-read x)
+  ty is find-name (env, live-key (owner, slot))
+  param is typed-operand (ty, live-ref (owner, slot))
+  local is scope prepend ty prepend (key-for (live-key (symbol, slot)))
+  required
+    = "yes" then (env, local, owner, symbol, tokens, extra concat ", " concat param)
+    otherwise (env, scope, owner, symbol, tokens, extra)
+
+frame-scope is fn ((env : List String, scope : List String, owner : String, symbol : String, tokens : List String, extra : String)) -> List String
+  scope prepend owner prepend (key-for ("/enclosing/" concat symbol))
+
+frame-extra is fn ((env : List String, scope : List String, owner : String, symbol : String, tokens : List String, extra : String)) -> String
+  extra
+
+frame-members is fn ((env : List String, scope : List String, symbol : String, tokens : List String)) -> (List String, List String, String, String, List String, String)
+  owner is find-name (env, "/function")
+  rest is after-tokens (cut-at (env, "//members/" concat owner))
+  members is before-tokens (cut-at (rest, "//end-members"))
+  initial is (env, scope, owner, symbol, tokens, "")
+  members fold initial { state, x } state frame-member x
+
 frame-definition is fn ((env : List String, pubs : List String, scope : List String, param : String, params : String, args : String, valid : String), state : List String) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is hd state
   key is "/nested/" concat name
   input is find-name (env, key concat "/in")
   result is find-name (env, key concat "/out")
   symbol is find-name (env, key)
-  local is (field-scope (scope, param, input)) prepend symbol prepend (key-for "/function")
-  fields is (typed-operand (input, pattern-param (param, "a"))) concat params
+  selected is frame-members (env, scope, symbol, more (skip-two state))
+  extra is frame-extra selected
+  local is (field-scope (frame-scope selected, param, input)) prepend symbol prepend (key-for "/function")
+  fields is (typed-operand (input, pattern-param (param, "a"))) concat params concat extra
   header is "define internal fastcc " concat (carrier result) concat " @nested." concat symbol concat "(" concat fields concat ") {
 "
   outer is tl state
@@ -11355,8 +11404,8 @@ frame-definition is fn ((env : List String, pubs : List String, scope : List Str
   answer is simple-expr (local, more (tl outer), header, globals, "0")
   definition is normal-close (result, expr-type answer, expr-value answer, expr-code answer)
   captured is env prepend (find-name (scope, "/frame-slot")) prepend (key-for (key concat "/slot"))
-  schema is captured prepend params prepend (key-for (key concat "/args/params"))
-  bound is schema prepend args prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
+  schema is captured prepend (params concat extra) prepend (key-for (key concat "/args/params"))
+  bound is schema prepend (args concat extra) prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
   checked is usable (expr-value answer, usable (definition, valid))
   checked
     = "ok" then (pubs, bound, "statements", hd outer, "", "", second outer, (expr-data answer) concat definition, hd (more outer), Empty String)
@@ -15195,11 +15244,19 @@ observed-type is fn (ty : String) -> String
     = "{ptr,ptr}" then both
     otherwise record-field-type (ty, "ok")
 
+# A displayed result may contain pairs even when those trees are
+# unavailable as packaged parameters. Check each concrete leaf.
+display-leaf is fn (status : String, ty : String) -> String
+  ty
+    = "Q" then status
+    otherwise status package-type ty
+
 observe-product is fn ((fields : List String, ty : String, ref : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
   initial is (fields, ref, "@closing", body, "member." concat stamp)
   final is fields fold initial { state, field } state display-step field
   code is final display-end stamp
-  valid is usable (code, package-output (ty, "ok"))
+  check is (raw-fields ty) fold "ok" { status, token } status display-leaf token
+  valid is usable (ref, usable (code, check))
   valid
     = "ok" then (ty, "%product" concat stamp, code, data, increment stamp)
     otherwise ("", "", "", "", "")
@@ -17078,8 +17135,112 @@ family-source is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state family-scan x
   final family-resolve tokens
 
+put-tokens is fn ((out : List String, tokens : List String)) -> List String
+  tokens fold out { acc, x } acc reverse-step x
+
+put-row is fn ((out : List String, tokens : List String)) -> List String
+  (put-tokens (out, tokens)) prepend "
+"
+
+# Resolve only exact, already-visible local names. An alias
+# retains its target at the declaration, including through another
+# alias. A later overload cannot join the retained snapshot.
+
+lexical-alias-name is fn ((locals : List String, x : String)) -> String
+  selected is find-name (locals, x)
+  selected
+    = "" then x
+    otherwise selected
+
+lexical-alias-token is fn ((locals : List String, out : List String, prior : String, valid : String), token : String) -> (List String, List String, String, String)
+  selected is lexical-alias-name (locals, token)
+  check is fold-check (selected, token, valid)
+  prior
+    = "@" then (locals, out prepend token, token, check)
+    = "root" then (locals, out prepend token, token, check)
+    otherwise (locals, out prepend selected, token, valid)
+
+lexical-alias-end is fn ((locals : List String, out : List String, prior : String, valid : String), scope : List String) -> (List String, List String, List String, List String, String)
+  (scope, locals, out prepend "
+", Empty String, valid)
+
+lexical-alias-binding is fn ((scope : List String, locals : List String, out : List String, valid : String, row : List String, selected : String, form : String)) -> (List String, List String, List String, List String, String)
+  name is second row
+  next is locals prepend selected prepend (key-for name)
+  fresh is fold-check (find-name (scope, name), "", fold-check (find-name (locals, name), "", valid))
+  plain is "/data/" concat name
+  unique is fold-check (find-name (locals, plain), "", fresh)
+  checked is fold-check (id-name name, "ok", unique)
+  target-name is fold-check (find-name (locals, "/data/" concat selected), "", checked)
+  nullary is fold-check (find-name (locals, "/nullary"), ")", target-name)
+  alias is fold-check (form, "alias", fold-check (second (more row), "", nullary))
+  used is scope prepend "yes" prepend (key-for ("/retained/" concat selected))
+  form
+    = "nested" then (scope, next, put-row (out, row), Empty String, checked)
+    = "alias" then (used, next, out, Empty String, alias)
+    otherwise (scope, locals prepend "yes" prepend (key-for plain), put-row (out, row), Empty String, fold-check (find-name (locals, name), "", valid))
+
+lexical-alias-kind is fn ((scope : List String, locals : List String, name : String, target-name : String)) -> String
+  prior is find-name (locals, name)
+  reference is find-name (scope, target-name)
+  prior
+    = "" then fold-check (reference, "root", "alias")
+    otherwise "alias"
+
+lexical-alias-local is fn ((scope : List String, locals : List String, out : List String, valid : String, row : List String)) -> (List String, List String, List String, List String, String)
+  name is hd (more row)
+  selected is lexical-alias-name (locals, name)
+  form is lexical-alias-kind (scope, locals, name, selected)
+  decl is third row
+  action is fold-check (decl, "is", name)
+  action
+    = "fn" then lexical-alias-binding (scope, locals, out, valid, row, second row, "nested")
+    otherwise lexical-alias-binding (scope, locals, out, valid, row, selected, form)
+
+lexical-alias-statement is fn ((scope : List String, locals : List String, out : List String, valid : String, row : List String)) -> (List String, List String, List String, List String, String)
+  form is third row
+  initial is (locals, out, "", valid)
+  form
+    = "is" then lexical-alias-local (scope, locals, out, valid, row)
+    = ":" then lexical-alias-binding (scope, locals, out, valid, row, "", "data")
+    otherwise (row fold initial { state, x } state lexical-alias-token x) lexical-alias-end scope
+
+lexical-alias-root is fn ((scope : List String, out : List String, valid : String, row : List String, declared : List String, later : String, form : String)) -> (List String, List String, List String, List String, String)
+  nil is Empty String
+  frame is nil prepend (second (more row)) prepend (key-for "/nullary")
+  form
+    = "fn" then (declared, frame, put-row (out, row), nil, fold-check (later, "", valid))
+    otherwise (scope, nil, put-row (out, row), nil, valid)
+
+lexical-alias-line is fn ((scope : List String, locals : List String, out : List String, valid : String, row : List String)) -> (List String, List String, List String, List String, String)
+  name is hd row
+  form is fold-check (second row, "is", third row)
+  later is find-name (scope, "/retained/" concat name)
+  declared is scope prepend "root" prepend (key-for name)
+  name
+    = "  " then lexical-alias-statement (scope, locals, out, valid, row)
+    = "    " then (scope, locals, put-row (out, row), Empty String, valid)
+    otherwise lexical-alias-root (scope, out, valid, row, declared, later, form)
+
+lexical-alias-step is fn ((scope : List String, locals : List String, out : List String, row : List String, valid : String), x : String) -> (List String, List String, List String, List String, String)
+  x
+    = "
+" then lexical-alias-line (scope, locals, out, valid, ordered row)
+    otherwise (scope, locals, out, row prepend x, valid)
+
+lexical-alias-source is fn ((scope : List String, locals : List String, out : List String, row : List String, valid : String)) -> List String
+  valid
+    = "ok" then ordered out
+    otherwise Empty String
+
+lexical-alias-unit is fn (tokens : List String) -> List String
+  nil is Empty String
+  start is (nil, nil, nil, nil, "ok")
+  final is tokens fold start { state, x } state lexical-alias-step x
+  lexical-alias-source final
+
 family-unit is fn ((tokens : List String, support : String, context : List String)) -> String
-  selected is family-source tokens
+  selected is family-source (lexical-alias-unit tokens)
   selected
     Empty then ""
     Entry (one, rest) then ordinary-unit (selected, support, context)
@@ -18628,13 +18789,6 @@ first-row is fn (tokens : List String) -> List String
 
 later-rows is fn (tokens : List String) -> List String
   after-tokens (line-parts tokens)
-
-put-tokens is fn ((out : List String, tokens : List String)) -> List String
-  tokens fold out { acc, x } acc reverse-step x
-
-put-row is fn ((out : List String, tokens : List String)) -> List String
-  (put-tokens (out, tokens)) prepend "
-"
 
 single-word is fn (token : String) -> List String
   (Empty String) prepend token

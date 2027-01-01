@@ -3,6 +3,53 @@
 use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
+// TOPAL-COMPILER-LOCAL-FUNCTION-ENVIRONMENT-001.
+fn local_environments(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/local-function-environments.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "((42, \"context\", 9, \"root\", (2, \"context-pair\"), (7, \"root-pair\")), (42, 10))\n",
+    );
+    let ir = translate(compiler, source);
+    for (name, slot) in [
+        ("nested-context", "context.context-number"),
+        ("nested-root", "live-number"),
+    ] {
+        let marker = format!("@nested.nested-values.{name}(");
+        let mut sites = 0;
+        for tail in ir.split(&marker).skip(1) {
+            let args = tail.split_once(')').unwrap().0;
+            assert_eq!(args.matches("%root.").count(), 1, "{args}");
+            assert!(args.ends_with(&format!(", ptr %root.{slot}")), "{args}");
+            sites += 1;
+        }
+        assert_eq!(sites, 2);
+    }
+    for bad in [
+        source.replace(
+            "context-chain is context-operation",
+            "context-chain is missing",
+        ),
+        source.replace(
+            "root-chain is root-operation",
+            "root-operation is root-operation",
+        ),
+        source.replace("context-chain 2", "context-chain true"),
+        source.replace("nested-context is fn", "nested-root is fn"),
+        source.replace(
+            "live-number is 7",
+            "read-context is fn (b : Boolean) -> Int\n  0\nlive-number is 7",
+        ),
+        source.replace("live-number is 7", "live-number is true"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 #[test]
 fn check_first_stage() {
     let work = super::work();
@@ -95,6 +142,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     defining_context(compiler, application);
     aggregate_captures(compiler, application);
     overloads(compiler, application);
+    local_environments(compiler, application);
     let direct = include_str!("../../../../examples/language/function-root-data.t");
     let forwarded = include_str!("../../../../examples/language/function-root-data-forwarding.t");
     for source in [direct, forwarded] {

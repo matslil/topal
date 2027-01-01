@@ -1305,3 +1305,13 @@ then migrate helpers and retire the superseded code as specified by
   The [overload example](../../examples/language/overload-environments.t)
   brings first-stage coverage to 303 of 322 and 287 of the original
   306. General overload evidence and debug views remain open.
+* **Step 2, local named environments.** Under
+  `TOPAL-COMPILER-LOCAL-FUNCTION-ENVIRONMENT-001`, follow a
+  visible Function through aliases in a nullary body. Reject a
+  later overload that would change the snapshot. Forward the
+  nested target's qualified reads in enclosing declaration order.
+  Keep them separate from lexical values and check each leaf when
+  displaying a returned product containing pairs. The
+  [local example](../../examples/language/local-function-environments.t)
+  brings first-stage coverage to 304 of 322 and 288 of the original
+  306. General alias scopes and debug frames remain open.

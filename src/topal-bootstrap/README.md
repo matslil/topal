@@ -359,8 +359,12 @@ lexical contexts remain open.
   support one ordinary unary declaration and an expression body.
   Int, Rational, Boolean, String and Unit can cross this boundary.
   The parameter precedes the lexical captures in the private call.
-  The same-named outer value is hidden. Aliases, escaping values,
-  siblings and recursive calls through this path remain unsupported.
+  The same-named outer value is hidden. A nullary enclosing function
+  can also retain [local aliases](../../examples/language/local-function-environments.t)
+  of a visible named function, another alias or a nested function.
+  Each nested body receives its own defining-context and live-root
+  inputs after the lexical arguments. Escaping values, calls between
+  siblings and recursive nested calls remain unsupported.
 * [Direct anonymous calls](../../examples/language/anonymous-function-application.t)
   accept one binding or two bindings supplied in a positional pair.
   Each call infers the argument types, emits one private `fastcc`
