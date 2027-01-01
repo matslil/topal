@@ -984,6 +984,7 @@ start-classifier is fn ((phase : String, env : List String, first : String, name
 
 read-type is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
+    = "Range" then ("endpoint", env, first, names, name, arg, right, "", pack)
     = "Result" then ("result-open", env, first, names, name, arg, right, "", pack)
     = "(" then start-classifier (phase, env, first, names, name, arg, right, out, pack)
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
@@ -1061,6 +1062,7 @@ factory-output is fn ((env : List String, first : String, names : List String, a
 
 first-output is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String, x : String)) -> (String, List String, String, List String, String, String, String, String, String)
   x
+    = "Range" then ("endpoint", env, first, names, "", arg, right, "", "result-output")
     = "Result" then ("result-open", env, first, names, "", arg, right, "", "result-output")
     = "(" then ("out-type", env, first, names, "", arg, right, out, "out-field")
     = "Function" then factory-output (env, first, names, arg, right)
@@ -1205,8 +1207,15 @@ result-payload is fn ((phase : String, env : List String, first : String, names 
     = "(" then ("result-first", env, first, names, name, arg, right, "p", pack)
     otherwise ("result-comma", env, first, names, name, arg, right, arithmetic-result-type x, pack)
 
+endpoint-code is fn (x : String) -> String
+  x
+    = "Int" then "7"
+    = "Rational" then "8"
+    otherwise ""
+
 sig-step is fn ((phase : String, env : List String, first : String, names : List String, name : String, arg : String, right : String, out : String, pack : String), x : String) -> (String, List String, String, List String, String, String, String, String, String)
   phase
+    = "endpoint" then result-end (phase, env, first, names, name, arg, right, endpoint-code x, pack, ")")
     = "open" then expect-token (phase, env, first, names, name, arg, right, out, pack, x, "(", "start")
     = "start" then start-field (phase, env, first, names, name, arg, right, out, pack, x)
     = "name" then field-name (phase, env, first, names, name, arg, right, out, pack, x)
@@ -1640,6 +1649,8 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "v" then (data-field shape, "")
     = "p" then (data-field shape, "")
     = "6" then (data-field shape, "")
+    = "7" then (data-field shape, "")
+    = "8" then (data-field shape, "")
     = "c" then (data-field shape, "")
     = "o" then (data-field shape, "")
     = "Y" then (data-field shape, "")
@@ -2584,6 +2595,128 @@ list-observation is fn ((env : List String, stack : List String, kind : String, 
     = "" then bad-expr env
     otherwise observed-list (env, tl stack, op, tmp, body, globals, stamp, emptiness, count)
 
+# A range carries its ordered domain separately from its pointer.
+endpoint-type is fn (kind : String) -> String
+  kind
+    = "7" then "i"
+    = "8" then "q"
+    otherwise ""
+
+range-comparator is fn (kind : String) -> String
+  kind
+    = "7" then "@f..int.compare"
+    otherwise "@range.compare"
+
+range-flags is fn (op : String) -> String
+  op
+    = "..=" then "@truth, ptr @truth"
+    = ".." then "@truth, ptr null"
+    = "<..=" then "null, ptr @truth"
+    = "<.." then "null, ptr null"
+    otherwise ""
+
+range-domain is fn ((a : String, b : String)) -> String
+  pair is a concat b
+  pair
+    = "ii" then "7"
+    = "iq" then "8"
+    = "qi" then "8"
+    = "qq" then "8"
+    otherwise ""
+
+convert-bound is fn ((ty : String, kind : String, tmp : String)) -> String
+  pair is ty concat kind
+  pair
+    = "8i" then tmp
+    otherwise ""
+
+range-conversion is fn ((name : String, value : String)) -> String
+  name
+    = "" then ""
+    otherwise numeric-call (name, "q", "cons", value, "@ratio.one")
+
+range-operand is fn ((name : String, value : String)) -> String
+  name
+    = "" then value
+    otherwise name
+
+range-creation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  flags is range-flags (second stack)
+  first is third stack
+  rest is more stack
+  left is hd rest
+  ty is range-domain (first, kind)
+  a is convert-bound (ty, first, tmp concat ".lo")
+  b is convert-bound (ty, kind, tmp concat ".hi")
+  code is body concat (range-conversion (a, left)) concat (range-conversion (b, value))
+  line is tmp concat " = call ptr @range.make(ptr " concat (range-operand (a, left)) concat ", ptr " concat (range-operand (b, value)) concat ", ptr " concat flags concat ")
+"
+  ty
+    = "" then bad-expr env
+    otherwise (env, tl rest, ty, tmp, code concat line, globals, increment stamp)
+
+range-membership is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, interval : String, ty : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  converted is convert-bound (ty, kind, tmp concat ".whole")
+  code is body concat (range-conversion (converted, value))
+  line is tmp concat " = call ptr @range.contains(ptr " concat interval concat ", ptr " concat (range-operand (converted, value)) concat ", ptr " concat (range-comparator ty) concat ")
+"
+  domain is endpoint-type ty
+  valid is usable (domain, fold-check (range-domain (domain, kind), ty, "ok"))
+  valid
+    = "ok" then (env, stack, "b", tmp, code concat line, globals, increment stamp)
+    otherwise bad-expr env
+
+range-operation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  op is second stack
+  first is third stack
+  rest is more stack
+  left is hd rest
+  tmp is "%r." concat stamp
+  line is tmp concat " = call ptr @range.meet(ptr " concat left concat ", ptr " concat value concat ", ptr " concat (range-comparator kind) concat ")
+"
+  same is usable (endpoint-type kind, fold-check (kind, first, op))
+  op
+    = "in" then range-membership (env, tl rest, first, left, body, globals, stamp, value, kind)
+    = "contains" then range-membership (env, tl rest, kind, value, body, globals, stamp, left, first)
+    = same then (env, tl rest, kind, tmp, body concat line, globals, increment stamp)
+    otherwise bad-expr env
+
+range-side is fn (op : String) -> String
+  op
+    = "range-lower" then "left"
+    = "range-lower-inclusive?" then "left"
+    otherwise "right"
+
+range-observation is fn ((op : String, domain : String)) -> String
+  op
+    = "range-lower" then domain
+    = "range-upper" then domain
+    otherwise "b"
+
+range-projection is fn (ty : String) -> String
+  ty
+    = "b" then "right"
+    otherwise "left"
+
+observe-range is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  op is hd stack
+  domain is endpoint-type kind
+  ty is range-observation (op, domain)
+  read is tmp concat ".side = call ptr @" concat (range-side op) concat "(ptr " concat value concat ")
+"
+  end is tmp concat ".side)
+"
+  empty is tmp concat " = call ptr @range.empty(ptr " concat value concat ", ptr " concat (range-comparator kind) concat ")
+"
+  valid is usable (domain, op)
+  valid
+    = "bad" then bad-expr env
+    = "empty?" then (env, tl stack, ty, tmp, body concat empty, globals, increment stamp)
+    otherwise (env, tl stack, ty, tmp, body concat read concat tmp concat " = call ptr @" concat (range-projection ty) concat "(ptr " concat end, globals, increment stamp)
+
 # TOPAL-STRING-EMPTY-PREDICATE-001. A concatenation may be a tree.
 # Test the preserved length without copying or displaying the value.
 empty-predicate is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -2594,6 +2727,8 @@ empty-predicate is fn ((env : List String, stack : List String, kind : String, v
 "
   kind
     = "s" then (env, tl stack, "b", tmp, body concat line, globals, increment stamp)
+    = "7" then observe-range (env, stack, kind, value, body, globals, stamp)
+    = "8" then observe-range (env, stack, kind, value, body, globals, stamp)
     otherwise list-observation (env, stack, kind, value, body, globals, stamp)
 
 # TOPAL-LIST-REST-001 and TOPAL-LIST-UNCONS-001. A present entry
@@ -2807,6 +2942,12 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
     = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
     = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
+    = "bounds" then range-creation (env, stack, kind, value, body, globals, stamp)
+    = "interval" then range-operation (env, stack, kind, value, body, globals, stamp)
+    = "range-lower" then observe-range (env, stack, kind, value, body, globals, stamp)
+    = "range-upper" then observe-range (env, stack, kind, value, body, globals, stamp)
+    = "range-lower-inclusive?" then observe-range (env, stack, kind, value, body, globals, stamp)
+    = "range-upper-inclusive?" then observe-range (env, stack, kind, value, body, globals, stamp)
     = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "ratio" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "located" then located-quotient (env, stack, kind, value, body, globals, stamp)
@@ -2868,6 +3009,8 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "a" then "ok"
     = "p" then "ok"
     = "6" then "ok"
+    = "7" then "ok"
+    = "8" then "ok"
     = "b" then "ok"
     = "c" then "ok"
     = "o" then "ok"
@@ -2924,6 +3067,8 @@ pair-letter is fn (prior : String, token : String) -> String
     = "a" then prior
     = "p" then prior
     = "6" then prior
+    = "7" then prior
+    = "8" then prior
     = "c" then prior
     = "o" then prior
     = "s" then prior
@@ -3128,8 +3273,23 @@ reverse-list is fn ((env : List String, stack : List String, kind : String, valu
     = "" then bad-expr env
     otherwise (env, stack, kind, tmp, code, globals, increment stamp)
 
+range-infix is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  pending is stack prepend value prepend kind prepend x
+  op is range-flags x
+  op
+    = "" then bad-expr env
+    otherwise (env, pending prepend "bounds", "", "", body, globals, stamp)
+
+conjunction is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  domain is endpoint-type kind
+  domain
+    = "" then push-operator (env, stack, kind, value, body, globals, stamp, "and", "b")
+    otherwise (env, stack prepend value prepend kind prepend "and" prepend "interval", "", "", body, globals, stamp)
+
 builtin-infix is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
+    = "in" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
+    = "contains" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
     = "append" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     = "contains-entry" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "b")
     = "contains-sequence" then query-frame (env, stack, kind, value, body, globals, stamp, x, "j", "b")
@@ -3137,7 +3297,7 @@ builtin-infix is fn ((env : List String, stack : List String, kind : String, val
     = "remove-first" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "j")
     = "remove-all" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "j")
     = "reverse" then reverse-list (env, stack, kind, value, body, globals, stamp)
-    otherwise bad-expr env
+    otherwise range-infix (env, stack, kind, value, body, globals, stamp, x)
 
 infix-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   operator is find-name (env, x)
@@ -3164,7 +3324,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = ">=" then integer-frame (env, stack, kind, value, body, globals, stamp, "at-least", "b")
     = "=" then equality-frame (env, stack, kind, value, body, globals, stamp, x)
     = "!=" then equality-frame (env, stack, kind, value, body, globals, stamp, x)
-    = "and" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
+    = "and" then conjunction (env, stack, kind, value, body, globals, stamp)
     = "or" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "xor" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "concat" then concat-frame (env, stack, kind, value, body, globals, stamp)
@@ -3797,6 +3957,10 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "one" then (env, stack prepend x, "", "", body, globals, stamp)
     = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "range-lower" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "range-upper" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "range-lower-inclusive?" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "range-upper-inclusive?" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty" then (env, stack, "empty-text", "", body, globals, stamp)
     otherwise integer-literal (env, stack, body, globals, stamp, x)
 
@@ -7836,15 +8000,15 @@ statement is fn ((pubs : List String, env : List String, mode : String, result-t
 # reaches the entry block, so projections require a live list cell.
 branch-in is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String, test : String, next-mode : String, scope : List String, projection : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
-  begin is body concat "%test." concat stamp concat " = " concat test concat "
-br i1 %test." concat stamp concat ", label %yes." concat stamp concat ", label %no." concat stamp concat "
-yes." concat stamp concat ":
+  begin is body concat "%t." concat stamp concat "=" concat test concat "
+br i1 %t." concat stamp concat ",label %y." concat stamp concat ",label %n." concat stamp concat "
+y." concat stamp concat ":
 "
   raw is expected-expression (scope, action-operand line, begin concat projection, globals, increment stamp, result-ty)
   answer is raw result-contract result-ty
   ty is expr-type answer
   code is (expr-code answer) concat "ret " concat (typed-operand (ty, expr-value answer)) concat "
-no." concat stamp concat ":
+n." concat stamp concat ":
 "
   ty
     = result-ty then (pubs, next-arm (env, line), next-mode, result-ty, subject-ty, value, code, expr-data answer, expr-stamp answer, nil)
@@ -9611,6 +9775,10 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
     = "p" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @result.pair.text)
 "
     = "6" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @result.row.text)
+"
+    = "7" then slot concat " = call ptr @range.text(ptr " concat value concat ", ptr @identity.text)
+"
+    = "8" then slot concat " = call ptr @range.text(ptr " concat value concat ", ptr @ratio.text)
 "
     = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
 "
@@ -11841,11 +12009,117 @@ arithmetic-library is fn (needed : String, token : String) -> String
     = "division-domain" then "division" domain-library token
     otherwise needed number-library token
 
+# TOPAL-COMPILER-RANGE-001. A range retains both original bounds.
+# Each bound pairs an endpoint with its inclusive Boolean. Pass the
+# exact comparator directly so Int endpoints stay Int.
+range-runtime is fn (prefix : String) -> String
+  a is prefix concat "@range.closed = " concat (encode " ..= ") concat "@range.open = " concat (encode " <.. ")
+  b is a concat "@range.first = " concat (encode " .. ") concat "@range.last = " concat (encode " <..= ")
+  b concat llvm"define internal ptr @range.make(ptr %lo, ptr %hi, ptr %l, ptr %r) {
+  %a = call ptr @cons(ptr %lo, ptr %l)
+  %b = call ptr @cons(ptr %hi, ptr %r)
+  %value = call ptr @cons(ptr %a, ptr %b)
+  ret ptr %value
+}
+define internal i32 @range.compare(ptr %x, ptr %y) {
+  %a = call ptr @left(ptr %x)
+  %b = call ptr @right(ptr %x)
+  %c = call ptr @left(ptr %y)
+  %d = call ptr @right(ptr %y)
+  %ad = call ptr @f..int.multiply(ptr %a, ptr %d)
+  %bc = call ptr @f..int.multiply(ptr %b, ptr %c)
+  %sign = call i32 @f..int.compare(ptr %ad, ptr %bc)
+  ret i32 %sign
+}
+; Less, Equal and Greater have the Comparison ordinals 0, 1 and 2.
+define internal i1 @range.accept(ptr %bound, ptr %value, i32 %wanted, ptr %cmp) {
+  %endpoint = call ptr @left(ptr %bound)
+  %flag = call ptr @right(ptr %bound)
+  %order = call i32 %cmp(ptr %endpoint, ptr %value)
+  %strict = icmp eq i32 %order, %wanted
+  %same = icmp eq i32 %order, 1
+  %closed = icmp ne ptr %flag, null
+  %included = and i1 %same, %closed
+  %test = or i1 %strict, %included
+  ret i1 %test
+}
+define internal ptr @range.contains(ptr %interval, ptr %value, ptr %cmp) {
+  %lo = call ptr @left(ptr %interval)
+  %hi = call ptr @right(ptr %interval)
+  %a = call i1 @range.accept(ptr %lo, ptr %value, i32 0, ptr %cmp)
+  %b = call i1 @range.accept(ptr %hi, ptr %value, i32 2, ptr %cmp)
+  %both = and i1 %a, %b
+  %result = select i1 %both, ptr @truth, ptr null
+  ret ptr %result
+}
+define internal ptr @range.empty(ptr %interval, ptr %cmp) {
+  %lo = call ptr @left(ptr %interval)
+  %hi = call ptr @right(ptr %interval)
+  %l = call ptr @left(ptr %lo)
+  %r = call ptr @left(ptr %hi)
+  %a = call i1 @range.accept(ptr %lo, ptr %r, i32 0, ptr %cmp)
+  %b = call i1 @range.accept(ptr %hi, ptr %l, i32 2, ptr %cmp)
+  %both = and i1 %a, %b
+  %result = select i1 %both, ptr null, ptr @truth
+  ret ptr %result
+}
+; On a tie, choose the excluded endpoint when either side is open.
+define internal ptr @range.tighter(ptr %a, ptr %b, i32 %wanted, ptr %cmp) {
+  %value = call ptr @left(ptr %a)
+  %use.a = call i1 @range.accept(ptr %b, ptr %value, i32 %wanted, ptr %cmp)
+  %result = select i1 %use.a, ptr %a, ptr %b
+  ret ptr %result
+}
+define internal ptr @range.meet(ptr %x, ptr %y, ptr %cmp) {
+  %xl = call ptr @left(ptr %x)
+  %xr = call ptr @right(ptr %x)
+  %yl = call ptr @left(ptr %y)
+  %yr = call ptr @right(ptr %y)
+  %a = call ptr @range.tighter(ptr %xl, ptr %yl, i32 0, ptr %cmp)
+  %b = call ptr @range.tighter(ptr %xr, ptr %yr, i32 2, ptr %cmp)
+  %result = call ptr @cons(ptr %a, ptr %b)
+  ret ptr %result
+}
+define internal ptr @range.text(ptr %interval, ptr %show) {
+  %lo = call ptr @left(ptr %interval)
+  %hi = call ptr @right(ptr %interval)
+  %l = call ptr @left(ptr %lo)
+  %r = call ptr @left(ptr %hi)
+  %a = call ptr @right(ptr %lo)
+  %b = call ptr @right(ptr %hi)
+  %first = icmp ne ptr %a, null
+  %last = icmp ne ptr %b, null
+  %closed = select i1 %last, ptr @range.closed, ptr @range.first
+  %open = select i1 %last, ptr @range.last, ptr @range.open
+  %sep = select i1 %first, ptr %closed, ptr %open
+  %x = call ptr %show(ptr %l)
+  %y = call ptr %show(ptr %r)
+  %start = call ptr @join(ptr %x, ptr %sep)
+  %result = call ptr @join(ptr %start, ptr %y)
+  ret ptr %result
+}
+"llvm
+
+range-use is fn (prior : String, x : String) -> String
+  x
+    = "Range" then "yes"
+    = "..=" then "yes"
+    = ".." then "yes"
+    = "<.." then "yes"
+    = "<..=" then "yes"
+    otherwise prior
+
+range-support is fn ((tokens : List String, numbers : String)) -> String
+  needed is tokens fold "" { state, x } state range-use x
+  needed
+    = "yes" then range-runtime (selected-library "fraction")
+    otherwise required-library (numbers, "int")
+
 program-support is fn (tokens : List String) -> String
   numbers is tokens fold "no" { state, x } state arithmetic-library x
   queries is tokens fold "no" { state, x } state needs-search x
   changes is tokens fold "no" { state, x } state needs-removal x
-  with-libraries (tokens, required-library (numbers, "int"), required-library (queries, "search"), required-library (changes, "removal"))
+  with-libraries (tokens, range-support (tokens, numbers), required-library (queries, "search"), required-library (changes, "removal"))
 
 program-source is fn ((tokens : List String, context : List String)) -> String
   support is program-support tokens
@@ -12823,11 +13097,50 @@ rational-sequence is fn ((name : String, param : String, input : List String, ac
     = "ok" then ordered (put-row (put-tokens (action, arguments), single-word ")"))
     otherwise nil
 
+# TOPAL-COMPILER-GENERATOR-RANGE-001. Closed inclusive Int
+# operands only. Keep the two constructions on opposite sides
+# of the membership action.
+inclusive-operand is fn (tokens : List String) -> String
+  reversed is ordered tokens
+  check is fold-check (hd tokens, "(", hd reversed)
+  inner is tl (ordered (tl reversed))
+  a is fold-check (check, ")", fold-check (second inner, "..=", hd (more inner)))
+  fold-check (a, "", usable (integer-value (hd inner), usable (integer-value (third inner), "ok")))
+
+range-plan is fn ((name : String, param : String, actions : List String, rows : List String)) -> List String
+  ty is (single-word "Int") prepend "Range"
+  call is first-row rows
+  owner is hd call
+  loops is later-rows rows
+  loop is first-row loops
+  binder is hd (more loop)
+  rest is later-rows loops
+  action is first-row rest
+  test is more action
+  result is first-row (later-rows actions)
+  a is fold-check (id-name param, "ok", fold-check (id-name name, "ok", generator-owner (name, owner)))
+  b is fold-check (second call, "is", fold-check (third call, name, inclusive-operand (more call)))
+  c is fold-check (hd loop, owner, fold-check (second loop, "foreach", fold-check (third loop, "{", id-name binder)))
+  d is fold-check (row-key (tl (more loop)), " }", fold-check (hd (later-rows rest), "", c))
+  e is fold-check (hd action, "  ", fold-check (second action, "_", third action))
+  f is fold-check (e, "is", usable (integer-value (hd test), fold-check (second test, "in", third test)))
+  g is fold-check (f, binder, fold-check (hd (more test), "", d))
+  h is fold-check (hd result, "  ", fold-check (second result, param, third result))
+  i is fold-check (h, "and", inclusive-operand (more result))
+  j is fold-check (a, "ok", fold-check (b, "ok", fold-check (g, "ok", i)))
+  valid is fold-check (suspension (param, actions), "ok", j)
+  start is direction-binding (Empty String, param, ty, more call)
+  used is put-row (start prepend "_" prepend "is" prepend (hd test) prepend "in", single-word param)
+  valid
+    = "ok" then ordered (put-row (used, tl result))
+    otherwise Empty String
+
 direct-plan is fn ((name : String, param : String, input : List String, ty : List String, result : List String, actions : List String, rows : List String)) -> List String
   source is row-key input
   same is fold-check (row-key ty, source, fold-check (row-key result, source, source))
   same
     = " Result ( Rational , lang arithmetic ArithmeticErrorCode )" then rational-sequence (name, param, input, actions, rows)
+    = " Range Int" then range-plan (name, param, actions, rows)
     otherwise generator-start (name, param, input, ty, result, actions, generator-site (name, rows))
 
 # TOPAL-COMPILER-GENERATOR-LOCAL-FUNCTION-001. Validate the

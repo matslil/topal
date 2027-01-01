@@ -823,3 +823,13 @@ then migrate helpers and retire the superseded code as specified by
   [stage tests](../topal-bootstrap/src/stages/generators.rs)
   cover 227 of 322 current examples and 222 of the original 306.
   Selection among arbitrary overload sets remains open.
+* **Steps 1 and 2, finite ranges.** Shorten internal decision
+  labels to keep the growing module under the existing output
+  limit. Preserve endpoints and both inclusion flags in
+  `TOPAL-COMPILER-RANGE-001`. Compare Rational endpoints by
+  exact cross multiplication. A shared
+  [generator](../../examples/language/custom-generator-range-values.t)
+  also exercises membership before intersection under
+  `TOPAL-COMPILER-GENERATOR-RANGE-001`. The stage tests now
+  cover 231 of 322, with 226 of the original 306. Infinite
+  endpoints, collection selection and debugging remain open.

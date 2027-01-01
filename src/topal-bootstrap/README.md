@@ -391,6 +391,12 @@ lexical contexts remain open.
   The [generator code](../../examples/language/generator-error-codes.t)
   has its own identity and can occur in an immutable binding or product.
   Qualify each code with its namespace.
+* [Finite ranges](../../examples/language/finite-range-observation.t)
+  retain both endpoint values and inclusivity flags across observation,
+  membership, intersection, display and ordinary unary calls. Mixed
+  [Rational endpoints](../../examples/language/rational-ranges.t)
+  use an exact denominator of one for an Int. A closed inclusive Int
+  range can also cross one [suspension](../../examples/language/custom-generator-range-values.t).
 * [Custom generators](src/stages/generators.rs) support a closed
   declaration with a single input, Unit resumption and one direct
   consuming root `foreach`. The compiler expands the checked sequence

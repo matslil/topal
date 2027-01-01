@@ -13,6 +13,7 @@ fn check_first_stage() {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    ranges(compiler, application);
     local_scope(compiler, application);
     overloads(compiler, application);
     examples(compiler, application);
@@ -24,6 +25,64 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     transfers(compiler, application);
     close(compiler, application);
     nested_results(compiler, application);
+}
+
+// TOPAL-COMPILER-RANGE-001 and TOPAL-COMPILER-GENERATOR-RANGE-001
+fn ranges(compiler: &Path, application: &Path) {
+    let integers = include_str!("../../../../examples/language/inclusive-int-ranges.t");
+    let rationals = include_str!("../../../../examples/language/rational-ranges.t");
+    let observation = include_str!("../../../../examples/language/finite-range-observation.t");
+    let suspended = include_str!("../../../../examples/language/custom-generator-range-values.t");
+    check_closed(
+        compiler,
+        application,
+        integers,
+        "(0 ..= 10, 0 .. 10, 0 <.. 10, 0 <..= 10, true, false, false, false, false, true, 5 ..= 10, 20 ..= 10, true, false, false)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        rationals,
+        "(Rational ( 0, 1 ) ..= Rational ( 5, 2 ), Rational ( 1, 1 ) ..= Rational ( 5, 2 ), true, true, false)\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        observation,
+        "(true, false, -2, 3, false, true, Rational ( 1, 2 ), Rational ( 2, 1 ), true, false, 0 <..= 2, 0 .. 2, 0 ..= 1, false)\n",
+    );
+    check_closed(compiler, application, suspended, "5 ..= 10\n");
+    let ir = translate(compiler, suspended);
+    let initial = ir.find("call ptr @range.make(").unwrap();
+    let action = ir.find("call ptr @range.contains(").unwrap();
+    let resumed = ir.rfind("call ptr @range.make(").unwrap();
+    assert!(
+        initial < action && action < resumed && resumed < ir.find("call ptr @range.meet(").unwrap()
+    );
+    assert_eq!(ir.matches("call ptr @range.make(").count(), 2);
+    let header = super::HEADER;
+    let input = format!(
+        "{header}a is 1 ..= 2\nb is 1 <.. 2\nc is 3 .. 2\n(a and b, b and a, empty? c, 2 in a, 1 in b, 0.1 in (0 .. 1.0))\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &input,
+        "(1 <.. 2, 1 <.. 2, true, true, false, true)\n",
+    );
+    for bad in [
+        integers.replace("Range Int", "Range String"),
+        observation.replace("range-lower integer", "range-lower false"),
+        rationals.replace("0 ..= 2.5", "0 ..= true"),
+        suspended.replace("5 in interval", "5 in initial"),
+        format!("{header}(1 .. 2) and (1 .. 2.0)\n"),
+        format!("{header}true in (1 .. 2)\n"),
+        format!("{header}1.0 in (1 .. 2)\n"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-GENERATOR-OVERLOAD-001

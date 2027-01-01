@@ -17,7 +17,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         .split_once("\n}")
         .unwrap()
         .0;
-    let matched = body.find("br i1 %test.").unwrap();
+    let matched = body.find("br i1 %t.").unwrap();
     assert!(body.find(" = extractvalue {i32,ptr} %x.item, 1").unwrap() > matched);
     assert_eq!(body.matches("icmp eq i32").count(), 2);
     assert!(body.contains("call void @corrupt()\nunreachable"));
