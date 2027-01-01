@@ -1126,3 +1126,15 @@ then migrate helpers and retire the superseded code as specified by
   [label test](../topal-bootstrap/tests/fixtures/join-space.t).
   Retain earlier results across replacements. Avoid testing for
   the end of a table search until the key matches.
+* **Step 2, compound packaged operands and nominal sum fields.**
+  Under `TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001`, check
+  positional arity or label membership against each operand before
+  combining their fields. Preserve explicit evaluation order across
+  the two operands and delay omitted defaults until both are ready.
+  Keep the declared tag and payload representation for named sums
+  under `TOPAL-COMPILER-SUM-PACKAGED-FIELD-001`. The
+  [tests](../topal-bootstrap/src/stages/products.rs) check call
+  order, signatures, wrong-side labels, duplicate fields and invalid
+  defaults. These two examples bring coverage to 281 of 322 and
+  275 of the original 306. Overloaded declarations and more general
+  infix expressions still need checking.

@@ -7668,6 +7668,14 @@ field-default is fn ((pubs : List String, scope : List String, name : String, la
   updated is scope prepend ("@" concat symbol) prepend (key-for (key concat "/default"))
   (pubs, updated, name, labels, pending, closers, index, code concat body, expr-data answer, check)
 
+# TOPAL-COMPILER-SUM-PACKAGED-FIELD-001. A named payload
+# keeps the exact aggregate type of the earlier declaration.
+package-field-type is fn ((pubs : List String, ty : String, syntax : String)) -> String
+  size is find-name (pubs, "/sum/" concat ty)
+  size
+    = "" then syntax package-type ty
+    otherwise syntax
+
 package-member is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String)) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
   parts is cut-at (ordered pending, "default")
   header is before-tokens parts
@@ -7675,7 +7683,7 @@ package-member is fn ((pubs : List String, scope : List String, name : String, l
   key is package-key (name, label)
   ty is binding-classifier (pubs, skip-two header)
   syntax is fold-check (second header, ":", fold-check (id-name label, "ok", valid))
-  check is fold-check (find-name (scope, key), "", syntax package-type ty)
+  check is fold-check (find-name (scope, key), "", package-field-type (pubs, ty, syntax))
   typed is scope prepend ty prepend (key-for key)
   fields is typed prepend label prepend (key-for (package-key (name, "/" concat index)))
   missing is split-remaining parts
@@ -14656,13 +14664,266 @@ literal-mode is fn (mode : String, x : String) -> String
     = "return" then "direct"
     otherwise mode needs-index x
 
-compile-unit is fn ((tokens : List String, support : String, context : List String)) -> String
+ordinary-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   mode is tokens fold "share" { state, x } state literal-mode x
   mode
     = "direct" then ordered-unit (tokens, support, context)
     = "index" then ordered-unit (tokens, support, context)
     = "characters" then ordered-unit (tokens, support, context)
     otherwise intern-unit (tokens, support, context)
+
+# TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001. Keep each
+# operand's declared labels until its own explicit arguments have
+# been checked. The ordinary package checker handles the combined
+# field list, default dependencies and flattened call convention.
+package-interior is fn (tokens : List String) -> List String
+  reversed is ordered tokens
+  ok is fold-check (hd tokens, "(", hd reversed)
+  ok
+    = ")" then tl (ordered (tl reversed))
+    otherwise Empty String
+
+operand-declaration is fn (tokens : List String) -> List String
+  open is hd tokens
+  open
+    = "(" then package-interior tokens
+    otherwise tokens
+
+accumulate-operand is fn ((group : List String, left : List String, right : List String, phase : String, x : String)) -> (List String, List String, List String, String)
+  phase
+    = "left" then (group, left prepend x, right, phase)
+    otherwise (group, left, right prepend x, phase)
+
+package-shape is fn ((a : String, b : String)) -> String
+  a
+    = "(" then "package"
+    otherwise fold-check (b, "(", "package")
+
+partition-operands is fn ((closers : List String, left : List String, right : List String, phase : String), x : String) -> (List String, List String, List String, String)
+  item is traversal-delimiter (closers, x)
+  group is traversal-stack (closers, x)
+  split is fold-check (item, ",", phase)
+  split
+    = "left" then (group, left, right, "right")
+    = "right" then (group, left, right, "invalid")
+    otherwise accumulate-operand (group, left, right, phase, x)
+
+operand-parts is fn ((closers : List String, left : List String, right : List String, phase : String)) -> List String
+  valid is fold-check (hd closers, "", phase)
+  valid
+    = "right" then prepend-all ((ordered right) prepend "/rhs", left)
+    otherwise Empty String
+
+operand-header is fn ((env : List String, output : List String, original : List String, parts : List String)) -> (List String, List String)
+  cut is cut-at (parts, "/rhs")
+  name is hd original
+  a is before-tokens cut
+  b is after-tokens cut
+  first is operand-declaration a
+  last is operand-declaration b
+  both is package-shape (hd a, hd b)
+  valid is usable (hd first, usable (hd last, both))
+  key is "/operands/" concat name
+  head is output prepend name prepend "is" prepend "fn" prepend "(" prepend "("
+  fields is prepend-all ((prepend-all (head, first)) prepend ",", last)
+  result is after-tokens (cut-at (original, "->"))
+  header is prepend-all (fields prepend ")" prepend ")" prepend "->", result)
+  scope is remember-body (remember-body (env, key concat "/a", a), key concat "/b", b)
+  valid
+    = "package" then (scope prepend "compound" prepend (key-for name), header)
+    otherwise (env, prepend-all (output, original))
+
+package-signature is fn ((env : List String, output : List String, line : List String)) -> (List String, List String)
+  params is before-tokens (cut-at (more line, "->"))
+  args is package-interior params
+  nil is Empty String
+  initial is (nil, nil, nil, "left")
+  split is args fold initial { state, x } state partition-operands x
+  operand-header (env, output, line, operand-parts split)
+
+# Read the field names in declaration order. Parentheses of
+# types, constructor defaults and calls shield internal commas.
+operand-names is fn ((closers : List String, names : List String, phase : String), x : String) -> (List String, List String, String)
+  next is traversal-stack (closers, x)
+  item is traversal-delimiter (closers, x)
+  form is fold-check (phase, "field", "label")
+  select is fold-check (item, ",", "field")
+  form
+    = "label" then (next, names prepend x, "type")
+    otherwise (next, names, select)
+
+operand-labels is fn ((closers : List String, names : List String, phase : String)) -> List String
+  ordered names
+
+field-allowed is fn ((names : List String, label : String)) -> String
+  names fold "" { prior, x } pending-name (label, prior, x)
+
+explicit-field is fn ((names : List String, remaining : List String, mode : String, out : List String, pending : List String, closers : List String, check : String)) -> (List String, List String, String, List String, List String, List String, String)
+  source is ordered pending
+  label is hd source
+  positional is hd remaining
+  delimiter is second source
+  next is out prepend positional prepend "is"
+  allowed is field-allowed (names, label)
+  named is fold-check (delimiter, "is", fold-check (allowed, "yes", usable (third source, check)))
+  valid is usable (positional, usable (label, check))
+  mode
+    = "named" then (names, tl remaining, mode, (prepend-all (out, source)) prepend ",", Empty String, closers, named)
+    otherwise (names, tl remaining, mode, (prepend-all (next, source)) prepend ",", Empty String, closers, valid)
+
+explicit-step is fn ((names : List String, remaining : List String, mode : String, out : List String, pending : List String, closers : List String, check : String), x : String) -> (List String, List String, String, List String, List String, List String, String)
+  delimiter is traversal-delimiter (closers, x)
+  delimiter
+    = "," then explicit-field (names, remaining, mode, out, pending, closers, check)
+    otherwise (names, remaining, mode, out, pending prepend x, traversal-stack (closers, x), check)
+
+explicit-check is fn ((missing : String, count : String, valid : String)) -> String
+  count
+    = "" then valid
+    otherwise fold-check (missing, "ok", valid)
+
+explicit-end is fn ((names : List String, remaining : List String, mode : String, out : List String, pending : List String, closers : List String, check : String)) -> List String
+  missing is fold-check (mode, "named", "ok")
+  valid is fold-check (hd closers, "", check)
+  count is hd remaining
+  final is explicit-check (missing, count, valid)
+  final
+    = "ok" then ordered (tl out)
+    otherwise Empty String
+
+expand-package is fn ((decl : List String, operand : List String)) -> List String
+  nil is Empty String
+  parts is package-interior decl
+  fields is parts fold (nil, nil, "field") { state, x } state operand-names x
+  names is operand-labels fields
+  terms is package-interior operand
+  style is fold-check (second terms, "is", "named")
+  initial is (names, names, style, nil, nil, nil, "ok")
+  final is terms fold initial { state, x } state explicit-step x
+  explicit-end (explicit-field final)
+
+explicit-operand is fn ((decl : List String, operand : List String)) -> List String
+  first is hd decl
+  first
+    = "(" then expand-package (decl, operand)
+    otherwise operand prepend "is" prepend first
+
+# At an infix name the left operand is the nearest complete
+# group or atom. Scan the right operand until its matching close.
+left-bracket is fn (x : String) -> String
+  x
+    = ")" then "("
+    = "(" then ")"
+    = "}" then "{"
+    = "{" then "}"
+    otherwise x
+
+left-group is fn ((closers : List String, value : List String, rest : List String, phase : String), x : String) -> (List String, List String, List String, String)
+  group is traversal-stack (closers, left-bracket x)
+  next is fold-check (hd group, "", "done")
+  phase
+    = "done" then (closers, value, rest prepend x, phase)
+    otherwise (group, value prepend x, rest, next)
+
+left-cut is fn ((closers : List String, value : List String, rest : List String, phase : String)) -> List String
+  phase
+    = "done" then prepend-all ((ordered rest) prepend "/before", ordered value)
+    otherwise Empty String
+
+begin-operands is fn ((env : List String, out : List String, name : String)) -> (List String, List String, String, List String, List String, List String)
+  nil is Empty String
+  initial is (nil, nil, nil, "")
+  final is out fold initial { state, x } state left-group x
+  parts is cut-at (left-cut final, "/before")
+  (env, after-tokens parts, name, before-tokens parts, nil, nil)
+
+finish-operands is fn ((env : List String, out : List String, name : String, left : List String, right : List String)) -> (List String, List String, String, List String, List String, List String)
+  key is "/operands/" concat name
+  a is explicit-operand (scope-tokens (env, key concat "/a"), left)
+  b is explicit-operand (scope-tokens (env, key concat "/b"), right)
+  first is prepend-all (out prepend name prepend "(", a)
+  all is (prepend-all (first prepend ",", b)) prepend ")"
+  valid is usable (hd left, usable (hd right, usable (hd a, usable (hd b, "ok"))))
+  nil is Empty String
+  valid
+    = "ok" then (env, all, "", nil, nil, nil)
+    otherwise (env, out prepend "/invalid", "", nil, nil, nil)
+
+take-right is fn ((env : List String, out : List String, name : String, left : List String, right : List String, closers : List String, x : String)) -> (List String, List String, String, List String, List String, List String)
+  group is traversal-stack (closers, x)
+  last is hd group
+  last
+    = "" then finish-operands (env, out, name, left, ordered (right prepend x))
+    otherwise (env, out, name, left, right prepend x, group)
+
+operand-token is fn ((env : List String, out : List String, name : String, left : List String, right : List String, closers : List String), x : String) -> (List String, List String, String, List String, List String, List String)
+  kind is fold-check (name, "", find-name (env, x))
+  kind
+    = "compound" then begin-operands (env, out, x)
+    = "" then (env, out prepend x, name, left, right, closers)
+    otherwise take-right (env, out, name, left, right, closers, x)
+
+operand-line is fn ((env : List String, out : List String, name : String, left : List String, right : List String, closers : List String)) -> (List String, List String)
+  name
+    = "" then (env, out)
+    otherwise (env, out prepend "/invalid")
+
+compound-call is fn ((env : List String, out : List String, line : List String)) -> (List String, List String)
+  nil is Empty String
+  initial is (env, out, "", nil, nil, nil)
+  final is line fold initial { state, x } state operand-token x
+  env
+    Empty then (env, prepend-all (out, line))
+    Entry (one, rest) then operand-line final
+
+compound-row is fn ((env : List String, out : List String, line : List String)) -> (List String, List String)
+  form is fold-check (second line, "is", third line)
+  form
+    = "fn" then package-signature (env, out, line)
+    otherwise compound-call (env, out, line)
+
+compound-newline is fn ((env : List String, out : List String), x : String) -> (List String, List String, List String)
+  (env, out prepend x, Empty String)
+
+compound-line is fn ((env : List String, out : List String, pending : List String), x : String) -> (List String, List String, List String)
+  x
+    = "
+" then (compound-row (env, out, ordered pending)) compound-newline x
+    otherwise (env, out, pending prepend x)
+
+compound-end is fn ((env : List String, out : List String, pending : List String)) -> List String
+  env
+    Empty then Empty String
+    Entry (one, rest) then ordered out
+
+compound-program is fn (tokens : List String) -> List String
+  nil is Empty String
+  initial is (nil, nil, nil)
+  final is tokens fold initial { state, x } state compound-line x
+  compound-end final
+
+compound-unit is fn ((tokens : List String, support : String, context : List String)) -> String
+  expanded is compound-program tokens
+  expanded
+    Empty then ""
+    Entry (one, rest) then ordinary-unit (expanded, support, context)
+
+package-candidate is fn (prior : String, x : String) -> String
+  x
+    = "default" then "named"
+    otherwise prior named-argument x
+
+check-compound is fn ((tokens : List String, support : String, context : List String)) -> String
+  mode is tokens fold "" { state, x } state package-candidate x
+  mode
+    = "named" then compound-unit (tokens, support, context)
+    otherwise ""
+
+compile-unit is fn ((tokens : List String, support : String, context : List String)) -> String
+  module is ordinary-unit (tokens, support, context)
+  module
+    = "" then check-compound (tokens, support, context)
+    otherwise module
 
 guarded-arithmetic is fn (source : String) -> String
   library is private-library (source, ".int.")

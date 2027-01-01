@@ -9,6 +9,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     list_boundaries(compiler, application);
     record_boundaries(compiler, application);
     packages(compiler, application);
+    compound_packages(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -399,10 +400,54 @@ fn check_first_stage() {
     let module = super::emit::module(&super::compiler_program());
     super::publish(&module, &compiler, super::COMPILER).unwrap();
     packaged_containers(&compiler, &work.0.join("application"));
+    compound_packages(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
     repeated_captures(&compiler, &work.0.join("application"));
+}
+
+// TOPAL-COMPILER-COMPOUND-PACKAGED-OPERAND-001 and
+// TOPAL-COMPILER-SUM-PACKAGED-FIELD-001.
+fn compound_packages(compiler: &Path, application: &Path) {
+    let source =
+        include_str!("../../../../examples/language/compound-packaged-function-operands.t");
+    let sums = include_str!("../../../../examples/language/sum-packaged-function-fields.t");
+    check_closed(compiler, application, source, "(42, 42, 42, 42, 42)\n");
+    check_closed(compiler, application, sums, "(42, 42, 42, 42)\n");
+    let ir = translate(compiler, source);
+    let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
+    let first = main.split_once("call fastcc ptr @f.combine(").unwrap().0;
+    let left = first.find("call ptr @f.left-value(").unwrap();
+    let right = first.find("call ptr @f.right-value(").unwrap();
+    let default = first
+        .find("call fastcc ptr @.default.combine.right-offset(")
+        .unwrap();
+    assert!(left < right && right < default);
+    assert_eq!(main.matches("call ptr @f.left-value(").count(), 1);
+    assert_eq!(main.matches("call ptr @f.right-value(").count(), 1);
+    assert_eq!(main.matches("call fastcc ptr @f.combine(").count(), 3);
+    assert!(ir.contains("define internal fastcc ptr @f.combine(ptr %x.left, ptr %x.left-offset, ptr %x.right, ptr %x.right-offset)"));
+    let ir = translate(compiler, sums);
+    assert!(
+        ir.contains("define internal fastcc ptr @f.score({i32,ptr} %x.message, ptr %x.fallback)")
+    );
+    assert!(ir.contains("call fastcc {i32,ptr} @.default.score.message()"));
+    for bad in [
+        source.replace("left-offset is 1", "right-offset is 1"),
+        source.replace("right-offset is 1", "left-offset is 1"),
+        source.replace("right-offset : Int", "left : Int"),
+        source.replace("(20, 1) combine", "(20) combine"),
+        source.replace("20 shift", "false shift"),
+        source.replace("amount is 21", "offset is 21"),
+        source.replace("amount is 21", "amount is 21, base is 1"),
+        sums.replace("default Stop", "default 42"),
+        sums.replace("message is make-message ()", "message is 42"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001.

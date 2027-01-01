@@ -603,16 +603,19 @@ lexical contexts remain open.
 * An ordinary function with one [packaged operand](../../examples/language/packaged-function-operand.t)
   can accept [labeled arguments in any order](../../examples/language/packaged-function-association-order.t).
   For declarations with defaults or labeled calls, the compiler
-  passes scalar, List, simple Optional, arithmetic Result and finite
-  Range fields as separate private parameters. The
+  passes scalar, List, simple Optional, arithmetic Result, finite
+  Range and [named sum](../../examples/language/sum-packaged-function-fields.t)
+  fields as separate private parameters. The
   [container example](../../examples/language/container-packaged-fields.t)
   also displays two calls returning four fields each in a final Tuple.
   It evaluates supplied expressions in source order,
   then calls the omitted closed defaults in declaration order.
   Positional calls to these declarations must supply every field.
   Positional-only declarations without defaults still use the
-  product path. Compound packages and overloaded labeled calls remain
-  open.
+  product path. The [compound example](../../examples/language/compound-packaged-function-operands.t)
+  combines two packaged operands or a standalone operand and a
+  package. Each side must supply its own fields. Overloaded labeled
+  calls remain open.
 * Ordinary functions support empty argument lists and acyclic
   [calls to later declarations](../../examples/language/forward-function-declarations.t).
   The compiler first checks declarations in order. When that fails,
