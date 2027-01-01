@@ -195,7 +195,20 @@ fn repeated_entries_share_only_initialized_cells() {
     publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
     let source = include_str!("../tests/fixtures/entry-space.t");
     let ir = translate(&compiler, source);
-    assert!(ir.contains("call ptr @immutable.cell(ptr %x, ptr %y, i64 262144)"));
+    // The two immutable-cell tables precede linked and short Strings.
+    // Ensure the List and product wrappers still use distinct regions.
+    for (wrapper, offset) in [("cons", 0), ("p", 65536)] {
+        let (_, definition) = ir
+            .split_once(&format!(
+                "define internal ptr @{wrapper}(ptr %x, ptr %y) {{"
+            ))
+            .unwrap();
+        let (body, _) = definition.split_once("\n}").unwrap();
+        assert!(body.contains(&format!(
+            "call ptr @immutable.cell(ptr %x, ptr %y, i64 {offset})"
+        )));
+    }
+    assert!(ir.contains("@used = internal global i64 524288, align 8"));
     assert!(!ir.contains("call ptr @cons(ptr null,"));
     publish(&ir, &application, COMPILER).unwrap();
     let mut input = vec![b'x'; 1 << 20];
