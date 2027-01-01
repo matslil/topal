@@ -1295,3 +1295,13 @@ then migrate helpers and retire the superseded code as specified by
   and [message transactions](../../examples/language/task-message-transactions.t)
   bring first-stage coverage to 302 of 322 and 286 of the original
   306. General scheduling, effects and task debug views remain open.
+* **Step 2, exact overloaded environments.** Under
+  `TOPAL-COMPILER-OVERLOAD-ENVIRONMENT-001`, assign private names
+  to distinct input families before checking the call graph. Check
+  the complete argument, visibility and independent recursion proof
+  using the same identity as the capture pass. Verify the precise
+  ABI of cross-overload, root, context, recursive and product calls.
+  Reject collisions, unavailable members and ambiguous conversions.
+  The [overload example](../../examples/language/overload-environments.t)
+  brings first-stage coverage to 303 of 322 and 287 of the original
+  306. General overload evidence and debug views remain open.

@@ -343,6 +343,12 @@ lexical contexts remain open.
   immutable source. Other builders update only fresh cells before
   publishing the header. Dynamic positions and runtime collision
   diagnostics remain open.
+* [Overload environments](../../examples/language/overload-environments.t)
+  support separated unary Int, Boolean, String, Tuple and Record
+  input families. A literal or a known parameter can select a
+  declaration before the capture graph is built. Each call then
+  receives the selected declaration's ordered captures. Ambiguous
+  choices and collisions with generated names fail closed.
 * [Recursive scalar captures](../../examples/language/recursive-scalar-environments.t)
   keep the defining context and live root in distinct hidden
   arguments. Once a cycle passes its ordinary termination check,

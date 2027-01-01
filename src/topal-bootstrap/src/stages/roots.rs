@@ -3,11 +3,98 @@
 use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
+#[test]
+fn check_first_stage() {
+    let work = super::work();
+    let compiler = work.0.join("compiler");
+    let module = super::emit::module(&super::compiler_program());
+    super::publish(&module, &compiler, super::COMPILER).unwrap();
+    check(&compiler, &work.0.join("application"));
+}
+
+// TOPAL-COMPILER-OVERLOAD-ENVIRONMENT-001.
+fn overloads(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/overload-environments.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(40, \"context\", (2, \"context-pair\"), (7, \"root-pair\"), 7, \"root\", 47, 40, \"root\")\n",
+    );
+    let ir = translate(compiler, source);
+    for (name, suffix) in [
+        (
+            "choose-context-selected-integer",
+            ", ptr %root.context.context-number)",
+        ),
+        (
+            "choose-context-selected-text",
+            ", ptr %root.context.context-label)",
+        ),
+        ("choose-root-selected-integer", ", ptr %root.live-number)"),
+        ("choose-root-selected-text", ", ptr %root.live-label)"),
+        (
+            "choose-product-selected-tuple",
+            ", ptr %root.context.context-number)",
+        ),
+        ("choose-product-selected-record", ", ptr %root.live-label)"),
+        (
+            "cross-selected-integer",
+            ", ptr %root.context.context-number, ptr %root.live-number)",
+        ),
+        (
+            "cross-selected-text",
+            ", ptr %root.context.context-number, ptr %root.live-number)",
+        ),
+    ] {
+        let marker = format!("define internal fastcc ptr @f.{name}(");
+        let definition = ir
+            .split_once(&marker)
+            .unwrap_or_else(|| panic!("{name}"))
+            .1
+            .lines()
+            .next()
+            .unwrap();
+        assert!(
+            definition
+                .split_once(')')
+                .unwrap()
+                .0
+                .ends_with(suffix.trim_end_matches(')')),
+            "{name}: {definition}"
+        );
+        assert_eq!(
+            definition.matches("%root.").count(),
+            suffix.matches("%root.").count()
+        );
+    }
+    let small = format!(
+        "{HEADER}n is 40\npick is fn (value : Int) -> Int\n  @ n + value\npick is fn (value : String) -> Int\n  root m\nrelay is fn (x : Int) -> Int\n  pick (x + 1)\nm is 9\n(relay 1, pick \"text\")"
+    );
+    check_closed(compiler, application, &small, "(42, 9)\n");
+    for bad in [
+        small.replace("value : String", "value : Int"),
+        small
+            .replace("value : String", "value : Nat")
+            .replace("pick \"text\"", "pick 1"),
+        small.replace("pick (x + 1)", "pick true"),
+        small.replace("pick (x + 1)", "pick (x + true)"),
+        small.replace("m is 9", "pick-selected-text is 7\nm is 9"),
+        source.replace("value - 1", "value + 1"),
+        source.replace("root live-label", "root missing"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
     namespaces(compiler, application);
     scope_parameters(compiler, application);
     defining_context(compiler, application);
     aggregate_captures(compiler, application);
+    overloads(compiler, application);
     let direct = include_str!("../../../../examples/language/function-root-data.t");
     let forwarded = include_str!("../../../../examples/language/function-root-data-forwarding.t");
     for source in [direct, forwarded] {

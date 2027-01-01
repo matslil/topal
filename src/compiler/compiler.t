@@ -16964,10 +16964,142 @@ check-compound is fn ((tokens : List String, support : String, context : List St
     = "named" then compound-unit (tokens, support, context)
     otherwise ""
 
+# TOPAL-COMPILER-OVERLOAD-ENVIRONMENT-001. A call whose input
+# family is already known has a unique declaration in this subset.
+# Give that declaration a collision-free private name before the
+# capture pass. The ordinary checker still checks the complete
+# argument, result, visibility and termination proof at each edge.
+family-kind is fn (ty : String) -> String
+  ty
+    = "Int" then "integer"
+    = "String" then "text"
+    = "Boolean" then "boolean"
+    = "Record" then "record"
+    = "(" then "tuple"
+    otherwise ""
+
+family-header is fn (tail : List String) -> String
+  input is more tail
+  ty is skip-two input
+  form is hd ty
+  end is second ty
+  valid is fold-check (third tail, "(", fold-check (second input, ":", family-kind form))
+  form
+    = "Record" then valid
+    = "(" then valid
+    otherwise fold-check (end, ")", valid)
+
+family-single is fn (valid : String) -> String
+  valid
+    = "multi" then "single"
+    otherwise "unsupported"
+
+family-status is fn ((prior : String, valid : String)) -> String
+  prior
+    = "single" then valid
+    = "multi" then valid
+    = "" then family-single valid
+    otherwise "bad"
+
+family-register is fn ((scope : List String, tail : List String, name : String)) -> List String
+  kind is family-header tail
+  key is "/family/" concat name
+  old is find-name (scope, key)
+  member is key concat "/" concat kind
+  symbol is name concat "-selected-" concat kind
+  fresh is fold-check (find-name (scope, member), "", fold-check (find-name (scope, symbol), "", "multi"))
+  label is fold-check (id-name name, "ok", fresh)
+  valid is fold-check (family-kind (hd (skip-two (more tail))), kind, usable (kind, label))
+  checked is family-status (old, valid)
+  choice is scope prepend symbol prepend (key-for member)
+  choice prepend checked prepend (key-for key)
+
+family-scan is fn ((scope : List String, tail : List String), x : String) -> (List String, List String)
+  header is fold-check (hd tail, "is", second tail)
+  header
+    = "fn" then (family-register (scope, tail, x), tl tail)
+    otherwise (scope, tl tail)
+
+family-atom is fn ((param : String, kind : String, token : String)) -> String
+  token
+    = q"""q then "text"
+    = "/intern" then "text"
+    = "true" then "boolean"
+    = "false" then "boolean"
+    = param then kind
+    otherwise usable (integer-value token, "integer")
+
+family-product is fn ((param : String, kind : String, tail : List String, next : String)) -> String
+  next
+    = "is" then "record"
+    = "," then "tuple"
+    otherwise family-atom (param, kind, second tail)
+
+family-input is fn ((param : String, kind : String, tail : List String)) -> String
+  head is hd tail
+  next is third tail
+  head
+    = "is" then family-header tail
+    = "(" then family-product (param, kind, tail, next)
+    otherwise family-atom (param, kind, head)
+
+family-target is fn ((scope : List String, param : String, kind : String, name : String, key : String, group : String, tail : List String)) -> String
+  group
+    = "bad" then ""
+    = "multi" then find-name (scope, key concat "/" concat (family-input (param, kind, tail)))
+    otherwise name
+
+family-emit is fn ((scope : List String, param : String, kind : String, out : List String, status : String, tail : List String), x : String) -> (List String, String, String, List String, String, List String)
+  key is "/family/" concat x
+  group is find-name (scope, key)
+  target-name is family-target (scope, param, kind, x, key, group, tail)
+  next is usable (target-name, status)
+  header is fold-check (hd tail, "is", second tail)
+  header
+    = "fn" then (scope, hd (more tail), family-header tail, out prepend target-name, next, tl tail)
+    otherwise (scope, param, kind, out prepend target-name, next, tl tail)
+
+family-ordered is fn ((scope : List String, param : String, kind : String, out : List String, status : String, tail : List String)) -> List String
+  status
+    = "ok" then ordered out
+    otherwise Empty String
+
+family-resolve is fn ((scope : List String, rest : List String), tokens : List String) -> List String
+  initial is (scope, "", "", Empty String, "ok", tl tokens)
+  final is tokens fold initial { state, x } state family-emit x
+  family-ordered final
+
+family-names is fn (scope : List String, x : String) -> List String
+  scope prepend "used" prepend (key-for x)
+
+family-source is fn (tokens : List String) -> List String
+  occupied is tokens fold (Empty String) { state, x } state family-names x
+  initial is (occupied, tl tokens)
+  final is tokens fold initial { state, x } state family-scan x
+  final family-resolve tokens
+
+family-unit is fn ((tokens : List String, support : String, context : List String)) -> String
+  selected is family-source tokens
+  selected
+    Empty then ""
+    Entry (one, rest) then ordinary-unit (selected, support, context)
+
+retry-family is fn ((tokens : List String, support : String, context : List String)) -> String
+  mode is tokens fold "" { state, x } state root-token x
+  mode
+    = "live" then family-unit (tokens, support, context)
+    otherwise ""
+
+retry-compound is fn ((tokens : List String, support : String, context : List String)) -> String
+  module is check-compound (tokens, support, context)
+  module
+    = "" then retry-family (tokens, support, context)
+    otherwise module
+
 compile-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   module is ordinary-unit (tokens, support, context)
   module
-    = "" then check-compound (tokens, support, context)
+    = "" then retry-compound (tokens, support, context)
     otherwise module
 
 guarded-arithmetic is fn (source : String) -> String
