@@ -13,12 +13,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     packaged_snapshots(compiler, application);
     packaged_functions(compiler, application);
     symbolic_values(compiler, application);
-    nested_numbers(compiler, application);
-    flat_rows(compiler, application);
-    selected_rows(compiler, application);
-    second_operand(compiler, application);
-    sum_rows(compiler, application);
-    nested_reports(compiler, application);
+    row_cases(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -402,6 +397,15 @@ fn record_boundaries(compiler: &Path, application: &Path) {
     }
 }
 
+fn row_cases(compiler: &Path, application: &Path) {
+    nested_numbers(compiler, application);
+    flat_rows(compiler, application);
+    selected_rows(compiler, application);
+    second_operand(compiler, application);
+    sum_rows(compiler, application);
+    nested_reports(compiler, application);
+}
+
 #[test]
 fn check_first_stage() {
     let work = super::work();
@@ -413,12 +417,7 @@ fn check_first_stage() {
     packaged_snapshots(&compiler, &work.0.join("application"));
     packaged_functions(&compiler, &work.0.join("application"));
     symbolic_values(&compiler, &work.0.join("application"));
-    nested_numbers(&compiler, &work.0.join("application"));
-    flat_rows(&compiler, &work.0.join("application"));
-    selected_rows(&compiler, &work.0.join("application"));
-    second_operand(&compiler, &work.0.join("application"));
-    sum_rows(&compiler, &work.0.join("application"));
-    nested_reports(&compiler, &work.0.join("application"));
+    row_cases(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
