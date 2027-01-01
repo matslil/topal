@@ -7,6 +7,16 @@ pub const SUPPORT: &str = r"
 @used = internal global i64 8192, align 8
 declare void @exhausted() noreturn
 
+define internal ptr @product(ptr %out, i64 %bytes) {
+  %fresh = icmp eq ptr %out, null
+  br i1 %fresh, label %allocate, label %reuse
+allocate:
+  %result = call ptr @reserve(i64 %bytes)
+  ret ptr %result
+reuse:
+  ret ptr %out
+}
+
 define internal ptr @reserve(i64 %bytes) {
   %before = load i64, ptr @used, align 8
   %plus = add i64 %bytes, 7

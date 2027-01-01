@@ -2950,11 +2950,254 @@ store i64 " concat (second stack) concat ", ptr " concat tmp concat ", align 8
     = "i" then (env, skip-two stack, "9", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-UNICODE-FOLD-001. The compiler source uses
+# TOPAL-BOOT-PROFILE-006 to keep exact Unicode 17 literal contents.
+# Paired uppercase and lowercase entries cover the regular mappings
+# in the current repertoire. Empty evidence rejects an unknown scalar.
+case-pair is fn ((needle : String, first : String, cap : String, small : String), ch : String) -> (String, String, String, String)
+  ch
+    = needle then (needle, "", first, ch)
+    otherwise (needle, "", cap, small)
+
+case-lookup is fn ((needle : String, first : String, cap : String, small : String), ch : String) -> (String, String, String, String)
+  first
+    = "" then (needle, ch, cap, small)
+    = needle then (needle, "", first, ch)
+    otherwise (needle, first, cap, small) case-pair ch
+
+case-other is fn (ch : String) -> (String, String, String, String)
+  ch byte-count Utf8
+    = 1 then (ch, ch, ch, "break")
+    otherwise ("", "", "", "bad")
+
+regular-case is fn ((needle : String, first : String, cap : String, small : String)) -> (String, String, String, String)
+  cap
+    = "" then case-other needle
+    otherwise (cap, small, small, "letter")
+
+case-data is fn (ch : String) -> (String, String, String, String)
+  letters is "AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZzÀàÁáÂâÃãÄäÅåÆæÇçÈèÉéÊêËëÌìÍíÎîÏïÐðÑñÒòÓóÔôÕõÖöØøÙùÚúÛûÜüÝýÞþŸÿΑαΒβΓγΔδΕεΖζΗηΘθΙιΚκΛλΜμΝνΞξΟοΠπΡρΣσΤτΥυΦφΧχΨψΩω"
+  initial is (ch, "", "", "")
+  final is (unicode-scalar-characters letters) fold initial { state, x } state case-lookup ("" concat x)
+  regular-case final
+
+# SpecialCasing and CaseFolding include expansions. The two
+# sigma forms fold alike. Only lower uses contextual Final_Sigma.
+case-info is fn (ch : String) -> (String, String, String, String)
+  ch
+    = "ß" then ("SS", ch, "ss", "letter")
+    = "ẞ" then (ch, "ß", "ss", "letter")
+    = "İ" then (ch, "i̇", "i̇", "letter")
+    = "ı" then ("I", ch, ch, "letter")
+    = "ς" then ("Σ", ch, "σ", "letter")
+    = "'" then (ch, ch, ch, "skip")
+    = "." then (ch, ch, ch, "skip")
+    = ":" then (ch, ch, ch, "skip")
+    = "^" then (ch, ch, ch, "skip")
+    = "`" then (ch, ch, ch, "skip")
+    = "́" then (ch, ch, ch, "skip")
+    = "̀" then (ch, ch, ch, "skip")
+    = "̇" then (ch, ch, ch, "skip")
+    = "̈" then (ch, ch, ch, "skip")
+    otherwise case-data ch
+
+mapped-letter is fn ((cap : String, small : String, folded : String, class : String), op : String) -> String
+  op
+    = "upper" then cap
+    = "lower" then small
+    otherwise folded
+
+case-class is fn ((cap : String, small : String, folded : String, class : String)) -> String
+  class
+
+sigma-form is fn (class : String) -> String
+  class
+    = "letter" then "σ"
+    otherwise "ς"
+
+flush-sigma is fn ((out : String, pending : String, after : String, following : String)) -> String
+  pending
+    = "yes" then out concat (sigma-form following) concat after
+    otherwise out
+
+case-skip is fn ((op : String, prior : String, pending : String, after : String, out : String, ch : String)) -> (String, String, String, String, String)
+  pending
+    = "yes" then (op, prior, pending, after concat ch, out)
+    otherwise (op, prior, pending, after, out concat ch)
+
+case-branch is fn ((dispatch : String, key : String)) -> String
+  dispatch
+    = "skip" then dispatch
+    otherwise key
+
+case-next is fn ((op : String, prior : String, pending : String, after : String, out : String), ch : String) -> (String, String, String, String, String)
+  info is case-info ch
+  class is case-class info
+  text is flush-sigma (out, pending, after, class)
+  key is op concat prior concat ch
+  test is case-branch (class, key)
+  test
+    = "skip" then case-skip (op, prior, pending, after, out, ch)
+    = "lowerletterΣ" then (op, "letter", "yes", "", text)
+    otherwise (op, class, "", "", text concat (info mapped-letter op))
+
+case-step is fn ((op : String, prior : String, pending : String, after : String, out : String), ch : String) -> (String, String, String, String, String)
+  prior
+    = "bad" then (op, "bad", "", "", "")
+    = "prefix" then (op, "break", "", "", "")
+    otherwise (op, prior, pending, after, out) case-next ch
+
+case-final is fn ((op : String, prior : String, pending : String, after : String, out : String)) -> (String, String)
+  prior
+    = "bad" then ("bad", "")
+    otherwise ("ok", flush-sigma (out, pending, after, "break"))
+
+convert-case is fn ((op : String, raw : String)) -> (String, String)
+  initial is (op, "prefix", "", "", "")
+  final is (unicode-scalar-characters raw) fold initial { state, ch } state case-step ("" concat ch)
+  case-final final
+
+# Read the composition and decomposition maps from the same
+# triples. Admit a combining sequence only with a proven composition.
+normal-triple is fn ((needle : String, composed : String, base : String, out : String), ch : String) -> (String, String, String, String)
+  pair is base concat ch
+  needle
+    = composed then (needle, "", "", pair)
+    = pair then (needle, "", "", composed)
+    otherwise (needle, "", "", out)
+
+normal-field is fn ((needle : String, composed : String, base : String, out : String), ch : String) -> (String, String, String, String)
+  base
+    = "" then (needle, composed, ch, out)
+    otherwise (needle, composed, base, out) normal-triple ch
+
+normal-step is fn ((needle : String, composed : String, base : String, out : String), ch : String) -> (String, String, String, String)
+  composed
+    = "" then (needle, ch, "", out)
+    otherwise (needle, composed, base, out) normal-field ch
+
+normal-data is fn ((needle : String, composed : String, base : String, out : String)) -> String
+  out
+
+normal-pair is fn (needle : String) -> String
+  table is "ÀÀÁÁÂÂÃÃÄÄÅÅÇÇÈÈÉÉÊÊËËÌÌÍÍÎÎÏÏÑÑÒÒÓÓÔÔÕÕÖÖÙÙÚÚÛÛÜÜÝÝààááââããääååççèèééêêëëììííîîïïññòòóóôôõõööùùúúûûüüýýÿÿŸŸİİ"
+  initial is (needle, "", "", "")
+  final is (unicode-scalar-characters table) fold initial { state, x } state normal-step ("" concat x)
+  normal-data final
+
+normal-form is fn ((op : String, composed : String, pair : String)) -> String
+  op
+    = "NFC" then composed
+    otherwise pair
+
+normal-mark is fn ((op : String, out : String, last : String, ch : String)) -> (String, String, String)
+  pair is last concat ch
+  composed is normal-pair pair
+  composed
+    = "" then ("bad", "", "")
+    otherwise (op, out concat (normal-form (op, composed, pair)), "")
+
+normal-nonascii is fn ((op : String, out : String, last : String, ch : String)) -> (String, String, String)
+  pair is normal-pair ch
+  pair
+    = "" then normal-mark (op, out, last, ch)
+    otherwise (op, out concat last concat (normal-form (op, ch, pair)), "")
+
+normal-letter is fn ((op : String, out : String, last : String), ch : String) -> (String, String, String)
+  ch byte-count Utf8
+    = 1 then (op, out concat last, ch)
+    otherwise normal-nonascii (op, out, last, ch)
+
+normal-scalar is fn ((op : String, out : String, last : String), ch : String) -> (String, String, String)
+  last
+    = "start" then (op, "", "")
+    otherwise (op, out, last) normal-letter ch
+
+normal-end is fn ((op : String, out : String, last : String)) -> (String, String)
+  op
+    = "bad" then ("bad", "")
+    otherwise ("ok", out concat last)
+
+normal-text is fn ((op : String, raw : String)) -> (String, String)
+  initial is (op, "", "start")
+  final is (unicode-scalar-characters raw) fold initial { state, ch } state normal-scalar ("" concat ch)
+  normal-end final
+
+# Store raw text separately from the LLVM descriptor, including a
+# prefix for empty Strings and source-looking dictionary entries.
+exact-string is fn ((env : List String, ref : String)) -> String
+  literal is find-name (env, "/closed/" concat ref)
+  ref
+    = "@empty" then ":"
+    otherwise find-name (env, "/utf/" concat literal)
+
+text-operand is fn ((env : List String, ref : String, literal : String)) -> List String
+  raw is find-name (env, "/utf/" concat literal)
+  raw
+    = "" then env
+    otherwise env prepend literal prepend (key-for ("/closed/" concat ref))
+
+text-change is fn ((op : String, raw : String)) -> (String, String)
+  op
+    = "NFC" then normal-text (op, raw)
+    = "NFD" then normal-text (op, raw)
+    otherwise convert-case (op, raw)
+
+publish-text is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  global is constant-name (env, "@unicode.", stamp)
+  literal is encode value
+  scope is env prepend (":" concat value) prepend (key-for ("/utf/" concat literal))
+  marked is text-operand (scope, global, literal)
+  value
+    = "" then (env, stack, kind, "@empty", body, globals, stamp)
+    otherwise (marked, stack, kind, global, body, globals concat global concat " = " concat literal, increment stamp)
+
+change-status is fn ((valid : String, text : String)) -> String
+  valid
+
+changed-text is fn ((valid : String, text : String)) -> String
+  text
+
+unicode-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  raw is exact-string (env, value)
+  answer is text-change (op, raw)
+  valid is usable (raw, kind concat (change-status answer))
+  valid
+    = "sok" then publish-text (env, stack, kind, changed-text answer, body, globals, stamp)
+    otherwise bad-expr env
+
+unicode-form is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  op
+    = "NFD" then unicode-value (env, stack, kind, value, body, globals, stamp, op)
+    = "NFC" then unicode-value (env, stack, kind, value, body, globals, stamp, op)
+    otherwise bad-expr env
+
+normal-answer is fn ((left : String, right : String)) -> String
+  left
+    = right then "@truth"
+    otherwise "null"
+
+canonical-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  left is exact-string (env, second stack)
+  right is exact-string (env, value)
+  a is normal-text ("NFD", left)
+  b is normal-text ("NFD", right)
+  status is (change-status a) concat (change-status b)
+  same is normal-answer (changed-text a, changed-text b)
+  valid is usable (left, usable (right, fold-check (status, "okok", kind)))
+  valid
+    = "s" then (env, skip-two stack, "b", same, body, globals, stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
     = "control" then traversal-control (env, stack, kind, value, body, globals, stamp)
     = "construct" then sum-value (env, stack, kind, value, body, globals, stamp)
+    = "upper" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
+    = "lower" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
+    = "case-fold" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
+    = "canonically-equals" then canonical-value (env, stack, kind, value, body, globals, stamp)
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
     = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
     = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
@@ -3346,6 +3589,8 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "or" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "xor" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "concat" then concat-frame (env, stack, kind, value, body, globals, stamp)
+    = "normalize" then (env, stack prepend kind, "normalization", value, body, globals, stamp)
+    = "canonically-equals" then push-operator (env, stack, kind, value, body, globals, stamp, x, "s")
     = "prepend" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     otherwise infix-op (env, stack, kind, value, body, globals, stamp, x)
 
@@ -3974,6 +4219,9 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "zero" then (env, stack prepend x, "", "", body, globals, stamp)
     = "one" then (env, stack prepend x, "", "", body, globals, stamp)
     = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "upper" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "lower" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "case-fold" then (env, stack prepend x, "", "", body, globals, stamp)
     = "empty?" then (env, stack prepend x, "", "", body, globals, stamp)
     = "range-lower" then (env, stack prepend x, "", "", body, globals, stamp)
     = "range-upper" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -4120,7 +4368,7 @@ quoted-value is fn ((env : List String, stack : List String, body : String, glob
   global is constant-name (env, "@str.", stamp)
   x
     = "/empty-string" then accept-value (env, stack, "s", "@empty", body, globals, stamp)
-    otherwise accept-value (env, stack, "s", global, body, globals concat global concat " = " concat x, increment stamp)
+    otherwise accept-value (text-operand (env, global, x), stack, "s", global, body, globals concat global concat " = " concat x, increment stamp)
 
 # Only the literal empty row is a value here. It does not evaluate an
 # arbitrary expression of type Unit, infer a contract or perform work.
@@ -4391,6 +4639,7 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "close-row" then empty-row (env, stack, kind, body, globals, stamp, x)
     = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
+    = "normalization" then unicode-form (env, tl stack, hd stack, value, body, globals, stamp, x)
     = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
@@ -4720,40 +4969,40 @@ keep-index is fn ((out : String, symbol : String, accept : String)) -> String
     = "yesyes" then out concat symbol
     otherwise out
 
-index-letter is fn ((lower : String, upper : String, flags : String, lo : String, hi : String, digits : String, out : String), symbol : String) -> (String, String, String, String, String, String, String)
+index-letter is fn ((low-end : String, high-end : String, flags : String, lo : String, hi : String, digits : String, out : String), symbol : String) -> (String, String, String, String, String, String, String)
   position is decimal digits
-  left is index-next (lo, position, lower, "yes")
-  right is index-next (hi, position, upper, "no")
+  left is index-next (lo, position, low-end, "yes")
+  right is index-next (hi, position, high-end, "no")
   accept is (include-index (lo, left, flags)) concat (exclude-index (hi, right, flags))
-  (lower, upper, flags, left, right, increment digits, keep-index (out, symbol, accept))
+  (low-end, high-end, flags, left, right, increment digits, keep-index (out, symbol, accept))
 
-index-byte is fn ((lower : String, upper : String, flags : String, lo : String, hi : String, digits : String, out : String), symbol : String) -> (String, String, String, String, String, String, String)
+index-byte is fn ((low-end : String, high-end : String, flags : String, lo : String, hi : String, digits : String, out : String), symbol : String) -> (String, String, String, String, String, String, String)
   digits
-    = "prefix" then (lower, upper, flags, lo, hi, "", out)
-    otherwise (lower, upper, flags, lo, hi, digits, out) index-letter symbol
+    = "prefix" then (low-end, high-end, flags, lo, hi, "", out)
+    otherwise (low-end, high-end, flags, lo, hi, digits, out) index-letter symbol
 
-index-answer is fn ((lower : String, upper : String, flags : String, lo : String, hi : String, digits : String, out : String)) -> List String
+index-answer is fn ((low-end : String, high-end : String, flags : String, lo : String, hi : String, digits : String, out : String)) -> List String
   (Empty String) prepend (encode out) prepend q"""q
 
-index-string is fn ((text : String, lower : String, upper : String, flags : String)) -> List String
-  lo is start-index (lower, "yes", "no")
-  hi is start-index (upper, "no", "yes")
-  initial is (lower, upper, flags, lo, hi, "prefix", "")
+index-string is fn ((text : String, low-end : String, high-end : String, flags : String)) -> List String
+  lo is start-index (low-end, "yes", "no")
+  hi is start-index (high-end, "no", "yes")
+  initial is (low-end, high-end, flags, lo, hi, "prefix", "")
   final is (unicode-scalar-characters text) fold initial { state, x } state index-byte ("" concat x)
   index-answer final
 
 select-literal is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, tokens : List String)) -> (String, String, String, String, String)
   key is find-name (env, "/closed/" concat ref)
   text is find-name (env, "/literal/" concat key)
-  lower is integer-value (second tokens)
+  low-end is integer-value (second tokens)
   flags is range-flags (third tokens)
   tail is more tokens
-  upper is integer-value (hd tail)
+  high-end is integer-value (hd tail)
   a is fold-check (hd tokens, "(", fold-check (second tail, ")", third tail))
-  b is fold-check (a, "", usable (lower, usable (flags, usable (upper, "ok"))))
+  b is fold-check (a, "", usable (low-end, usable (flags, usable (high-end, "ok"))))
   valid is usable (text, b)
   valid
-    = "ok" then simple-expr (env, index-string (text, lower, upper, third tokens), body, globals, stamp)
+    = "ok" then simple-expr (env, index-string (text, low-end, high-end, third tokens), body, globals, stamp)
     otherwise ("bad", "", "", "", "")
 
 range-index-flag is fn (op : String) -> String
@@ -5679,10 +5928,10 @@ capital is fn (symbol : String) -> String
     otherwise "bad"
 
 enum-char is fn (state : String, ch : String) -> String
-  lower is id-char (state, ch)
-  lower
+  low-end is id-char (state, ch)
+  low-end
     = "bad" then capital ch
-    otherwise lower
+    otherwise low-end
 
 enum-letter is fn (state : String, ch : String) -> String
   state
@@ -9168,20 +9417,20 @@ int-constraint is fn (tokens : List String) -> String
 
 # A nonempty finite interval containing zero needs no comparison
 # of arbitrary magnitudes. ModNat additionally fixes its lower bound.
-modular-start is fn ((family : String, lower : String)) -> String
-  positive is natural-digits lower
-  valid is fold-check (family, "ModInt", usable (lower, "modular"))
-  lower
+modular-start is fn ((family : String, low-end : String)) -> String
+  positive is natural-digits low-end
+  valid is fold-check (family, "ModInt", usable (low-end, "modular"))
+  low-end
     = "0" then "modular"
     otherwise fold-check (positive, "bad", valid)
 
 modular-limits is fn ((family : String, tokens : List String)) -> String
-  lower is integer-value (second tokens)
+  low-end is integer-value (second tokens)
   tail is more tokens
-  upper is integer-value (hd tail)
+  high-end is integer-value (hd tail)
   a is fold-check (hd tokens, "(", fold-check (third tokens, "..=", second tail))
-  b is fold-check (a, ")", fold-check (third tail, "", natural-digits upper))
-  fold-check (b, "yes", modular-start (family, lower))
+  b is fold-check (a, ")", fold-check (third tail, "", natural-digits high-end))
+  fold-check (b, "yes", modular-start (family, low-end))
 
 constructor-family is fn (line : List String) -> String
   family is third line
@@ -11746,16 +11995,26 @@ intern-unit is fn ((tokens : List String, support : String, context : List Strin
 
 # Returns can suppress arbitrary operands and their constants. Keep
 # emitting those units on demand until exit analysis precedes pooling.
+needs-index is fn (prior : String, x : String) -> String
+  x
+    = "select-index" then "index"
+    = "upper" then "index"
+    = "lower" then "index"
+    = "case-fold" then "index"
+    = "normalize" then "index"
+    = "canonically-equals" then "index"
+    otherwise prior
+
 literal-mode is fn (mode : String, x : String) -> String
   x
-    = "select-index" then "direct"
     = "return" then "direct"
-    otherwise mode
+    otherwise mode needs-index x
 
 compile-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   mode is tokens fold "share" { state, x } state literal-mode x
   mode
     = "direct" then ordered-unit (tokens, support, context)
+    = "index" then ordered-unit (tokens, support, context)
     otherwise intern-unit (tokens, support, context)
 
 selected-library is fn (name : String) -> String
@@ -14173,13 +14432,14 @@ ascii-indexable is fn (status : String, ch : String) -> String
     = 1 then status
     otherwise "bad"
 
-remember-ascii is fn ((scope : List String, text : String)) -> List String
+remember-text is fn ((scope : List String, text : String)) -> List String
   state is (unicode-scalar-characters text) fold "ok" { prior, ch } prior ascii-indexable ("" concat ch)
   encoded-value is encode text
   key is "/literal/" concat encoded-value
+  raw is scope prepend (":" concat text) prepend (key-for ("/utf/" concat encoded-value))
   state
-    = "ok" then scope prepend (":" concat text) prepend (key-for key)
-    otherwise scope
+    = "ok" then raw prepend (":" concat text) prepend (key-for key)
+    otherwise raw
 
 token-mode is fn ((env : List String, token : String)) -> (String, List String)
   token
@@ -14188,7 +14448,7 @@ token-mode is fn ((env : List String, token : String)) -> (String, List String)
 
 literal-index is fn ((mode : String, env : List String), token : String) -> (String, List String)
   mode
-    = "raw" then ("", remember-ascii (env, token))
+    = "raw" then ("", remember-text (env, token))
     otherwise token-mode (env, token)
 
 index-context is fn ((mode : String, env : List String)) -> List String
@@ -14199,11 +14459,6 @@ index-scope is fn ((mode : String, raw : List String)) -> List String
   mode
     = "index" then index-context (raw fold ("", nil) { state, x } state literal-index x)
     otherwise nil
-
-needs-index is fn (prior : String, x : String) -> String
-  x
-    = "select-index" then "index"
-    otherwise prior
 
 checked-source is fn ((revision : String, features : String, tokens : List String), raw : List String) -> String
   label is context-label (revision, features)

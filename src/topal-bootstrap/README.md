@@ -1,6 +1,6 @@
 # Building the self-hosted Topal compiler
 
-The Rust builder accepts [bootstrap-compiler/5](../../spec/compiler-bootstrap.md)
+The Rust builder accepts [bootstrap-compiler/6](../../spec/compiler-bootstrap.md)
 as a private build argument. It shares only the Rust source and syntax
 crates with the existing tools. Its input is the [compiler written in
 Topal](../compiler/compiler.t). Its output is a native compiler that reads
@@ -19,7 +19,7 @@ self-hosted compiler. It needs no preinstalled Topal or build script.
 The repository's existing bounded runner provides host resource limits.
 
 ```sh
-rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/5 src/compiler/compiler.t target/topalc-self-hosted
+rtk scripts/run_bounded.py --memory-limit 1455M -- cargo run --offline --locked -j1 -p topal-bootstrap -- --self-host bootstrap-compiler/6 src/compiler/compiler.t target/topalc-self-hosted
 ```
 
 Use `--self-host` only with trusted compiler source. It runs stages 1
@@ -35,7 +35,7 @@ numbered directory under the ignored Cargo output directory.
 rtk proxy mkdir -p target/bootstrap &&
 work=$(rtk scripts/run_bounded.py --reserve-dir target/bootstrap) &&
 rtk scripts/run_bounded.py --memory-limit 1455M -- cargo build --offline --locked -j1 -p topal-bootstrap --target-dir "$work/build" &&
-rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/5 src/compiler/compiler.t "$work/topalc" &&
+rtk scripts/run_bounded.py --memory-limit 512M -- "$work/build/debug/topal-bootstrap" bootstrap-compiler/6 src/compiler/compiler.t "$work/topalc" &&
 rtk scripts/run_bounded.py --memory-limit 512M -- "$work/topalc" < src/topal-bootstrap/tests/fixtures/xor.t
 ```
 
@@ -91,10 +91,18 @@ decision-arm depth, continuing expressions inside parentheses and
 preserving statement boundaries inside braces.
 The [alternate layout](tests/fixtures/layout.t) must produce the same
 module as the decision example. A final line feed is optional.
-In units without explicit returns, identical String literals and
-decision keys share one private constant per value. In units with
-explicit returns the compiler emits literals as it reaches them,
+Ordinary units share identical String literals and decision keys.
+In units with explicit returns, closed Unicode operations or index
+selection the compiler emits literals as it reaches them,
 keeping abandoned operands and unreachable tails out of the module.
+
+The [closed Unicode checks](src/stages/unicode.rs) compare ordinary
+literal and root String operands with the selected Unicode 17 context.
+The compiler handles regular ASCII, Latin and Greek letter pairs from
+its table, the listed special cases and contextual final sigma. NFC,
+NFD and canonical equivalence cover ASCII and the explicit Latin
+composition pairs. Unrecognized mappings and dynamic operands fail
+checking. Full Unicode coverage remains open.
 
 The [diagnostic controls](../../examples/language/diagnostic-controls.t)
 are checked at file scope and in ordinary function bodies. Warning
@@ -660,7 +668,9 @@ lexical contexts remain open.
 The fixed point covers this compiler source. Full language conformance
 and tool migration are [separate milestones](../../se/compiler-bootstrap.md).
 
-The builder checks ASCII literal contents. It accepts a compiler file
+Revisions 1 through 5 check ASCII literal contents. Revision 6
+preserves UTF-8 literal contents in the compiler's Unicode data
+and decisions. The builder accepts a compiler file
 up to 1 MiB with at most 64 nested delimiter pairs, 128 local or unpacked
 bindings per function and 257 items per application. Names begin with
 a lowercase ASCII letter and contain lowercase letters, digits and
@@ -671,12 +681,11 @@ Scalar folds consume a complete Unicode scalar per iteration. The
 [Linux adapter](platform/linux-x86_64.s) handles short reads and writes,
 interrupted calls and I/O failure (status 74). It checks up to 1 MiB of
 source bytes before calling the typed Topal `solve` function. Revisions
-1 and 2 require ASCII input with LF line endings. Revisions 3 through 5 validate
+1 and 2 require ASCII input with LF line endings. Revisions 3 through 6 validate
 UTF-8, remove one initial byte order mark and normalize CRLF to LF.
 It rejects bare CR, NUL, invalid encodings and Unicode noncharacters.
 Status 65 means invalid input or an empty compiler module.
-Revisions 4 and 5 use the same compiler source subset as revision 3 and
-permit up to 2 MiB of emitted LLVM. Older compiler entries and text
+Revisions 4 through 6 permit up to 2 MiB of emitted LLVM. Older compiler entries and text
 transforms use 1 MiB. Both emitters check the byte limit before
 flattening the result. A larger result exits with status 71 and no
 output. Temporary immutable values occupy a bounded 128 MiB arena
@@ -686,6 +695,12 @@ Both emitters reserve the first 8 KiB inside that arena for
 byte. Replacing the pointer leaves earlier bindings valid. The
 [short join test](tests/fixtures/short-joins.t) covers two different
 Strings sharing a slot and six traversals of a full input.
+The self-hosted builder reserves the next 4 KiB for 512 pointers
+to immutable products. A hit requires both field pointers to match.
+The Rust bootstrap builder instead reserves one result array per
+direct product-valued fold step before its loop. It evaluates all
+new fields before storing any of them. A caller's original product
+is never used as this destination.
 Above that length both runtimes link the immutable operands in a
 24-byte node, which takes less space than a flat copy including
 its eight-byte header. The [label test](tests/fixtures/join-space.t)
@@ -707,7 +722,7 @@ A large input can exhaust the arena (status 71) before reaching the
 input limit. Long concatenations share immutable subtrees. Byte traversal
 and output flatten the tree with an explicit stack inside the same arena.
 
-Revision 5 calls the optional pure `compiler-diagnostic` function only
+Revisions 5 and 6 call the optional pure `compiler-diagnostic` function only
 after `solve` returns the empty String. The compiler entry writes its
 nonempty result to standard error under the same byte limit. The
 [entry tests](src/stages.rs) check that earlier revisions and ordinary

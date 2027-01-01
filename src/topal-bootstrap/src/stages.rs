@@ -1,4 +1,4 @@
-//! TOPAL-BOOT-PROFILE-001 through 005 and TOPAL-BOOT-NATIVE-001.
+//! TOPAL-BOOT-PROFILE-001 through 006 and TOPAL-BOOT-NATIVE-001.
 //! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
@@ -21,11 +21,12 @@ mod results;
 mod roots;
 mod singletons;
 mod traversals;
+mod unicode;
 mod unions;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
-const PROFILE: check::Revision = check::Revision::Five;
+const PROFILE: check::Revision = check::Revision::Six;
 const COMPILER: Entry = Entry::Compiler(PROFILE);
 
 fn compiler_program() -> check::Program {
@@ -300,9 +301,7 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let compiler = work.0.join("compiler");
     let application = work.0.join("application");
     assert!(check::for_revision(SOURCE, check::Revision::Two).is_err());
-    // Neither revision 4 nor 5 adds a compiler source operation.
-    check::for_revision(SOURCE, check::Revision::Three).unwrap();
-    check::for_revision(SOURCE, check::Revision::Four).unwrap();
+    assert!(check::for_revision(SOURCE, check::Revision::Five).is_err());
     let program = compiler_program();
     let first = emit::module(&program);
     publish(&first, &compiler, COMPILER).unwrap();
@@ -465,6 +464,57 @@ solve is fn (source : String) -> String
     assert_eq!(result.stdout, b"a!?xy");
 }
 
+// TOPAL-BOOT-COMP-001. Nine full traversals creating two-field
+// states would reserve 144 MiB. Check the original and the earlier
+// result after a second fold, including empty and List folds.
+#[test]
+fn product_steps_keep_the_initial_and_last_values() {
+    let source = r#"use language (version is v0.1)
+swap is fn ((a : String, b : String)) -> (String, String)
+  (b, a)
+turn is fn (pair : (String, String), x : String) -> (String, String)
+  x
+    = "!" then pair
+    otherwise swap pair
+walk is fn (pair : (String, String), text : String) -> (String, String)
+  (unicode-scalar-characters text) fold pair { prior, ch } prior turn ("" concat ch)
+join is fn ((a : String, b : String)) -> String
+  a concat b
+solve is fn (text : String) -> String
+  initial is ("a", "b")
+  first is initial walk text
+  second is first walk text
+  third is second walk text
+  fourth is third walk text
+  fifth is fourth walk text
+  sixth is fifth walk text
+  seventh is sixth walk text
+  eighth is seventh walk text
+  last is eighth walk text
+  entries is (Empty String) prepend "x" prepend "!" prepend "y" prepend "z"
+  listed is entries fold last { state, x } state turn x
+  (join initial) concat (join first) concat (join second) concat (join last) concat (join listed)
+"#;
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let ir = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    publish(&ir, &compiler, COMPILER).unwrap();
+    for (input, expected) in [
+        ("", "ababababba"),
+        ("a!b!", "ababababba"),
+        ("abc", "abbaabbaab"),
+    ] {
+        let result = run(&compiler, input.as_bytes());
+        assert!(result.status.success());
+        assert_eq!(result.stdout, expected.as_bytes());
+    }
+    let mut input = vec![b'x'; 1 << 20];
+    input[1] = b'!';
+    let result = run(&compiler, &input);
+    assert!(result.status.success());
+    assert_eq!(result.stdout, b"abbaabbaab");
+}
+
 // TOPAL-COMPILER-TUPLE-PARAMETER-001. Reusing an immutable operand
 // must preserve field order, evaluation and private function boundaries.
 fn check_product_reuse(compiler: &Path, application: &Path) {
@@ -591,6 +641,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     products::check(compiler, application);
     check_pair_equality(compiler, application);
     unions::check(compiler, application);
+    unicode::check(compiler, application);
     roots::check(compiler, application);
     check_product_reuse(compiler, application);
     callables::check(compiler, application);
@@ -1709,6 +1760,42 @@ fn profile_three_counts_complete_scalars() {
     reject_encoding(&compiler);
 }
 
+// TOPAL-BOOT-PROFILE-006. Literal contents and decision keys keep
+// the original scalar sequence, including in the bootstrap compiler.
+#[test]
+fn profile_six_preserves_unicode_compiler_literals() {
+    let source = format!(
+        "{HEADER}solve is fn (text : String) -> String\n  text\n    = \"é\" then tag\"e\u{301}月🙂\"tag\n    otherwise text\n"
+    );
+    for old in [
+        check::Revision::One,
+        check::Revision::Two,
+        check::Revision::Three,
+        check::Revision::Four,
+        check::Revision::Five,
+    ] {
+        assert!(check::for_revision(&source, old).is_err());
+        check::for_revision(&source.replace('é', "a").replace("e\u{301}月🙂", "b"), old).unwrap();
+    }
+    for bad in [source.replace('月', "\0"), source.replace("text", "tèxt")] {
+        assert!(check::for_revision(&bad, PROFILE).is_err());
+    }
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let app = work.0.join("application");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let bootstrap = emit::module(&check::for_revision(&source, PROFILE).unwrap());
+    let native = translate(&compiler, &source);
+    for module in [&bootstrap, &native] {
+        publish(module, &app, COMPILER).unwrap();
+        for (input, expected) in [("é", "e\u{301}月🙂"), ("e\u{301}", "e\u{301}")] {
+            let result = run(&app, input.as_bytes());
+            assert!(result.status.success());
+            assert_eq!(result.stdout, expected.as_bytes());
+        }
+    }
+}
+
 // TOPAL-BOOT-PROFILE-005. The entry controls reporting, including
 // when the same module is linked as an ordinary text transform.
 #[test]
@@ -1795,6 +1882,7 @@ fn module_bound_belongs_to_the_compiler_entry() {
                 (Entry::Compiler(check::Revision::Two), mib),
                 (Entry::Compiler(check::Revision::Three), mib),
                 (Entry::Compiler(check::Revision::Four), 2 * mib),
+                (Entry::Compiler(check::Revision::Five), 2 * mib),
                 (COMPILER, 2 * mib),
                 (Entry::Transform, mib),
             ] {

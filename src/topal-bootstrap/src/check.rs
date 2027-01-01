@@ -22,11 +22,16 @@ pub enum Revision {
     Three,
     Four,
     Five,
+    Six,
 }
 
 impl Revision {
     pub fn utf8(self) -> bool {
-        matches!(self, Self::Three | Self::Four | Self::Five)
+        matches!(self, Self::Three | Self::Four | Self::Five | Self::Six)
+    }
+
+    pub fn diagnostics(self) -> bool {
+        matches!(self, Self::Five | Self::Six)
     }
 }
 
@@ -45,6 +50,8 @@ pub struct Function {
     /// Binding slots per operand, in declaration order. A destructured
     /// operand supplies one slot for each immediate field.
     pub parameters: Vec<Vec<usize>>,
+    /// Only flat products of Strings and String Lists may be results.
+    pub result_fields: Option<usize>,
     pub body: Expr,
 }
 
@@ -138,9 +145,7 @@ pub fn for_revision(source: &str, revision: Revision) -> Checked<Program> {
         functions,
         entry: *entry,
         reporter: match checker.functions.get("compiler-diagnostic") {
-            Some((args, Type::Text, index))
-                if revision == Revision::Five && args == &[Type::Text] =>
-            {
+            Some((args, Type::Text, index)) if revision.diagnostics() && args == &[Type::Text] => {
                 Some(*index)
             }
             _ => None,
@@ -300,6 +305,10 @@ impl Checker<'_> {
             #[cfg(test)]
             name: name.clone(),
             parameters: slots,
+            result_fields: match &ty {
+                Type::Product(fields) => Some(fields.len()),
+                _ => None,
+            },
             body,
         };
         self.functions
@@ -314,7 +323,7 @@ impl Checker<'_> {
             .strip_suffix(tag)
             .and_then(|s| s.strip_suffix('"'))
             .ok_or("bad string delimiter")?;
-        if !text.is_ascii() {
+        if self.revision != Revision::Six && !text.is_ascii() {
             return Err("non-ASCII bootstrap literal".into());
         }
         Ok(text.into())

@@ -33,7 +33,7 @@ never increase the count of successful shared programs.
 1. **Keep the self-build reproducible as it grows.** Measure compiler
    source and emitted module size, avoid retaining temporary comparisons
    and redundant LLVM values, and test the resource boundaries in
-   [TOPAL-BOOT-PROFILE-004 and 005](../../spec/compiler-bootstrap.md). Rebuild
+   [TOPAL-BOOT-PROFILE-004 through 006](../../spec/compiler-bootstrap.md). Rebuild
    twice after stage one and compare both outputs. Before exceeding a
    private limit, assess a smaller encoding or separate compilation.
    Record a concrete need and compatibility tests for any profile change.
@@ -873,3 +873,19 @@ then migrate helpers and retire the superseded code as specified by
   exercises sixteen pairs for each of 1 MiB of input in the
   self-hosted builder. The revision 5 build once again produces
   identical modules and executables across stages 2 and 3.
+* **Steps 1 and 2, Unicode literals and closed transformations.**
+  [Revision 6](../../spec/compiler-bootstrap.md#topal-boot-profile-006--bootstrap-compiler6-provisional)
+  admits Unicode in compiler literal contents. ASCII descriptions
+  such as U+00DF cannot be compared to source scalars or converted
+  into them by the previous subset. Escaping bytes in LLVM alone
+  cannot evaluate a closed source expression before emission.
+  Preserve the previous revisions, process limits and entry points.
+  The bootstrap emitter reuses a private destination for a direct
+  fold step returning a flat product. Check field evaluation order,
+  unchanged initial values and independent folds over a full input.
+  Under `TOPAL-COMPILER-UNICODE-FOLD-001`, use exact scalar tables
+  for a subset of Unicode 17. Compare the [closed operations](../topal-bootstrap/src/stages/unicode.rs)
+  with `topal-source`, including contextual sigma, expansions and
+  canonical equivalence. This adds six cases, reaching 243 of 322
+  and 238 of the original 306. Full tables, canonical ordering of
+  multiple marks and general closed-expression propagation remain open.

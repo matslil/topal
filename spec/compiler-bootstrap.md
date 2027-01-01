@@ -109,3 +109,19 @@ Successful compilation, previous profile entries, application execution
 and text transforms SHALL NOT invoke the reporter. The build selects the
 entry independently of the bytes being compiled. A diagnostic SHALL
 never turn a rejection into a successful compilation.
+
+## TOPAL-BOOT-PROFILE-006 — bootstrap-compiler/6 (provisional)
+
+Revision 6 retains revision 5 and admits non-ASCII scalar values in
+compiler String literal contents, including tagged literals and String
+decision keys. Both builders SHALL preserve the exact decoded sequence
+after [source decoding](syntax.md#topal-syn-source-001--source-decoding).
+They SHALL NOT normalize the contents to NFC or use locale conversion.
+The [String equality rule](strings.md) continues to distinguish
+canonically equivalent sequences with different representations.
+
+Revisions 1 through 5 SHALL continue rejecting non-ASCII compiler
+literal contents. This addition changes neither source identifiers
+nor the selected language of an application. Input, arena, module
+and diagnostic limits and the private entry behavior remain those
+of revision 5.

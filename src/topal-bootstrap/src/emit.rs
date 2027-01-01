@@ -21,7 +21,11 @@ pub fn module(program: &Program) -> String {
             emitter.locals.insert(i, format!("%a{i}"));
         }
         emitter.label("start");
-        let value = emitter.lower(&function.body);
+        let destination = function.result_fields.map(|_| {
+            args.push("ptr %out".into());
+            "%out"
+        });
+        let value = emitter.lower_into(&function.body, destination);
         writeln!(
             functions,
             "define internal ptr @f{index}({}) {{\n{}  ret ptr {value}\n}}",
@@ -137,7 +141,7 @@ impl Emitter<'_> {
     // TOPAL-BOOT-COMP-001. Flatten only parameters the checker
     // destructures. A List node also uses Product internally but
     // supplies one intact value. Evaluate computed products once.
-    fn call(&mut self, index: usize, operands: &[Expr]) -> String {
+    fn call(&mut self, index: usize, operands: &[Expr], into: Option<&str>) -> String {
         let mut args = Vec::new();
         let parameters = &self.functions[index].parameters;
         assert_eq!(parameters.len(), operands.len());
@@ -156,10 +160,29 @@ impl Emitter<'_> {
                 }
             }
         }
+        if self.functions[index].result_fields.is_some() {
+            args.push(format!("ptr {}", into.unwrap_or("null")));
+        }
         self.instruction(&format!("call ptr @f{index}({})", args.join(", ")))
     }
 
+    // TOPAL-BOOT-COMP-001. Each direct product-valued step receives
+    // a private destination distinct from the initial value. No field
+    // can retain the previous product itself. All fields are immutable
+    // Strings or String Lists. The last result can outlive the fold.
+    fn fold_destination(&mut self, step: &Expr) -> Option<String> {
+        let Expr::Call(index, _) = step else {
+            return None;
+        };
+        let fields = self.functions[*index].result_fields?;
+        Some(self.instruction(&format!("call ptr @reserve(i64 {})", fields * 8)))
+    }
+
     fn lower(&mut self, expr: &Expr) -> String {
+        self.lower_into(expr, None)
+    }
+
+    fn lower_into(&mut self, expr: &Expr, into: Option<&str>) -> String {
         match expr {
             Expr::Empty => "null".into(),
             Expr::Text(text) => self.literal(text),
@@ -167,17 +190,23 @@ impl Emitter<'_> {
             Expr::Bind(index, value, body) => {
                 let v = self.lower(value);
                 self.locals.insert(*index, v);
-                self.lower(body)
+                self.lower_into(body, into)
             }
             Expr::Field(value, index) => {
                 let product = self.lower(value);
                 self.field(&product, *index)
             }
             Expr::Product(fields) => {
-                let product =
-                    self.instruction(&format!("call ptr @reserve(i64 {})", fields.len() * 8));
-                for (i, field) in fields.iter().enumerate() {
-                    let v = self.lower(field);
+                // Later fields may still read the previous iteration.
+                let values: Vec<_> = fields.iter().map(|field| self.lower(field)).collect();
+                let bytes = fields.len() * 8;
+                let product = match into {
+                    Some(out) => {
+                        self.instruction(&format!("call ptr @product(ptr {out}, i64 {bytes})"))
+                    }
+                    None => self.instruction(&format!("call ptr @reserve(i64 {bytes})")),
+                };
+                for (i, v) in values.iter().enumerate() {
                     let address =
                         self.instruction(&format!("getelementptr ptr, ptr {product}, i64 {i}"));
                     writeln!(self.code, "  store ptr {v}, ptr {address}, align 8").unwrap();
@@ -189,12 +218,13 @@ impl Emitter<'_> {
                 let right = self.lower(b);
                 self.instruction(&format!("call ptr @join(ptr {left}, ptr {right})"))
             }
-            Expr::Call(index, args) => self.call(*index, args),
-            Expr::Match(subject, arms, fallback) => self.decision(subject, arms, fallback),
+            Expr::Call(index, args) => self.call(*index, args, into),
+            Expr::Match(subject, arms, fallback) => self.decision(subject, arms, fallback, into),
             Expr::Fold(text, initial, state, item, step) => {
                 let input = self.lower(text);
                 let input = self.instruction(&format!("call ptr @flat(ptr {input})"));
                 let start = self.lower(initial);
+                let destination = self.fold_destination(step);
                 let size = self.instruction(&format!("load i64, ptr {input}, align 8"));
                 let k = self.fresh();
                 let before = self.block.clone();
@@ -207,7 +237,7 @@ impl Emitter<'_> {
                 let width = self.instruction(&format!("load i64, ptr {scalar}, align 8"));
                 self.locals.insert(*item, scalar);
                 self.locals.insert(*state, format!("%state{k}"));
-                let result = self.lower(step);
+                let result = self.lower_into(step, destination.as_deref());
                 writeln!(self.code, "  br label %back{k}").unwrap();
                 self.label(&format!("back{k}"));
                 writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %next{k} = add i64 %i{k}, {width}\n  br label %loop{k}").unwrap();
@@ -217,6 +247,7 @@ impl Emitter<'_> {
             Expr::ListFold(list, initial, state, item, step) => {
                 let input = self.lower(list);
                 let start = self.lower(initial);
+                let destination = self.fold_destination(step);
                 let k = self.fresh();
                 let before = self.block.clone();
                 writeln!(self.code, "  br label %loop{k}").unwrap();
@@ -226,7 +257,7 @@ impl Emitter<'_> {
                 let head = self.instruction(&format!("load ptr, ptr %cell{k}, align 8"));
                 self.locals.insert(*item, head);
                 self.locals.insert(*state, format!("%state{k}"));
-                let result = self.lower(step);
+                let result = self.lower_into(step, destination.as_deref());
                 writeln!(self.code, "  br label %back{k}").unwrap();
                 self.label(&format!("back{k}"));
                 writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %tail{k} = getelementptr ptr, ptr %cell{k}, i64 1\n  %next{k} = load ptr, ptr %tail{k}, align 8\n  br label %loop{k}").unwrap();
@@ -238,7 +269,13 @@ impl Emitter<'_> {
 
     // The checker guarantees that a width test has only width keys.
     // Measure the subject once before choosing the first matching arm.
-    fn decision(&mut self, subject: &Expr, arms: &[(Key, Expr)], fallback: &Expr) -> String {
+    fn decision(
+        &mut self,
+        subject: &Expr,
+        arms: &[(Key, Expr)],
+        fallback: &Expr,
+        into: Option<&str>,
+    ) -> String {
         let value = self.lower(subject);
         let value = if matches!(arms.first(), Some((Key::Width(_), _))) {
             self.instruction(&format!("call i64 @size(ptr {value})"))
@@ -252,12 +289,12 @@ impl Emitter<'_> {
             let test = self.test(&value, text);
             writeln!(self.code, "  br i1 {test}, label %yes{k}, label %no{k}").unwrap();
             self.label(&format!("yes{k}"));
-            let result = self.lower(arm);
+            let result = self.lower_into(arm, into);
             incoming.push(format!("[{result}, %{}]", self.block));
             writeln!(self.code, "  br label %{end}").unwrap();
             self.label(&format!("no{k}"));
         }
-        let result = self.lower(fallback);
+        let result = self.lower_into(fallback, into);
         incoming.push(format!("[{result}, %{}]", self.block));
         writeln!(self.code, "  br label %{end}").unwrap();
         self.label(&end);
