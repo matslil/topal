@@ -10963,7 +10963,7 @@ diagnostic-branch is fn (report : String) -> String
 diagnose:
   %detail = call ptr @f.compiler-diagnostic(ptr %input)
   %count = call i64 @size(ptr %detail)
-  %bounded = icmp ule i64 %count, %limit
+  %bounded = icmp ule i64 %count, 2097152
   br i1 %bounded, label %check, label %fail
 check:
   %silent = icmp eq i64 %count, 0

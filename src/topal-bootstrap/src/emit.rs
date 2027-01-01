@@ -51,7 +51,7 @@ declare void @topal_diagnostic(ptr) noreturn
 diagnose:
   %detail = call ptr @f{index}(ptr %input)
   %count = call i64 @size(ptr %detail)
-  %bounded = icmp ule i64 %count, %limit
+  %bounded = icmp ule i64 %count, 2097152
   br i1 %bounded, label %check, label %fail
 check:
   %silent = icmp eq i64 %count, 0

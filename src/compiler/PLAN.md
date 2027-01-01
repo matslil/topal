@@ -1008,3 +1008,14 @@ then migrate helpers and retire the superseded code as specified by
   reaches 261 of 322 and 255 of the original 306. The Record path
   covers named inputs and an identity body inside a final Tuple.
   General patterns, nested Records and debugger checks remain open.
+* **Step 1, private LLVM output.** After compacting projections,
+  `b8a1fd8` emits 2,091,397 bytes, leaving 5,755. Adding the two
+  captured Function guards produced status 71 during self-translation.
+  Their completed compiler emits 2,110,077 bytes, 12,925 beyond
+  revision 6. Another short symbol would recover only one small
+  increment. Splitting the module needs the checked cross-file
+  interfaces and linkage of step 3. Use
+  [TOPAL-BOOT-PROFILE-007](../../spec/compiler-bootstrap.md)
+  to admit up to 4 MiB of private LLVM. Keep all previous entries,
+  source syntax, diagnostic, input, temporary and application limits.
+  Test both emitters at and one byte past every output boundary.

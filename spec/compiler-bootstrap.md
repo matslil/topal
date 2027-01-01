@@ -125,3 +125,17 @@ literal contents. This addition changes neither source identifiers
 nor the selected language of an application. Input, arena, module
 and diagnostic limits and the private entry behavior remain those
 of revision 5.
+
+## TOPAL-BOOT-PROFILE-007 — bootstrap-compiler/7 (provisional)
+
+Revision 7 SHALL admit the same source and operations as revision 6.
+Only the private compiler entry's successful LLVM result gains space.
+It SHALL accept up to 4 MiB (4,194,304 bytes) and reject any larger
+result with status 71 and empty standard output before flattening it.
+The same entry SHALL still enforce the 2 MiB limit on diagnostics,
+the 1 MiB source limit and the 128 MiB temporary arena.
+
+The linker input SHALL select the module bound independently of
+program text. Revisions 4 through 6 SHALL retain their 2 MiB module
+limit. Earlier entries and ordinary text transforms SHALL retain
+their 1 MiB limit.

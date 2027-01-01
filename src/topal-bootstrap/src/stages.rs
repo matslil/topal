@@ -1,4 +1,4 @@
-//! TOPAL-BOOT-PROFILE-001 through 006 and TOPAL-BOOT-NATIVE-001.
+//! TOPAL-BOOT-PROFILE-001 through 007 and TOPAL-BOOT-NATIVE-001.
 //! Compile only the reviewed compiler source and controlled examples.
 //! Never forward arbitrary stdin, a fixture path or a failed stage to LLVM.
 use crate::{
@@ -28,7 +28,7 @@ mod unions;
 
 const SOURCE: &str = include_str!("../../compiler/compiler.t");
 const HEADER: &str = "use language (version is v0.1)\n";
-const PROFILE: check::Revision = check::Revision::Six;
+const PROFILE: check::Revision = check::Revision::Seven;
 const COMPILER: Entry = Entry::Compiler(PROFILE);
 
 fn compiler_program() -> check::Program {
@@ -1786,8 +1786,14 @@ fn profile_six_preserves_unicode_compiler_literals() {
         check::for_revision(&source.replace('é', "a").replace("e\u{301}月🙂", "b"), old).unwrap();
     }
     for bad in [source.replace('月', "\0"), source.replace("text", "tèxt")] {
+        assert!(check::for_revision(&bad, check::Revision::Six).is_err());
         assert!(check::for_revision(&bad, PROFILE).is_err());
     }
+    let six = check::for_revision(&source, check::Revision::Six).unwrap();
+    assert_eq!(
+        emit::module(&six),
+        emit::module(&check::for_revision(&source, PROFILE).unwrap())
+    );
     let work = work();
     let compiler = work.0.join("compiler");
     let app = work.0.join("application");
@@ -1868,7 +1874,7 @@ fn only_the_private_reporting_entry_writes_diagnostics() {
     }
 }
 
-// TOPAL-BOOT-PROFILE-004. Compile one pure output producer using each
+// TOPAL-BOOT-PROFILE-004 and 007. Compile one pure output producer using each
 // generator and select the bound only when linking the entry. Include
 // the exact last byte and the first rejected byte for each profile.
 #[test]
@@ -1891,7 +1897,8 @@ fn module_bound_belongs_to_the_compiler_entry() {
                 (Entry::Compiler(check::Revision::Three), mib),
                 (Entry::Compiler(check::Revision::Four), 2 * mib),
                 (Entry::Compiler(check::Revision::Five), 2 * mib),
-                (COMPILER, 2 * mib),
+                (Entry::Compiler(check::Revision::Six), 2 * mib),
+                (COMPILER, 4 * mib),
                 (Entry::Transform, mib),
             ] {
                 publish(module, &app, entry).unwrap();
