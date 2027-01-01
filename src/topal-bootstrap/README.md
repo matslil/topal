@@ -114,6 +114,11 @@ collection returns the preserved String. The checked foreach
 action discards the String conversion of the current Character.
 A single named generator can transfer to a consumer or arrive
 from a factory. A Unit-only consumer closes it on return.
+The same boundary proof validates a literal Character and selects
+an Optional Character with a closed literal index. A negative or
+out-of-bounds index gives None. Both String counts use the number
+of clusters, including for a sequence with several scalars per
+Character. These operations reject unknown text or indexes.
 
 The [diagnostic controls](../../examples/language/diagnostic-controls.t)
 are checked at file scope and in ordinary function bodies. Warning

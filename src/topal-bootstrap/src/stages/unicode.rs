@@ -110,7 +110,51 @@ fn traversal(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-COMPILER-CHARACTER-001 and TOPAL-COMPILER-CHARACTER-OBSERVATION-001
+fn observations(compiler: &Path, application: &Path) {
+    let indexed = include_str!("../../../../examples/language/string-character-at.t");
+    check_closed(
+        compiler,
+        application,
+        indexed,
+        "(3, 3, Some \"a\u{301}\", Some \"👩‍🔬\", Some \"🇸🇪\", None, None, \"👩‍🔬\", \"missing\")\n",
+    );
+    let identity = include_str!("../../../../examples/language/character-classification.t");
+    check_closed(
+        compiler,
+        application,
+        identity,
+        "(\"🙂\", \"a\u{301}\", true, true, true)\n",
+    );
+    let queries = "(character-count \"\", entry-count \"🇬🇧🇳\", \"\" character-at 0, \"x\" character-at 999999999999999999999999, \"abc\" character-at -1)";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{queries}"),
+        "(0, 2, None, None, None)\n",
+    );
+    for bad in [
+        identity.replace("🙂", ""),
+        identity.replace("🙂", "🇬🇧🇳"),
+        identity.replace("a\u{301}", "xy"),
+        format!("{HEADER}n : Character is \"xy\"\nn"),
+        format!("{HEADER}n : Character is \"\"\nn"),
+        format!("{HEADER}character-count 7"),
+        format!("{HEADER}1 character-at 0"),
+        format!("{HEADER}\"text\" character-at true"),
+        format!("{HEADER}size is fn (x : String) -> Int\n  entry-count x\n1"),
+        format!("{HEADER}pick is fn (x : Int) -> Optional Character\n  \"text\" character-at x\n1"),
+        format!("{HEADER}give is fn (x : String) -> Character\n  x\n1"),
+        format!("{HEADER}String (42)"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    observations(compiler, application);
     traversal(compiler, application);
     for (source, expected) in [
         (

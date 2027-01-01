@@ -710,6 +710,7 @@ after-field is fn ((phase : String, env : List String, first : String, names : L
 # distinct from its payload even when the value is absent.
 optional-of is fn (ty : String) -> String
   ty
+    = "2" then "3"
     = "q" then "4"
     = "G" then "W"
     = "j" then "J"
@@ -723,6 +724,7 @@ optional-of is fn (ty : String) -> String
 
 payload-of is fn (ty : String) -> String
   ty
+    = "3" then "2"
     = "4" then "q"
     = "c" then "Y"
     = "o" then "x"
@@ -738,6 +740,7 @@ payload-of is fn (ty : String) -> String
 
 optional-name is fn (name : String) -> String
   name
+    = "Character" then "3"
     = "Rational" then "4"
     = "Error" then "c"
     = "SourceLocation" then "o"
@@ -991,6 +994,7 @@ read-type is fn ((phase : String, env : List String, first : String, names : Lis
     = "Result" then ("result-open", env, first, names, name, arg, right, "", pack)
     = "(" then start-classifier (phase, env, first, names, name, arg, right, out, pack)
     = "String" then add-field (phase, env, first, names, name, arg, right, out, pack, "s")
+    = "Character" then add-field (phase, env, first, names, name, arg, right, out, pack, "2")
     = "Function" then special-input (env, first, names, name, pack, "param")
     = "Scope" then special-input (env, first, names, name, pack, "ns")
     = "Boolean" then add-field (phase, env, first, names, name, arg, right, out, pack, "b")
@@ -1020,6 +1024,7 @@ output-type is fn ((phase : String, env : List String, first : String, names : L
   x
     = "(" then start-classifier (phase, env, first, names, name, arg, right, out, pack)
     = "String" then (pack, env, first, names, "", arg, right, out concat "s", pack)
+    = "Character" then (pack, env, first, names, "", arg, right, out concat "2", pack)
     = "Boolean" then (pack, env, first, names, "", arg, right, out concat "b", pack)
     = "Int" then (pack, env, first, names, "", arg, right, out concat "i", pack)
     = "Nat" then (pack, env, first, names, "", arg, right, out concat "n", pack)
@@ -1043,6 +1048,7 @@ right-type is fn ((env : List String, first : String, names : List String, arg :
     = "(" then start-classifier ("right-type", env, first, names, "", arg, right, out, pack)
     = "Result" then ("result-open", env, first, names, "", arg, right, "", "result-right")
     = "String" then ("right-close", env prepend "s" prepend key, first, names, "", arg, right, out, pack)
+    = "Character" then ("right-close", env prepend "2" prepend key, first, names, "", arg, right, out, pack)
     = "Int" then ("right-close", env prepend "i" prepend key, first, names, "", arg, right, out, pack)
     = "Nat" then ("right-close", env prepend "n" prepend key, first, names, "", arg, right, out, pack)
     = "Rational" then ("right-close", env prepend "q" prepend key, first, names, "", arg, right, out, pack)
@@ -1645,6 +1651,8 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "V" then (data-field shape, "")
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
+    = "2" then (data-field shape, "")
+    = "3" then (data-field shape, "")
     = "n" then (data-field shape, "")
     = "q" then (data-field shape, "")
     = "y" then (data-field shape, "")
@@ -2175,9 +2183,266 @@ accept-binary is fn ((env : List String, stack : List String, kind : String, val
   arguments is (typed-operand (third stack, hd rest)) concat ", " concat (typed-operand (kind, value))
   typed-call (env, tl rest, body, globals, stamp, name, selected, arguments)
 
+# TOPAL-COMPILER-UNICODE-FOLD-001. The compiler source uses
+# TOPAL-BOOT-PROFILE-006 to keep exact Unicode 17 literal contents.
+# Paired uppercase and lowercase entries cover the regular mappings
+# in the current repertoire. Empty evidence rejects an unknown scalar.
+case-pair is fn ((needle : String, first : String, cap : String, small : String), ch : String) -> (String, String, String, String)
+  ch
+    = needle then (needle, "", first, ch)
+    otherwise (needle, "", cap, small)
+
+case-lookup is fn ((needle : String, first : String, cap : String, small : String), ch : String) -> (String, String, String, String)
+  first
+    = "" then (needle, ch, cap, small)
+    = needle then (needle, "", first, ch)
+    otherwise (needle, first, cap, small) case-pair ch
+
+case-other is fn (ch : String) -> (String, String, String, String)
+  ch byte-count Utf8
+    = 1 then (ch, ch, ch, "break")
+    otherwise ("", "", "", "bad")
+
+regular-case is fn ((needle : String, first : String, cap : String, small : String)) -> (String, String, String, String)
+  cap
+    = "" then case-other needle
+    otherwise (cap, small, small, "letter")
+
+case-data is fn (ch : String) -> (String, String, String, String)
+  letters is "AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZzÀàÁáÂâÃãÄäÅåÆæÇçÈèÉéÊêËëÌìÍíÎîÏïÐðÑñÒòÓóÔôÕõÖöØøÙùÚúÛûÜüÝýÞþŸÿΑαΒβΓγΔδΕεΖζΗηΘθΙιΚκΛλΜμΝνΞξΟοΠπΡρΣσΤτΥυΦφΧχΨψΩω"
+  initial is (ch, "", "", "")
+  final is (unicode-scalar-characters letters) fold initial { state, x } state case-lookup ("" concat x)
+  regular-case final
+
+# SpecialCasing and CaseFolding include expansions. The two
+# sigma forms fold alike. Only lower uses contextual Final_Sigma.
+case-info is fn (ch : String) -> (String, String, String, String)
+  ch
+    = "ß" then ("SS", ch, "ss", "letter")
+    = "ẞ" then (ch, "ß", "ss", "letter")
+    = "İ" then (ch, "i̇", "i̇", "letter")
+    = "ı" then ("I", ch, ch, "letter")
+    = "ς" then ("Σ", ch, "σ", "letter")
+    = "'" then (ch, ch, ch, "skip")
+    = "." then (ch, ch, ch, "skip")
+    = ":" then (ch, ch, ch, "skip")
+    = "^" then (ch, ch, ch, "skip")
+    = "`" then (ch, ch, ch, "skip")
+    = "́" then (ch, ch, ch, "skip")
+    = "̀" then (ch, ch, ch, "skip")
+    = "̇" then (ch, ch, ch, "skip")
+    = "̈" then (ch, ch, ch, "skip")
+    otherwise case-data ch
+
+mapped-letter is fn ((cap : String, small : String, folded : String, class : String), op : String) -> String
+  op
+    = "upper" then cap
+    = "lower" then small
+    otherwise folded
+
+case-class is fn ((cap : String, small : String, folded : String, class : String)) -> String
+  class
+
+sigma-form is fn (class : String) -> String
+  class
+    = "letter" then "σ"
+    otherwise "ς"
+
+flush-sigma is fn ((out : String, pending : String, after : String, following : String)) -> String
+  pending
+    = "yes" then out concat (sigma-form following) concat after
+    otherwise out
+
+case-skip is fn ((op : String, prior : String, pending : String, after : String, out : String, ch : String)) -> (String, String, String, String, String)
+  pending
+    = "yes" then (op, prior, pending, after concat ch, out)
+    otherwise (op, prior, pending, after, out concat ch)
+
+case-branch is fn ((dispatch : String, key : String)) -> String
+  dispatch
+    = "skip" then dispatch
+    otherwise key
+
+case-next is fn ((op : String, prior : String, pending : String, after : String, out : String), ch : String) -> (String, String, String, String, String)
+  info is case-info ch
+  class is case-class info
+  text is flush-sigma (out, pending, after, class)
+  key is op concat prior concat ch
+  test is case-branch (class, key)
+  test
+    = "skip" then case-skip (op, prior, pending, after, out, ch)
+    = "lowerletterΣ" then (op, "letter", "yes", "", text)
+    otherwise (op, class, "", "", text concat (info mapped-letter op))
+
+case-step is fn ((op : String, prior : String, pending : String, after : String, out : String), ch : String) -> (String, String, String, String, String)
+  prior
+    = "bad" then (op, "bad", "", "", "")
+    = "prefix" then (op, "break", "", "", "")
+    otherwise (op, prior, pending, after, out) case-next ch
+
+case-final is fn ((op : String, prior : String, pending : String, after : String, out : String)) -> (String, String)
+  prior
+    = "bad" then ("bad", "")
+    otherwise ("ok", flush-sigma (out, pending, after, "break"))
+
+convert-case is fn ((op : String, raw : String)) -> (String, String)
+  initial is (op, "prefix", "", "", "")
+  final is (unicode-scalar-characters raw) fold initial { state, ch } state case-step ("" concat ch)
+  case-final final
+
+# TOPAL-COMPILER-STRING-CHARACTERS-FOREACH-001. Closed grapheme
+# traversal uses only the classes proved here for Unicode 17. Other
+# scripts, including Hangul and Indic contexts, need further rules.
+class-test is fn ((needle : String, found : String), ch : String) -> (String, String)
+  ch
+    = needle then (needle, "yes")
+    otherwise (needle, found)
+
+class-hit is fn ((needle : String, found : String)) -> String
+  found
+
+member-of is fn ((ch : String, table : String)) -> String
+  final is (unicode-scalar-characters table) fold (ch, "") { state, x } state class-test ("" concat x)
+  class-hit final
+
+# GB4 and GB5. CRLF has already been normalized. Treat all other
+# nonprinting ASCII scalars as controls.
+ascii-break is fn (ch : String) -> String
+  table is ascii" !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~"ascii
+  known is member-of (ch, table)
+  known
+    = "yes" then "ordinary"
+    otherwise "control"
+
+basic-letter is fn (ch : String) -> String
+  class is case-class (case-info ch)
+  class
+    = "letter" then "ordinary"
+    otherwise "bad"
+
+picture-kind is fn (ch : String) -> String
+  symbols is "😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏😐😑😒😓😔😕😖😗😘😙😚😛😜😝😞😟😠😡😢😣😤😥😦😧😨😩😪😫😬😭😮😯😰😱😲😳😴😵😶😷😸😹😺😻😼😽😾😿🙀🙁🙂🙃🙄🙅🙆🙇🙈🙉🙊🙋🙌🙍🙎🙏👦👧👨👩🧑👶💻🔬🚀🌍🌎🌏🐱🐶🦊❤💋🏳🌈"
+  picture is member-of (ch, symbols)
+  picture
+    = "yes" then "picture"
+    otherwise basic-letter ch
+
+regional-kind is fn (ch : String) -> String
+  indicator is member-of (ch, "🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿")
+  indicator
+    = "yes" then "regional"
+    otherwise picture-kind ch
+
+# U+0300..036F, variation selectors and emoji modifiers.
+extend-kind is fn (ch : String) -> String
+  marks is "̴̵̶̷̸̡̢̧̨̛̖̗̘̙̜̝̞̟̠̣̤̥̦̩̪̫̬̭̮̯̰̱̲̳̹̺̻̼͇͈͉͍͎̀́̂̃̄̅̆̇̈̉̊̋̌̍̎̏̐̑̒̓̔̽̾̿̀́͂̓̈́͆͊͋͌̕̚ͅ͏͓͔͕͖͙͚͐͑͒͗͛ͣͤͥͦͧͨͩͪͫͬͭͮͯ͘͜͟͢͝͞͠͡︀︁︂︃︄︅︆︇︈︉︊︋︌︍︎️🏻🏼🏽🏾🏿"
+  modifier is member-of (ch, marks)
+  modifier
+    = "yes" then "extend"
+    otherwise regional-kind ch
+
+nonascii-break is fn (ch : String) -> String
+  ch
+    = "‍" then "joiner"
+    otherwise extend-kind ch
+
+cluster-class is fn (ch : String) -> String
+  ch byte-count Utf8
+    = 1 then ascii-break ch
+    otherwise nonascii-break ch
+
+# GB9 keeps marks and ZWJ with the preceding cluster. GB11 needs
+# a picture with only Extend before its final ZWJ. GB12/13 pair
+# adjacent regional indicators starting at the first one.
+cluster-edge is fn ((prior : String, next : String)) -> String
+  key is prior concat next
+  key
+    = "pictureextend" then "picture"
+    = "picturejoiner" then "joined"
+    = "joinedpicture" then "picture"
+    = "regionalregional" then "paired"
+    otherwise ""
+
+extend-state is fn (edge : String) -> String
+  edge
+    = "" then "ordinary"
+    otherwise edge
+
+control-edge is fn ((prior : String, edge : String)) -> String
+  prior
+    = "control" then ""
+    otherwise edge
+
+cluster-rule is fn ((prior : String, next : String)) -> String
+  edge is cluster-edge (prior, next)
+  next
+    = "bad" then "bad"
+    = "extend" then extend-state edge
+    = "joiner" then extend-state edge
+    otherwise edge
+
+cluster-push is fn ((items : List String, current : String)) -> List String
+  current
+    = "" then items
+    otherwise items prepend current
+
+cluster-scalar is fn ((items : List String, current : String, prior : String, next : String, ch : String)) -> (List String, String, String)
+  edge is cluster-rule (prior, next)
+  mode is control-edge (prior, edge)
+  mode
+    = "" then (cluster-push (items, current), ch, next)
+    otherwise (items, current concat ch, mode)
+
+cluster-step is fn ((items : List String, current : String, prior : String), ch : String) -> (List String, String, String)
+  prior
+    = "start" then (items, "", "")
+    = "bad" then (items, "", prior)
+    otherwise cluster-scalar (items, current, prior, cluster-class ch, ch)
+
+cluster-end is fn ((items : List String, current : String, prior : String)) -> List String
+  prior
+    = "start" then Empty String
+    = "bad" then Empty String
+    otherwise (ordered (cluster-push (items, current))) prepend "ok"
+
+closed-clusters is fn (raw : String) -> List String
+  initial is (Empty String, "", "start")
+  final is (unicode-scalar-characters raw) fold initial { state, ch } state cluster-step ("" concat ch)
+  cluster-end final
+
+# Store raw text separately from the LLVM descriptor, including a
+# prefix for empty Strings and source-looking dictionary entries.
+exact-string is fn ((env : List String, ref : String)) -> String
+  literal is find-name (env, "/closed/" concat ref)
+  ref
+    = "@empty" then ":"
+    otherwise find-name (env, "/utf/" concat literal)
+
+# TOPAL-COMPILER-CHARACTER-001. A call may refine a known String
+# only when the exact unary signature requires Character. Keep
+# the nominal constraint distinct in the checked signature.
+one-cluster is fn (raw : String) -> String
+  items is closed-clusters raw
+  fold-check (hd items, "ok", fold-check (third items, "", usable (second items, "ok")))
+
+checked-character is fn (status : String) -> String
+  status
+    = "ok" then "2"
+    otherwise "bad"
+
+character-argument is fn ((env : List String, name : String, kind : String, value : String)) -> String
+  expected is find-name (env, name concat "/first")
+  key is kind concat expected
+  key
+    = "s2." then checked-character (one-cluster (exact-string (env, value)))
+    = "2s." then "s"
+    otherwise kind
+
 argument-type is fn ((env : List String, name : String, kind : String, value : String)) -> String
   base is integer-base kind
   base
+    = "s" then character-argument (env, name, kind, value)
+    = "2" then character-argument (env, name, kind, value)
     = "i" then integer-argument (env, name, kind, value)
     otherwise kind
 
@@ -2216,6 +2481,7 @@ comparable-member is fn ((env : List String, ty : String)) -> String
     = "c" then ""
     = "o" then ""
     = "4" then "x"
+    = "2" then "x"
     = "C" then "x"
     = "Q" then "x"
     = "A" then "x"
@@ -2261,8 +2527,13 @@ nominal-equality is fn ((env : List String, pending : List String, ty : String, 
     = "" then bad-expr env
     otherwise (env, pending, "", "", body, globals, stamp)
 
+equality-base is fn (kind : String) -> String
+  kind
+    = "2" then "s"
+    otherwise integer-base kind
+
 equality-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
-  base is integer-base kind
+  base is equality-base kind
   pending is stack prepend value prepend base prepend op
   base
     = "6" then (env, pending, "", "", body, globals, stamp)
@@ -2549,7 +2820,7 @@ compare-success is fn ((env : List String, stack : List String, kind : String, v
 
 plain-equality is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r" concat stamp
-  base is integer-base kind
+  base is equality-base kind
   test is compare-operands (env, stamp, base, third stack, value)
   expected is second stack
   line is test concat "
@@ -2950,113 +3221,6 @@ store i64 " concat (second stack) concat ", ptr " concat tmp concat ", align 8
     = "i" then (env, skip-two stack, "9", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
-# TOPAL-COMPILER-UNICODE-FOLD-001. The compiler source uses
-# TOPAL-BOOT-PROFILE-006 to keep exact Unicode 17 literal contents.
-# Paired uppercase and lowercase entries cover the regular mappings
-# in the current repertoire. Empty evidence rejects an unknown scalar.
-case-pair is fn ((needle : String, first : String, cap : String, small : String), ch : String) -> (String, String, String, String)
-  ch
-    = needle then (needle, "", first, ch)
-    otherwise (needle, "", cap, small)
-
-case-lookup is fn ((needle : String, first : String, cap : String, small : String), ch : String) -> (String, String, String, String)
-  first
-    = "" then (needle, ch, cap, small)
-    = needle then (needle, "", first, ch)
-    otherwise (needle, first, cap, small) case-pair ch
-
-case-other is fn (ch : String) -> (String, String, String, String)
-  ch byte-count Utf8
-    = 1 then (ch, ch, ch, "break")
-    otherwise ("", "", "", "bad")
-
-regular-case is fn ((needle : String, first : String, cap : String, small : String)) -> (String, String, String, String)
-  cap
-    = "" then case-other needle
-    otherwise (cap, small, small, "letter")
-
-case-data is fn (ch : String) -> (String, String, String, String)
-  letters is "AaBbCcDdEeFfGgHhIiJjKkLlMmNnOoPpQqRrSsTtUuVvWwXxYyZzÀàÁáÂâÃãÄäÅåÆæÇçÈèÉéÊêËëÌìÍíÎîÏïÐðÑñÒòÓóÔôÕõÖöØøÙùÚúÛûÜüÝýÞþŸÿΑαΒβΓγΔδΕεΖζΗηΘθΙιΚκΛλΜμΝνΞξΟοΠπΡρΣσΤτΥυΦφΧχΨψΩω"
-  initial is (ch, "", "", "")
-  final is (unicode-scalar-characters letters) fold initial { state, x } state case-lookup ("" concat x)
-  regular-case final
-
-# SpecialCasing and CaseFolding include expansions. The two
-# sigma forms fold alike. Only lower uses contextual Final_Sigma.
-case-info is fn (ch : String) -> (String, String, String, String)
-  ch
-    = "ß" then ("SS", ch, "ss", "letter")
-    = "ẞ" then (ch, "ß", "ss", "letter")
-    = "İ" then (ch, "i̇", "i̇", "letter")
-    = "ı" then ("I", ch, ch, "letter")
-    = "ς" then ("Σ", ch, "σ", "letter")
-    = "'" then (ch, ch, ch, "skip")
-    = "." then (ch, ch, ch, "skip")
-    = ":" then (ch, ch, ch, "skip")
-    = "^" then (ch, ch, ch, "skip")
-    = "`" then (ch, ch, ch, "skip")
-    = "́" then (ch, ch, ch, "skip")
-    = "̀" then (ch, ch, ch, "skip")
-    = "̇" then (ch, ch, ch, "skip")
-    = "̈" then (ch, ch, ch, "skip")
-    otherwise case-data ch
-
-mapped-letter is fn ((cap : String, small : String, folded : String, class : String), op : String) -> String
-  op
-    = "upper" then cap
-    = "lower" then small
-    otherwise folded
-
-case-class is fn ((cap : String, small : String, folded : String, class : String)) -> String
-  class
-
-sigma-form is fn (class : String) -> String
-  class
-    = "letter" then "σ"
-    otherwise "ς"
-
-flush-sigma is fn ((out : String, pending : String, after : String, following : String)) -> String
-  pending
-    = "yes" then out concat (sigma-form following) concat after
-    otherwise out
-
-case-skip is fn ((op : String, prior : String, pending : String, after : String, out : String, ch : String)) -> (String, String, String, String, String)
-  pending
-    = "yes" then (op, prior, pending, after concat ch, out)
-    otherwise (op, prior, pending, after, out concat ch)
-
-case-branch is fn ((dispatch : String, key : String)) -> String
-  dispatch
-    = "skip" then dispatch
-    otherwise key
-
-case-next is fn ((op : String, prior : String, pending : String, after : String, out : String), ch : String) -> (String, String, String, String, String)
-  info is case-info ch
-  class is case-class info
-  text is flush-sigma (out, pending, after, class)
-  key is op concat prior concat ch
-  test is case-branch (class, key)
-  test
-    = "skip" then case-skip (op, prior, pending, after, out, ch)
-    = "lowerletterΣ" then (op, "letter", "yes", "", text)
-    otherwise (op, class, "", "", text concat (info mapped-letter op))
-
-case-step is fn ((op : String, prior : String, pending : String, after : String, out : String), ch : String) -> (String, String, String, String, String)
-  prior
-    = "bad" then (op, "bad", "", "", "")
-    = "prefix" then (op, "break", "", "", "")
-    otherwise (op, prior, pending, after, out) case-next ch
-
-case-final is fn ((op : String, prior : String, pending : String, after : String, out : String)) -> (String, String)
-  prior
-    = "bad" then ("bad", "")
-    otherwise ("ok", flush-sigma (out, pending, after, "break"))
-
-convert-case is fn ((op : String, raw : String)) -> (String, String)
-  initial is (op, "prefix", "", "", "")
-  final is (unicode-scalar-characters raw) fold initial { state, ch } state case-step ("" concat ch)
-  case-final final
-
 # Read the composition and decomposition maps from the same
 # triples. Admit a combining sequence only with a proven composition.
 normal-triple is fn ((needle : String, composed : String, base : String, out : String), ch : String) -> (String, String, String, String)
@@ -3123,14 +3287,6 @@ normal-text is fn ((op : String, raw : String)) -> (String, String)
   final is (unicode-scalar-characters raw) fold initial { state, ch } state normal-scalar ("" concat ch)
   normal-end final
 
-# Store raw text separately from the LLVM descriptor, including a
-# prefix for empty Strings and source-looking dictionary entries.
-exact-string is fn ((env : List String, ref : String)) -> String
-  literal is find-name (env, "/closed/" concat ref)
-  ref
-    = "@empty" then ":"
-    otherwise find-name (env, "/utf/" concat literal)
-
 text-operand is fn ((env : List String, ref : String, literal : String)) -> List String
   raw is find-name (env, "/utf/" concat literal)
   raw
@@ -3189,6 +3345,31 @@ canonical-value is fn ((env : List String, stack : List String, kind : String, v
     = "s" then (env, skip-two stack, "b", same, body, globals, stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-CHARACTER-OBSERVATION-001. Count the proved
+# clusters in decimal. No target integer width or byte offset
+# participates in this calculation.
+advance-cluster is fn (digits : String, item : String) -> String
+  increment digits
+
+string-count is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  items is closed-clusters (exact-string (env, value))
+  digits is (tl items) fold "" { state, x } state advance-cluster x
+  global is constant-name (env, "@count.", stamp)
+  valid is fold-check (kind, "s", hd items)
+  valid
+    = "ok" then (env, tl stack, "i", global, body, globals concat global concat " = " concat (encode (decimal digits)), increment stamp)
+    otherwise bad-expr env
+
+entry-size is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "s" then string-count (env, stack, kind, value, body, globals, stamp)
+    otherwise list-observation (env, stack, kind, value, body, globals, stamp)
+
+forget-character is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "2" then (env, tl stack, "s", value, body, globals, stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
@@ -3199,7 +3380,9 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "case-fold" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
     = "canonically-equals" then canonical-value (env, stack, kind, value, body, globals, stamp)
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
-    = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
+    = "entry-count" then entry-size (env, stack, kind, value, body, globals, stamp)
+    = "character-count" then string-count (env, stack, kind, value, body, globals, stamp)
+    = "forget-character" then forget-character (env, stack, kind, value, body, globals, stamp)
     = "empty?" then empty-predicate (env, stack, kind, value, body, globals, stamp)
     = "bounds" then range-creation (env, stack, kind, value, body, globals, stamp)
     = "interval" then range-operation (env, stack, kind, value, body, globals, stamp)
@@ -3255,6 +3438,7 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "t" then "ok"
     = "w" then "ok"
     = "f" then "ok"
+    = "2" then "ok"
     = "d" then "ok"
     = "e" then "ok"
     = "s" then "ok"
@@ -3316,6 +3500,8 @@ pair-letter is fn (prior : String, token : String) -> String
     = "5" then prior
     = "I" then prior
     = "4" then prior
+    = "2" then prior
+    = "3" then prior
     = "S" then prior
     = "Q" then prior
     = "i" then prior
@@ -3590,6 +3776,7 @@ after-value is fn ((env : List String, stack : List String, kind : String, value
     = "xor" then push-operator (env, stack, kind, value, body, globals, stamp, x, "b")
     = "concat" then concat-frame (env, stack, kind, value, body, globals, stamp)
     = "normalize" then (env, stack prepend kind, "normalization", value, body, globals, stamp)
+    = "character-at" then (env, stack prepend kind, "indexing", value, body, globals, stamp)
     = "canonically-equals" then push-operator (env, stack, kind, value, body, globals, stamp, x, "s")
     = "prepend" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     otherwise infix-op (env, stack, kind, value, body, globals, stamp, x)
@@ -4148,11 +4335,23 @@ integer-type-tail is fn ((env : List String, stack : List String, kind : String,
     = "/check" then (env, stack prepend scalar, "check-row", "", body, globals, stamp)
     otherwise integer-constructor (env, stack, kind, value, body, globals, stamp, x, scalar, integer-value x)
 
+character-base is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ty is find-name (env, x)
+  ty
+    = "2" then accept-value (env, stack, "s", local-reference (env, x), body, globals, stamp)
+    otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
+
+string-type-tail is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "(" then (env, stack prepend "forget-character" prepend x, "", "", body, globals, stamp)
+    otherwise character-base (env, stack, kind, value, body, globals, stamp, x)
+
 type-tail is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   value
     = "1" then integer-type-tail (env, stack, kind, value, body, globals, stamp, x, "i")
     = "2" then integer-type-tail (env, stack, kind, value, body, globals, stamp, x, "n")
     = "3" then ratio-type (env, stack, body, globals, stamp, x)
+    = "4" then string-type-tail (env, stack, kind, value, body, globals, stamp, x)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
 # TOPAL-NUM-RATIONAL-CONSTRUCT-DYNAMIC-001. A literal pair still
@@ -4219,6 +4418,7 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "zero" then (env, stack prepend x, "", "", body, globals, stamp)
     = "one" then (env, stack prepend x, "", "", body, globals, stamp)
     = "entry-count" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "character-count" then (env, stack prepend x, "", "", body, globals, stamp)
     = "upper" then (env, stack prepend x, "", "", body, globals, stamp)
     = "lower" then (env, stack prepend x, "", "", body, globals, stamp)
     = "case-fold" then (env, stack prepend x, "", "", body, globals, stamp)
@@ -4586,6 +4786,31 @@ context-member is fn ((env : List String, stack : List String, kind : String, va
     = "ok" then accept-value (env, stack, ty, live-ref (owner, slot), body, globals, stamp)
     otherwise bad-expr env
 
+cluster-at is fn ((needle : String, digits : String, selected : String), item : String) -> (String, String, String)
+  position is decimal digits
+  position
+    = needle then (needle, increment digits, item)
+    otherwise (needle, increment digits, selected)
+
+cluster-selected is fn ((needle : String, digits : String, selected : String)) -> String
+  selected
+
+indexed-character is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  global is constant-name (env, "@character.", stamp)
+  value
+    = "" then accept-value (env, stack, "3", "null", body, globals, stamp)
+    otherwise present-value (env, stack prepend "Some", "2", global, body, globals concat global concat " = " concat (encode value), stamp)
+
+character-index is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  items is closed-clusters (exact-string (env, value))
+  index is integer-value x
+  initial is (index, "", "")
+  final is (tl items) fold initial { state, ch } state cluster-at ch
+  valid is fold-check (kind, "s", usable (index, hd items))
+  valid
+    = "ok" then indexed-character (env, stack, kind, cluster-selected final, body, globals, stamp)
+    otherwise bad-expr env
+
 expression-token is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
     = "t" then type-tail (env, stack, kind, value, body, globals, stamp, x)
@@ -4640,6 +4865,7 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "close-unit" then nullary-close (env, stack, body, globals, stamp, x)
     = "quote" then quoted-value (env, stack, body, globals, stamp, x)
     = "normalization" then unicode-form (env, tl stack, hd stack, value, body, globals, stamp, x)
+    = "indexing" then character-index (env, tl stack, hd stack, value, body, globals, stamp, x)
     = "intern" then accept-value (env, stack, "s", x, body, globals, stamp)
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
@@ -6891,8 +7117,18 @@ ratio-context is fn ((ty : String, value : String, body : String, globals : Stri
     = "i" then ("q", tmp, body concat (embed-integer (tmp, value)), globals, increment stamp)
     otherwise (ty, value, body, globals, stamp)
 
+classified-character is fn ((ty : String, value : String, body : String, globals : String, stamp : String), proof : String) -> (String, String, String, String, String)
+  ty
+    = "s" then (checked-character proof, value, body, globals, stamp)
+    otherwise (ty, value, body, globals, stamp)
+
+character-evidence is fn ((env : List String, line : List String)) -> String
+  literal is fold-check (hd line, q"""q, fold-check (third line, "", second line))
+  one-cluster (find-name (env, "/utf/" concat literal))
+
 scalar-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, expected : String, token : String)) -> (String, String, String, String, String)
   expected
+    = "2" then (expression (env, line, body, globals, stamp)) classified-character (character-evidence (env, line))
     = "q" then ratio-context (expression (env, line, body, globals, stamp))
     = "v" then ratio-context (expression (env, line, body, globals, stamp))
     = "z" then (expression (env, line, body, globals, stamp)) natural-value (natural-form (line, token))
@@ -10232,6 +10468,8 @@ display-needed is fn (state : String, field : String) -> String
   field
     = "G" then "yes"
     = "H" then "yes"
+    = "2" then "yes"
+    = "3" then "yes"
     = "M" then "yes"
     = "W" then "yes"
     = "5" then "yes"
@@ -10326,6 +10564,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
     = "9" then slot concat " = call ptr @control.text(ptr " concat value concat ")
 "
     = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
+"
+    = "2" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
 "
     = "u" then slot concat " = getelementptr i8, ptr @unit, i64 0
 "
@@ -11998,6 +12238,10 @@ intern-unit is fn ((tokens : List String, support : String, context : List Strin
 needs-index is fn (prior : String, x : String) -> String
   x
     = "characters" then "characters"
+    = "Character" then "index"
+    = "character-at" then "index"
+    = "character-count" then "index"
+    = "entry-count" then "index"
     = "select-index" then "index"
     = "upper" then "index"
     = "lower" then "index"
@@ -14402,126 +14646,6 @@ abandon-module is fn (tokens : List String) -> String
 " concat caller concat "(i32 0)
 ", support concat body concat "(i32 %owned" concat end)
     otherwise ""
-
-# TOPAL-COMPILER-STRING-CHARACTERS-FOREACH-001. Closed grapheme
-# traversal uses only the classes proved here for Unicode 17. Other
-# scripts, including Hangul and Indic contexts, need further rules.
-class-test is fn ((needle : String, found : String), ch : String) -> (String, String)
-  ch
-    = needle then (needle, "yes")
-    otherwise (needle, found)
-
-class-hit is fn ((needle : String, found : String)) -> String
-  found
-
-member-of is fn ((ch : String, table : String)) -> String
-  final is (unicode-scalar-characters table) fold (ch, "") { state, x } state class-test ("" concat x)
-  class-hit final
-
-# GB4 and GB5. CRLF has already been normalized. Treat all other
-# nonprinting ASCII scalars as controls.
-ascii-break is fn (ch : String) -> String
-  table is ascii" !"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\]^_`abcdefghijklmnopqrstuvwxyz{|}~"ascii
-  known is member-of (ch, table)
-  known
-    = "yes" then "ordinary"
-    otherwise "control"
-
-basic-letter is fn (ch : String) -> String
-  class is case-class (case-info ch)
-  class
-    = "letter" then "ordinary"
-    otherwise "bad"
-
-picture-kind is fn (ch : String) -> String
-  symbols is "😀😁😂😃😄😅😆😇😈😉😊😋😌😍😎😏😐😑😒😓😔😕😖😗😘😙😚😛😜😝😞😟😠😡😢😣😤😥😦😧😨😩😪😫😬😭😮😯😰😱😲😳😴😵😶😷😸😹😺😻😼😽😾😿🙀🙁🙂🙃🙄🙅🙆🙇🙈🙉🙊🙋🙌🙍🙎🙏👦👧👨👩🧑👶💻🔬🚀🌍🌎🌏🐱🐶🦊❤💋🏳🌈"
-  picture is member-of (ch, symbols)
-  picture
-    = "yes" then "picture"
-    otherwise basic-letter ch
-
-regional-kind is fn (ch : String) -> String
-  indicator is member-of (ch, "🇦🇧🇨🇩🇪🇫🇬🇭🇮🇯🇰🇱🇲🇳🇴🇵🇶🇷🇸🇹🇺🇻🇼🇽🇾🇿")
-  indicator
-    = "yes" then "regional"
-    otherwise picture-kind ch
-
-# U+0300..036F, variation selectors and emoji modifiers.
-extend-kind is fn (ch : String) -> String
-  marks is "̴̵̶̷̸̡̢̧̨̛̖̗̘̙̜̝̞̟̠̣̤̥̦̩̪̫̬̭̮̯̰̱̲̳̹̺̻̼͇͈͉͍͎̀́̂̃̄̅̆̇̈̉̊̋̌̍̎̏̐̑̒̓̔̽̾̿̀́͂̓̈́͆͊͋͌̕̚ͅ͏͓͔͕͖͙͚͐͑͒͗͛ͣͤͥͦͧͨͩͪͫͬͭͮͯ͘͜͟͢͝͞͠͡︀︁︂︃︄︅︆︇︈︉︊︋︌︍︎️🏻🏼🏽🏾🏿"
-  modifier is member-of (ch, marks)
-  modifier
-    = "yes" then "extend"
-    otherwise regional-kind ch
-
-nonascii-break is fn (ch : String) -> String
-  ch
-    = "‍" then "joiner"
-    otherwise extend-kind ch
-
-cluster-class is fn (ch : String) -> String
-  ch byte-count Utf8
-    = 1 then ascii-break ch
-    otherwise nonascii-break ch
-
-# GB9 keeps marks and ZWJ with the preceding cluster. GB11 needs
-# a picture with only Extend before its final ZWJ. GB12/13 pair
-# adjacent regional indicators starting at the first one.
-cluster-edge is fn ((prior : String, next : String)) -> String
-  key is prior concat next
-  key
-    = "pictureextend" then "picture"
-    = "picturejoiner" then "joined"
-    = "joinedpicture" then "picture"
-    = "regionalregional" then "paired"
-    otherwise ""
-
-extend-state is fn (edge : String) -> String
-  edge
-    = "" then "ordinary"
-    otherwise edge
-
-control-edge is fn ((prior : String, edge : String)) -> String
-  prior
-    = "control" then ""
-    otherwise edge
-
-cluster-rule is fn ((prior : String, next : String)) -> String
-  edge is cluster-edge (prior, next)
-  next
-    = "bad" then "bad"
-    = "extend" then extend-state edge
-    = "joiner" then extend-state edge
-    otherwise edge
-
-cluster-push is fn ((items : List String, current : String)) -> List String
-  current
-    = "" then items
-    otherwise items prepend current
-
-cluster-scalar is fn ((items : List String, current : String, prior : String, next : String, ch : String)) -> (List String, String, String)
-  edge is cluster-rule (prior, next)
-  mode is control-edge (prior, edge)
-  mode
-    = "" then (cluster-push (items, current), ch, next)
-    otherwise (items, current concat ch, mode)
-
-cluster-step is fn ((items : List String, current : String, prior : String), ch : String) -> (List String, String, String)
-  prior
-    = "start" then (items, "", "")
-    = "bad" then (items, "", prior)
-    otherwise cluster-scalar (items, current, prior, cluster-class ch, ch)
-
-cluster-end is fn ((items : List String, current : String, prior : String)) -> List String
-  prior
-    = "start" then Empty String
-    = "bad" then Empty String
-    otherwise (ordered (cluster-push (items, current))) prepend "ok"
-
-closed-clusters is fn (raw : String) -> List String
-  initial is (Empty String, "", "start")
-  final is (unicode-scalar-characters raw) fold initial { state, ch } state cluster-step ("" concat ch)
-  cluster-end final
 
 # Each inlined action is the checked discard of String character.
 # The conversion preserves its input descriptor. Keep the ordered

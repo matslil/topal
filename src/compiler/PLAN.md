@@ -898,3 +898,12 @@ then migrate helpers and retire the superseded code as specified by
   249 of 322, with 244 of the original 306. The admitted repertoire,
   actions and calls are limited. Debug information, arbitrary closed
   expressions and the remaining segmentation classes stay open.
+* **Step 2, Character evidence and indexes.** Reuse the closed
+  segmenter before binding a Character or checking a unary argument.
+  Keep Character and Optional Character separate in signatures,
+  decisions and products. Preserve the String pointer on conversion.
+  Check `TOPAL-COMPILER-CHARACTER-001` and
+  `TOPAL-COMPILER-CHARACTER-OBSERVATION-001` on empty, single and
+  multiple clusters, negative and large indexes, and dynamic
+  refusals. The two shared cases bring coverage to 251 of 322 and
+  246 of the original 306. General index expressions remain open.
