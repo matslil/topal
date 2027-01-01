@@ -1389,3 +1389,16 @@ then migrate helpers and retire the superseded code as specified by
   First-stage coverage reaches 320 of 322 and 304 of the original
   306. General payloads, dynamically selected alternatives, checking
   every inactive action and source debug views remain open.
+- [Aggregate environments and Record results](../topal-bootstrap/src/stages/record_boundaries.rs)
+  cover `TOPAL-COMPILER-AGGREGATE-ENVIRONMENT-001` and
+  `TOPAL-COMPILER-RECORD-BOUNDARY-001`. Private calls carry the
+  defining or live root aggregate, including through a direct guarded
+  predecessor call. Each Record decision joins fields and construction
+  positions separately. Tests check the selected order, a reordered
+  constructor, changed recursion counts, invalid measures, labels,
+  captures and decisions. Under `TOPAL-COMPILER-SUM-FUNCTION-001` a
+  nullary alternative is valid even if another alternative would need
+  a Function. The focused native tests reach 322 of 322 shared language
+  sources, including all 306 in the original inventory. Cross-file
+  applications, wider branch and recursion forms and source debug
+  views remain separate obligations.

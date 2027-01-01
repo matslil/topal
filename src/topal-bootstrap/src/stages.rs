@@ -21,6 +21,7 @@ mod nested;
 mod products;
 mod rational;
 mod reader;
+mod record_boundaries;
 mod recursion;
 mod results;
 mod roots;
@@ -685,6 +686,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     reader::check_controls(compiler, application);
     check_binding_reuse(compiler, application);
     products::check(compiler, application);
+    record_boundaries::check(compiler, application);
     function_products::check(compiler, application);
     function_containers::check(compiler, application);
     check_pair_equality(compiler, application);

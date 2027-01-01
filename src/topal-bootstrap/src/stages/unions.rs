@@ -217,7 +217,16 @@ fn nested_alternatives(compiler: &Path, application: &Path) {
     }
     reject(compiler, "A is Union\n  Wrap : A\n  End\nEnd");
     reject(compiler, "A is Union\n  Wrap : B\nB is Union\n  End\nEnd");
-    reject(compiler, "A is Union\n  Wrap : Function\n  End\nEnd");
+    // TOPAL-COMPILER-SUM-FUNCTION-001. A nullary selection has no
+    // active Function leaves. A selected Wrap still needs one.
+    let functions = "A is Union\n  Wrap : Function\n  End\n";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{functions}End\n"),
+        "End\n",
+    );
+    reject(compiler, &format!("{functions}Wrap 42"));
 }
 
 fn reject(compiler: &Path, source: &str) {

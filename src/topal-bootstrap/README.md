@@ -442,6 +442,12 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Aggregate environments and Record results](src/stages/record_boundaries.rs)
+  forward defining and live root Tuples, Records and two-way data Unions.
+  Guarded subtraction by one supports direct recursion over one captured
+  aggregate. Boolean, Int, Comparison, two-way Enum, Optional Int and
+  arithmetic Result decisions can return Records with scalar fields.
+  A join carries the selected field order as well as the field values.
 * [Exact Function containers](src/stages/function_containers.rs) cover
   Optional, two-way nominal sums, arithmetic Result, finite List, fixed
   Array and String-keyed Map. A known alternative or position supplies
