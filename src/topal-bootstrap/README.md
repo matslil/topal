@@ -119,6 +119,10 @@ an Optional Character with a closed literal index. A negative or
 out-of-bounds index gives None. Both String counts use the number
 of clusters, including for a sequence with several scalars per
 Character. These operations reject unknown text or indexes.
+An immutable List Character can also be constructed from checked
+entries or by collecting a closed Character traversal. The tests
+compare all entries with separate scalar traversal of the same
+source, including accents and a joined emoji.
 
 The [diagnostic controls](../../examples/language/diagnostic-controls.t)
 are checked at file scope and in ordinary function bodies. Warning

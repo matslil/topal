@@ -153,7 +153,58 @@ fn observations(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-COMPILER-LIST-CHARACTER-CORE-001. Evidence survives the
+// List node, private call and product boundaries.
+fn lists(compiler: &Path, application: &Path) {
+    let split = include_str!("../../../../examples/language/string-character-lists.t");
+    check_closed(
+        compiler,
+        application,
+        split,
+        concat!(
+            "(3, 7, Entry ( \"a\u{301}\", Entry ( \"👩‍🔬\", Entry ( \"a\u{301}\", Empty ) ) ), ",
+            "Entry ( \"a\", Entry ( \"\u{301}\", Entry ( \"👩\", Entry ( \"\u{200d}\", ",
+            "Entry ( \"🔬\", Entry ( \"a\", Entry ( \"\u{301}\", Empty ) ) ) ) ) ) ), Empty)\n"
+        ),
+    );
+    for (body, expected) in [
+        ("collect (characters \"🇩🇰\")", "Entry ( \"🇩🇰\", Empty )\n"),
+        (
+            "unicode-scalar-characters \"🇩🇰\"",
+            "Entry ( \"🇩\", Entry ( \"🇰\", Empty ) )\n",
+        ),
+        ("unicode-scalar-characters \"\"", "Empty\n"),
+        ("collect (characters \"\")", "Empty\n"),
+    ] {
+        check_closed(compiler, application, &format!("{HEADER}{body}"), expected);
+    }
+    let values = include_str!("../../../../examples/language/list-character-values.t");
+    check_closed(
+        compiler,
+        application,
+        values,
+        "(\"A\u{30a}\", \"👩‍💻\", true, true, 2, true, \"K\", \"A\u{30a}\", \"R\", Entry ( \"A\u{30a}\", Entry ( \"👩‍💻\", Empty ) ))\n",
+    );
+    for bad in [
+        values.replace("A\u{30a}", "AA"),
+        split.replace("characters text)", "characters text extra)"),
+        split.replace(
+            "unicode-scalar-characters text",
+            "unicode-scalar-characters 1",
+        ),
+        split.replace("collect (characters text)", "collect (characters unknown)"),
+        values.replace("👩‍💻", ""),
+        values.replace("List Character, fallback", "List String, fallback"),
+        format!("{HEADER}bad is fn (x : String) -> List Character\n  Entry (x, Empty)\n1"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    lists(compiler, application);
     observations(compiler, application);
     traversal(compiler, application);
     for (source, expected) in [

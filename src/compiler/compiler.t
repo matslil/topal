@@ -754,6 +754,7 @@ optional-name is fn (name : String) -> String
 # List String retains the code used by the compiler's own token lists.
 list-name is fn (name : String) -> String
   name
+    = "Character" then "0"
     = "Comparison" then "K"
     = "ErrorCode" then "D"
     = "Type" then "T"
@@ -865,6 +866,7 @@ other-element is fn (ty : String) -> String
 
 element-of is fn (ty : String) -> String
   ty
+    = "0" then "2"
     = "X" then "G"
     = "K" then "C"
     = "D" then "A"
@@ -881,6 +883,7 @@ element-of is fn (ty : String) -> String
 
 list-of is fn (item : String) -> String
   item
+    = "2" then "0"
     = "e" then "h"
     = "d" then "g"
     = "s" then "l"
@@ -915,6 +918,7 @@ pair-leaf is fn ((env : List String, token : String)) -> String
     = "Nat" then "n"
     = "Rational" then "q"
     = "String" then "s"
+    = "Character" then "2"
     = "Boolean" then "b"
     = "Unit" then "u"
     = "Effect" then "e"
@@ -1652,6 +1656,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "f" then (data-field shape, "")
     = "i" then (data-field shape, "")
     = "2" then (data-field shape, "")
+    = "0" then (data-field shape, "")
     = "3" then (data-field shape, "")
     = "n" then (data-field shape, "")
     = "q" then (data-field shape, "")
@@ -3501,6 +3506,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "I" then prior
     = "4" then prior
     = "2" then prior
+    = "0" then prior
     = "3" then prior
     = "S" then prior
     = "Q" then prior
@@ -3565,11 +3571,18 @@ grouped is fn ((env : List String, stack : List String, kind : String, value : S
 
 # TOPAL-TYPE-LIST-CONSTRUCT-001. Each pending Entry remembers its
 # classifier and evaluated head until the matching tail is complete.
+entry-classifier is fn ((env : List String, expected : String, kind : String, value : String)) -> String
+  key is expected concat kind
+  key
+    = "2s" then checked-character (one-cluster (exact-string (env, value)))
+    otherwise kind
+
 entry-separator is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   item is element-of (second stack)
-  valid is fold-check (action, ",", item)
+  actual is entry-classifier (env, item, kind, value)
+  valid is fold-check (action, ",", fold-check (item, actual, "ok"))
   valid
-    = kind then (env, (tl stack) prepend value prepend "entry-tail", "remainder", "", body, globals, stamp)
+    = "ok" then (env, (tl stack) prepend value prepend "entry-tail", "remainder", "", body, globals, stamp)
     otherwise bad-expr env
 
 entry-close is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
@@ -6116,12 +6129,67 @@ application-expr is fn ((env : List String, xs : List String, body : String, glo
     = "yes" then collection-expr (env, xs, body, globals, stamp)
     otherwise simple-expr (env, xs, body, globals, stamp)
 
+# TOPAL-COMPILER-LIST-CHARACTER-CORE-001. The two closed
+# traversals preserve the original scalars. Each scalar in
+# isolation is one Character. A cluster can carry several scalars.
+closed-name is fn ((env : List String, source : String, kind : String)) -> String
+  kind
+    = "s" then exact-string (env, local-reference (env, source))
+    otherwise ""
+
+closed-sequence is fn ((env : List String, tokens : List String, end : String)) -> String
+  source is hd tokens
+  ty is find-name (env, source)
+  key is fold-check (second tokens, end, fold-check (third tokens, "", ty))
+  quoted is fold-check (third tokens, end, fold-check (hd (more tokens), "", source))
+  quoted
+    = q"""q then find-name (env, "/utf/" concat (second tokens))
+    otherwise closed-name (env, source, key)
+
+scalar-items is fn (raw : String) -> List String
+  nil is Empty String
+  items is (unicode-scalar-characters raw) fold nil { state, ch } state prepend ("" concat ch)
+  raw
+    = "" then nil
+    otherwise (tl (ordered items)) prepend "ok"
+
+emit-character is fn ((env : List String, value : String, body : String, globals : String, stamp : String), item : String) -> (List String, String, String, String, String)
+  label is constant-name (env, "@entry.", stamp)
+  tmp is "%r" concat stamp
+  line is tmp concat " = call ptr @cons(ptr " concat label concat ", ptr " concat value concat ")
+"
+  (env, tmp, body concat line, globals concat label concat " = " concat (encode item), increment stamp)
+
+character-items is fn ((env : List String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  ("0", value, body, globals, stamp)
+
+character-list is fn ((env : List String, items : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  backwards is ordered (tl items)
+  initial is (env, "null", body, globals, stamp)
+  ready is hd items
+  ready
+    = "ok" then character-items (backwards fold initial { state, x } state emit-character x)
+    otherwise ("bad", "", "", "", "")
+
+collected-text is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  shape is fold-check (second xs, "(", third xs)
+  shape
+    = "characters" then character-list (env, closed-clusters (closed-sequence (env, more xs, ")")), body, globals, stamp)
+    otherwise application-expr (env, xs, body, globals, stamp)
+
+materialize is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  head is hd xs
+  head
+    = "collect" then collected-text (env, xs, body, globals, stamp)
+    = "unicode-scalar-characters" then character-list (env, scalar-items (closed-sequence (env, tl xs, "")), body, globals, stamp)
+    otherwise application-expr (env, xs, body, globals, stamp)
+
 expression is fn ((env : List String, xs : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   op is second xs
   op
     = "fold" then list-fold (env, xs, body, globals, stamp)
     = "unicode-scalar-characters" then text-fold (env, xs, body, globals, stamp)
-    otherwise application-expr (env, xs, body, globals, stamp)
+    otherwise materialize (env, xs, body, globals, stamp)
 
 capital is fn (symbol : String) -> String
   symbol
@@ -6759,6 +6827,9 @@ record-field-type is fn ((ty : String, valid : String)) -> String
     = "A" then valid
     = "t" then valid
     = "i" then valid
+    = "0" then valid
+    = "2" then valid
+    = "3" then valid
     = "s" then valid
     = "b" then valid
     = "d" then valid
@@ -10469,6 +10540,7 @@ display-needed is fn (state : String, field : String) -> String
     = "G" then "yes"
     = "H" then "yes"
     = "2" then "yes"
+    = "0" then "yes"
     = "3" then "yes"
     = "M" then "yes"
     = "W" then "yes"
@@ -10618,6 +10690,7 @@ list-renderer is fn (item : String) -> String
     = "e" then "@effect.text"
     = "d" then "@completed.text"
     = "s" then "@f..display.render"
+    = "2" then "@f..display.render"
     = "b" then "@boolean.text"
     otherwise "@identity.text"
 
@@ -12233,10 +12306,29 @@ intern-unit is fn ((tokens : List String, support : String, context : List Strin
   final is tokens fold initial { state, x } state intern-step x
   final intern-end context
 
-# Returns can suppress arbitrary operands and their constants. Keep
-# emitting those units on demand until exit analysis precedes pooling.
+# The parenthesized scalar traversal followed by fold reads text
+# dynamically. Only direct materialization needs the raw literals.
+open-index is fn (prior : String) -> String
+  prior
+    = "index" then prior
+    = "characters" then prior
+    = "direct" then prior
+    otherwise "("
+
+scalar-index is fn (prior : String) -> String
+  prior
+    = "(" then ""
+    otherwise "index"
+
+continue-index is fn (prior : String) -> String
+  prior
+    = "(" then ""
+    otherwise prior
+
 needs-index is fn (prior : String, x : String) -> String
   x
+    = "(" then open-index prior
+    = "unicode-scalar-characters" then scalar-index prior
     = "characters" then "characters"
     = "Character" then "index"
     = "character-at" then "index"
@@ -12248,8 +12340,10 @@ needs-index is fn (prior : String, x : String) -> String
     = "case-fold" then "index"
     = "normalize" then "index"
     = "canonically-equals" then "index"
-    otherwise prior
+    otherwise continue-index prior
 
+# Returns can suppress arbitrary operands and their constants. Keep
+# emitting those units on demand until exit analysis precedes pooling.
 literal-mode is fn (mode : String, x : String) -> String
   x
     = "return" then "direct"
@@ -12260,6 +12354,7 @@ compile-unit is fn ((tokens : List String, support : String, context : List Stri
   mode
     = "direct" then ordered-unit (tokens, support, context)
     = "index" then ordered-unit (tokens, support, context)
+    = "characters" then ordered-unit (tokens, support, context)
     otherwise intern-unit (tokens, support, context)
 
 selected-library is fn (name : String) -> String
@@ -14827,10 +14922,16 @@ character-rows is fn ((line : List String, rows : List String, context : List St
     = "direct" then direct-characters (line, rows, context)
     otherwise character-declaration (key, name, param, line, rows, context)
 
+character-unit is fn ((tokens : List String, context : List String)) -> String
+  specialized is character-rows (first-row tokens, later-rows tokens, context)
+  specialized
+    = "" then generation-body (tokens, context)
+    otherwise specialized
+
 character-route is fn ((tokens : List String, context : List String)) -> String
   enabled is find-name (skip-two context, "/graphemes")
   enabled
-    = "yes" then character-rows (first-row tokens, later-rows tokens, context)
+    = "yes" then character-unit (tokens, context)
     otherwise generation-body (tokens, context)
 
 generation-source is fn ((tokens : List String, context : List String)) -> String

@@ -907,3 +907,12 @@ then migrate helpers and retire the superseded code as specified by
   multiple clusters, negative and large indexes, and dynamic
   refusals. The two shared cases bring coverage to 251 of 322 and
   246 of the original 306. General index expressions remain open.
+* **Step 2, immutable Character Lists.** Under
+  `TOPAL-COMPILER-LIST-CHARACTER-CORE-001`, distinguish closed
+  grapheme collection from Unicode scalar traversal. Reuse
+  String descriptors after proving every Entry has the required
+  evidence. Check decomposition, structural equality, products,
+  packages, return values and intact observation of a joined
+  emoji. The [two shared cases](../topal-bootstrap/src/stages/unicode.rs)
+  bring coverage to 253 of 322, with 247 of the original 306.
+  Dynamic materialization and general Character evidence remain open.
