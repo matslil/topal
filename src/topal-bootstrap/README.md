@@ -620,6 +620,10 @@ lexical contexts remain open.
   accepts the root, a retained root alias or the closed default
   `root`. The specialized body receives the data visible in that
   namespace. Function selection uses the same visibility boundary.
+  A [direct Function field](../../examples/language/function-packaged-fields.t)
+  can carry a symbolic operation, a symbolic factory result or an
+  anonymous function with an immutable capture. One such specialized
+  field can appear alongside ordinary fields in an entry call.
 * Ordinary functions support empty argument lists and acyclic
   [calls to later declarations](../../examples/language/forward-function-declarations.t).
   The compiler first checks declarations in order. When that fails,

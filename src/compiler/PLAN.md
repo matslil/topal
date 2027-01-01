@@ -1147,3 +1147,11 @@ then migrate helpers and retire the superseded code as specified by
   brings first-stage coverage to 282 of 322. One Scope field
   and single-expression bodies are supported. General unused-body
   checking and debugging information remain open.
+* **Step 2, packaged Function.** Under
+  `TOPAL-COMPILER-FUNCTION-PACKAGED-FIELD-001`, retain the
+  checked callable alongside its tag, reuse the private parameter
+  path and forward its immutable captures. Check the single factory
+  call, parameter order, closed symbolic default and rejection of
+  invalid operands in the [example](../../examples/language/function-packaged-fields.t).
+  This brings first-stage coverage to 283 of 322. Aggregate fields
+  containing functions still need their own capture transport.

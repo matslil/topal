@@ -11,6 +11,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     packages(compiler, application);
     compound_packages(compiler, application);
     packaged_snapshots(compiler, application);
+    packaged_functions(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -403,6 +404,7 @@ fn check_first_stage() {
     packaged_containers(&compiler, &work.0.join("application"));
     compound_packages(&compiler, &work.0.join("application"));
     packaged_snapshots(&compiler, &work.0.join("application"));
+    packaged_functions(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -504,6 +506,25 @@ fn packaged_snapshots(compiler: &Path, application: &Path) {
         source.replace("scope answer", "answer"),
         source.replace("scope answer", "scope unknown"),
         source.replace("(\n  observe (value", "illegal is fn () -> (Int, Int)\n  observe (scope is root, value is 41)\n(\n  observe (value"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-FUNCTION-PACKAGED-FIELD-001.
+fn packaged_functions(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/function-packaged-fields.t");
+    check_closed(compiler, application, source, "(42, 42, 42, 42)\n");
+    let ir = translate(compiler, source);
+    assert_eq!(ir.matches("call fastcc i32 @f.make-operation(").count(), 1);
+    assert!(ir.contains(".apply-captured(i32 %x.operation, ptr %x.offset, ptr %x.value)"));
+    for bad in [
+        source.replace("default +", "default 0"),
+        source.replace("operation is make-operation ()", "operation is 0"),
+        source.replace("operation is add-offset", "operation is +"),
+        source.replace("operation (value, 2)", "operation value"),
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");
