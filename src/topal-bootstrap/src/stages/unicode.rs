@@ -242,7 +242,49 @@ fn identifiers(compiler: &Path, application: &Path) {
     }
 }
 
+// TOPAL-COMPILER-RECORD-001, TOPAL-COMPILER-CHARACTER-OBSERVATION-001.
+fn record_strings(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/strings-and-products.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        concat!(
+            "(text\"Topal strings preserve \"quotes\",\nnewlines, and {braces}.\"text, ",
+            "\"Hello, Ada\", \"adjacent literals\", 10, 10, (true, false), \"\", true, ",
+            "(name is \"Ada\", active is true), \"Ada\", ())\n"
+        ),
+    );
+    let source = format!(
+        "{HEADER}{}",
+        r#"a is (word is "a")
+b is (word is "́")
+left is a word
+right is b word
+word is left concat right
+(a, b, a, word, character-count word, entry-count word)"#
+    );
+    check_closed(
+        compiler,
+        application,
+        &source,
+        "((word is \"a\"), (word is \"\u{301}\"), (word is \"a\"), \"a\u{301}\", 1, 1)\n",
+    );
+    for invalid in [
+        "(row, , true)",
+        "(row, unknown)",
+        "(row, row unknown)",
+        "(row, row x and 1)",
+    ] {
+        let input = format!("{HEADER}row is (x is true)\n{invalid}");
+        let output = run(compiler, input.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{input}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    record_strings(compiler, application);
     identifiers(compiler, application);
     lists(compiler, application);
     observations(compiler, application);

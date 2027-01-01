@@ -966,3 +966,13 @@ then migrate helpers and retire the superseded code as specified by
   during self-translation. The more precise name `capitalized`
   avoids that work. Resolving names before choosing the index remains
   open for large input units.
+* **Step 2, closed text and Record observations.** Under
+  `TOPAL-COMPILER-CHARACTER-OBSERVATION-001`, propagate known text
+  through field selection and a binary join before segmenting the
+  result. Test a grapheme that spans the join. Keep each decomposed
+  Record's field order and evaluated references when displaying a
+  final Tuple under `TOPAL-COMPILER-RECORD-001`. Check repeated Records,
+  unknown fields and question marks in value names. The
+  [shared example](../../examples/language/strings-and-products.t)
+  reaches 258 of 322 and 252 of the original 306. General Record
+  containment, expression propagation and dynamic observations remain open.

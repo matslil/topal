@@ -86,7 +86,7 @@ accept declarations, a closed program or declarations followed by a
 closed program. The private builder still requires `v0.1` compiler source.
 Its reader accepts UTF-8 in String literals and comments. Root value
 names also admit a checked subset of NFC Latin and Greek letters,
-pictographs and embedded plus signs. References to these names use
+pictographs, embedded plus signs and question marks. References to these names use
 the checked initializer operand. Function names and literal tags
 remain ASCII. It recognizes blank lines and ordinary and tagged
 multiline String literals. It checks indentation at function-body and
@@ -183,6 +183,10 @@ lexical contexts remain open.
   Selection reuses the initializer's value. [Reconstruction](../../examples/language/record-reconstruction.t)
   evaluates replacements in source order using the original scope.
   The new value keeps the original [display order](tests/fixtures/record-display.t).
+  A [final Tuple](../../examples/language/strings-and-products.t)
+  can display bound Records alongside supported scalars and pairs.
+  Character counts can retain a String selected from a Record and
+  joined with another known String, including across a grapheme boundary.
   An ordinary function with [one Record input](tests/fixtures/record-boundaries.t)
   can select fields for a scalar result or return that input intact.
   At a binding or as the final result, a call can take a literal or a

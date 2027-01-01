@@ -523,6 +523,12 @@ fn records(compiler: &Path, application: &Path) {
         previous = next;
     }
     let prefix = format!("{HEADER}base is (z is 41, a is true)\n");
+    check_closed(
+        compiler,
+        application,
+        &format!("{prefix}(base, 1)"),
+        "((z is 41, a is true), 1)\n",
+    );
     // Field selection groups before ordinary application (docs/syntax.md).
     // The reference interpreter currently needs the explicit parentheses.
     let apply =
@@ -564,7 +570,7 @@ fn records(compiler: &Path, application: &Path) {
         "other is missing with (z is 1)\n0",
         "n is 1\nother is n with (z is 2)\n0",
         "base a + 1",
-        "(base, 1)",
+        "(base, unknown)",
     ] {
         let output = run(compiler, format!("{prefix}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
