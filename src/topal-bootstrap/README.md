@@ -475,6 +475,16 @@ lexical contexts remain open.
   first matching entry or every match. Each operation evaluates the
   List before the search operand. The compiler builds the search and
   removal functions from private Topal source, separately from arithmetic.
+* [Ordered List operations](../../examples/language/list-sequence-operations.t)
+  use the extent of a closed literal List to check insertion, split,
+  take, drop and removal. The segment builder copies the required prefix
+  and shares the untouched suffix. Predicate removal and `foreach`
+  evaluate the checked action inside the traversal. Zipping stops at
+  the shorter List, pads the missing entries or returns a located
+  `out-of-range` error, depending on the policy. Tests also cover
+  `unzip`, indexed entries, identity collection and joining a List
+  of Strings. General dependent count proofs and debugger views remain
+  open.
 * [Payload-free enums](../../examples/language/enum-values.t) have
   nominal identity in signatures, overloads, products and equality.
   The compiler accepts capitalized ASCII names and distinct labels in
@@ -883,6 +893,11 @@ Scalar traversal shares one immutable
 value per ASCII byte in the single-threaded runtime. A
 [repeated traversal](tests/fixtures/scalar-space.t) checks nine passes
 over an entire 1 MiB input in both generated runtimes.
+The lexer keeps pending text and its control stack in a pair. The
+stack holds the current mode, any opening and closing tag state, then
+the tokens already read. Ordinary word and literal characters leave
+the stack unchanged. Diagnostics use the same transitions while
+tracking the positions of newly emitted tokens.
 The Rust bootstrap emitter passes the immediate fields of destructured
 parameters directly. Literal fields evaluate in order without a temporary
 argument array. A computed product is evaluated once before projection.

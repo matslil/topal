@@ -347,11 +347,11 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let first = emit::module(&program);
     publish(&first, &compiler, COMPILER).unwrap();
     let second = translate(&compiler, SOURCE);
-    // TOPAL-BOOT-PROFILE-005. For both words and literals only the
-    // pending String changes. Keep the four-field prefix of the
-    // incoming lexer state across those per-character transitions.
+    // TOPAL-BOOT-PROFILE-005. Word and literal characters update only
+    // pending text. Keep the control stack by identity and return both
+    // fields directly without allocating even the final product cell.
     let lexer = second
-        .split_once("define internal ptr @f.lex-step(")
+        .split_once("define internal fastcc {ptr,ptr} @f.lex-step(")
         .unwrap()
         .1
         .split_once("\n}")
@@ -362,18 +362,17 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         .skip(1);
     let mut shared = 0;
     for update in updates {
-        let arm = update.split_once("ret ptr").unwrap().0;
-        if arm.contains("call ptr @p(ptr %p,") {
-            assert_eq!(arm.matches("call ptr @p(").count(), 1);
+        let arm = update.split_once("ret {ptr,ptr}").unwrap().0;
+        if arm.contains("ptr %x.frame, 1") {
+            assert!(!arm.contains("@p("));
             assert!(!arm.contains("@cons("));
             shared += 1;
         }
     }
     assert_eq!(shared, 2);
-    // Completing a word at a space or punctuation retains the
-    // three-field prefix. Comment text also keeps the token list.
-    assert_eq!(lexer.matches("call ptr @p(ptr %pp,").count(), 2);
-    assert!(lexer.contains("ret ptr %arg\n"));
+    // A comment preserves the pending text and control stack as well.
+    assert!(lexer.contains("insertvalue {ptr,ptr} poison, ptr %x.pending, 0"));
+    assert_eq!(lexer.matches("ptr %x.frame, 1").count(), 3);
     // Both ordinary-token arms allocate just the new output list node
     // and its final product cell. Keep the four-field prefix by identity.
     for pass in ["layout-step", "intern-step"] {

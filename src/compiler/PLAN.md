@@ -1256,3 +1256,19 @@ then migrate helpers and retire the superseded code as specified by
   [packages](../../examples/language/collection-packaged-fields.t)
   bring first-stage coverage to 298 of 322 and 282 of the original
   306. Dynamic evidence and debugger coverage remain open.
+* **Step 1, lexer storage.** Stage two reached status 71 with the
+  ordered List additions. Store only pending text and a stack in
+  the scalar fold. The pair travels directly in the private calling
+  convention. Check the two common append paths for reuse of the
+  stack and absence of an allocated product. The diagnostic pass
+  reconstructs the same lexer state at the recorded location.
+* **Step 2, ordered List sequences.** Under
+  `TOPAL-COMPILER-LIST-SEQUENCE-001`, compare exact positions with
+  the known source count before emitting a segment traversal. Emit
+  predicate actions in order. Preserve runtime `zip-exact` failures
+  with their operation domain, code and source position. Check
+  equal, unequal and empty inputs, both padding directions, one
+  and many inserted values, invalid boundaries and action errors.
+  The [sequence example](../../examples/language/list-sequence-operations.t)
+  brings first-stage coverage to 299 of 322 and 283 of the original
+  306. General count reasoning and debugger views remain open.

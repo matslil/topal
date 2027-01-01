@@ -142,16 +142,16 @@ word-end is fn ((pending : String, tokens : List String)) -> List String
     = "" then tokens
     otherwise tokens prepend pending
 
-slash is fn ((pending : String, tokens : List String, symbol : String)) -> (String, String, String, List String, String)
+slash is fn ((pending : String, tokens : List String, symbol : String)) -> (String, List String)
   symbol
-    = "=" then ("", "", "code", tokens, pending concat "/=")
-    = "%" then ("", "", "code", tokens, pending concat "/%")
-    = " " then ("", "", "code", (word-end (pending, tokens)) prepend "/", "")
-    = "," then ("", "", "code", (word-end (pending, tokens)) prepend "/" prepend symbol, "")
-    = ")" then ("", "", "code", (word-end (pending, tokens)) prepend "/" prepend symbol, "")
+    = "=" then (pending concat "/=", tokens prepend "code")
+    = "%" then (pending concat "/%", tokens prepend "code")
+    = " " then ("", (word-end (pending, tokens)) prepend "/" prepend "code")
+    = "," then ("", (word-end (pending, tokens)) prepend "/" prepend symbol prepend "code")
+    = ")" then ("", (word-end (pending, tokens)) prepend "/" prepend symbol prepend "code")
     = "
-" then ("", "", "indent", (word-end (pending, tokens)) prepend "/" prepend symbol, "")
-    otherwise ("", "", "bad", tokens, "")
+" then ("", (word-end (pending, tokens)) prepend "/" prepend symbol prepend "indent")
+    otherwise ("", tokens prepend "bad")
 
 # Literal contents and comments preserve Unicode. Tags are source
 # identifiers, so keep them ASCII until NFC validation is available.
@@ -160,9 +160,9 @@ tag-scalar is fn (status : String, symbol : String) -> String
     = 1 then status
     otherwise "bad"
 
-open-text is fn ((tag : String, tokens : List String)) -> (String, String, String, List String, String)
+open-text is fn ((tag : String, tokens : List String)) -> (String, List String)
   mode is (unicode-scalar-characters tag) fold "literal" { state, ch } state tag-scalar ("" concat ch)
-  (tag, "", mode, tokens, "")
+  ("", tokens prepend tag prepend mode)
 
 # Decide on two scalars. Repacking the whole fold state into
 # temporary call arguments for each source character fills the arena.
@@ -183,28 +183,28 @@ ordinary-action is fn (symbol : String) -> String
 " then "break"
     otherwise "word"
 
-closed-text is fn ((body : String, tokens : List String)) -> (String, String, String, List String, String)
-  ("", "", "code", tokens prepend "/text" prepend body, "")
+closed-text is fn ((body : String, tokens : List String)) -> (String, List String)
+  ("", tokens prepend "/text" prepend body prepend "code")
 
-maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (String, String, String, List String, String)
+maybe-close is fn ((body : String, tag : String, tokens : List String)) -> (String, List String)
   tag
     = "" then closed-text (body, tokens)
-    otherwise (tag, "", "tag", tokens, body)
+    otherwise (body, tokens prepend "" prepend tag prepend "tag")
 
 text-action is fn (symbol : String) -> String
   symbol
     = q"""q then "close"
     otherwise "literal"
 
-check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (String, String, String, List String, String)
+check-tag is fn ((body : String, tag : String, candidate : String, tokens : List String)) -> (String, List String)
   candidate
     = tag then closed-text (body, tokens)
-    otherwise (tag, candidate, "tag", tokens, body)
+    otherwise (body, tokens prepend candidate prepend tag prepend "tag")
 
-in-tag is fn ((body : String, tag : String, suffix : String, tokens : List String, symbol : String)) -> (String, String, String, List String, String)
+in-tag is fn ((body : String, tag : String, suffix : String, tokens : List String, symbol : String)) -> (String, List String)
   candidate is suffix concat symbol
   symbol
-    = q"""q then (tag, "", "tag", tokens, body concat q"""q concat suffix)
+    = q"""q then (body concat q"""q concat suffix, tokens prepend "" prepend tag prepend "tag")
     otherwise check-tag (body, tag, candidate, tokens)
 
 indent-action is fn (symbol : String) -> String
@@ -221,10 +221,10 @@ comment-action is fn (symbol : String) -> String
 " then "comment-end"
     otherwise "comment"
 
-after-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, List String, String)
+after-hash is fn ((tokens : List String, symbol : String)) -> (String, List String)
   symbol
-    = " " then ("", "", "comment", tokens, "")
-    otherwise ("", "", "bad", tokens, "")
+    = " " then ("", tokens prepend "comment")
+    otherwise ("", tokens prepend "bad")
 
 # TOPAL-SYN-CONTEXT-001. Treat an initial hashbang as source data.
 first-action is fn (symbol : String) -> String
@@ -232,9 +232,9 @@ first-action is fn (symbol : String) -> String
     = "#" then "initial-hash"
     otherwise indent-action symbol
 
-first-hash is fn ((tokens : List String, symbol : String)) -> (String, String, String, List String, String)
+first-hash is fn ((tokens : List String, symbol : String)) -> (String, List String)
   symbol
-    = "!" then ("", "", "comment", tokens, "")
+    = "!" then ("", tokens prepend "comment")
     otherwise after-hash (tokens, symbol)
 
 lex-action is fn (mode : String, symbol : String) -> String
@@ -246,43 +246,45 @@ lex-action is fn (mode : String, symbol : String) -> String
     = "comment" then comment-action symbol
     otherwise mode
 
-first-token is fn ((out : List String, symbol : String)) -> (String, String, String, List String, String)
+first-token is fn ((out : List String, symbol : String)) -> (String, List String)
   action is ordinary-action symbol
   action
-    = "punctuation" then ("", "", "code", out prepend symbol, "")
-    = "open" then ("", "", "literal", out, "")
-    = "slash-start" then ("", "", "slash", out, "")
-    = "word" then ("", "", "code", out, symbol)
-    otherwise ("", "", "bad", out, "")
+    = "punctuation" then ("", out prepend symbol prepend "code")
+    = "open" then ("", out prepend "" prepend "literal")
+    = "slash-start" then ("", out prepend "slash")
+    = "word" then (symbol, out prepend "code")
+    otherwise ("", out prepend "bad")
 
-# TOPAL-BOOT-PROFILE-005. Put the two frequently changing fields
-# last. Reuse tag, suffix and mode when completing a word, including
-# at punctuation. For ordinary word, indent and literal characters
-# the token list is also unchanged.
-lex-step is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String), symbol : String) -> (String, String, String, List String, String)
+# TOPAL-BOOT-PROFILE-005. Keep the pending text and control stack
+# as a pair. The stack starts with the mode. Only a literal needs
+# its tag, and only a tentative closing delimiter needs a suffix.
+# Tail entries are tokens. Never inspect a token as a mode or tag.
+lex-step is fn ((pending : String, frame : List String), symbol : String) -> (String, List String)
+  mode is hd frame
+  tokens is tl frame
   action is mode lex-action symbol
   action
-    = "word" then (tag, suffix, mode, tokens, pending concat symbol)
-    = "literal" then (tag, suffix, mode, tokens, pending concat symbol)
-    = "space" then (tag, suffix, mode, word-end (pending, tokens), "")
-    = "punctuation" then (tag, suffix, mode, (word-end (pending, tokens)) prepend symbol, "")
-    = "break" then (tag, suffix, "indent", (word-end (pending, tokens)) prepend symbol, "")
-    = "indent" then (tag, suffix, "indent", tokens, pending concat symbol)
-    = "blank" then ("", "", "indent", tokens, "")
+    = "word" then (pending concat symbol, frame)
+    = "literal" then (pending concat symbol, frame)
+    = "space" then ("", (word-end (pending, tokens)) prepend mode)
+    = "punctuation" then ("", (word-end (pending, tokens)) prepend symbol prepend mode)
+    = "break" then ("", (word-end (pending, tokens)) prepend symbol prepend "indent")
+    = "indent" then (pending concat symbol, tokens prepend "indent")
+    = "blank" then ("", tokens prepend "indent")
     = "first-token" then first-token (tokens prepend "/indent" prepend pending, symbol)
-    = "initial-hash" then ("", "", "first-hash", tokens, "")
+    = "initial-hash" then ("", tokens prepend "first-hash")
     = "first-hash" then first-hash (tokens, symbol)
     = "open" then open-text (pending, tokens)
-    = "close" then maybe-close (pending, tag, tokens)
-    = "tag" then in-tag (pending, tag, suffix, tokens, symbol)
-    = "slash-start" then ("", "", "slash", tokens, pending)
+    = "close" then maybe-close (pending, hd tokens, tl tokens)
+    = "tag" then in-tag (pending, hd tokens, second tokens, skip-two tokens, symbol)
+    = "slash-start" then (pending, tokens prepend "slash")
     = "slash" then slash (pending, tokens, symbol)
-    = "end-code" then ("", "", "hash", word-end (pending, tokens), "")
-    = "comment-start" then ("", "", "hash", tokens, "")
+    = "end-code" then ("", (word-end (pending, tokens)) prepend "hash")
+    = "comment-start" then ("", tokens prepend "hash")
     = "hash" then after-hash (tokens, symbol)
-    = "comment" then (tag, suffix, mode, tokens, pending)
-    = "comment-end" then (tag, suffix, "indent", tokens prepend symbol, "")
-    otherwise ("", "", "bad", tokens, "")
+    = "comment" then (pending, frame)
+    = "comment-end" then ("", tokens prepend symbol prepend "indent")
+    otherwise ("", tokens prepend "bad")
 
 # TOPAL-SYN-INDENT-001. A line marker carries the exact count as a
 # run of spaces. Normalize the three supported block levels only after
@@ -463,14 +465,15 @@ layout is fn (tokens : List String) -> List String
   final is tokens fold initial { state, x } state layout-step x
   layout-end final
 
-lex-end is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> List String
+lex-end is fn ((pending : String, frame : List String)) -> List String
+  mode is hd frame
   mode
-    = "indent" then layout (ordered tokens)
+    = "indent" then layout (ordered (tl frame))
     otherwise Empty String
 
 raw-source is fn (source : String) -> List String
   nil is Empty String
-  initial is ("", "", "start", nil, "")
+  initial is ("", nil prepend "start")
   text is source concat "
 "
   final is (unicode-scalar-characters text) fold initial { state, ch } state lex-step ("" concat ch)
@@ -1899,6 +1902,7 @@ success-type is fn (ty : String) -> String
     = "v" then "q"
     = "p" then "ii"
     = "6" then "is"
+    = "_XZ_" then "F"
     otherwise result-number ty
 
 result-pair is fn (x : String) -> String
@@ -3766,6 +3770,25 @@ collect-array is fn ((env : List String, stack : List String, value : String, bo
     = "Array" then build-collection (env, tl stack, ty, value, body, globals, stamp, "0")
     otherwise bad-expr env
 
+sequence-unary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String)) -> (List String, List String, String, String, String, String, String)
+  key is kind concat "/" concat op
+  tmp is "%r" concat stamp
+  line is body concat tmp concat " = call "
+  arg is "(ptr " concat value concat ")
+"
+  key
+    = "j/collect" then (env, stack, kind, value, body, globals, stamp)
+    = "l/collect" then (env, stack, kind, value, body, globals, stamp)
+    = "j/entries" then (env, stack, "_XI_", tmp, line concat "ptr @entries" concat arg, globals, increment stamp)
+    = "F/unzip" then (env, stack, "jj", tmp, line concat "{ptr,ptr} @unzip" concat arg, globals, increment stamp)
+    = "l/String" then (env, stack, "s", tmp, line concat "ptr @join.items" concat arg, globals, increment stamp)
+    otherwise bad-expr env
+
+ordered-collection is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  kind
+    = "l" then (env, stack, "string-source", value, body, globals, stamp)
+    otherwise array-source (env, stack, kind, value, body, globals, stamp)
+
 list-observation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is element-of kind
   op is hd stack
@@ -4654,6 +4677,8 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "case-fold" then unicode-value (env, tl stack, kind, value, body, globals, stamp, op)
     = "canonically-equals" then canonical-value (env, stack, kind, value, body, globals, stamp)
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
+    = "collect" then sequence-unary (env, tl stack, kind, value, body, globals, stamp, op)
+    = "unzip" then sequence-unary (env, tl stack, kind, value, body, globals, stamp, op)
     = "collect-bag" then collect-values (env, stack, kind, value, body, globals, stamp)
     = "collect-map" then collect-values (env, stack, kind, value, body, globals, stamp)
     = "collect-set" then collect-values (env, stack, kind, value, body, globals, stamp)
@@ -4711,6 +4736,8 @@ single-field is fn ((env : List String, ty : String)) -> String
 
 product-kind is fn ((env : List String, ty : String)) -> String
   ty
+    = "_XI_" then "ok"
+    = "_XZ_" then "ok"
     = "V" then "ok"
     = "A" then "ok"
     = "Z" then "ok"
@@ -5206,7 +5233,8 @@ builtin-infix is fn ((env : List String, stack : List String, kind : String, val
     = "in" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
     = "contains" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
     = "modulo" then (env, stack, fold-check (integer-base kind, "i", "reduce-number"), value, body, globals, stamp)
-    = "collect" then array-source (env, stack, kind, value, body, globals, stamp)
+    = "collect" then ordered-collection (env, stack, kind, value, body, globals, stamp)
+    = "entries" then sequence-unary (env, stack, kind, value, body, globals, stamp, x)
     = "append" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     = "contains-entry" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "b")
     = "contains-sequence" then query-frame (env, stack, kind, value, body, globals, stamp, x, "j", "b")
@@ -5925,6 +5953,8 @@ builtin-name is fn ((env : List String, stack : List String, kind : String, valu
     = "zero" then (env, stack prepend x, "", "", body, globals, stamp)
     = "one" then (env, stack prepend x, "", "", body, globals, stamp)
     = "collect-map" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "collect" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "unzip" then (env, stack prepend x, "", "", body, globals, stamp)
     = "collect-bag" then (env, stack prepend x, "", "", body, globals, stamp)
     = "collect-set" then (env, stack prepend x, "", "", body, globals, stamp)
     = "array-at?" then (env, stack prepend x prepend "/lookup", "", "", body, globals, stamp)
@@ -6494,6 +6524,7 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "none" then absent-value (env, stack, body, globals, stamp, x)
     = "compound-none" then compound-none (env, stack, body, globals, stamp, x)
+    = "string-source" then sequence-unary (env, stack, "l", value, body, globals, stamp, fold-check (x, "String", x))
     = "array-source" then collect-array (env, stack, value, body, globals, stamp, x)
     = "resolve-map" then (env, stack, fold-check (x, "resolving", "policy"), value, body, globals, stamp)
     = "policy" then build-collection (env, stack, "_CM_", value, body, globals, stamp, map-policy (env, value, x))
@@ -7049,6 +7080,189 @@ row-selection is fn ((env : List String, kind : String, ref : String, body : Str
   frame is (after-tokens parts) prepend globals prepend kind prepend mark
   bind row-predicate frame
 
+# TOPAL-LIST-BOUNDARY-CHECK-001. Reduce a checked interval to
+# [start, stop). Compare decimal digits before using i64 offsets.
+position-after is fn (n : String) -> String
+  decimal (increment (reverse-text n))
+
+within-list is fn ((a : String, b : String, size : String)) -> String
+  bounds is fold-check (a magnitude-bound b, "before", b magnitude-bound size)
+  valid is usable (size, usable (a, usable (b, bounds)))
+  valid
+    = "before" then "ok"
+    otherwise "bad"
+
+checked-segment is fn ((source : String, size : String, a : String, b : String, extra : String, ty : String, code : String, data : String, mark : String, check : String)) -> (String, String, String, String, String)
+  valid is fold-check (check, "ok", within-list (a, b, size))
+  tmp is "%r" concat mark
+  pair is tmp concat ".parts"
+  call is " = call {ptr,ptr} @segment(ptr " concat source concat ", i64 " concat a concat ", i64 " concat b concat ", ptr " concat extra
+  left is code concat pair concat call concat ", i1 false)
+" concat tmp concat " = extractvalue {ptr,ptr} " concat pair concat ", 0
+"
+  both is code concat tmp concat call concat ", i1 true)
+"
+  kind is usable (extra, fold-check (valid, "ok", ty))
+  kind
+    = "jj" then (ty, tmp, both, data, increment mark)
+    = "j" then (ty, tmp, left, data, increment mark)
+    otherwise ("bad", "", "", "", "")
+
+# Inserting an Int and inserting a singleton List share the same
+# operation after evaluating the operand once.
+insert-segment is fn ((kind : String, value : String, body : String, globals : String, stamp : String), context : List String) -> (String, String, String, String, String)
+  source is hd context
+  size is second context
+  n is third context
+  valid is usable (value, fold-check (natural-digits n, "yes", "ok"))
+  tmp is "%r" concat stamp
+  line is body concat tmp concat " = call ptr @cons(ptr " concat value concat ", ptr null)
+"
+  kind
+    = "i" then checked-segment (source, size, n, n, tmp, "j", line, globals, increment stamp, valid)
+    = "j" then checked-segment (source, size, n, n, value, "j", body, globals, stamp, valid)
+    otherwise ("bad", "", "", "", "")
+
+range-start is fn (op : String, n : String) -> String
+  op
+    = "<.." then position-after n
+    = "<..=" then position-after n
+    otherwise n
+
+range-stop is fn (op : String, n : String) -> String
+  op
+    = "..=" then position-after n
+    = "<..=" then position-after n
+    otherwise n
+
+delete-region is fn ((ref : String, size : String, body : String, globals : String, stamp : String, xs : List String)) -> (String, String, String, String, String)
+  tail is more xs
+  op is third xs
+  a is integer-value (second xs)
+  b is integer-value (hd tail)
+  digits is fold-check (natural-digits a, "yes", fold-check (natural-digits b, "yes", "ok"))
+  valid is fold-check (hd xs, "(", fold-check (second tail, ")", fold-check (third tail, "", digits)))
+  checked-segment (ref, size, op range-start a, op range-stop b, "null", "j", body, globals, stamp, usable (range-flags op, valid))
+
+list-segment is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, xs : List String)) -> (String, String, String, String, String)
+  size is find-name (env, "/extent/" concat ref)
+  n is integer-value (hd xs)
+  valid is fold-check (second xs, "", fold-check (natural-digits n, "yes", "ok"))
+  op
+    = "insert-at" then (simple-expr (env, tl xs, body, globals, stamp)) insert-segment ((Empty String) prepend n prepend size prepend ref)
+    = "take" then checked-segment (ref, size, n, size, "null", "j", body, globals, stamp, valid)
+    = "drop" then checked-segment (ref, size, "0", n, "null", "j", body, globals, stamp, valid)
+    = "remove" then checked-segment (ref, size, n, position-after n, "null", "j", body, globals, stamp, valid)
+    = "split-at" then checked-segment (ref, size, n, n, "null", "jj", body, globals, stamp, valid)
+    = "remove-indexes" then delete-region (ref, size, body, globals, stamp, xs)
+    otherwise ("bad", "", "", "", "")
+
+zip-policy is fn (op : String) -> String
+  op
+    = "zip-shortest" then "0"
+    = "zip-exact" then "1"
+    = "zip-longest" then "2"
+    otherwise ""
+
+zip-lists is fn ((ty : String, value : String, code : String, data : String, stamp : String), context : List String) -> (String, String, String, String, String)
+  policy is hd context
+  source is second context
+  tmp is "%r" concat stamp
+  line is tmp concat " = call ptr @zip(ptr "
+  a is extract-pair ("{ptr,ptr}", source, tmp concat ".x", tmp concat ".a")
+  b is extract-pair ("{ptr,ptr}", value, tmp concat ".y", tmp concat ".b")
+  longest is code concat a concat b concat line concat tmp concat ".x, ptr " concat tmp concat ".y, ptr " concat tmp concat ".a, ptr " concat tmp concat ".b, i8 2, i64 0, i64 0)
+"
+  usual is code concat line concat source concat ", ptr " concat value concat ", ptr null, ptr null, i8 " concat policy concat ", i64 " concat (hd (more context)) concat ", i64 " concat (second (more context)) concat ")
+"
+  kind is usable (value, fold-check (ty, third context, policy concat ty))
+  kind
+    = "2ji" then ("F", tmp, longest, data, increment stamp)
+    = "0j" then ("F", tmp, usual, data, increment stamp)
+    = "1j" then ("_XZ_", tmp, usual, data, increment stamp)
+    otherwise ("bad", "", "", "", "")
+
+# Predicates run inside the loop. A private exact counter gives
+# remove-indexes its own zero-based binder independent of the value.
+removal-input is fn (op : String, mark : String) -> String
+  op
+    = "remove-indexes" then "%position." concat mark
+    otherwise "%item." concat mark
+
+removal-prefix is fn ((op : String, begin : String, stream : String, step : String)) -> String
+  op
+    = "remove-indexes" then begin concat stream concat step
+    otherwise stream
+
+remove-predicate is fn ((env : List String, ref : String, body : String, globals : String, mark : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  name is second tokens
+  valid is fold-check (hd tokens, "{", fold-check (third tokens, "}", id-name name))
+  scope is (map-field (env, name, op removal-input mark)) prepend "//block"
+  stream is loop-body (ref, "j", mark, "null", "j")
+  i is "%ordinal." concat mark
+  index is "%position." concat mark
+  cell is "%counter." concat mark
+  begin is cell concat " = alloca i64
+store i64 0, ptr " concat cell concat "
+"
+  step is i concat " = load i64, ptr " concat cell concat "
+" concat index concat " = call ptr @decimal(i64 " concat i concat ")
+" concat i concat ".next = add i64 " concat i concat ", 1
+store i64 " concat i concat ".next, ptr " concat cell concat "
+"
+  prefix is body concat (removal-prefix (op, begin, stream, step))
+  predicate is simple-expr (scope, more tokens, prefix, globals, increment mark)
+  test is "%remove." concat mark
+  keep is "%retain." concat mark
+  code is (expr-code predicate) concat test concat " = icmp eq ptr " concat (expr-value predicate) concat ", null
+" concat keep concat " = select i1 " concat test concat ", ptr @truth, ptr null
+"
+  traversal-end (expr-type predicate, keep, code, expr-data predicate, expr-stamp predicate, "select", mark, valid, "j")
+
+removal-or-segment is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String, action : String)) -> (String, String, String, String, String)
+  action
+    = "remove-indexes" then remove-predicate (env, ref, body, globals, stamp, op, tokens)
+    = "remove-values" then remove-predicate (env, ref, body, globals, stamp, op, tokens)
+    otherwise list-segment (env, ref, body, globals, stamp, op, tokens)
+
+exact-pairs is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, tokens : List String)) -> (String, String, String, String, String)
+  site is (Empty String) prepend (third tokens) prepend (second tokens)
+  marker is hd tokens
+  marker
+    = "/zip" then (simple-expr (env, more tokens, body, globals, stamp)) zip-lists (site prepend kind prepend ref prepend "1")
+    otherwise ("bad", "", "", "", "")
+
+ordered-list-op is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
+  policy is zip-policy op
+  mode is fold-check (hd tokens, "{", op)
+  policy
+    = "" then removal-or-segment (env, ref, body, globals, stamp, op, tokens, mode)
+    = "1" then exact-pairs (env, kind, ref, body, globals, stamp, tokens)
+    otherwise (simple-expr (env, tokens, body, globals, stamp)) zip-lists ((Empty String) prepend "0" prepend "0" prepend kind prepend ref prepend policy)
+
+# TOPAL-COLLECTION-FOREACH-001. A discarded expression still
+# executes in the item block and has no result outside that block.
+action-value is fn ((ty : String, value : String, body : String, globals : String, stamp : String), context : List String) -> (String, String, String, String, String)
+  valid is usable (value, fold-check (second context, "ok", third context))
+  end is loop-end ("j", hd context, "@unit", "u")
+  valid
+    = "bad" then ("bad", "", "", "", "")
+    = "discard" then ("u", "@unit", body concat end, globals, stamp)
+    = ty then ("u", "@unit", body concat end, globals, stamp)
+    otherwise ("bad", "", "", "", "")
+
+list-action is fn ((env : List String, ref : String, body : String, globals : String, mark : String, tokens : List String)) -> (String, String, String, String, String)
+  item is second tokens
+  valid is fold-check (hd tokens, "{", fold-check (third tokens, "}", id-name item))
+  scope is (map-field (env, item, "%item." concat mark)) prepend "//block"
+  code is body concat (loop-body (ref, "j", mark, "@unit", "u"))
+  tail is more tokens
+  form is fold-check (hd tail, "  ", fold-check (second tail, "_", third tail))
+  frame is (Empty String) prepend "discard" prepend valid prepend mark
+  form
+    = "is" then (simple-expr (scope, more tail, code, globals, increment mark)) action-value frame
+    otherwise (simple-expr (scope, tail, code, globals, increment mark)) action-value ((Empty String) prepend "u" prepend valid prepend mark)
+
 traverse is fn ((env : List String, kind : String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
   mode is selection-mode (env, hd tokens, kind, op)
   mode
@@ -7056,7 +7270,11 @@ traverse is fn ((env : List String, kind : String, ref : String, body : String, 
     = "static" then select-literal (env, ref, body, globals, stamp, tokens)
     = "interval" then select-range (env, ref, body, globals, stamp, op, tokens)
     = "fold" then fold-code (env, ref, kind, tokens, body, globals, stamp)
-    otherwise apply-traversal (env, ref, body, globals, stamp, op, tokens)
+    = "map" then apply-traversal (env, ref, body, globals, stamp, op, tokens)
+    = "pair-map" then apply-traversal (env, ref, body, globals, stamp, op, tokens)
+    = "select" then apply-traversal (env, ref, body, globals, stamp, op, tokens)
+    = "foreach" then list-action (env, ref, body, globals, stamp, tokens)
+    otherwise ordered-list-op (env, kind, ref, body, globals, stamp, op, tokens)
 
 # Inside a product or parenthesized call, consume the whole anonymous
 # body up to its enclosing delimiter. Keep pattern commas and inner
@@ -7072,13 +7290,28 @@ traversal-value is fn ((env : List String, stack : List String, kind : String, v
     = "" then bad-expr env
     otherwise accept-value (env, stack, expr-type answer, ref, expr-code answer, expr-data answer, expr-stamp answer)
 
+sequence-name is fn (x : String) -> String
+  x
+    = "insert-at" then x
+    = "take" then x
+    = "drop" then x
+    = "remove" then x
+    = "split-at" then x
+    = "remove-values" then x
+    = "remove-indexes" then x
+    = "zip-exact" then x
+    = "zip-shortest" then x
+    = "zip-longest" then x
+    = "foreach" then x
+    otherwise ""
+
 traversal-op is fn (x : String) -> String
   x
     = "map" then x
     = "select" then x
     = "select-index" then x
     = "fold" then x
-    otherwise ""
+    otherwise sequence-name x
 
 unbound-op is fn ((env : List String, x : String)) -> String
   bound is find-name (env, x)
@@ -7115,9 +7348,15 @@ possible-row-selection is fn ((env : List String, kind : String, x : String)) ->
     = "select" then row-traversal (env, kind, x)
     otherwise ""
 
+exact-zip is fn ((env : List String, x : String)) -> String
+  x
+    = "zip-longest" then unbound-op (env, x)
+    otherwise ""
+
 int-traversal is fn ((env : List String, kind : String, x : String)) -> String
   kind
     = "s" then string-traversal (env, x)
+    = "ji" then exact-zip (env, x)
     = "j" then unbound-op (env, x)
     = "F" then pair-operation (unbound-op (env, x))
     otherwise possible-row-selection (env, kind, x)
@@ -9737,6 +9976,7 @@ spine-part is fn ((phase : String, count : String, keys : List String, status : 
   key is phase concat "/" concat x
   key
     = "source/Entry" then ("node", increment count, keys, status)
+    = "source/one" then ("single", increment count, keys, status)
     = "source/Empty" then ("done", count, keys, status)
     = "node/(" then ("head", count, keys, status)
     = "pair//intern" then ("key", count, keys, status)
@@ -9762,6 +10002,7 @@ spine-step is fn ((phase : String, count : String, keys : List String, status : 
   phase
     = "key" then spine-key (count, keys, status, x)
     = "amount" then (usable (integer-value x, "close"), count, keys, status)
+    = "single" then (usable (integer-value x, "done"), count, keys, status)
     = "head" then spine-head (count, keys, status, x)
     otherwise spine-part (phase, count, keys, status, x)
 
@@ -13006,11 +13247,17 @@ file-action is fn (mode : String, x : String) -> String
     = "bad" then "bad"
     otherwise token-action x
 
+source-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  action is fold-check (hd line, "}", fold-check (third line, "{", hd (more line)))
+  action
+    = "foreach" then (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise read-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, ordered line)
+
 file-step is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String), x : String) -> (List String, List String, String, String, String, String, String, String, String, List String)
   action is mode file-action x
   action
     = "bad" then bad-file line
-    = "line" then read-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, ordered line)
+    = "line" then source-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line prepend x)
 
 # Native private values. The code generator constructs these LLVM
@@ -13995,10 +14242,19 @@ collection-text is fn ((ty : String, value : String, mark : String)) -> String
     otherwise "%show." concat mark concat " = call ptr @collection.show." concat ty concat "(ptr " concat value concat ")
 "
 
+sequence-display is fn ((ty : String, value : String, mark : String)) -> String
+  start is "%show." concat mark concat " = call ptr "
+  arg is "(ptr " concat value concat ")
+"
+  ty
+    = "_XI_" then start concat "@entries.text" concat arg
+    = "_XZ_" then start concat "@zip.text" concat arg
+    otherwise collection-text (ty, value, mark)
+
 ordinary-display is fn ((ty : String, value : String, mark : String)) -> String
   fields is row-family ty
   fields
-    = "" then collection-text (ty, value, mark)
+    = "" then sequence-display (ty, value, mark)
     otherwise "%show." concat mark concat " = call ptr @row." concat ty concat "(ptr " concat value concat ")
 "
 
@@ -14422,9 +14678,76 @@ collection-renderer is fn ((env : List String, code : String, key : String, ty :
     = "" then extra-renderer (env, code, key, ty)
     otherwise (env prepend "rendered" prepend (key-for key), code concat (collection-display (label, kind)))
 
+entries-runtime is fn (empty : String) -> String
+  llvm"define internal ptr @entries(ptr %source) {
+entry:
+  %first = alloca ptr
+  br label %walk
+walk:
+  %xs = phi ptr [%source, %entry], [%tail, %step]
+  %i = phi i64 [0, %entry], [%more, %step]
+  %slot = phi ptr [%first, %entry], [%next, %step]
+  %done = icmp eq ptr %xs, null
+  br i1 %done, label %finish, label %step
+step:
+  %node = call ptr @reserve(i64 32)
+  %index = call ptr @decimal(i64 %i)
+  %value = call ptr @left(ptr %xs)
+  %field = getelementptr ptr, ptr %node, i64 1
+  %order = getelementptr ptr, ptr %node, i64 2
+  %next = getelementptr ptr, ptr %node, i64 3
+  store ptr %node, ptr %slot
+  store ptr %index, ptr %node
+  store ptr %value, ptr %field
+  store [2 x i32] [i32 0, i32 1], ptr %order
+  %tail = call ptr @r(ptr %xs)
+  %more = add i64 %i, 1
+  br label %walk
+finish:
+  store ptr null, ptr %slot
+  %result = load ptr, ptr %first
+  ret ptr %result
+}
+
+define internal ptr @entries.tail(ptr %xs) {
+  %link = getelementptr ptr, ptr %xs, i64 3
+  %tail = load ptr, ptr %link
+  ret ptr %tail
+}
+"llvm
+
+# A helper is needed only for a unit using the corresponding
+# operation. Keep result display separate from construction.
+zip-text is fn (code : String) -> String
+  code concat llvm"define internal ptr @zip.text(ptr %result) {
+  %tag = load i64, ptr %result
+  %value = call ptr @r(ptr %result)
+  %failed = icmp eq i64 %tag, 1
+  br i1 %failed, label %error, label %success
+error:
+  %problem = call ptr @error.text(ptr %value)
+  ret ptr %problem
+success:
+  %out = call ptr @pair.ii.text(ptr %value)
+  ret ptr %out
+}
+"llvm
+
+entries-text is fn (code : String) -> String
+  labels is "@indices = " concat (encode "(index is ") concat "@values = " concat (encode ", value is ")
+  render is "  %i = call ptr @left(ptr %xs)
+  %x = call ptr @r(ptr %xs)
+  %a = call ptr @join(ptr @indices, ptr %i)
+  %b = call ptr @join(ptr %a, ptr @values)
+  %c = call ptr @join(ptr %b, ptr %x)
+  %text = call ptr @join(ptr %c, ptr @closing)"
+  code concat labels concat (display-loop ("@entries.text", "", "@entries.tail", render))
+
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
+    = "_XI_" then (next, entries-text code)
+    = "_XZ_" then (next, zip-text code)
     = "9" then (next, control-display code)
     = "o" then (next, source-display code)
     = "V" then (next, code concat "@version.text = " concat (encode "v0.1"))
@@ -14509,8 +14832,14 @@ render-with-children is fn ((env : List String, code : String, field : String)) 
     = "sum" then (render-dependencies (env, code, field)) base-renderer field
     otherwise (env, code) base-renderer field
 
-require-renderer is fn ((env : List String, code : String), field : String) -> (List String, String)
+sequence-renderer is fn ((env : List String, code : String, field : String)) -> (List String, String)
   base is render-with-children (env, code, field)
+  field
+    = "_XZ_" then result-renderer ((base base-renderer "F") base-renderer "A")
+    otherwise base
+
+require-renderer is fn ((env : List String, code : String), field : String) -> (List String, String)
+  base is sequence-renderer (env, code, field)
   payload is error-renderer field
   payload
     = "" then base
@@ -14944,7 +15273,9 @@ root-result is fn ((env : List String, mode : String, ty : String, value : Strin
     otherwise ordinary-result (env, mode, ty, value, body, globals)
 
 file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
-  result-ty
+  complete is fold-check (hd line, "", result-ty)
+  complete
+    = "bad" then ""
     = "root" then root-result (env, mode, subject-ty, value, body, globals)
     otherwise function-end (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
@@ -16635,6 +16966,10 @@ list-marker is fn (x : String) -> String
   x
     = "List" then "container"
     = "Empty" then "container"
+    = "zip-longest" then "yes"
+    = "zip-shortest" then "yes"
+    = "zip-exact" then "yes"
+    = "unzip" then "yes"
     otherwise ""
 
 pending-list is fn (x : String) -> String
@@ -17058,28 +17393,6 @@ success:
   ret ptr %ok
 }
 "llvm
-    otherwise ""
-
-arithmetic-results is fn (tokens : List String) -> String
-  sites is tokens fold (Empty String) { state, x } state arithmetic-site x
-  division is include-division (find-name (sites, "/site"))
-  make is include-construction (find-name (sites, "/make"))
-  power is include-power (find-name (sites, "/power"))
-  checks is include-validation (find-name (sites, "/check"))
-  modulo is include-modulo (find-name (sites, "/modulo"))
-  fields is include-provenance (find-name (sites, "/provenance"))
-  products is include-products (find-name (sites, "/product"))
-  validations is nominal-validation (find-name (sites, "/validate"))
-  evidence is constraint-validation (find-name (sites, "/prove"))
-  code is division concat make concat power concat checks concat modulo concat products concat validations concat evidence
-  code
-    = "" then fields
-    otherwise fields concat (arithmetic-failures "") concat code
-
-with-libraries is fn ((tokens : List String, arithmetic : String, search : String, removal : String)) -> String
-  valid is usable (arithmetic, usable (search, usable (removal, "ok")))
-  valid
-    = "ok" then arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens) concat (pair-list-library tokens) concat (arithmetic-results tokens)
     otherwise ""
 
 decimal-marker is fn (ch : String) -> String
@@ -17526,6 +17839,206 @@ collection-library is fn (tokens : List String) -> String
     = "yes" then collection-runtime ""
     otherwise ""
 
+# TOPAL-COMPILER-LIST-SEQUENCE-001. Checked offsets are bounded
+# by the length of a concrete List and fit the native cursor. Link
+# only fresh nodes through the private next slot. The untouched tail
+# remains available both to the source and to the constructed List.
+segment-runtime is fn (empty : String) -> String
+  llvm"define internal {ptr,ptr} @segment(ptr %list, i64 %start, i64 %stop, ptr %extra, i1 %split) {
+entry:
+  %first = alloca ptr
+  br label %walk
+walk:
+  %i = phi i64 [0, %entry], [%next, %step]
+  %xs = phi ptr [%list, %entry], [%tail, %step]
+  %link = phi ptr [%first, %entry], [%slot, %step]
+  %done = icmp eq i64 %i, %stop
+  br i1 %done, label %finish, label %test
+test:
+  %keep = icmp ult i64 %i, %start
+  br i1 %keep, label %copy, label %step
+copy:
+  %head = call ptr @left(ptr %xs)
+  %node = call ptr @cell(ptr %head, ptr null)
+  store ptr %node, ptr %link
+  %end = getelementptr ptr, ptr %node, i64 1
+  br label %step
+step:
+  %slot = phi ptr [%link, %test], [%end, %copy]
+  %tail = call ptr @r(ptr %xs)
+  %next = add i64 %i, 1
+  br label %walk
+finish:
+  %suffix = select i1 %split, ptr null, ptr %xs
+  %added = call ptr @list.concat(ptr %extra, ptr %suffix)
+  store ptr %added, ptr %link
+  %prefix = load ptr, ptr %first
+  %left = insertvalue {ptr,ptr} poison, ptr %prefix, 0
+  %parts = insertvalue {ptr,ptr} %left, ptr %xs, 1
+  ret {ptr,ptr} %parts
+}
+
+define internal ptr @join.items(ptr %source) {
+entry:
+  br label %walk
+walk:
+  %xs = phi ptr [%source, %entry], [%tail, %step]
+  %text = phi ptr [@empty, %entry], [%more, %step]
+  %done = icmp eq ptr %xs, null
+  br i1 %done, label %finish, label %step
+step:
+  %head = call ptr @left(ptr %xs)
+  %more = call ptr @join(ptr %text, ptr %head)
+  %tail = call ptr @r(ptr %xs)
+  br label %walk
+finish:
+  ret ptr %text
+}
+"llvm
+
+# In a zip, defaults are used only by the longest policy. A
+# missing pair under the exact policy is a runtime Result error.
+zip-runtime is fn (empty : String) -> String
+  llvm"define internal {ptr,ptr} @zip.item(ptr %xs, ptr %default) {
+  %missing = icmp eq ptr %xs, null
+  br i1 %missing, label %pad, label %entry.item
+pad:
+  %only = insertvalue {ptr,ptr} zeroinitializer, ptr %default, 0
+  ret {ptr,ptr} %only
+entry.item:
+  %item = load {ptr,ptr}, ptr %xs
+  ret {ptr,ptr} %item
+}
+
+define internal ptr @zip(ptr %left, ptr %right, ptr %a, ptr %b, i8 %policy, i64 %line, i64 %column) {
+entry:
+  %long = icmp eq i8 %policy, 2
+  %exact = icmp eq i8 %policy, 1
+  %first = alloca ptr
+  br label %walk
+walk:
+  %xs = phi ptr [%left, %entry], [%xt, %pair]
+  %ys = phi ptr [%right, %entry], [%yt, %pair]
+  %link = phi ptr [%first, %entry], [%next, %pair]
+  %ex = icmp eq ptr %xs, null
+  %ey = icmp eq ptr %ys, null
+  %both = and i1 %ex, %ey
+  %either = or i1 %ex, %ey
+  %done = select i1 %long, i1 %both, i1 %either
+  br i1 %done, label %finish, label %pair
+pair:
+  %x = call {ptr,ptr} @zip.item(ptr %xs, ptr %a)
+  %y = call {ptr,ptr} @zip.item(ptr %ys, ptr %b)
+  %u = extractvalue {ptr,ptr} %x, 0
+  %v = extractvalue {ptr,ptr} %y, 0
+  %xt = extractvalue {ptr,ptr} %x, 1
+  %yt = extractvalue {ptr,ptr} %y, 1
+  %p = insertvalue {ptr,ptr} poison, ptr %u, 0
+  %q = insertvalue {ptr,ptr} %p, ptr %v, 1
+  %node = call ptr @pair.cons({ptr,ptr} %q, ptr null)
+  store ptr %node, ptr %link
+  %next = getelementptr ptr, ptr %node, i64 2
+  br label %walk
+finish:
+  store ptr null, ptr %link
+  %value = load ptr, ptr %first
+  br i1 %exact, label %result, label %ordinary
+ordinary:
+  ret ptr %value
+result:
+  br i1 %both, label %success, label %error
+success:
+  %wrapped = call ptr @result.ok(ptr %value)
+  ret ptr %wrapped
+error:
+  %problem = call ptr @result.error(ptr @zip.domain, i32 0, i64 %line, i64 %column)
+  ret ptr %problem
+}
+
+define internal {ptr,ptr} @unzip(ptr %source) {
+entry:
+  %first = alloca ptr
+  %second = alloca ptr
+  br label %walk
+walk:
+  %xs = phi ptr [%source, %entry], [%tail, %step]
+  %l = phi ptr [%first, %entry], [%al, %step]
+  %r = phi ptr [%second, %entry], [%bl, %step]
+  %done = icmp eq ptr %xs, null
+  br i1 %done, label %finish, label %step
+step:
+  %x = call ptr @left(ptr %xs)
+  %y = call ptr @r(ptr %xs)
+  %a = call ptr @cell(ptr %x, ptr null)
+  %b = call ptr @cell(ptr %y, ptr null)
+  store ptr %a, ptr %l
+  store ptr %b, ptr %r
+  %al = getelementptr ptr, ptr %a, i64 1
+  %bl = getelementptr ptr, ptr %b, i64 1
+  %tail = call ptr @pair.tail(ptr %xs)
+  br label %walk
+finish:
+  store ptr null, ptr %l
+  store ptr null, ptr %r
+  %left = load ptr, ptr %first
+  %right = load ptr, ptr %second
+  %p = insertvalue {ptr,ptr} poison, ptr %left, 0
+  %q = insertvalue {ptr,ptr} %p, ptr %right, 1
+  ret {ptr,ptr} %q
+}
+"llvm concat "@zip.domain = " concat (encode "root.zip-exact(List,List)")
+
+sequence-present is fn ((status : String, op : String)) -> String
+  op
+    = "" then status
+    otherwise "yes"
+
+sequence-use is fn (status : String, x : String) -> String
+  op is sequence-name x
+  x
+    = "collect" then "yes"
+    = "entries" then "yes"
+    otherwise sequence-present (status, op)
+
+zip-use is fn (status : String, x : String) -> String
+  x
+    = "unzip" then "yes"
+    otherwise sequence-present (status, zip-policy x)
+
+sequence-library is fn (tokens : List String) -> String
+  needed is tokens fold "" { state, x } state sequence-use x
+  needed
+    = "yes" then (segment-runtime "") concat (entries-runtime "")
+    otherwise ""
+
+zip-library is fn (tokens : List String) -> String
+  needed is tokens fold "" { state, x } state zip-use x
+  needed
+    = "yes" then zip-runtime ""
+    otherwise ""
+
+arithmetic-results is fn (tokens : List String) -> String
+  sites is tokens fold (Empty String) { state, x } state arithmetic-site x
+  division is include-division (find-name (sites, "/site"))
+  make is include-construction (find-name (sites, "/make"))
+  power is include-power (find-name (sites, "/power"))
+  checks is include-validation (find-name (sites, "/check"))
+  modulo is include-modulo (find-name (sites, "/modulo"))
+  fields is include-provenance (find-name (sites, "/provenance"))
+  products is include-products (find-name (sites, "/product"))
+  validations is nominal-validation (find-name (sites, "/validate"))
+  evidence is constraint-validation (find-name (sites, "/prove"))
+  code is division concat make concat power concat checks concat modulo concat products concat validations concat evidence concat (zip-library tokens)
+  code
+    = "" then fields
+    otherwise fields concat (arithmetic-failures "") concat code
+
+with-libraries is fn ((tokens : List String, arithmetic : String, search : String, removal : String)) -> String
+  valid is usable (arithmetic, usable (search, usable (removal, "ok")))
+  valid
+    = "ok" then arithmetic concat search concat removal concat (optional-comparison tokens) concat (tag-list-library tokens) concat (pair-list-library tokens) concat (arithmetic-results tokens)
+    otherwise ""
+
 program-support is fn (tokens : List String) -> String
   numbers is tokens fold "no" { state, x } state arithmetic-library x
   queries is tokens fold "no" { state, x } state needs-search x
@@ -17533,7 +18046,7 @@ program-support is fn (tokens : List String) -> String
   support is with-libraries (tokens, range-support (tokens, numbers), required-library (queries, "search"), required-library (changes, "removal"))
   support
     = "" then ""
-    otherwise support concat (nested-library tokens) concat (collection-library tokens)
+    otherwise support concat (nested-library tokens) concat (collection-library tokens) concat (sequence-library tokens)
 
 program-source is fn ((tokens : List String, context : List String)) -> String
   support is program-support tokens
@@ -19733,6 +20246,7 @@ map-source-proof is fn ((scope : List String, line : List String)) -> List Strin
   ty is binding-classifier (Empty String, types)
   check is fold-check (second line, ":", fold-check (third line, "List", ty))
   check
+    = "j" then collection-proof (scope, name, source)
     = "H" then collection-proof (scope, name, source)
     otherwise scope
 
@@ -19774,10 +20288,92 @@ map-report is fn ((site : List String, tokens : List String)) -> List String
     = "yes" then map-diagnostic (site, tokens)
     otherwise site
 
+# Recheck closed positions for diagnostics only. Track occurrences
+# separately from the normalized token stream so comments and text
+# never contribute a source location.
+boundary-name is fn (x : String) -> String
+  x
+    = "insert-at" then x
+    = "take" then x
+    = "drop" then x
+    = "split-at" then x
+    = "remove" then x
+    = "remove-indexes" then x
+    otherwise ""
+
+boundary-range is fn ((xs : List String, size : String)) -> String
+  a is integer-value (second xs)
+  op is third xs
+  b is integer-value (hd (more xs))
+  digits is fold-check (natural-digits a, "yes", fold-check (natural-digits b, "yes", hd xs))
+  proven is usable (range-flags op, digits)
+  proven
+    = "(" then within-list (op range-start a, op range-stop b, size)
+    otherwise ""
+
+checked-boundary is fn ((n : String, size : String)) -> String
+  digits is natural-digits n
+  digits
+    = "yes" then within-list ("0", n, size)
+    otherwise ""
+
+checked-index-number is fn ((n : String, size : String)) -> String
+  digits is natural-digits n
+  digits
+    = "yes" then within-list (n, position-after n, size)
+    otherwise ""
+
+boundary-limit is fn ((xs : List String, op : String, size : String)) -> String
+  n is integer-value (hd xs)
+  status is usable (size, op)
+  status
+    = "bad" then ""
+    = "remove-indexes" then boundary-range (xs, size)
+    = "remove" then checked-index-number (n, size)
+    otherwise checked-boundary (n, size)
+
+next-boundary is fn ((scope : List String, line : List String, rest : List String, count : String, found : String, x : String)) -> (List String, List String, List String, String, String)
+  x
+    = "
+" then (map-source-proof (scope, ordered line), Empty String, rest, count, found)
+    otherwise (scope, line prepend x, rest, count, found)
+
+boundary-check is fn ((scope : List String, line : List String, rest : List String, count : String, op : String)) -> (List String, List String, List String, String, String)
+  size is find-name (scope, "/extent/%x." concat (hd line))
+  check is boundary-limit (rest, op, size)
+  check
+    = "bad" then (scope, line, rest, count, count)
+    otherwise (scope, line prepend op, rest, count, "")
+
+boundary-token is fn ((scope : List String, line : List String, rest : List String, count : String, found : String), x : String) -> (List String, List String, List String, String, String)
+  op is boundary-name x
+  form is fold-check (found, "", op)
+  form
+    = "" then next-boundary (scope, line, tl rest, count, found, x)
+    = "bad" then (scope, line, tl rest, count, found)
+    otherwise boundary-check (scope, line, tl rest, increment count, x)
+
+boundary-end is fn ((scope : List String, line : List String, rest : List String, count : String, found : String), site : List String) -> List String
+  found
+    = "" then site
+    otherwise (Empty String) prepend "1" prepend found prepend "boundary"
+
+check-boundaries is fn ((site : List String, tokens : List String)) -> List String
+  initial is (Empty String, Empty String, tokens, "", "")
+  final is tokens fold initial { state, x } state boundary-token x
+  final boundary-end site
+
+boundary-report is fn ((site : List String, tokens : List String)) -> List String
+  active is tokens fold "" { state, x } sequence-present (state, boundary-name x)
+  issue is fold-check (hd site, "namespace", active)
+  issue
+    = "yes" then check-boundaries (site, tokens)
+    otherwise site
+
 source-diagnostic is fn ((revision : String, features : String, tokens : List String)) -> List String
   issue is control-issue (controlled tokens)
   issue
-    Empty then map-report (feature-diagnostic (revision, features), tokens)
+    Empty then boundary-report (map-report (feature-diagnostic (revision, features), tokens), tokens)
     Entry (one, rest) then issue
 
 found-site is fn ((message : String, line : String, column : String)) -> List String
@@ -19835,9 +20431,18 @@ collision-site is fn ((site : List String, word : String, line : String, column 
     = "bad" then site
     otherwise (Empty String) prepend (increment phase) prepend requested prepend "collision"
 
+boundary-site is fn ((site : List String, word : String, line : String, column : String)) -> List String
+  requested is second site
+  phase is usable (boundary-name word, third site)
+  phase
+    = "bad" then site
+    = requested then found-site ("error[E-LIST-BOUNDARY-OUT-OF-RANGE]: use a boundary no greater than the List length and an index strictly below it", line, column)
+    otherwise (Empty String) prepend (increment phase) prepend requested prepend "boundary"
+
 diagnostic-token is fn ((site : List String, word : String, symbol : String, line : String, column : String)) -> List String
   phase is hd site
   phase
+    = "boundary" then boundary-site (site, word, line, column)
     = "collision" then collision-site (site, word, line, column)
     = "keyword" then control-position (site, word, line, column)
     = "identity" then control-position (site, word, line, column)
@@ -19849,8 +20454,12 @@ diagnostic-token is fn ((site : List String, word : String, symbol : String, lin
     = "item" then feature-site (second site, word, line, column, site)
     otherwise site
 
-diagnostic-emitted is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> List String
-  tokens
+diagnostic-emitted is fn ((pending : String, frame : List String)) -> List String
+  mode is hd frame
+  mode
+    = "literal" then skip-two frame
+    = "tag" then more frame
+    otherwise tl frame
 
 # The source coordinates of words and opening parentheses are
 # independent of layout and String literal coalescing. A punctuation
@@ -19883,17 +20492,33 @@ diagnostic-word is fn ((mode : String, pending : String)) -> String
     = "code" then pending
     otherwise ""
 
-diagnostic-mode is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
+diagnostic-mode is fn ((pending : String, frame : List String)) -> String
+  hd frame
+
+diagnostic-pending is fn ((pending : String, frame : List String)) -> String
+  diagnostic-word (hd frame, pending)
+
+diagnostic-tag is fn ((pending : String, frame : List String)) -> String
+  mode is hd frame
   mode
+    = "literal" then second frame
+    = "tag" then second frame
+    otherwise ""
 
-diagnostic-pending is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
-  diagnostic-word (mode, pending)
+diagnostic-suffix is fn ((pending : String, frame : List String)) -> String
+  mode is hd frame
+  mode
+    = "tag" then third frame
+    otherwise ""
 
-diagnostic-tag is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
-  tag
-
-diagnostic-suffix is fn ((tag : String, suffix : String, mode : String, tokens : List String, pending : String)) -> String
-  suffix
+# Replay one transition with no retained output from earlier
+# symbols, so only tokens emitted at this position are observed.
+diagnostic-frame is fn ((mode : String, tag : String, suffix : String)) -> List String
+  nil is Empty String
+  mode
+    = "literal" then nil prepend tag prepend mode
+    = "tag" then nil prepend suffix prepend tag prepend mode
+    otherwise nil prepend mode
 
 emitted-site is fn ((tokens : List String, site : List String, mode : String, pending : String, symbol : String, row : String, col : String, line : String, column : String)) -> List String
   phase is hd site
@@ -19914,7 +20539,7 @@ diagnostic-start is fn ((mode : String, pending : String)) -> String
     otherwise ""
 
 diagnostic-step is fn ((mode : String, pending : String, tag : String, suffix : String, line : String, column : String, start-line : String, start-column : String, site : List String), symbol : String) -> (String, String, String, String, String, String, String, String, List String)
-  next is (tag, suffix, mode, Empty String, pending) lex-step symbol
+  next is (pending, diagnostic-frame (mode, tag, suffix)) lex-step symbol
   start is diagnostic-start (mode, pending)
   found is source-site (diagnostic-emitted next, site, mode, pending, symbol, start-line, start-column, line, column)
   start
@@ -20015,9 +20640,16 @@ nominal-site is fn ((sites : List String, out : List String, prior : List String
 
 # A dynamic infinity product reports the original operator site.
 # Keep both the token and its position until overload selection.
+source-operator is fn ((token : String, product : String)) -> String
+  token
+    = "zip-exact" then token
+    otherwise product
+
 located-token is fn ((sites : List String, out : List String, prior : List String, mode : String, token : String, names : List String)) -> List String
   product is fold-check (mode, "infinity", token)
-  product
+  action is source-operator (token, product)
+  action
+    = "zip-exact" then out prepend token prepend "/zip" prepend (second prior) prepend (third prior)
     = "*" then out prepend token prepend "/product" prepend (second sites) prepend (third sites)
     otherwise nominal-site (sites, out, prior, names, token)
 
@@ -20056,6 +20688,7 @@ location-token is fn (prior : String, token : String) -> String
   token
     = "+Infinity" then "infinity"
     = "-Infinity" then "infinity"
+    = "zip-exact" then "yes"
     = "yield" then location-yield prior
     = "Error" then location-handler prior
     = "Result" then "yes"
