@@ -1090,3 +1090,20 @@ then migrate helpers and retire the superseded code as specified by
   arbitrary-width integer bounds. The two examples reach 276 of
   322 and 270 of the original 306. General predicate evaluation,
   refined debug metadata and computed operands remain open.
+* **Step 2, nested sums and active payloads.** Under
+  `TOPAL-COMPILER-ANONYMOUS-REPEATED-SUM-001` and
+  `TOPAL-COMPILER-SUM-EQUALITY-001` retain the declared classifier
+  separately from the exact layout of a nested payload. Compare
+  only after selecting the common tag. Use canonical slots for
+  a Record and keep the constructor's order for display.
+  [Native comparisons](../topal-bootstrap/src/stages/unions.rs)
+  include mismatched tags, aligned fields, missing and duplicate
+  fields and nested positional variants. The shared tests reach
+  278 of 322 and 272 of the original 306. Binding Record payloads,
+  recursive declarations and debugger observations remain open.
+* **Step 1, product reuse during self-translation.** Stage 2 reached
+  status 71 with the nested sum change. Reserve 64 KiB for product
+  reuse immediately after the short String table in the existing
+  128 MiB arena. Mix just the two page offsets before selecting an
+  aligned slot. Require exact identity of both fields for a hit.
+  Repeat the complete fixed-point comparison with unchanged limits.

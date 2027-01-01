@@ -2,8 +2,18 @@
 use super::{HEADER, check_closed, run, translate};
 use std::path::Path;
 
+#[test]
+fn check_first_stage() {
+    let work = super::work();
+    let compiler = work.0.join("compiler");
+    let module = super::emit::module(&super::compiler_program());
+    super::publish(&module, &compiler, super::COMPILER).unwrap();
+    check(&compiler, &work.0.join("application"));
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
     positions_and_equality(compiler, application);
+    nested_alternatives(compiler, application);
     let amount = include_str!("../../../../examples/language/comment-layout.t");
     let ir = translate(compiler, amount);
     assert!(ir.contains("define internal fastcc ptr @f.total({i32,ptr} %arg)"));
@@ -144,6 +154,70 @@ fn positions_and_equality(compiler: &Path, application: &Path) {
     ] {
         reject(compiler, &format!("{declarations}{tail}"));
     }
+}
+
+// TOPAL-COMPILER-ANONYMOUS-REPEATED-SUM-001,
+// TOPAL-COMPILER-SUM-EQUALITY-001.
+fn nested_alternatives(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/sum-equality.t"),
+        "(true, false, true, false, true, true, true, false, true, false, true)\n",
+    );
+    let repeated = include_str!("../../../../examples/language/repeated-sum-patterns.t");
+    check_closed(
+        compiler,
+        application,
+        repeated,
+        "(Stop, Number 7, Label \"seven\", Pair (7, \"seven\"), Wrapped Code 9)\n",
+    );
+    let ir = translate(compiler, repeated);
+    assert!(ir.contains("call fastcc i1 @same."));
+    assert!(ir.contains("call void @pattern_error("));
+    for right in ["number", "Wrapped Mark", "Wrapped (Code 8)"] {
+        let source = repeated.replace("wrapped, wrapped", &format!("wrapped, {right}"));
+        let ir = translate(compiler, &source);
+        super::publish(&ir, application, super::Entry::Closed).unwrap();
+        let result = run(application, b"");
+        assert_eq!(result.status.code(), Some(65), "{right}");
+        assert!(result.stdout.is_empty());
+        assert_eq!(
+            result.stderr,
+            b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
+        );
+    }
+    let nested = format!(
+        "{HEADER}A is Union\n  Off\n  On : Int\nB is Variant (A, Boolean)\nC is Union\n  Wrap : B\n  Clear\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{nested}x is Wrap (B at 0 (On 7))\n(x, x = x, x = (Wrap (B at 0 (On 8))), x = Clear)\n"
+        ),
+        "(Wrap at 0 On 7, true, false, false)\n",
+    );
+    let record = "A is Union\n  Details : Record (code : Int, label : String)\n  End\n";
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}{record}x is Details (label is \"seven\", code is 7)\n(x, x = (Details (code is 7, label is \"other\")), End = x)\n"
+        ),
+        "(Details (label is \"seven\", code is 7), false, false)\n",
+    );
+    for bad in [
+        "Details (code is 7)",
+        "Details (code is 7, code is 7)",
+        "Details (code is false, label is \"seven\")",
+        "Details (7, \"seven\")",
+    ] {
+        reject(compiler, &format!("{record}{bad}"));
+    }
+    reject(compiler, "A is Union\n  Wrap : A\n  End\nEnd");
+    reject(compiler, "A is Union\n  Wrap : B\nB is Union\n  End\nEnd");
+    reject(compiler, "A is Union\n  Wrap : Function\n  End\nEnd");
 }
 
 fn reject(compiler: &Path, source: &str) {

@@ -562,9 +562,17 @@ lexical contexts remain open.
   passes and returns Unions and displays a product of them. A
   [return](../../examples/language/function-return-unary-constructor.t)
   may precede construction. An invalid runtime tag in a decision or
-  display exits with status 70. Nested sums, Records and DWARF remain open.
+  display exits with status 70. An earlier Union or Variant can be
+  the payload of another alternative. [Repeated sum patterns](../../examples/language/repeated-sum-patterns.t)
+  compare the active tag before inspecting the payload. A Union
+  alternative can also declare a Record of Int, String and Boolean
+  fields. [Equality](../../examples/language/sum-equality.t) aligns
+  the labels and display retains the order of construction.
+  Binding a Record payload in a decision, recursive declarations
+  and debug metadata remain open.
 * [Positional Variants](tests/fixtures/nominal-sums.t) use the same
-  payload classifiers. Positions are zero-based decimal selectors.
+  scalar, pair and nominal payload classifiers. Positions are
+  zero-based decimal selectors.
   Construction, matching and [early returns](../../examples/language/function-return-variant-constructor.t)
   require a declared position. Union and Variant equality checks
   nominal identity, compares tags, then compares only the active
@@ -784,8 +792,9 @@ Both emitters reserve the first 64 KiB inside that arena for
 byte. Replacing the pointer leaves earlier bindings valid. The
 [short join test](tests/fixtures/short-joins.t) covers two different
 Strings sharing a slot and six traversals of a full input.
-The self-hosted builder reserves the next 4 KiB for 512 pointers
-to immutable products. A hit requires both field pointers to match.
+The self-hosted builder reserves the next 64 KiB for 8,192 pointers
+to immutable products. It mixes the offsets of both fields within
+their pages. A hit requires both full field pointers to match.
 The Rust bootstrap builder instead reserves one result array per
 direct product-valued fold step before its loop. It evaluates all
 new fields before storing any of them. A caller's original product
