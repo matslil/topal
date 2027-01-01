@@ -1414,3 +1414,13 @@ then migrate helpers and retire the superseded code as specified by
   successful native cases with the shared language inventory. Directory
   discovery supplies no compiler input. The first call to stage two on
   the 322-example revision exhausted storage before a fixed point.
+* **Step 1, remaining private String bounds.** Both emitters still
+  compared a joined length and a pending right-operand pointer against
+  the revision 7 capacity. Under `TOPAL-BOOT-PROFILE-008` derive both
+  limits from the same linked arena size used by allocation. Reserve
+  the eight bytes for the header or pending pointer, respectively.
+  The [linked length test](../topal-bootstrap/tests/fixtures/join-bound.t)
+  tests either side of that boundary. The
+  [tail test](../topal-bootstrap/tests/fixtures/retained-tails.t)
+  forces flattening after 144 MiB of reachable List nodes. Check
+  both emitters and the previous compiler and application limits.

@@ -14127,7 +14127,10 @@ first:
   ret ptr %a
 both:
   %size = add i64 %n, %m
-  %fits = icmp ule i64 %size, 134217720
+  ; Leave room for the length header in this entry's arena.
+  %limit = load i64, ptr @topal_arena_limit, align 8
+  %capacity = sub i64 %limit, 8
+  %fits = icmp ule i64 %size, %capacity
   br i1 %fits, label %bounded, label %fail
 fail:
   call void @exhausted()
@@ -14194,6 +14197,9 @@ begin:
   %result = call ptr @reserve(i64 %bytes)
   store i64 %length, ptr %result, align 8
   %base = load i64, ptr @used, align 8
+  ; Each deferred right operand occupies one pointer above %base.
+  %limit = load i64, ptr @topal_arena_limit, align 8
+  %last = sub i64 %limit, 8
   br label %walk
 walk:
   %current = phi ptr [%s, %begin], [%a, %push], [%b, %pop]
@@ -14203,7 +14209,7 @@ walk:
   %node = icmp slt i64 %n, 0
   br i1 %node, label %check, label %copy
 check:
-  %room = icmp ule i64 %top, 134217720
+  %room = icmp ule i64 %top, %last
   br i1 %room, label %push, label %fail
 fail:
   call void @exhausted()

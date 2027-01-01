@@ -16,4 +16,4 @@ solve is fn (source : String) -> String
   ninth is source extend eighth
   ninth
     Empty then "-"
-    Entry (x, rest) then x
+    Entry (x, rest) then x concat "0123456789abcdef"

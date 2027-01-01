@@ -943,8 +943,10 @@ output. Temporary immutable values occupy a bounded arena for the life
 of one process. Revision 8 reserves 256 MiB for a compiler. Earlier
 revisions and ordinary programs retain 128 MiB. The linker selects
 the storage and allocator bound together. The [retained tails
-test](tests/fixtures/retained-tails.t) checks exhaustion in both
-emitters. A String join copies up to 16 bytes.
+test](tests/fixtures/retained-tails.t) checks exhaustion and flattening
+above 128 MiB in both emitters. The [linked String test](tests/fixtures/join-bound.t)
+checks that the logical length leaves room for its header within the
+same bound. A String join copies up to 16 bytes.
 The Rust builder reserves 64 KiB inside that arena for 8,192
 reusable short String pointers. The Topal builder reserves 256 KiB
 for 32,768 slots after the other tables. A candidate must match every

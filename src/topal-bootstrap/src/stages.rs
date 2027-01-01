@@ -2064,7 +2064,9 @@ fn scratch_bound_belongs_to_the_compiler_entry() {
             let result = run(&app, &bytes[..1 << 20]);
             if matches!(entry, Entry::Compiler(check::Revision::Eight)) {
                 assert!(result.status.success());
-                assert_eq!(result.stdout, b"z");
+                // Flatten a linked String above the old 128 MiB
+                // boundary, after retaining 144 MiB of List tails.
+                assert_eq!(result.stdout, b"z0123456789abcdef");
                 let oversized = run(&app, &bytes);
                 assert_eq!(oversized.status.code(), Some(71));
                 assert!(oversized.stdout.is_empty() && oversized.stderr.is_empty());
@@ -2072,6 +2074,35 @@ fn scratch_bound_belongs_to_the_compiler_entry() {
                 assert_eq!(result.status.code(), Some(71));
                 assert!(result.stdout.is_empty() && result.stderr.is_empty());
             }
+        }
+    }
+}
+
+// TOPAL-BOOT-PROFILE-008. The eight-byte length header must fit
+// along with the contents even if the only observation is the size.
+#[test]
+fn joined_length_uses_the_linked_arena_limit() {
+    let work = work();
+    let compiler = work.0.join("compiler");
+    let app = work.0.join("application");
+    let source = include_str!("../tests/fixtures/join-bound.t");
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let bootstrap = emit::module(&check::for_revision(source, check::Revision::Seven).unwrap());
+    let native = translate(&compiler, source);
+    let input = vec![b'a'; 2 << 20];
+    for module in [&bootstrap, &native] {
+        for (entry, maximum) in [
+            (PREVIOUS_COMPILER, 1 << 20),
+            (Entry::Transform, 1 << 20),
+            (COMPILER, 2 << 20),
+        ] {
+            publish(module, &app, entry).unwrap();
+            let within = run(&app, &input[..maximum - 1]);
+            assert!(within.status.success(), "{}", within.status);
+            assert_eq!(within.stdout, b"many");
+            let beyond = run(&app, &input[..maximum]);
+            assert_eq!(beyond.status.code(), Some(71));
+            assert!(beyond.stdout.is_empty() && beyond.stderr.is_empty());
         }
     }
 }
