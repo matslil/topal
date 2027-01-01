@@ -323,15 +323,16 @@ fn rebuild_the_compiler_to_a_fixed_point() {
     let mut shared = 0;
     for update in updates {
         let arm = update.split_once("ret ptr").unwrap().0;
-        if arm.contains("call ptr @cons(ptr %p,") {
-            assert_eq!(arm.matches("call ptr @cons(").count(), 1);
+        if arm.contains("call ptr @pair(ptr %p,") {
+            assert_eq!(arm.matches("call ptr @pair(").count(), 1);
+            assert!(!arm.contains("@cons("));
             shared += 1;
         }
     }
     assert_eq!(shared, 2);
     // Completing a word at a space or punctuation retains the
     // three-field prefix. Comment text also keeps the token list.
-    assert_eq!(lexer.matches("call ptr @cons(ptr %pp,").count(), 2);
+    assert_eq!(lexer.matches("call ptr @pair(ptr %pp,").count(), 2);
     assert!(lexer.contains("ret ptr %arg\n"));
     // Both ordinary-token arms allocate just the new output list node
     // and its final product cell. Keep the four-field prefix by identity.
@@ -344,8 +345,9 @@ fn rebuild_the_compiler_to_a_fixed_point() {
             .unwrap()
             .0;
         assert!(arm.contains("@cons(ptr %x.x, ptr %x.out)"), "{pass}");
-        assert!(arm.contains("@cons(ptr %p,"), "{pass}");
-        assert_eq!(arm.matches("call ptr @cons(").count(), 2, "{pass}");
+        assert!(arm.contains("@pair(ptr %p,"), "{pass}");
+        assert_eq!(arm.matches("call ptr @cons(").count(), 1, "{pass}");
+        assert_eq!(arm.matches("call ptr @pair(").count(), 1, "{pass}");
     }
     // Prevent LLVM from inferring a stage-dependent source name from
     // the temporary IR path and retaining it in the ELF file table.
@@ -426,6 +428,24 @@ solve is fn (source : String) -> String
     assert!(result.status.success());
     assert_eq!(result.stdout, b"z");
 
+    // The self-hosted builder passes the two products as immutable
+    // cells. Sixteen fresh cells per scalar would need 256 MiB.
+    publish(&emit::module(&compiler_program()), &compiler, COMPILER).unwrap();
+    let application = work.0.join("application");
+    let native = translate(&compiler, source);
+    let step = native
+        .split_once("@f.step(")
+        .unwrap()
+        .1
+        .split_once("\n}")
+        .unwrap()
+        .0;
+    assert_eq!(step.matches("call ptr @pair(").count(), 16);
+    publish(&native, &application, COMPILER).unwrap();
+    let result = run(&application, &bytes);
+    assert!(result.status.success(), "{}", result.status);
+    assert_eq!(result.stdout, b"z");
+
     let source = r#"use language (version is v0.1)
 values is fn (x : String) -> (String, List String)
   (x, (Empty String) prepend "!")
@@ -465,9 +485,10 @@ change (unchanged (10, 20, 41))";
     assert!(!same.contains("getelementptr"));
     assert!(same.contains("ret ptr %arg\n") || same.ends_with("ret ptr %arg"));
     assert!(!same.contains("call ptr @cons("));
+    assert!(!same.contains("call ptr @pair("));
     let change = definition("define internal ptr @f.change(");
     assert_eq!(change.matches("call ptr @f.next(").count(), 1);
-    assert_eq!(change.matches("call ptr @cons(ptr %p,").count(), 1);
+    assert_eq!(change.matches("call ptr @pair(ptr %p,").count(), 1);
     check_closed(compiler, application, source, "(10, 20, 42)\n");
     check_closed(
         compiler,
@@ -491,6 +512,7 @@ fn check_pair_equality(compiler: &Path, application: &Path) {
     let make = definition("define internal fastcc {ptr,ptr} @f.make(");
     assert_eq!(make.matches("insertvalue {ptr,ptr}").count(), 2);
     assert!(!make.contains("@cons("));
+    assert!(!make.contains("@pair("));
     let same = definition("define internal fastcc ptr @f.same-fields({ptr,ptr} %arg)");
     assert!(same.contains("extractvalue {ptr,ptr} %arg, 0"));
     assert!(same.contains("extractvalue {ptr,ptr} %arg, 1"));
@@ -499,6 +521,7 @@ fn check_pair_equality(compiler: &Path, application: &Path) {
     assert_eq!(before.matches("call fastcc {ptr,ptr} @f.make(").count(), 2);
     assert_eq!(after.matches("call i1 @equal(").count(), 2);
     assert!(!check.contains("@cons("));
+    assert!(!check.contains("@pair("));
     check_closed(
         compiler,
         application,

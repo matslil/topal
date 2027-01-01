@@ -130,6 +130,7 @@ fn structural_equality(compiler: &Path, application: &Path) {
     let comparison = ir[calls[1].0..].split_once("ret ptr").unwrap().0;
     assert_eq!(comparison.matches("call i1 @equal(").count(), 3);
     assert!(!comparison.contains("@cons("));
+    assert!(!comparison.contains("@pair("));
     for bad in [
         "(None Rational) = (None Int)",
         "(1, 2, 3) = (1, 2, 3.0)",

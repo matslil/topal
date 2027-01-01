@@ -864,3 +864,12 @@ then migrate helpers and retire the superseded code as specified by
   names and remove optional whitespace in product construction
   and projection. Preserve the checks for projection reuse,
   evaluation order and failure before payload access.
+* **Step 1, immutable products.** With 237 shared examples the
+  second compiler exhausted its 128 MiB arena. Reserve 512 pointers
+  within that arena for fully constructed pointer pairs, separate
+  from List and header allocation. Require pointer equality for
+  both fields before reuse. Replacement never modifies the previous
+  value. The [wide operand test](../topal-bootstrap/src/stages.rs)
+  exercises sixteen pairs for each of 1 MiB of input in the
+  self-hosted builder. The revision 5 build once again produces
+  identical modules and executables across stages 2 and 3.

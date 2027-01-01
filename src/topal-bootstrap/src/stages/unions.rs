@@ -114,6 +114,7 @@ fn positions_and_equality(compiler: &Path, application: &Path) {
     assert_eq!(arms.matches("extractvalue").count(), 6);
     assert!(arms.contains("phi i1 [false, %different."));
     assert!(!body.contains("call ptr @cons("));
+    assert!(!body.contains("call ptr @pair("));
     check_closed(
         compiler,
         application,

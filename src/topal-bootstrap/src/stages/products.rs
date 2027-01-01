@@ -66,6 +66,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
         2
     );
     assert!(!combine.contains("@cons("));
+    assert!(!combine.contains("@pair("));
     assert!(ir.contains("extractvalue {i32,ptr,{{ptr,ptr},{ptr,ptr}},ptr}"));
     assert!(ir.contains("extractvalue {i32,{ptr,{ptr,ptr}},ptr,{ptr,{ptr,ptr}}}"));
     assert!(ir.lines().any(
@@ -541,6 +542,7 @@ fn records(compiler: &Path, application: &Path) {
         .0;
     for op in [
         "@cons(",
+        "@pair(",
         "@reserve(",
         "alloca ",
         "insertvalue",

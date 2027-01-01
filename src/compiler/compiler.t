@@ -1882,7 +1882,7 @@ left-machine is fn (ty : String) -> String
 pair-code is fn ((machine : String, tmp : String, left : String, right : String, a : String, b : String)) -> String
   first is tmp concat ".i"
   machine
-    = "ptr" then tmp concat "=call ptr @cons(ptr " concat left concat ",ptr " concat right concat ")
+    = "ptr" then tmp concat "=call ptr @pair(ptr " concat left concat ",ptr " concat right concat ")
 "
     otherwise first concat "=insertvalue " concat machine concat " poison, " concat (left-machine a) concat " " concat left concat ", 0
 " concat tmp concat "=insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
@@ -9336,8 +9336,8 @@ runtime is fn (program : String) -> String
 @closing = private constant {i64, [1 x i8]} {i64 1, [1 x i8] c")"}, align 8
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 ; The first 8192 bytes hold 1024 initially null short String slots.
-; Reserve the table inside the same private arena.
-@used = internal global i64 8192, align 8
+; The next 4096 bytes hold 512 immutable product pointers.
+@used = internal global i64 12288, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
@@ -9800,6 +9800,37 @@ define internal ptr @right(ptr %p) {
   %q = getelementptr ptr, ptr %p, i64 1
   %y = load ptr, ptr %q, align 8
   ret ptr %y
+}
+
+; Only immutable two-pointer products enter this table. List cells,
+; headers and storage initialized after allocation still use @cons.
+; Mix only offsets within a page so relocation cannot affect reuse.
+; Both fields must be identical. A collision replaces the table slot,
+; never a product or either of its already evaluated operands.
+define internal ptr @pair(ptr %x, ptr %y) {
+  %a = ptrtoint ptr %x to i64
+  %b = ptrtoint ptr %y to i64
+  %salt = mul i64 %a, 33
+  %hash = xor i64 %salt, %b
+  %offset = and i64 %hash, 4088
+  %table = getelementptr i8, ptr @arena, i64 8192
+  %slot = getelementptr i8, ptr %table, i64 %offset
+  %prior = load ptr, ptr %slot, align 8
+  %empty = icmp eq ptr %prior, null
+  br i1 %empty, label %make, label %compare
+compare:
+  %left = call ptr @left(ptr %prior)
+  %right = call ptr @right(ptr %prior)
+  %first = icmp eq ptr %x, %left
+  %second = icmp eq ptr %y, %right
+  %hit = and i1 %first, %second
+  br i1 %hit, label %reuse, label %make
+reuse:
+  ret ptr %prior
+make:
+  %node = call ptr @cons(ptr %x, ptr %y)
+  store ptr %node, ptr %slot, align 8
+  ret ptr %node
 }
 "llvm
   diagnostic is encode "error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ
