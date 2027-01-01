@@ -426,8 +426,12 @@ lexical contexts remain open.
   explicit operands. Outside the factory form above, a forwarding
   result requires a noncapturing input.
   The private `i32` parameter records identity and never selects an
-  operation. General higher-order bodies and mixed Function and data
-  parameters remain unsupported.
+  operation. A [Function and data parameter](../../examples/language/capturing-function-parameters.t)
+  can also travel together through a chain of previously checked
+  private calls. Each body either applies the operation to the
+  data parameter or forwards both unchanged. The final target may
+  be a capturing anonymous function or a non-escaping nested one.
+  General higher-order bodies remain unsupported.
 * Closed [Capability expressions](../../examples/language/capability-composition.t)
   at source root support all six atomic promises in v0.1, aliases,
   explicit classification, conjunction and alternatives. The compiler

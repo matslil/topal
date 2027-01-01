@@ -6061,6 +6061,18 @@ explicit-reduction is fn ((env : List String, stack : List String, value : Strin
     = "" then bad-expr env
     otherwise accept-value (env, stack, ty, tmp, body concat (reduction-line (tmp, ty, value)), globals, increment stamp)
 
+# TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001. A nested lexical
+# name has a known definition and an explicit capture signature.
+# No runtime tag is used to choose the target.
+nested-operand is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  key is "/operation-input/" concat (third stack)
+  label is find-name (env, "/package-scope/" concat (third stack))
+  input is fold-check (hd stack, "package", fold-check (second stack, label, find-name (env, key)))
+  input
+    = "" then (env, stack prepend x prepend "nested-call", "", "", body, globals, stamp)
+    = "bad" then (env, stack prepend x prepend "nested-call", "", "", body, globals, stamp)
+    otherwise (env, stack, "f", x, body, globals, stamp)
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
@@ -6075,7 +6087,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "static-object" then static-operand (env, stack, body, globals, stamp, x)
     = "promise" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
-    = "nested" then (env, stack prepend x prepend "nested-call", "", "", body, globals, stamp)
+    = "nested" then nested-operand (env, stack, body, globals, stamp, x)
     = "function" then pending-call (env, stack, kind, value, body, globals, stamp, x)
     = "packaged" then (env, stack prepend "//supplied" prepend x, "package-open", "", body, globals, stamp)
     = "f" then accept-value (env, stack, ty, function-reference (env, x), body, globals, stamp)
@@ -7990,7 +8002,7 @@ scope-terminal is fn ((scope : List String, origin : String, tokens : List Strin
 # values without reading the entry frame or repeating an initializer.
 scope-wrapper is fn ((stem : String, ty : String, params : String, code : String, ref : String, data : String, prior : String), name : String) -> (String, String, String, String, String, String, String)
   head is (carrier ty) concat " @" concat stem concat "." concat name concat "(i32 "
-  signature is head concat "%namespace" concat params concat ")"
+  signature is head concat params concat ")"
   definition is "define internal fastcc " concat signature concat " {
 " concat code concat "ret " concat (typed-operand (ty, ref)) concat "
 }
@@ -8012,7 +8024,7 @@ emit-scope is fn ((scope : List String, params : String, args : String, env : Li
   tokens is scope-tokens (env, "/scope-body/" concat name)
   path is ordered (scope-tokens (env, "/scope-path/" concat name))
   terminal is scope-terminal (scope, origin, tokens, ty, stem, globals)
-  initial is (stem, ty, params, expr-code terminal, expr-value terminal, expr-data terminal, "")
+  initial is (stem, ty, "%namespace" concat params, expr-code terminal, expr-value terminal, expr-data terminal, "")
   final is path fold initial { state, x } state scope-wrapper x
   tmp is "%r" concat stamp
   line is tmp concat " = call fastcc " concat (scope-head final) concat "0" concat args concat ")
@@ -8262,6 +8274,71 @@ snapshot-default is fn ((env : List String, fields : List String, name : String,
     = "" then fold-check (mode, "named", usable (omitted, omitted))
     otherwise explicit
 
+# Separate the caller's actual operands from the formal names
+# inside each wrapper. The payload parameters are appended once,
+# even across a chain of forwarding bodies.
+operation-target is fn ((env : List String, ref : String, kind : String, globals : String, stem : String, target-name : String)) -> (String, String, String, String, String)
+  local is env prepend stem prepend (key-for "/function")
+  op is find-name (env, "/operation/" concat ref)
+  frame is (Empty String) prepend ref prepend "nested-call"
+  key is "/nested/" concat ref concat "/args"
+  bound is local prepend (find-name (env, key concat "/params")) prepend (key-for key)
+  target-name
+    = "/nested" then end-expr (nested-call (bound, frame, kind, "%arg", "", globals, "0"))
+    = "" then end-expr (parameter-call (local, ref, "yes", kind, "%arg", "", globals, "0"))
+    otherwise end-expr (parameter-call (local, op, "", kind, "%arg", "", globals, "0"))
+
+operation-identity is fn ((env : List String, ref : String)) -> String
+  ty is find-name (env, ref)
+  ty
+    = "nested" then "/nested"
+    otherwise find-name (env, "/operation/" concat ref)
+
+operation-captures is fn ((env : List String, ref : String, identity : String)) -> (String, String)
+  key is "/nested/" concat ref concat "/args"
+  info is anonymous-record (env, ref)
+  parts is cut-at (tl (before-tokens info), "}")
+  extra is hidden-arguments (after-tokens info, before-tokens parts, after-tokens parts)
+  identity
+    = "/nested" then (find-name (env, key concat "/params"), find-name (env, key))
+    = "" then (extra, extra)
+    otherwise ("", "")
+
+formal-captures is fn ((params : String, operands : String)) -> String
+  params
+
+actual-captures is fn ((params : String, operands : String)) -> String
+  operands
+
+operation-call is fn ((env : List String, stack : List String, fields : List String, name : String, body : String, globals : String, stamp : String, ref : String, right : String)) -> (List String, List String, String, String, String, String, String)
+  identity is operation-identity (env, ref)
+  tag is package-tag (env, ref)
+  input is find-name (env, package-key (name, right))
+  ty is find-name (env, package-key (name, "/result"))
+  actual is find-name (fields, right)
+  captures is operation-captures (env, ref, identity)
+  params is "%operation, " concat (typed-operand (input, "%arg")) concat (formal-captures captures)
+  stem is constant-name (env, "parameter.", stamp)
+  path is ordered (scope-tokens (env, "/operation-path/" concat name))
+  target-code is operation-target (env, ref, input, globals, stem, identity)
+  initial is (stem, ty, params, expr-code target-code, expr-value target-code, expr-data target-code, "")
+  final is path fold initial { state, x } state scope-wrapper x
+  tmp is "%r" concat stamp
+  args is tag concat ", " concat actual concat (actual-captures captures)
+  line is tmp concat " = call fastcc " concat (scope-head final) concat args concat ")
+"
+  shape is fold-check (expr-type target-code, ty, usable (expr-value target-code, "ok"))
+  checked is usable (hd path, usable (tag, usable (actual, checked-shape (formal-captures captures, shape))))
+  checked
+    = "ok" then accept-value (env, stack, ty, tmp, body concat line, scope-definitions final, increment stamp)
+    otherwise bad-expr env
+
+operation-dispatch is fn ((env : List String, name : String, origin : String, ty : String)) -> String
+  right is find-name (env, "/operation-input/" concat name)
+  right
+    = "" then snapshot-dispatch (env, origin, ty)
+    otherwise usable (origin, "operation")
+
 snapshot-call is fn ((env : List String, stack : List String, name : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   parts is cut-at (tl stack, "//end-fields")
   fields is ordered (before-tokens parts)
@@ -8270,8 +8347,9 @@ snapshot-call is fn ((env : List String, stack : List String, name : String, bod
   mode is second rest
   origin is snapshot-default (env, fields, name, label, mode)
   ty is find-name (env, package-key (name, label))
-  dispatch is snapshot-dispatch (env, origin, ty)
+  dispatch is operation-dispatch (env, name, origin, ty)
   dispatch
+    = "operation" then operation-call (env, skip-two rest, fields, name, body, globals, stamp, origin, find-name (env, "/operation-input/" concat name))
     = "bad" then bad-expr env
     = "f" then package-function (env, skip-two rest, fields, name, mode, body, globals, stamp, label, origin)
     otherwise snapshot-package (env, skip-two rest, fields, name, mode, body, globals, stamp, label, origin)
@@ -9439,8 +9517,36 @@ ordinary-declaration is fn ((pubs : List String, name : String, tokens : List St
     = "named" then package-declaration (pubs, name, tokens, code, data)
     otherwise typed-declaration (pubs, name, tokens, code, data, "ordinary", "")
 
-dispatch-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, shape : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+# TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001. Reuse the
+# positional argument checker for (Function, value). Retain a
+# distinct declaration marker, since its hidden arguments follow
+# both source parameters and its body may forward the operation.
+callable-header is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  parts is cut-at (tokens, "->")
+  args is before-tokens parts
+  input is more args
+  right is third input
+  valid is fold-check (third args, ":", fold-check (second input, ",", id-name right))
+  shape is fold-check (split-remaining (cut-at (args, "default")), "default", valid)
+  key is "/operation-input/" concat name
+  scope is pubs prepend right prepend (key-for key)
+  start is (Empty String) prepend "("
+  group is (prepend-all (start, args)) prepend ")" prepend "->"
+  header is ordered (prepend-all (group, after-tokens parts))
   shape
+    = "ok" then package-declaration (scope, name, header, code, data)
+    otherwise bad-file tokens
+
+callable-shape is fn ((shape : String, form : String)) -> String
+  shape
+    = "Function" then form
+    otherwise shape
+
+dispatch-declaration is fn ((pubs : List String, name : String, tokens : List String, code : String, data : String, shape : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  form is fold-check (second (more tokens), ",", shape)
+  action is callable-shape (shape, form)
+  action
+    = "Function" then callable-header (pubs, name, tokens, code, data)
     = "Record" then record-declaration (pubs, name, tokens, code, data)
     otherwise ordinary-declaration (pubs, name, tokens, code, data)
 
@@ -11249,7 +11355,8 @@ frame-definition is fn ((env : List String, pubs : List String, scope : List Str
   answer is simple-expr (local, more (tl outer), header, globals, "0")
   definition is normal-close (result, expr-type answer, expr-value answer, expr-code answer)
   captured is env prepend (find-name (scope, "/frame-slot")) prepend (key-for (key concat "/slot"))
-  bound is captured prepend args prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
+  schema is captured prepend params prepend (key-for (key concat "/args/params"))
+  bound is schema prepend args prepend (key-for (key concat "/args")) prepend "nested" prepend (key-for name)
   checked is usable (expr-value answer, usable (definition, valid))
   checked
     = "ok" then (pubs, bound, "statements", hd outer, "", "", second outer, (expr-data answer) concat definition, hd (more outer), Empty String)
@@ -11785,10 +11892,45 @@ result-tail is fn ((pubs : List String, env : List String, mode : String, result
     = "" then bad-file line
     otherwise (pubs, env, "returned", result-ty, "", "", body, globals, stamp, Empty String)
 
+# A retained path ends in a direct application. Every forwarding
+# edge must preserve both classifiers, both arguments and their
+# order. Only a previously checked path can be extended.
+forwarded-operation is fn ((pubs : List String, name : String, operation : String, right : String, ty : String, line : List String)) -> List String
+  callee is hd line
+  tail is more line
+  input is find-name (pubs, package-key (name, right))
+  other is find-name (pubs, "/operation-input/" concat callee)
+  prior is scope-tokens (pubs, "/operation-path/" concat callee)
+  signature is fold-check (find-name (pubs, package-key (callee, other)), input, find-name (pubs, package-key (callee, "/result")))
+  call is fold-check (second line, "(", fold-check (third line, operation, fold-check (hd tail, ",", fold-check (second tail, right, "ok"))))
+  end is fold-check (third tail, ")", fold-check (hd (more tail), "", usable (hd prior, "ok")))
+  check is fold-check (signature, ty, fold-check (call, "ok", end))
+  check
+    = "ok" then prior prepend name
+    otherwise Empty String
+
+operation-path is fn ((pubs : List String, name : String, operation : String, right : String, ty : String, line : List String)) -> List String
+  call is hd line
+  matches is fold-check (second line, right, fold-check (third line, "", fold-check (call, operation, "direct")))
+  matches
+    = "direct" then (Empty String) prepend name
+    otherwise forwarded-operation (pubs, name, operation, right, ty, line)
+
+callable-template is fn ((pubs : List String, name : String, ty : String, code : String, data : String, line : List String, right : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  labels is package-labels (pubs, name)
+  operation is hd labels
+  path is operation-path (pubs, name, operation, right, ty, line)
+  scope is remember-body (pubs, "/operation-path/" concat name, path)
+  valid is fold-check (third labels, "", fold-check (second labels, right, usable (hd path, "ok")))
+  checked-template (scope prepend "yes" prepend (key-for "/callable"), ty, valid, code, data)
+
 snapshot-template is fn ((pubs : List String, name : String, ty : String, code : String, data : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  right is find-name (pubs, "/operation-input/" concat name)
   retained is remember-body (pubs, "/package-body/" concat name, line)
   scope is retained prepend "yes" prepend (key-for "/callable")
-  checked-template (scope, ty, usable (hd line, "ok"), code, data)
+  right
+    = "" then checked-template (scope, ty, usable (hd line, "ok"), code, data)
+    otherwise callable-template (pubs, name, ty, code, data, line, right)
 
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode

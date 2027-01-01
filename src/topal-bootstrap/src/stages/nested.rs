@@ -11,7 +11,69 @@ fn check_first_stage() {
     check(&compiler, &work.0.join("application"));
 }
 
+// TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001.
+fn captured_parameters(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/capturing-function-parameters.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(42, 42, (7, \"seven\"), 42)\n",
+    );
+    let module = translate(compiler, source);
+    let scalar_args = "(i32 %operation, ptr %arg, ptr %x.left, ptr %x.right)";
+    for callee in ["apply-int", "forward-int"] {
+        let header = format!(".{callee}{scalar_args} {{");
+        assert_eq!(module.matches(&header).count(), 1, "{header}");
+    }
+    assert!(module.contains(".apply-pair(i32 %operation, ptr %arg, {ptr,ptr} %x.pair)"));
+    assert!(module.contains("call fastcc ptr @nested.capture-nested.add(ptr %arg,"));
+    assert!(!module.contains("call fastcc ptr %"));
+    let more = source.replace(
+        "capture-scalars is fn",
+        "again is fn (op : Function, n : Int) -> Int\n  forward-int (op, n)\n\ncapture-scalars is fn",
+    ).replace("forward-int (operation, 39)", "again (operation, 39)");
+    check_closed(
+        compiler,
+        application,
+        &more,
+        "(42, 42, (7, \"seven\"), 42)\n",
+    );
+    // Outside this closed forwarding profile or invalid even for general calls.
+    for bad in [
+        source.replace("operation", "bad").replace("bad value", "bad true"),
+        source.replace("apply-int (operation, value)", "apply-int (operation, 1)"),
+        source.replace(
+            "apply-int (operation, value)",
+            "forward-int (operation, value)",
+        ),
+        source.replace(
+            "apply-int (operation, value)",
+            "apply-int (value, operation)",
+        ),
+        source.replace("forward-int (operation, 39)", "forward-int (39, operation)"),
+        source.replace(
+            "forward-int (operation, 39)",
+            "forward-int (operation, true)",
+        ),
+        source.replace(
+            "forward-int (add, value)",
+            "forward-int (add, value, value)",
+        ),
+        source.replace(
+            "apply-pair (operation, value)",
+            "apply-int (operation, value)",
+        ),
+        source.replace("add is fn (input : Int)", "add is fn (input : String)"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
+}
+
 pub(super) fn check(compiler: &Path, application: &Path) {
+    captured_parameters(compiler, application);
     let source = include_str!("../../../../examples/language/nested-functions.t");
     check_closed(compiler, application, source, "42\n");
     let ir = translate(compiler, source);

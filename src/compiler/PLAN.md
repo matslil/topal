@@ -1272,3 +1272,14 @@ then migrate helpers and retire the superseded code as specified by
   The [sequence example](../../examples/language/list-sequence-operations.t)
   brings first-stage coverage to 299 of 322 and 283 of the original
   306. General count reasoning and debugger views remain open.
+* **Step 2, forwarding captured parameters.** Under
+  `TOPAL-COMPILER-FUNCTION-CAPTURE-PARAMETER-001`, check the
+  classifier and argument order of each forwarding edge before
+  specializing the chain. Pass the observation tag, source value
+  and immutable captures to each private call. Keep the lexical
+  parameter names separate from the caller's actual operands.
+  Check a second forwarding edge, aggregate and scalar inputs,
+  a nested declaration and rejected signatures and cycles. The
+  [parameter example](../../examples/language/capturing-function-parameters.t)
+  brings first-stage coverage to 300 of 322 and 284 of the original
+  306. General callable bodies and debugger frames remain open.
