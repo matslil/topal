@@ -10,6 +10,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     record_boundaries(compiler, application);
     packages(compiler, application);
     compound_packages(compiler, application);
+    packaged_snapshots(compiler, application);
     packaged_containers(compiler, application);
     tuple_containers(compiler, application);
     records(compiler, application);
@@ -401,6 +402,7 @@ fn check_first_stage() {
     super::publish(&module, &compiler, super::COMPILER).unwrap();
     packaged_containers(&compiler, &work.0.join("application"));
     compound_packages(&compiler, &work.0.join("application"));
+    packaged_snapshots(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
     repeated_aggregates(&compiler, &work.0.join("application"));
     repeated_nested(&compiler, &work.0.join("application"));
@@ -443,6 +445,65 @@ fn compound_packages(compiler: &Path, application: &Path) {
         source.replace("amount is 21", "amount is 21, base is 1"),
         sums.replace("default Stop", "default 42"),
         sums.replace("message is make-message ()", "message is 42"),
+    ] {
+        let result = run(compiler, bad.as_bytes());
+        assert_eq!(result.status.code(), Some(65), "{bad}");
+        assert!(result.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-SCOPE-PACKAGED-FIELD-001.
+fn packaged_snapshots(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/scope-packaged-fields.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "((42, 42), (42, 42), (42, 42))\n",
+    );
+    let later = source.replace("make-value is", "later is 7\nmake-value is");
+    check_closed(
+        compiler,
+        application,
+        &later,
+        "((42, 42), (42, 42), (42, 42))\n",
+    );
+    let ir = translate(compiler, &later);
+    assert_eq!(
+        ir.matches(".observe(i32 %x.scope, ptr %root.answer, ptr %x.value)")
+            .count(),
+        2
+    );
+    assert!(ir.contains(
+        ".observe-default(i32 %x.scope, ptr %root.answer, ptr %root.later, ptr %x.value)"
+    ));
+    assert_eq!(ir.matches("call ptr @f.make-value(").count(), 2);
+    let positional = source.replace(
+        "observe (value is make-value (), scope is api)",
+        "observe (api, make-value ())",
+    );
+    check_closed(
+        compiler,
+        application,
+        &positional,
+        "((42, 42), (42, 42), (42, 42))\n",
+    );
+    let qualified = source.replace("scope answer", "scope increment 41");
+    check_closed(
+        compiler,
+        application,
+        &qualified,
+        "((42, 42), (42, 42), (42, 42))\n",
+    );
+    for bad in [
+        later.replace("scope answer", "scope later"),
+        qualified.replace("scope increment 41", "scope make-value ()"),
+        source.replace("scope is api", "scope is 0"),
+        source.replace("Scope default root", "Scope default api"),
+        source.replace("Scope default root", "Scope"),
+        source.replace("scope answer", "answer"),
+        source.replace("scope answer", "scope unknown"),
+        source.replace("(\n  observe (value", "illegal is fn () -> (Int, Int)\n  observe (scope is root, value is 41)\n(\n  observe (value"),
     ] {
         let result = run(compiler, bad.as_bytes());
         assert_eq!(result.status.code(), Some(65), "{bad}");

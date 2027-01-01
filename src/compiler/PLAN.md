@@ -1138,3 +1138,12 @@ then migrate helpers and retire the superseded code as specified by
   defaults. These two examples bring coverage to 281 of 322 and
   275 of the original 306. Overloaded declarations and more general
   infix expressions still need checking.
+* **Step 2, packaged Scope.** Keep the namespace and its binding
+  position until all operands are supplied. Under
+  `TOPAL-COMPILER-SCOPE-PACKAGED-FIELD-001`, pass the tag followed
+  by the visible data in binding order. Check that later bindings
+  and functions remain unavailable to the alias while a default
+  `root` sees the new data. The [example](../../examples/language/scope-packaged-fields.t)
+  brings first-stage coverage to 282 of 322. One Scope field
+  and single-expression bodies are supported. General unused-body
+  checking and debugging information remain open.

@@ -616,6 +616,10 @@ lexical contexts remain open.
   combines two packaged operands or a standalone operand and a
   package. Each side must supply its own fields. Overloaded labeled
   calls remain open.
+  At an entry call, a [Scope field](../../examples/language/scope-packaged-fields.t)
+  accepts the root, a retained root alias or the closed default
+  `root`. The specialized body receives the data visible in that
+  namespace. Function selection uses the same visibility boundary.
 * Ordinary functions support empty argument lists and acyclic
   [calls to later declarations](../../examples/language/forward-function-declarations.t).
   The compiler first checks declarations in order. When that fails,

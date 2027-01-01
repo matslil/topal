@@ -4171,13 +4171,33 @@ record-constructor is fn ((env : List String, stack : List String, fields : List
   final is labels fold initial { state, x } state constructor-field x
   final constructed-slot (stack prepend globals)
 
+# TOPAL-COMPILER-SCOPE-PACKAGED-FIELD-001. A Scope operand keeps
+# its point of capture until the package has been assembled.
+namespace-action is fn ((payload : String, label : String)) -> String
+  label
+    = "" then payload
+    otherwise "namespace"
+
+package-origin is fn ((kind : String, value : String)) -> String
+  kind
+    = "ns" then value
+    otherwise typed-operand (kind, value)
+
+package-dispatch is fn ((env : List String, stack : List String, fields : List String, name : String, mode : String, body : String, globals : String, stamp : String, label : String)) -> (List String, List String, String, String, String, String, String)
+  mark is (stack prepend mode prepend label prepend "//end-fields")
+  args is prepend-all (mark, fields)
+  (env, args prepend "snapshot-call", "argument", name, body, globals, stamp)
+
 package-end-call is fn ((env : List String, stack : List String, fields : List String, name : String, mode : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   labels is package-labels (env, name)
   initial is (env, fields, name, mode, "", body, stamp, "ok")
   final is labels fold initial { state, x } state package-argument x
   payload is find-name (env, "/payload/" concat name)
-  payload
+  label is find-name (env, "/package-scope/" concat name)
+  action is namespace-action (payload, label)
+  action
     = "record" then record-constructor (env, stack, fields, name, mode, body, globals, stamp, labels)
+    = "namespace" then package-dispatch (env, stack, fields, name, mode, body, globals, stamp, label)
     otherwise final package-invoke (stack prepend globals)
 
 package-next is fn ((env : List String, stack : List String, name : String, mode : String, index : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -4199,7 +4219,7 @@ package-value is fn ((env : List String, stack : List String, kind : String, val
   expected is find-name (env, package-key (name, label))
   fresh is fold-check (find-name (supplied, label), "", id-name label)
   check is fold-check (kind, expected, fold-check (fresh, "ok", action))
-  operand is typed-operand (kind, value)
+  operand is package-origin (kind, value)
   key is key-for label
   order is key-for ("/order/" concat index)
   check
@@ -5285,8 +5305,15 @@ visible-header is fn ((scope : List String, origin : String, member : String)) -
     = "" then ""
     otherwise find-name (scope, member concat "/first")
 
+snapshot-origin is fn ((env : List String, value : String)) -> String
+  alias is find-name (env, "/active-origin")
+  alias
+    = "" then value
+    otherwise alias
+
 qualified-call is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, member : String, scope : List String)) -> (List String, List String, String, String, String, String, String)
-  header is visible-header (scope, value, member)
+  actual is snapshot-origin (env, value)
+  header is visible-header (scope, actual, member)
   header
     = "" then bad-expr env
     otherwise pending-call (env, stack, kind, value, body, globals, stamp, member)
@@ -5299,10 +5326,17 @@ live-member is fn ((env : List String, stack : List String, kind : String, value
     = "" then qualified-call (env, stack, kind, value, body, globals, stamp, member, scope)
     otherwise accept-value (env, stack, ty, live-ref (owner, member), body, globals, stamp)
 
+namespace-value is fn ((env : List String, stack : List String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  expected is find-name (env, package-key (third stack, second stack))
+  mode is fold-check (hd stack, "package", expected)
+  mode
+    = "ns" then package-value (env, stack, "ns", value, body, globals, stamp, x)
+    otherwise boundary (env, stack, "w", "@root.scope", body, globals, stamp, x)
+
 scope-step is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
-    = "," then boundary (env, stack, "w", "@root.scope", body, globals, stamp, x)
-    = ")" then boundary (env, stack, "w", "@root.scope", body, globals, stamp, x)
+    = "," then namespace-value (env, stack, value, body, globals, stamp, x)
+    = ")" then namespace-value (env, stack, value, body, globals, stamp, x)
     otherwise live-member (env, stack, kind, value, body, globals, stamp, x)
 
 # TOPAL-TYPE-VARIANT-001. A position is a literal selector belonging
@@ -6818,10 +6852,94 @@ repeated-operators is fn ((env : List String, stack : List String, left : String
     = "ok" then specialized-body (env, stack, "", "", body, globals, stamp, symbol, params, args, tokens, bound)
     otherwise bad-expr env
 
+# Preserve declaration order, inserting the hidden data immediately
+# after the namespace tag. Methods keep their checked static headers.
+snapshot-parameter is fn ((env : List String, name : String, scope : List String, params : String, extra : String), label : String) -> (List String, String, List String, String, String)
+  ty is find-name (env, package-key (name, label))
+  operand is typed-operand (ty, "%x." concat label)
+  next is pattern-append (params, operand)
+  ty
+    = "ns" then (env, name, field-scope (scope, label, "scope"), next concat extra, extra)
+    otherwise (env, name, field-scope (scope, label, ty), next, extra)
+
+snapshot-binding is fn ((scope : List String, symbol : String), x : String) -> (List String, String)
+  ty is find-name (scope, live-key (".root", x))
+  hidden is scope prepend ty prepend (key-for (live-key (symbol, x)))
+  (hidden prepend "promise" prepend (key-for x), symbol)
+
+snapshot-environment is fn ((scope : List String, symbol : String)) -> List String
+  scope prepend symbol prepend (key-for "/function")
+
+snapshot-method is fn ((env : List String, name : String, scope : List String, params : String, extra : String), frame : List String) -> List String
+  symbol is hd frame
+  ty is find-name (env, package-key (name, "/result"))
+  tokens is scope-tokens (env, "/package-body/" concat name)
+  result is simple-expr (scope, tokens, "", second frame, "0")
+  head is "define internal fastcc " concat (carrier ty) concat " @" concat symbol concat "(" concat params concat ") {
+"
+  ret is "ret " concat (typed-operand (ty, expr-value result)) concat "
+}
+"
+  code is (expr-data result) concat head concat (expr-code result) concat ret
+  checked is fold-check (expr-type result, ty, usable (expr-value result, "ok"))
+  (skip-two frame) prepend checked prepend code prepend symbol prepend ty
+
+snapshot-invoke is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String), tail : List String) -> (List String, List String, String, String, String, String, String)
+  ty is hd tail
+  symbol is second tail
+  globals is third tail
+  status is hd (more tail)
+  tmp is "%r" concat stamp
+  line is tmp concat " = call fastcc " concat (carrier ty) concat " @" concat symbol concat "(" concat args concat ")
+"
+  check is fold-check (status, "ok", valid)
+  check
+    = "ok" then accept-value (env, tl (more tail), ty, tmp, body concat line, globals, increment stamp)
+    otherwise bad-expr env
+
+snapshot-package is fn ((env : List String, stack : List String, fields : List String, name : String, mode : String, body : String, globals : String, stamp : String, label : String, origin : String)) -> (List String, List String, String, String, String, String, String)
+  scope is member-scope (env, origin)
+  entries is scope fold (Empty String, "") { state, x } state snapshot-step x
+  names is snapshot-names entries
+  hidden is names fold (scope, "", "") { state, x } state member-parameter x
+  symbol is (constant-name (env, "package.", stamp)) concat "." concat name
+  masked is names fold (scope, symbol) { state, x } state snapshot-binding x
+  snapshot is (snapshot-environment masked) prepend origin prepend (key-for "/active-origin")
+  local is snapshot prepend "root" prepend (key-for ("/snapshot/" concat label))
+  labels is package-labels (env, name)
+  initial is (env, name, local, "", scope-params hidden)
+  params is labels fold initial { state, x } state snapshot-parameter x
+  method is params snapshot-method (stack prepend globals prepend symbol)
+  actual is fields prepend ("i32 0" concat (scope-args hidden)) prepend (key-for label)
+  start is (env, actual, name, mode, "", body, stamp, "ok")
+  final is labels fold start { state, x } state package-argument x
+  final snapshot-invoke method
+
+snapshot-default is fn ((env : List String, fields : List String, name : String, label : String, mode : String)) -> String
+  key is package-key (name, label)
+  omitted is find-name (env, key concat "/default")
+  explicit is find-name (fields, label)
+  explicit
+    = "" then fold-check (mode, "named", fold-check (omitted, "root", "root"))
+    otherwise explicit
+
+snapshot-call is fn ((env : List String, stack : List String, name : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  parts is cut-at (tl stack, "//end-fields")
+  fields is ordered (before-tokens parts)
+  rest is after-tokens parts
+  label is hd rest
+  mode is second rest
+  origin is snapshot-default (env, fields, name, label, mode)
+  valid is fold-check (find-name (env, "/function"), ".root", usable (origin, origin))
+  valid
+    = "bad" then bad-expr env
+    otherwise snapshot-package (env, skip-two rest, fields, name, mode, body, globals, stamp, label, origin)
+
 finish-application is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   action is usable (value, hd stack)
   action
     = "scope-argument" then apply-scope (env, stack, kind, value, body, globals, stamp)
+    = "snapshot-call" then snapshot-call (env, stack, value, body, globals, stamp)
     = "operators" then repeated-operators (env, skip-two stack, second stack, value, body, globals, stamp)
     = "apply" then apply-function (env, stack, kind, value, body, globals, stamp)
     = "parameter" then apply-parameter (env, stack, kind, value, body, globals, stamp)
@@ -7676,18 +7794,47 @@ package-field-type is fn ((pubs : List String, ty : String, syntax : String)) ->
     = "" then syntax package-type ty
     otherwise syntax
 
+package-action is fn ((ty : String, missing : String)) -> String
+  ty
+    = "ns" then "namespace"
+    otherwise missing
+
+package-method is fn ((valid : String, label : String)) -> String
+  label
+    = "" then valid
+    otherwise fold-check (valid, "ok", "special")
+
+package-classifier is fn ((pubs : List String, tokens : List String)) -> String
+  special is fold-check (second tokens, "", hd tokens)
+  special
+    = "Scope" then "ns"
+    otherwise binding-classifier (pubs, tokens)
+
+snapshot-field is fn ((pubs : List String, scope : List String, name : String, labels : List String, index : String, code : String, data : String, syntax : String, field : String, missing : String, tokens : List String)) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
+  key is "/package-scope/" concat name
+  valid is fold-check (find-name (scope, key), "", syntax)
+  next is scope prepend field prepend (key-for key)
+  closed is fold-check (second tokens, "", fold-check (hd tokens, "root", valid))
+  updated is next prepend "root" prepend (key-for ((package-key (name, field)) concat "/default"))
+  nil is Empty String
+  missing
+    = "" then (pubs, updated, name, labels prepend field, nil, nil, index concat "p", code, data, closed)
+    otherwise (pubs, next, name, labels prepend field, nil, nil, index concat "p", code, data, valid)
+
 package-member is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String)) -> (List String, List String, String, List String, List String, List String, String, String, String, String)
   parts is cut-at (ordered pending, "default")
   header is before-tokens parts
   label is hd header
   key is package-key (name, label)
-  ty is binding-classifier (pubs, skip-two header)
+  ty is package-classifier (pubs, skip-two header)
   syntax is fold-check (second header, ":", fold-check (id-name label, "ok", valid))
   check is fold-check (find-name (scope, key), "", package-field-type (pubs, ty, syntax))
   typed is scope prepend ty prepend (key-for key)
   fields is typed prepend label prepend (key-for (package-key (name, "/" concat index)))
   missing is split-remaining parts
-  missing
+  selection is package-action (ty, missing)
+  selection
+    = "namespace" then snapshot-field (pubs, fields, name, labels, index, code, data, fold-check (find-name (scope, key), "", syntax), label, missing, after-tokens parts)
     = "" then field-default (pubs, fields, name, labels prepend label, Empty String, closers, index concat "p", code, data, check, label, after-tokens parts)
     otherwise (pubs, fields, name, labels prepend label, Empty String, closers, index concat "p", code, data, check)
 
@@ -7721,8 +7868,11 @@ package-head is fn ((scope : List String, name : String, params : String, local 
   header is code concat "define internal fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat params concat suffix concat ") {
 "
   bindings is local prepend name prepend (key-for "/function") prepend "//function-start"
-  valid
+  label is find-name (scope, "/package-scope/" concat name)
+  action is package-method (valid, label)
+  action
     = "ok" then (scope, bindings, "statements", ty, "", "", header, data, "0", Empty String)
+    = "special" then (scope, bindings, "snapshot-template", ty, "", name, code, data, "0", Empty String)
     otherwise bad-file frame
 
 package-definition is fn ((pubs : List String, scope : List String, name : String, labels : List String, pending : List String, closers : List String, index : String, code : String, data : String, valid : String), ty : String) -> (List String, List String, String, String, String, String, String, String, String, List String)
@@ -7750,6 +7900,7 @@ package-declaration is fn ((pubs : List String, name : String, tokens : List Str
 default-marker is fn (prior : String, token : String) -> String
   token
     = "Decreases" then "measured"
+    = "Scope" then "named"
     = "default" then "named"
     otherwise prior
 
@@ -10204,10 +10355,16 @@ result-tail is fn ((pubs : List String, env : List String, mode : String, result
     = "" then bad-file line
     otherwise (pubs, env, "returned", result-ty, "", "", body, globals, stamp, Empty String)
 
+snapshot-template is fn ((pubs : List String, name : String, ty : String, code : String, data : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  retained is remember-body (pubs, "/package-body/" concat name, line)
+  scope is retained prepend "yes" prepend (key-for "/callable")
+  checked-template (scope, ty, usable (hd line, "ok"), code, data)
+
 statement is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   mode
     = "record-body" then record-body (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "namespace-template" then scope-template (pubs, env, result-ty, subject-ty, value, body, globals, tl line)
+    = "snapshot-template" then snapshot-template (pubs, value, result-ty, body, globals, tl line)
     = "union" then sum-alternative (pubs, env, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "factory" then factory-result (pubs, env, body, globals, tl line, subject-ty, value, stamp)
     = "factory-forward" then forward-result (pubs, env, body, globals, tl line, value, stamp)
@@ -14376,8 +14533,29 @@ root-token is fn (status : String, token : String) -> String
 
 # Only functions that refer to root or @ need the hidden-argument pass.
 # Entry-only qualification can use ordinary static and overload rules.
+live-header is fn (status : String) -> String
+  status
+    = "live" then status
+    otherwise "header"
+
+live-body-start is fn (token : String) -> String
+  token
+    = "
+" then "body"
+    otherwise "header"
+
+live-body-use is fn ((status : String, token : String)) -> String
+  status
+    = "header" then live-body-start token
+    otherwise status root-token token
+
+live-body-token is fn (status : String, token : String) -> String
+  token
+    = "/end" then live-header status
+    otherwise live-body-use (status, token)
+
 plan-live is fn ((phase : String, name : String, out : List String, functions : List String, entries : List String), scope : List String) -> List String
-  needs is out fold "" { state, x } state root-token x
+  needs is (ordered out) fold "header" { state, x } state live-body-token x
   needs
     = "live" then (phase, name, out, functions, entries) live-scope scope
     otherwise scope
