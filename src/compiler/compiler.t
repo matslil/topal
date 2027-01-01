@@ -20284,10 +20284,275 @@ interface-unit is fn ((tokens : List String, context : List String)) -> String
   final is (later-rows tokens) fold start { state, x } state interface-token x
   interface-end final
 
+# TOPAL-COMPILER-TASK-DIRECT-001. A fresh private instance has a
+# nonzero identity, a running lifecycle tag and one immutable Nat.
+# Every event calculates the replacement before changing the slot.
+task-runtime is fn (empty : String) -> String
+  llvm"%task.instance = type {i64, i64, ptr}
+define internal ptr @task.start(i64 %tag, ptr %initial) {
+  %owner = call ptr @reserve(i64 24)
+  %status = getelementptr %task.instance, ptr %owner, i32 0, i32 1
+  %state = getelementptr %task.instance, ptr %owner, i32 0, i32 2
+  store i64 %tag, ptr %owner
+  store i64 1, ptr %status
+  store ptr %initial, ptr %state
+  ret ptr %owner
+}
+define internal ptr @task.load(ptr %owner) {
+  %slot = getelementptr %task.instance, ptr %owner, i32 0, i32 2
+  %value = load ptr, ptr %slot
+  ret ptr %value
+}
+define internal void @task.event(ptr %owner, ptr %amount) {
+  %original = call ptr @task.load(ptr %owner)
+  %sum = call ptr @f..int.add(ptr %original, ptr %amount)
+  %slot = getelementptr %task.instance, ptr %owner, i32 0, i32 2
+  store ptr %sum, ptr %slot
+  ret void
+}
+"llvm
+
+# Check the declaration and every handler before selecting operations.
+# Labels and parameters are bindings. Only signature words are fixed.
+task-options is fn ((scope : List String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  name is hd row
+  options is more row
+  amount is hd (more options)
+  size is integer-value amount
+  config is more (more options)
+  tag is second config
+  before is " is Task ( queue-size is " concat amount concat " , identity is " concat tag concat " )"
+  syntax is fold-check (row-key (tl row), before, fold-check (enum-name name, "ok", id-name tag))
+  valid is fold-check (natural-digits size, "yes", fold-check (syntax, "ok", "service"))
+  meta is "; Task " concat name concat " identity " concat tag concat " queue " concat size concat " FIFO
+"
+  next is scope prepend name prepend (key-for "/class") prepend size prepend (key-for "/bound") prepend tag prepend (key-for "/identity")
+  (next, valid, "", "", meta, "", Empty String)
+
+task-service is fn ((scope : List String, data : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  name is hd row
+  expected is " is " concat (find-name (scope, "/class"))
+  valid is fold-check (id-name name, "ok", fold-check (row-key (tl row), expected, "state"))
+  (scope prepend name prepend (key-for "/service"), valid, "", "", data, "", Empty String)
+
+task-field is fn ((scope : List String, data : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  field is second row
+  valid is fold-check (hd row, "  ", fold-check (id-name field, "ok", fold-check (row-key (skip-two row), " : Nat", "start")))
+  (scope prepend field prepend (key-for "/state"), valid, "", "", data, "", Empty String)
+
+message-shape is fn ((operand : String, signature : String)) -> String
+  event is " is fn ( _ : MessageContext , " concat operand concat " : Nat ) -> Unit"
+  signature
+    = event then fold-check (id-name operand, "ok", "event")
+    = " is fn ( _ : MessageContext , _ : Unit ) -> Result ( Nat , ( ) )" then "request"
+    = " is generator ( _ : MessageContext , _ : Unit )" then "stream"
+    otherwise "bad"
+
+task-shape is fn ((phase : String, name : String, operand : String, signature : String)) -> String
+  initial is " is fn ( " concat operand concat " : Nat ) -> Completed"
+  syntax is fold-check (signature, initial, fold-check (id-name operand, "ok", "initial"))
+  valid is fold-check (phase, "handlers", "terminate")
+  name
+    = "start" then fold-check (phase, "start", syntax)
+    = "terminate" then fold-check (signature, " is fn ( _ : String ) -> Unit", valid)
+    otherwise fold-check (phase, "handlers", message-shape (operand, signature))
+
+message-parameter is fn ((name : String, first : String, other : String)) -> String
+  name
+    = "start" then first
+    otherwise other
+
+task-handler is fn ((scope : List String, phase : String, data : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  name is second row
+  header is skip-two row
+  first is more header
+  other is tl (more first)
+  param is message-parameter (name, hd first, hd other)
+  shape is task-shape (phase, name, param, row-key header)
+  key is "/handler/" concat name
+  unique is fold-check (find-name (scope, key), "", fold-check (id-name name, "ok", shape))
+  next is scope prepend shape prepend (key-for key)
+  (next, unique, param, "", data, "", Empty String)
+
+task-yield is fn ((contents : List String, state : String)) -> String
+  position is skip-two contents
+  first is fold-check (hd contents, "yield", fold-check (second contents, "@", hd position))
+  first
+    = "/yield-site" then fold-check (row-key (more position), " " concat state, "stream-end")
+    = state then fold-check (second position, "", "stream-end")
+    otherwise "bad"
+
+task-body is fn ((phase : String, state : String, param : String, contents : List String)) -> String
+  actual is row-key contents
+  read is " @ " concat state
+  write is read concat " is "
+  update is write concat "@" concat (" " concat state) concat " + " concat param
+  phase
+    = "initial" then fold-check (actual, write concat param, "completion")
+    = "completion" then fold-check (actual, " Completed", "handlers")
+    = "event" then fold-check (actual, update, "handlers")
+    = "request" then fold-check (actual, read, "handlers")
+    = "stream" then fold-check (actual, " yields Nat", "resume")
+    = "resume" then fold-check (actual, " resumes Unit", "final")
+    = "final" then fold-check (actual, " -> Result ( Unit , ( ) )", "yield")
+    = "yield" then task-yield (contents, state)
+    = "stream-end" then fold-check (actual, " ( )", "handlers")
+    = "terminate" then fold-check (actual, " ( )", "closed")
+    otherwise "bad"
+
+task-implementation is fn ((scope : List String, phase : String, pending : String, data : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  indent is hd row
+  next is task-body (phase, find-name (scope, "/state"), pending, tl row)
+  indent
+    = "  " then task-handler (scope, phase, data, row)
+    = "    " then (scope, next, "", "", data, "", Empty String)
+    otherwise (scope, "bad", "", "", data, "", Empty String)
+
+# TOPAL-TASK-MESSAGE-001. A transaction number is assigned in
+# source order. The checked signatures discard MessageContext, so
+# no observable state can distinguish a queued from a direct send.
+task-create is fn ((scope : List String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  owner is hd row
+  arg is more row
+  amount is integer-value (hd arg)
+  start is fold-check (third row, find-name (scope, "/service"), id-name owner)
+  unique is fold-check (find-name (scope, owner), "", fold-check (second row, "is", start))
+  shape is fold-check (second arg, "", fold-check (natural-digits amount, "yes", unique))
+  valid is fold-check (shape, "ok", "run")
+  id is decimal number
+  label is "@initial." concat id
+  entry is "%owner." concat owner
+  next is scope prepend entry prepend (key-for owner)
+  code is body concat entry concat " = call ptr @task.start(i64 " concat id concat ", ptr " concat label concat ")
+"
+  (next, valid, "", code, data concat label concat " = " concat (encode amount), number, Empty String)
+
+task-send is fn ((scope : List String, owner : String, body : String, data : String, number : String, row : List String, kind : String)) -> (List String, String, String, String, String, String, List String)
+  tag is decimal number
+  value is integer-value (third row)
+  payload is fold-check (hd (more row), "", natural-digits value)
+  event is fold-check (payload, "yes", "run")
+  request is fold-check (row-key (skip-two row), " ( )", "observed")
+  label is "@amount." concat tag
+  line is body concat "; transaction " concat tag concat " " concat (second row) concat "
+"
+  commit is line concat "call void @task.event(ptr " concat owner concat ", ptr " concat label concat ")
+"
+  temp is "%value." concat tag
+  result is "%reply." concat tag
+  read is line concat temp concat " = call ptr @task.load(ptr " concat owner concat ")
+" concat result concat " = call ptr @result.ok(ptr " concat temp concat ")
+"
+  kind
+    = "event" then (scope, event, "", commit, data concat label concat " = " concat (encode value), number, Empty String)
+    = "request" then (scope, request, result, read, data, number, Empty String)
+    otherwise (scope, "bad", "", body, data, number, Empty String)
+
+# TOPAL-COMPILER-TASK-STREAM-001. The sole consumer must resume
+# exactly once with Unit before the next operation can start.
+task-owner is fn ((owner : String, kind : String)) -> String
+  owner
+    = "consumed" then "bad"
+    otherwise usable (owner, kind)
+
+task-stream is fn ((scope : List String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  name is hd row
+  owner is find-name (scope, third row)
+  tail is more row
+  handler is find-name (scope, "/handler/" concat (hd tail))
+  valid is fold-check (handler, "stream", fold-check (row-key (tl tail), " ( )", task-owner (owner, "traverse")))
+  unique is fold-check (find-name (scope, name), "", fold-check (id-name name, "ok", valid))
+  next is scope prepend "consumed" prepend (key-for name)
+  tag is decimal number
+  active is body concat "; transaction " concat tag concat " " concat (hd tail) concat " yields Nat resumes Unit
+%yield." concat tag concat " = call ptr @task.load(ptr " concat owner concat ")
+"
+  (next, unique, name, active, data, number, Empty String)
+
+task-binding is fn ((scope : List String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  service is find-name (scope, "/service")
+  selected is third row
+  selected
+    = service then task-create (scope, body, data, number, row)
+    otherwise task-stream (scope, body, data, number, row)
+
+task-message is fn ((scope : List String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  owner is find-name (scope, hd row)
+  op is second row
+  kind is find-name (scope, "/handler/" concat op)
+  valid is task-owner (owner, kind)
+  op
+    = "is" then task-binding (scope, body, data, number, row)
+    otherwise task-send (scope, owner, body, data, number, row, valid)
+
+task-ready is fn (phase : String) -> String
+  phase
+    = "handlers" then "yes"
+    = "closed" then "yes"
+    otherwise "bad"
+
+task-first is fn ((scope : List String, complete : String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  complete
+    = "yes" then task-create (scope, body, data, number, row)
+    otherwise (scope, "bad", "", "", "", "", Empty String)
+
+task-delivery is fn ((scope : List String, phase : String, pending : String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  indent is hd row
+  complete is task-ready phase
+  indent
+    = "  " then task-implementation (scope, phase, pending, data, row)
+    = "    " then task-implementation (scope, phase, pending, data, row)
+    otherwise task-first (scope, complete, body, data, increment number, row)
+
+task-row is fn ((scope : List String, phase : String, pending : String, body : String, data : String, number : String, row : List String)) -> (List String, String, String, String, String, String, List String)
+  name is hd (more row)
+  loop is pending concat " foreach { " concat name concat " }"
+  matches is fold-check (row-key row, " " concat loop, fold-check (id-name name, "ok", "resume-unit"))
+  inert is fold-check (hd row, "  ", fold-check (row-key (tl row), " ( )", "run"))
+  finish is body concat "%complete." concat (decimal number) concat " = call ptr @result.ok(ptr @unit)
+"
+  phase
+    = "bad" then (scope, phase, "", "", "", "", Empty String)
+    = "options" then task-options (scope, row)
+    = "service" then task-service (scope, data, row)
+    = "state" then task-field (scope, data, row)
+    = "run" then task-message (scope, body, data, increment number, row)
+    = "observed" then task-message (scope, body, data, increment number, row)
+    = "traverse" then (scope, matches, "", body, data, number, Empty String)
+    = "resume-unit" then (scope, inert, "", finish, data, number, Empty String)
+    otherwise task-delivery (scope, phase, pending, body, data, number, row)
+
+task-token is fn ((scope : List String, phase : String, pending : String, body : String, data : String, number : String, row : List String), x : String) -> (List String, String, String, String, String, String, List String)
+  x
+    = "
+" then task-row (scope, phase, pending, body, data, number, ordered row)
+    otherwise (scope, phase, pending, body, data, number, row prepend x)
+
+task-module is fn ((body : String, data : String, result : String, library : String)) -> String
+  main is body concat "%answer = call ptr @r(ptr " concat result concat ")
+"
+  library
+    = "" then ""
+    otherwise text-result ("%answer", main, data concat (arithmetic-failures "") concat (task-runtime "") concat library)
+
+task-end is fn ((scope : List String, phase : String, pending : String, body : String, data : String, number : String, row : List String)) -> String
+  checked is fold-check (hd row, "", phase)
+  checked
+    = "observed" then task-module (body, data, pending, selected-library "int")
+    otherwise ""
+
+task-unit is fn ((tokens : List String, context : List String)) -> String
+  nil is Empty String
+  valid is fold-check (hd context, "v0.1.0-0", fold-check (second context, "", "options"))
+  initial is (nil, valid, "", "", "", "", nil)
+  final is tokens fold initial { state, x } state task-token x
+  task-end final
+
 declaration-module is fn ((tokens : List String, context : List String)) -> String
   form is third tokens
   form
     = "Interface" then interface-unit (tokens, context)
+    = "Task" then task-unit (tokens, context)
     otherwise generation-source (tokens, context)
 
 versioned-module is fn ((tokens : List String, context : List String, label : String)) -> String

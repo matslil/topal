@@ -1283,3 +1283,15 @@ then migrate helpers and retire the superseded code as specified by
   [parameter example](../../examples/language/capturing-function-parameters.t)
   brings first-stage coverage to 300 of 322 and 284 of the original
   306. General callable bodies and debugger frames remain open.
+* **Step 2, closed task transactions.** Under
+  `TOPAL-COMPILER-TASK-DIRECT-001` and
+  `TOPAL-COMPILER-TASK-STREAM-001`, check the private Nat field,
+  lifecycle order and handler signatures, then lower the immediate
+  FIFO to source-ordered actions on fresh instances. Finish a
+  single-yield stream with Unit before the next delivery. Test
+  instance isolation, arbitrary precision, renamed fields, message
+  order, missing consumption, duplicate traversal and invalid bodies.
+  [Declaration order](../../examples/language/task-declaration-order.t)
+  and [message transactions](../../examples/language/task-message-transactions.t)
+  bring first-stage coverage to 302 of 322 and 286 of the original
+  306. General scheduling, effects and task debug views remain open.

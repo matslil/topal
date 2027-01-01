@@ -41,7 +41,9 @@ fn captured_parameters(compiler: &Path, application: &Path) {
     );
     // Outside this closed forwarding profile or invalid even for general calls.
     for bad in [
-        source.replace("operation", "bad").replace("bad value", "bad true"),
+        source
+            .replace("operation", "bad")
+            .replace("bad value", "bad true"),
         source.replace("apply-int (operation, value)", "apply-int (operation, 1)"),
         source.replace(
             "apply-int (operation, value)",

@@ -22,6 +22,7 @@ mod recursion;
 mod results;
 mod roots;
 mod singletons;
+mod tasks;
 mod traversals;
 mod unicode;
 mod unions;
@@ -689,6 +690,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     interfaces::check(compiler, application);
     traversals::check(compiler, application);
     list_queries::check(compiler, application);
+    tasks::check(compiler, application);
     singletons::check(compiler, application);
     check_blocks(compiler, application);
     check_literal_sharing(compiler, application);

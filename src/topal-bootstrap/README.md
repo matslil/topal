@@ -432,6 +432,15 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* A [closed task definition](../../examples/language/task-declaration-order.t)
+  has one private Nat, a start handler, addition events and state
+  requests. A final no-op terminate declaration is optional. Every
+  instance owns a fresh state slot. Each event commits before the
+  next delivery. A [stream](../../examples/language/task-message-transactions.t)
+  yielding the current state once must be consumed immediately by
+  a single inert Unit traversal. The closed program ends with a
+  state request. Observable context, concurrent deliveries, arbitrary
+  handlers and general task scheduling remain open.
 * Closed [Capability expressions](../../examples/language/capability-composition.t)
   at source root support all six atomic promises in v0.1, aliases,
   explicit classification, conjunction and alternatives. The compiler
