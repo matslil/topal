@@ -14,6 +14,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     records(compiler, application);
     repeated(compiler, application);
     repeated_symbols(compiler, application);
+    repeated_aggregates(compiler, application);
     patterns(compiler, application);
     let arguments = include_str!("../../../../examples/language/tuple-function-parameters.t");
     check_closed(
@@ -120,7 +121,7 @@ fn nested_lists(compiler: &Path, application: &Path) {
         .unwrap()
         .0;
     assert!(equal.contains("call i1 @pair.entries.equal(ptr %x, ptr %y)"));
-    assert!(equal.contains("call ptr @right(ptr %xs)"));
+    assert!(equal.contains("call ptr @r(ptr %xs)"));
     assert!(!equal.contains("@pair.tail"));
     let setup = format!(
         "{HEADER}blank : List (Int, String) is Empty
@@ -397,6 +398,7 @@ fn check_first_stage() {
     super::publish(&module, &compiler, super::COMPILER).unwrap();
     packaged_containers(&compiler, &work.0.join("application"));
     repeated_symbols(&compiler, &work.0.join("application"));
+    repeated_aggregates(&compiler, &work.0.join("application"));
 }
 
 // TOPAL-COMPILER-CONTAINER-PACKAGED-FIELD-001.
@@ -879,6 +881,75 @@ fn repeated_symbols(compiler: &Path, application: &Path) {
         output.stderr,
         b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
     );
+}
+
+// TOPAL-COMPILER-ANONYMOUS-REPEATED-AGGREGATE-001.
+fn repeated_aggregates(compiler: &Path, application: &Path) {
+    let source =
+        include_str!("../../../../examples/language/repeated-anonymous-aggregate-patterns.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "((7, \"seven\"), (active is true, name is \"Ada\"), Some 9, Entry ( 1, Entry ( 2, Empty ) ))\n",
+    );
+    let plain = source.replace("repeat-record (person, person), ", "");
+    check_closed(
+        compiler,
+        application,
+        &plain,
+        "((7, \"seven\"), Some 9, Entry ( 1, Entry ( 2, Empty ) ))\n",
+    );
+    let order = format!(
+        "{HEADER}same : Function is {{ row, row }} row
+one-row is (z is true, a is \"Ada\")
+two-row is (a is \"Ada\", z is true)
+(same (one-row, two-row), same (two-row, one-row))"
+    );
+    check_closed(
+        compiler,
+        application,
+        &order,
+        "((z is true, a is \"Ada\"), (a is \"Ada\", z is true))\n",
+    );
+    let ir = translate(compiler, &order);
+    let signature = "define internal fastcc {ptr, ptr, i32, i32} @anon.match.";
+    assert_eq!(ir.matches(signature).count(), 2);
+    for matcher in ir.split(signature).skip(1) {
+        let body = matcher.split_once("\n}").unwrap().0;
+        assert_eq!(body.matches("extractvalue").count(), 4);
+        assert_eq!(body.matches("call void @pattern_error").count(), 1);
+        assert!(body.contains("ret {ptr, ptr, i32, i32} %x.row"));
+    }
+    for invalid in [
+        order.replace("z is true)", "other is true)"),
+        order.replace("z is true)", "z is 1)"),
+        order.replace(", z is true)", ")"),
+        order.replace("z is true)", "z is true, b is false)"),
+        order.replace("two-row)", "two-row, one-row)"),
+        plain.replace("(pair, pair)", "(pair, (7, 7))"),
+    ] {
+        let output = run(compiler, invalid.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{invalid}");
+        assert!(output.stdout.is_empty());
+    }
+    for mismatch in [
+        order.replace("z is true)", "z is false)"),
+        order.replace("a is \"Ada\", z", "a is \"Grace\", z"),
+        plain.replace("(pair, pair)", "(pair, make-pair (8, \"seven\"))"),
+        plain.replace("(candidate, candidate)", "(candidate, None Int)"),
+        plain.replace("(numbers, numbers)", "(numbers, Empty Int)"),
+    ] {
+        let ir = translate(compiler, &mismatch);
+        publish(&ir, application, Entry::Closed).unwrap();
+        let output = run(application, b"");
+        assert_eq!(output.status.code(), Some(65), "{mismatch}");
+        assert!(output.stdout.is_empty());
+        assert_eq!(
+            output.stderr,
+            b"error[E-ANONYMOUS-PATTERN-IDENTITY]: repeated pattern values differ\n"
+        );
+    }
 }
 
 // TOPAL-COMPILER-ANONYMOUS-PRODUCT-001 and

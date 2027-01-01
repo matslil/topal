@@ -326,9 +326,12 @@ lexical contexts remain open.
   A mismatch writes `E-ANONYMOUS-PATTERN-IDENTITY` to standard error
   and exits 65. A [repeated symbolic Function](../../examples/language/repeated-anonymous-patterns.t)
   applied to an Int pair takes two private identity tags. The first
-  symbol determines the operation statically. Repeated aggregates,
-  captured Functions, collection callbacks and general escaping
-  closures remain open.
+  symbol determines the operation statically. [Repeated aggregates](../../examples/language/repeated-anonymous-aggregate-patterns.t)
+  cover whole pairs of Int and String, Optional Int, List Int and
+  terminal calls returning the first of two named Records. The Record
+  guard checks canonical fields and preserves the first argument's
+  display order. General nested aggregates, captured Functions,
+  collection callbacks and escaping closures remain open.
 * A [named Function binding](../../examples/language/named-function-values.t)
   keeps the declared overload set across rebinding. A
   [symbolic binding](../../examples/language/callable-values.t) supports

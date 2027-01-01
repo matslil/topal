@@ -605,7 +605,7 @@ enum-size is fn ((env : List String, ty : String)) -> String
 project-field is fn ((name : String, path : String)) -> String
   name
     = "_" then ""
-    otherwise "%x." concat name concat "=call ptr @right(ptr " concat path concat ")
+    otherwise "%x." concat name concat "=call ptr @r(ptr " concat path concat ")
 "
 
 # Reserve %p, %pp, ... for the successive prefixes of the first
@@ -1356,7 +1356,7 @@ integer-operand is fn ((env : List String, kind : String, value : String, op : S
 ratio-fields is fn ((frame : String, value : String, n : String, d : String)) -> String
   frame
     = "ratio" then n concat " = call ptr @left(ptr " concat value concat ")
-" concat d concat " = call ptr @right(ptr " concat value concat ")
+" concat d concat " = call ptr @r(ptr " concat value concat ")
 "
     otherwise n concat " = getelementptr i8, ptr " concat value concat ", i64 0
 " concat d concat " = getelementptr i8, ptr @ratio.one, i64 0
@@ -1931,7 +1931,7 @@ make-pair is fn ((env : List String, stack : List String, kind : String, value :
 extract-pair is fn ((machine : String, source : String, left : String, right : String)) -> String
   machine
     = "ptr" then left concat " = call ptr @left(ptr " concat source concat ")
-" concat right concat " = call ptr @right(ptr " concat source concat ")
+" concat right concat " = call ptr @r(ptr " concat source concat ")
 "
     otherwise left concat " = extractvalue " concat machine concat " " concat source concat ", 0
 " concat right concat " = extractvalue " concat machine concat " " concat source concat ", 1
@@ -2862,7 +2862,7 @@ list-counter is fn (ty : String) -> String
 list-tail is fn (ty : String) -> String
   item is pair-item ty
   item
-    = "" then "@right"
+    = "" then "@r"
     otherwise "@pair.tail"
 
 list-observation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -2970,7 +2970,7 @@ range-side is fn (op : String) -> String
   op
     = "range-lower" then "left"
     = "range-lower-inclusive?" then "left"
-    otherwise "right"
+    otherwise "r"
 
 range-observation is fn ((op : String, domain : String)) -> String
   op
@@ -2980,7 +2980,7 @@ range-observation is fn ((op : String, domain : String)) -> String
 
 range-projection is fn (ty : String) -> String
   ty
-    = "b" then "right"
+    = "b" then "r"
     otherwise "left"
 
 observe-range is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
@@ -3019,7 +3019,7 @@ empty-predicate is fn ((env : List String, stack : List String, kind : String, v
 # in a fresh Some. The empty branch never touches either field.
 projection-body is fn (op : String) -> String
   op
-    = "rest" then "%payload = call ptr @right(ptr %xs)
+    = "rest" then "%payload = call ptr @r(ptr %xs)
 "
     otherwise "%payload = getelementptr i8, ptr %xs, i64 0
 "
@@ -4822,7 +4822,7 @@ error.invalid." concat stamp concat ":
 call void @corrupt()
 unreachable
 error.field." concat stamp concat ":
-" concat tmp concat " = call ptr @right(ptr " concat value concat ")
+" concat tmp concat " = call ptr @r(ptr " concat value concat ")
 "
   error-field (env, stack prepend "select-error", kind, tmp, code, globals, increment stamp, x)
 
@@ -4836,7 +4836,7 @@ location-operand is fn ((env : List String, stack : List String, kind : String, 
   tmp is "%r" concat stamp
   row is tmp concat " = call ptr @left(ptr " concat value concat ")
 "
-  col is tmp concat " = call ptr @right(ptr " concat value concat ")
+  col is tmp concat " = call ptr @r(ptr " concat value concat ")
 "
   x
     = "line" then accept-value (env, stack, "i", tmp, body concat row, globals, increment stamp)
@@ -5066,7 +5066,7 @@ control-loop is fn ((ty : String, value : String, body : String, data : String, 
   tag is result concat ".tag"
   code is body concat tag concat " = load i64, ptr " concat value concat ", align 8
 " concat exit concat " = icmp eq i64 " concat tag concat ", 1
-%update." concat mark concat " = call ptr @right(ptr " concat value concat ")
+%update." concat mark concat " = call ptr @r(ptr " concat value concat ")
 %next." concat mark concat " = " concat (loop-next ("j", mark)) concat "
 br i1 " concat exit concat ", label %done." concat mark concat ", label %loop." concat mark concat "
 done." concat mark concat ":
@@ -5677,6 +5677,21 @@ pattern-shape is fn (prior : String, token : String) -> String
     = "Q" then prior concat "Q"
     otherwise prior concat "x"
 
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-AGGREGATE-001. A repeated
+# whole-pair binder consumes one projection and one argument per
+# occurrence. An explicit subpattern still consumes individual leaves.
+whole-pair-types is fn ((kind : String, names : List String, expected : String)) -> List String
+  fields is reversed-fields kind
+  ty is hd fields
+  whole is bound-member ty
+  shape is fold-check (expected, "Qxx", fold-check (second names, third names, "ok"))
+  valid is fold-check (third fields, "", fold-check (second fields, ty, shape))
+  key is fold-check (valid, "ok", whole)
+  key
+    = ty then Empty String
+    = "bad" then Empty String
+    otherwise (Empty String) prepend "Q" prepend whole prepend whole
+
 pattern-types is fn ((kind : String, names : List String)) -> List String
   tree is pair-member-code kind
   fields is raw-fields tree
@@ -5684,7 +5699,7 @@ pattern-types is fn ((kind : String, names : List String)) -> List String
   actual is (ordered fields) fold "" { prior, token } prior pattern-shape token
   valid is fold-check (actual, expected, tree)
   valid
-    = "bad" then Empty String
+    = "bad" then whole-pair-types (kind, names, expected)
     otherwise fields
 
 # TOPAL-COMPILER-ANONYMOUS-REPEATED-PATTERN-001. A later
@@ -5702,11 +5717,23 @@ matched." concat mark concat ":
 "
   scope prepend next prepend (key-for "/pattern-guards")
 
+guard-operand is fn ((scope : List String, name : String, ty : String, mark : String)) -> List String
+  left is "%x." concat name
+  right is "%again." concat mark
+  shape is product-shape ty
+  comparison is compare-operands (scope, mark, ty, left, right)
+  prior is find-name (scope, "/pattern-guards")
+  checked is scope prepend (prior concat comparison concat "
+") prepend (key-for "/pattern-guards")
+  shape
+    = "{ptr,ptr}" then identity-guard (checked, "freeze i1 %same." concat mark, mark)
+    otherwise identity-guard (scope, equality-test (ty, left, right), mark)
+
 pattern-bind is fn ((scope : List String, name : String, ty : String, mark : String, prior : String)) -> List String
   first is field-scope (scope, name, ty)
   prior
     = "" then field-scope (first, "/pattern/" concat name, ty)
-    = ty then identity-guard (scope, equality-test (ty, "%x." concat name, "%again." concat mark), mark)
+    = ty then guard-operand (scope, name, ty, mark)
     otherwise scope prepend "bad" prepend (key-for "/pattern-error")
 
 pattern-prior is fn ((scope : List String, name : String)) -> String
@@ -6634,10 +6661,10 @@ bad-file is fn (line : List String) -> (List String, List String, String, String
 result-load is fn ((tmp : String, value : String, ty : String)) -> String
   machine is carrier ty
   machine
-    = "{ptr,ptr}" then tmp concat ".pair = call ptr @right(ptr " concat value concat ")
+    = "{ptr,ptr}" then tmp concat ".pair = call ptr @r(ptr " concat value concat ")
 " concat tmp concat " = load {ptr,ptr}, ptr " concat tmp concat ".pair, align 8
 "
-    otherwise tmp concat " = call ptr @right(ptr " concat value concat ")
+    otherwise tmp concat " = call ptr @r(ptr " concat value concat ")
 "
 
 success-close is fn ((expected : String, ty : String, ref : String, code : String)) -> String
@@ -9685,7 +9712,7 @@ br i1 %result.success, label %result.Ok, label %result."
 "
     otherwise dispatch concat "test
 result.test:
-%result.problem = call ptr @right(ptr " concat value concat ")
+%result.problem = call ptr @r(ptr " concat value concat ")
 " concat code concat "switch i32 %result.code, label %result." concat (switch-default fallback) concat " [
 " concat cases concat "]
 " concat (switch-end fallback)
@@ -10367,7 +10394,7 @@ done:
 list-display-loop is fn ((label : String, projection : String, machine : String)) -> String
   render is "  %head = " concat projection concat "
   %text = call ptr %render(" concat machine concat " %head)"
-  display-loop (label, ", ptr %render", "@right", render)
+  display-loop (label, ", ptr %render", "@r", render)
 
 count-loop is fn ((label : String, advance : String)) -> String
   "define internal ptr " concat label concat "(ptr %list) {
@@ -10574,7 +10601,7 @@ walk:
   br i1 %empty, label %done, label %item
 item:
   %head = call ptr @left(ptr %xs)
-  %tail = call ptr @right(ptr %xs)
+  %tail = call ptr @r(ptr %xs)
   %next = call ptr @cons(ptr %head, ptr %ys)
   br label %walk
 done:
@@ -10616,8 +10643,8 @@ walk:
   %end = or i1 %a, %b
   br i1 %end, label %done, label %item
 item:
-  %next.x = call ptr @right(ptr %xs)
-  %next.y = call ptr @right(ptr %ys)
+  %next.x = call ptr @r(ptr %xs)
+  %next.y = call ptr @r(ptr %ys)
   br label %walk
 done:
   %equal = icmp eq i1 %a, %b
@@ -10635,8 +10662,8 @@ walk:
   %advance = and i1 %same, %more
   br i1 %advance, label %item, label %done
 item:
-  %next.x = call ptr @right(ptr %xs)
-  %next.y = call ptr @right(ptr %ys)
+  %next.x = call ptr @r(ptr %xs)
+  %next.y = call ptr @r(ptr %ys)
   br label %walk
 done:
   ret i1 %same
@@ -10675,7 +10702,7 @@ define internal ptr @boolean.text(ptr %x) {
   ret ptr %result
 }
 
-"llvm concat (list-display-loop ("@list.text", "call ptr @left(ptr %xs)", "ptr")) concat (count-loop ("@entry.count", "@right")) concat llvm"
+"llvm concat (list-display-loop ("@list.text", "call ptr @left(ptr %xs)", "ptr")) concat (count-loop ("@entry.count", "@r")) concat llvm"
 
 define internal ptr @byte.count(ptr %text) {
 entry:
@@ -10868,7 +10895,7 @@ define internal ptr @left(ptr %p) {
   %x = load ptr, ptr %p, align 8
   ret ptr %x
 }
-define internal ptr @right(ptr %p) {
+define internal ptr @r(ptr %p) {
   %q = getelementptr ptr, ptr %p, i64 1
   %y = load ptr, ptr %q, align 8
   ret ptr %y
@@ -10892,7 +10919,7 @@ define internal ptr @p(ptr %x, ptr %y) {
   br i1 %empty, label %make, label %compare
 compare:
   %left = call ptr @left(ptr %prior)
-  %right = call ptr @right(ptr %prior)
+  %right = call ptr @r(ptr %prior)
   %first = icmp eq ptr %x, %left
   %second = icmp eq ptr %y, %right
   %hit = and i1 %first, %second
@@ -11335,7 +11362,7 @@ result-display is fn (prefix : String) -> String
   labels is middle concat "@error.end = " concat (encode " )")
   labels concat llvm"define internal ptr @result.pair.text(ptr %pair) {
   %q = call ptr @left(ptr %pair)
-  %r = call ptr @right(ptr %pair)
+  %r = call ptr @r(ptr %pair)
   %a = call ptr @join(ptr @opening, ptr %q)
   %b = call ptr @join(ptr %a, ptr @separator)
   %c = call ptr @join(ptr %b, ptr %r)
@@ -11344,7 +11371,7 @@ result-display is fn (prefix : String) -> String
 }
 define internal ptr @result.text(ptr %result, ptr %render) {
   %tag = load i64, ptr %result, align 8
-  %payload = call ptr @right(ptr %result)
+  %payload = call ptr @r(ptr %result)
   %failed = icmp eq i64 %tag, 1
   br i1 %failed, label %error, label %ok
 ok:
@@ -11438,14 +11465,14 @@ enum-display is fn ((env : List String, code : String, key : String, ty : String
 pair-list-display is fn (item : String) -> String
   fields is raw-fields item
   render is "  %a = call ptr @left(ptr %xs)
-  %b = call ptr @right(ptr %xs)
+  %b = call ptr @r(ptr %xs)
 " concat (scalar-display (second fields, "%a", "a")) concat (scalar-display (hd fields, "%b", "b")) concat "  %prefix = call ptr @join(ptr @opening, ptr %show.a)
   %separator = call ptr @join(ptr %prefix, ptr @separator)
   %pair = call ptr @join(ptr %separator, ptr %show.b)
   %text = call ptr @join(ptr %pair, ptr @closing)"
   pair is display-loop ("@pair." concat item concat ".text", "", "@pair.tail", render)
   item
-    = "is" then pair concat (display-loop ("@rows.text", "", "@right", "  %row = call ptr @left(ptr %xs)
+    = "is" then pair concat (display-loop ("@rows.text", "", "@r", "  %row = call ptr @left(ptr %xs)
   %text = call ptr @pair.is.text(ptr %row)"))
     otherwise pair
 
@@ -11460,7 +11487,7 @@ source-display is fn (prefix : String) -> String
   labels is first concat "@source.column = " concat (encode ", column is ")
   labels concat llvm"define internal ptr @source.text(ptr %location) {
   %line = call ptr @left(ptr %location)
-  %column = call ptr @right(ptr %location)
+  %column = call ptr @r(ptr %location)
   %a = call ptr @join(ptr @source.line, ptr %line)
   %b = call ptr @join(ptr %a, ptr @source.column)
   %c = call ptr @join(ptr %b, ptr %column)
@@ -11475,7 +11502,7 @@ control-display is fn (code : String) -> String
   %tag = load i64, ptr %control, align 8
   %stop = icmp eq i64 %tag, 1
   %prefix = select i1 %stop, ptr @stop, ptr @advance
-  %value = call ptr @right(ptr %control)
+  %value = call ptr @r(ptr %control)
   %text = call ptr @join(ptr %prefix, ptr %value)
   ret ptr %text
 }
@@ -11537,7 +11564,7 @@ result-row-renderer is fn ((env : List String, code : String)) -> (List String, 
     = "rendered" then (env, code)
     otherwise (env prepend "rendered" prepend (key-for key), code concat llvm"define internal ptr @result.row.text(ptr %pair) {
   %first = call ptr @left(ptr %pair)
-  %second = call ptr @right(ptr %pair)
+  %second = call ptr @r(ptr %pair)
   %quoted = call ptr @f..display.render(ptr %second)
   %row = call ptr @cons(ptr %first, ptr %quoted)
   %text = call ptr @result.pair.text(ptr %row)
@@ -11745,9 +11772,115 @@ observe-field is fn ((ty : String, ref : String, body : String, data : String, s
     = "" then observe-small (ty, ref, body, data, stamp)
     otherwise observe-product (fields, ty, ref, body, data, stamp)
 
+# TOPAL-COMPILER-ANONYMOUS-REPEATED-AGGREGATE-001. Derive a
+# canonical schema from the first Record. Check and pack both operands
+# against it, retaining each operand's own display permutation.
+inferred-slot is fn ((scope : List String, source : String, valid : String), label : String) -> (List String, String, String)
+  ty is find-name (scope, record-key (source, label))
+  key is package-key ("/match", label)
+  (scope prepend ty prepend (key-for key), source, record-field-type (ty, valid))
+
+inferred-schema is fn ((scope : List String, source : String, valid : String)) -> List String
+  nil is Empty String
+  record-descriptor (nil, scope, "/match", record-labels (scope, source), nil, nil, "", "", "", valid)
+
+packed-record is fn ((scope : List String, env : List String, remaining : List String, name : String, source : String, machine : String, prior : String, position : String, body : String, stamp : String, valid : String)) -> (String, String)
+  check is fold-check (hd remaining, "", valid)
+  check
+    = "ok" then (prior, body)
+    otherwise ("", "")
+
+packed-ref is fn ((ref : String, body : String)) -> String
+  ref
+
+packed-code is fn ((ref : String, body : String)) -> String
+  body
+
+match-operand is fn ((schema : List String, source : String, stamp : String)) -> (String, String)
+  fields is record-keys (schema, "/match")
+  count is fields fold "0" { n, field } increment n
+  machine is record-machine (schema, "/match")
+  labels is record-labels (schema, source)
+  check is fold-check (find-name (schema, source), "record", usable (machine, "ok"))
+  initial is (schema, Empty String, fields, "/match", source, machine, "poison", count, "", stamp, check)
+  final is labels fold initial { state, x } state place-record-field x
+  packed-record final
+
+# Compare only the values, in canonical order. Display positions
+# are metadata and cannot affect the guard.
+match-label is fn ((schema : List String, machine : String, left : String, code : String, prior : String), label : String) -> (List String, String, String, String, String)
+  key is package-key ("/match", label)
+  ty is find-name (schema, key)
+  position is find-name (schema, key concat "/index")
+  a is "%a." concat position
+  b is "%b." concat position
+  both is "%both." concat position
+  test is compare-operands (schema, position, ty, a, b)
+  line is a concat " = extractvalue " concat machine concat " " concat left concat ", " concat position concat "
+" concat b concat " = extractvalue " concat machine concat " %again, " concat position concat "
+" concat test concat "
+" concat both concat " = and i1 " concat prior concat ", %same." concat position concat "
+"
+  (schema, machine, left, code concat line, both)
+
+match-guard is fn ((schema : List String, machine : String, left : String, code : String, prior : String)) -> String
+  scope is schema prepend code prepend (key-for "/pattern-guards")
+  guarded is identity-guard (scope, "freeze i1 " concat prior, "end")
+  find-name (guarded, "/pattern-guards")
+
+matched-display is fn ((scope : List String, code : String), context : List String) -> (String, String, String, String, String)
+  observe-record (scope, "/matched", code, hd context, second context)
+
+match-binder is fn ((env : List String, name : String)) -> String
+  info is anonymous-record (env, function-reference (env, name))
+  parts is cut-at (tl (before-tokens info), "}")
+  names is tl (pattern-info (before-tokens parts))
+  binder is second names
+  tokens is after-tokens parts
+  shape is fold-check (hd names, "Q", fold-check (hd (more names), "", fold-check (third names, binder, id-name binder)))
+  valid is fold-check (hd tokens, binder, fold-check (second tokens, "", shape))
+  valid
+    = "ok" then binder
+    otherwise ""
+
+observe-match is fn ((env : List String, tokens : List String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
+  source is third tokens
+  rest is more tokens
+  labels is record-labels (env, source)
+  fields is labels fold (env, source, "ok") { state, label } state inferred-slot label
+  schema is inferred-schema fields
+  machine is record-machine (schema, "/match")
+  keys is record-keys (schema, "/match")
+  binder is match-binder (env, hd tokens)
+  left is "%x." concat binder
+  final is keys fold (schema, machine, left, "", "true") { state, label } state match-label label
+  signature is machine concat " @anon.match." concat stamp concat "(" concat machine concat " "
+  definition is "define internal fastcc " concat signature concat left concat ", " concat machine concat " %again) {
+" concat (match-guard final) concat "ret " concat machine concat " " concat left concat "
+}
+"
+  a is match-operand (schema, source, stamp concat ".a")
+  b is match-operand (schema, second rest, stamp concat ".b")
+  ref is "%matched." concat stamp
+  code is body concat (packed-code a) concat (packed-code b) concat ref concat " = call fastcc " concat signature concat (packed-ref a) concat ", " concat machine concat " " concat (packed-ref b) concat ")
+"
+  local is remember-body (env, "/labels//matched", labels)
+  valid is fold-check (third rest, ")", fold-check (hd (more rest), "", usable (binder, usable (packed-ref a, usable (packed-ref b, "ok")))))
+  valid
+    = "ok" then (project-record (schema, local, "/match", "/matched", ref, code)) matched-display ((Empty String) prepend stamp prepend (data concat definition))
+    otherwise ("", "", "", "", "")
+
+member-form is fn ((env : List String, fields : List String)) -> String
+  first is find-name (env, hd fields)
+  check is fold-check (second fields, "(", fold-check (first, "f", hd (more fields)))
+  check
+    = "," then fold-check (find-name (env, third fields), "record", "match")
+    otherwise fold-check (second fields, "", first)
+
 observe-member is fn ((env : List String, tokens : List String, kind : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
   kind
     = "record" then observe-record (env, hd tokens, body, data, stamp)
+    = "match" then observe-match (env, tokens, body, data, stamp)
     otherwise observe-field (expression (env, tokens, body, data, stamp))
 
 first-member is fn (kind : String) -> String
@@ -11783,11 +11916,12 @@ observed-width is fn (ty : String) -> String
 observed-shape is fn ((kind : String, ty : String)) -> String
   kind
     = "record" then "aggregate"
+    = "match" then "aggregate"
     otherwise observed-width ty
 
 mixed-member is fn ((env : List String, pending : List String, closers : List String, status : String, types : String, prior : String, body : String, globals : String, stamp : String)) -> (List String, List String, List String, String, String, String, String, String, String)
   fields is ordered pending
-  kind is fold-check (second fields, "", find-name (env, hd fields))
+  kind is member-form (env, fields)
   value is observe-member (env, fields, kind, body, globals, stamp)
   next is "%more." concat stamp
   sep is "%sep." concat stamp
@@ -12179,9 +12313,9 @@ define internal ptr @ratio.new(ptr %n, ptr %d) {
 }
 define internal i1 @ratio.equal(ptr %left, ptr %right) {
   %a = call ptr @left(ptr %left)
-  %b = call ptr @right(ptr %left)
+  %b = call ptr @r(ptr %left)
   %c = call ptr @left(ptr %right)
-  %d = call ptr @right(ptr %right)
+  %d = call ptr @r(ptr %right)
   %same.n = call i1 @equal(ptr %a, ptr %c)
   %same.d = call i1 @equal(ptr %b, ptr %d)
   %same = and i1 %same.n, %same.d
@@ -12205,20 +12339,20 @@ present:
 }
 define internal ptr @ratio.text(ptr %value) {
   %n = call ptr @left(ptr %value)
-  %d = call ptr @right(ptr %value)
+  %d = call ptr @r(ptr %value)
   %out = call ptr @f..int.ratio-text(ptr %n, ptr %d)
   ret ptr %out
 }
 define internal ptr @ratio.int.magnitude(ptr %value) {
   %n = call ptr @left(ptr %value)
-  %d = call ptr @right(ptr %value)
+  %d = call ptr @r(ptr %value)
   %a = call ptr @f..int.magnitude(ptr %n)
   %out = call ptr @cons(ptr %a, ptr %d)
   ret ptr %out
 }
 define internal ptr @ratio.int.opposite(ptr %value) {
   %n = call ptr @left(ptr %value)
-  %d = call ptr @right(ptr %value)
+  %d = call ptr @r(ptr %value)
   %a = call ptr @f..int.opposite(ptr %n)
   %out = call ptr @cons(ptr %a, ptr %d)
   ret ptr %out
@@ -13055,8 +13189,8 @@ row-support is fn (unused : String) -> String
   compare is "  %x = call ptr @left(ptr %xs)
   %y = call ptr @left(ptr %ys)
   %equal = call i1 @pair.entries.equal(ptr %x, ptr %y)"
-  rows is entry-comparison ("@rows.equal", "@right", compare)
-  rows concat (count-loop ("@rows.count", "@right")) concat "define internal i1 @pair.option.equal(ptr %xs, ptr %ys) {
+  rows is entry-comparison ("@rows.equal", "@r", compare)
+  rows concat (count-loop ("@rows.count", "@r")) concat "define internal i1 @pair.option.equal(ptr %xs, ptr %ys) {
   %a = icmp eq ptr %xs, null
   %b = icmp eq ptr %ys, null
   %missing = or i1 %a, %b
@@ -13091,8 +13225,8 @@ define internal ptr @pair.tail(ptr %node) {
   %first = call i1 @equal(ptr %a, ptr %b)
   br i1 %first, label %second, label %different
 second:
-  %c = call ptr @right(ptr %xs)
-  %d = call ptr @right(ptr %ys)
+  %c = call ptr @r(ptr %xs)
+  %d = call ptr @r(ptr %ys)
   %equal = call i1 @equal(ptr %c, ptr %d)"
   pairs is storage concat (count-loop ("@pair.count", "@pair.tail")) concat (entry-comparison ("@pair.entries.equal", "@pair.tail", test))
   pairs concat (row-support "")
@@ -13135,8 +13269,8 @@ both:
   %i = call ptr @left(ptr %x)
   %j = call ptr @left(ptr %y)
   %m = call i1 @equal(ptr %i, ptr %j)
-  %s = call ptr @right(ptr %x)
-  %t = call ptr @right(ptr %y)
+  %s = call ptr @r(ptr %x)
+  %t = call ptr @r(ptr %y)
   %n = call i1 @equal(ptr %s, ptr %t)
   %same.pair = and i1 %m, %n
   ret i1 %same.pair
@@ -13146,7 +13280,7 @@ both:
 optional-comparison is fn (tokens : List String) -> String
   required is tokens fold "" { state, x } state needs-optional-comparison x
   required
-    = "yes" then optional-product-test (entry-comparison ("@optional.entries.equal", "@right", "  %x = call ptr @left(ptr %xs)
+    = "yes" then optional-product-test (entry-comparison ("@optional.entries.equal", "@r", "  %x = call ptr @left(ptr %xs)
   %y = call ptr @left(ptr %ys)
   %equal = call i1 @optional.equal(ptr %x, ptr %y, i1 false)"))
     otherwise ""
@@ -13185,7 +13319,7 @@ tag-list-library is fn (tokens : List String) -> String
   %y = load i32, ptr %ys, align 8
   %equal = icmp eq i32 %x, %y"
   required
-    = "yes" then make concat (entry-comparison ("@tag.entries.equal", "@right", equal)) concat (list-display-loop ("@tag.list.text", "load i32, ptr %xs, align 8", "i32"))
+    = "yes" then make concat (entry-comparison ("@tag.entries.equal", "@r", equal)) concat (list-display-loop ("@tag.list.text", "load i32, ptr %xs, align 8", "i32"))
     otherwise ""
 
 # TOPAL-COMPILER-RESULT-001. Select the failure path before any
@@ -13229,8 +13363,8 @@ failure:
   ret ptr %bad
 success:
   %a = call ptr @left(ptr %left)
-  %b = call ptr @right(ptr %left)
-  %d = call ptr @right(ptr %right)
+  %b = call ptr @r(ptr %left)
+  %d = call ptr @r(ptr %right)
   %n = call ptr @f..int.multiply(ptr %a, ptr %d)
   %den = call ptr @f..int.multiply(ptr %b, ptr %c)
   %ratio = call ptr @ratio.new(ptr %n, ptr %den)
@@ -13266,7 +13400,7 @@ power-runtime is fn (unused : String) -> String
   minus is "@power.minus = " concat (encode "-")
   domain concat minus concat llvm"define internal ptr @ratio.power(ptr %base, ptr %e, i64 %line, i64 %column) {
   %n = call ptr @left(ptr %base)
-  %d = call ptr @right(ptr %base)
+  %d = call ptr @r(ptr %base)
   %sign = call ptr @f..int.polarity(ptr %e)
   %inverse = call i1 @equal(ptr %sign, ptr @power.minus)
   %zero = call i1 @equal(ptr %n, ptr @divide.zero)
@@ -13292,7 +13426,7 @@ validation-runtime is fn (unused : String) -> String
   one is "@validate.one = " concat (encode "1")
   minus is "@validate.minus = " concat (encode "-")
   integer concat natural concat one concat minus concat llvm"define internal ptr @validate.i(ptr %q, i64 %line, i64 %column) {
-  %d = call ptr @right(ptr %q)
+  %d = call ptr @r(ptr %q)
   %exact = call i1 @equal(ptr %d, ptr @validate.one)
   br i1 %exact, label %success, label %failure
 failure:
@@ -13436,13 +13570,13 @@ include-provenance is fn (needed : String) -> String
 failure:
   ret i1 false
 success:
-  %x = call ptr @right(ptr %left)
-  %y = call ptr @right(ptr %right)
+  %x = call ptr @r(ptr %left)
+  %y = call ptr @r(ptr %right)
   %i = call ptr @left(ptr %x)
   %j = call ptr @left(ptr %y)
   %m = call i1 @equal(ptr %i, ptr %j)
-  %s = call ptr @right(ptr %x)
-  %t = call ptr @right(ptr %y)
+  %s = call ptr @r(ptr %x)
+  %t = call ptr @r(ptr %y)
   %n = call i1 @equal(ptr %s, ptr %t)
   %same = and i1 %m, %n
   ret i1 %same
@@ -13573,9 +13707,9 @@ range-runtime is fn (prefix : String) -> String
 }
 define internal i32 @range.compare(ptr %x, ptr %y) {
   %a = call ptr @left(ptr %x)
-  %b = call ptr @right(ptr %x)
+  %b = call ptr @r(ptr %x)
   %c = call ptr @left(ptr %y)
-  %d = call ptr @right(ptr %y)
+  %d = call ptr @r(ptr %y)
   %ad = call ptr @f..int.multiply(ptr %a, ptr %d)
   %bc = call ptr @f..int.multiply(ptr %b, ptr %c)
   %sign = call i32 @f..int.compare(ptr %ad, ptr %bc)
@@ -13584,7 +13718,7 @@ define internal i32 @range.compare(ptr %x, ptr %y) {
 ; Less, Equal and Greater have the Comparison ordinals 0, 1 and 2.
 define internal i1 @range.accept(ptr %bound, ptr %value, i32 %wanted, ptr %cmp) {
   %endpoint = call ptr @left(ptr %bound)
-  %flag = call ptr @right(ptr %bound)
+  %flag = call ptr @r(ptr %bound)
   %order = call i32 %cmp(ptr %endpoint, ptr %value)
   %strict = icmp eq i32 %order, %wanted
   %same = icmp eq i32 %order, 1
@@ -13595,7 +13729,7 @@ define internal i1 @range.accept(ptr %bound, ptr %value, i32 %wanted, ptr %cmp) 
 }
 define internal ptr @range.contains(ptr %interval, ptr %value, ptr %cmp) {
   %lo = call ptr @left(ptr %interval)
-  %hi = call ptr @right(ptr %interval)
+  %hi = call ptr @r(ptr %interval)
   %a = call i1 @range.accept(ptr %lo, ptr %value, i32 0, ptr %cmp)
   %b = call i1 @range.accept(ptr %hi, ptr %value, i32 2, ptr %cmp)
   %both = and i1 %a, %b
@@ -13604,7 +13738,7 @@ define internal ptr @range.contains(ptr %interval, ptr %value, ptr %cmp) {
 }
 define internal ptr @range.empty(ptr %interval, ptr %cmp) {
   %lo = call ptr @left(ptr %interval)
-  %hi = call ptr @right(ptr %interval)
+  %hi = call ptr @r(ptr %interval)
   %l = call ptr @left(ptr %lo)
   %r = call ptr @left(ptr %hi)
   %a = call i1 @range.accept(ptr %lo, ptr %r, i32 0, ptr %cmp)
@@ -13622,9 +13756,9 @@ define internal ptr @range.tighter(ptr %a, ptr %b, i32 %wanted, ptr %cmp) {
 }
 define internal ptr @range.meet(ptr %x, ptr %y, ptr %cmp) {
   %xl = call ptr @left(ptr %x)
-  %xr = call ptr @right(ptr %x)
+  %xr = call ptr @r(ptr %x)
   %yl = call ptr @left(ptr %y)
-  %yr = call ptr @right(ptr %y)
+  %yr = call ptr @r(ptr %y)
   %a = call ptr @range.tighter(ptr %xl, ptr %yl, i32 0, ptr %cmp)
   %b = call ptr @range.tighter(ptr %xr, ptr %yr, i32 2, ptr %cmp)
   %result = call ptr @cons(ptr %a, ptr %b)
@@ -13632,11 +13766,11 @@ define internal ptr @range.meet(ptr %x, ptr %y, ptr %cmp) {
 }
 define internal ptr @range.text(ptr %interval, ptr %show) {
   %lo = call ptr @left(ptr %interval)
-  %hi = call ptr @right(ptr %interval)
+  %hi = call ptr @r(ptr %interval)
   %l = call ptr @left(ptr %lo)
   %r = call ptr @left(ptr %hi)
-  %a = call ptr @right(ptr %lo)
-  %b = call ptr @right(ptr %hi)
+  %a = call ptr @r(ptr %lo)
+  %b = call ptr @r(ptr %hi)
   %first = icmp ne ptr %a, null
   %last = icmp ne ptr %b, null
   %closed = select i1 %last, ptr @range.closed, ptr @range.first
@@ -13682,7 +13816,7 @@ advance:
   %key = phi ptr [%index, %position], [%value, %read]
   %match = call ptr @range.contains(ptr %interval, ptr %key, ptr @f..int.compare)
   %kept = call ptr @retain.if(ptr %match, ptr %value, ptr %out)
-  %rest = call ptr @right(ptr %xs)
+  %rest = call ptr @r(ptr %xs)
   %next = add i64 %i, 1
   br label %walk
 done:
@@ -15047,7 +15181,7 @@ br i1 %done, label %finish, label %advance
 advance:
 %candidate = call ptr @left(ptr %seed)
 "
-  code is (collection-entry loop) concat "%rest = call ptr @right(ptr %seed)
+  code is (collection-entry loop) concat "%rest = call ptr @r(ptr %seed)
 br label %unfold
 finish:
 "
@@ -15328,7 +15462,7 @@ close-action is fn ((choice : String, row : String, column : String)) -> String
   choice
     = "discard" then ""
     otherwise "%closed = call ptr @result.error(ptr @generator.domain, i32 0, i64 " concat row concat ", i64 " concat column concat ")
-%failure = call ptr @right(ptr %closed)
+%failure = call ptr @r(ptr %closed)
 %code = getelementptr %topal.ErrorStorage, ptr %failure, i32 0, i32 1
 %generator.closed = load i32, ptr %code, align 4
 "

@@ -198,7 +198,7 @@ fn division(compiler: &Path, application: &Path) {
     let (failure, success) = after.split_once("\nproject.").unwrap();
     assert!(failure.contains("\npropagate."));
     assert!(failure.ends_with(&format!("ret ptr {original}")));
-    let read = format!("call ptr @right(ptr {original})");
+    let read = format!("call ptr @r(ptr {original})");
     assert!(!failure.contains(&read));
     assert!(success.contains(&read));
     for bad in [

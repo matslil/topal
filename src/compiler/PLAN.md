@@ -995,3 +995,16 @@ then migrate helpers and retire the superseded code as specified by
   [shared example](../../examples/language/repeated-anonymous-patterns.t)
   reaches 260 of 322 and 254 of the original 306. General Function
   values, captures and aggregate identity remain open.
+* **Steps 1 and 2, repeated aggregates.** The compiler at `a52c4c3`
+  emitted 2,091,293 bytes. Shortening the private right projection
+  saves four bytes per call across more than 5,000 sites. Keep the
+  profile limits, signatures and ordering checks. Under
+  `TOPAL-COMPILER-ANONYMOUS-REPEATED-AGGREGATE-001`, keep whole
+  Tuple arguments together and compare their fields. Test Optional
+  and List mismatches. Under `TOPAL-COMPILER-RECORD-BOUNDARY-001`,
+  pass each Record in its canonical layout, compare field values and
+  return the first Record with its original display permutation.
+  The [shared example](../../examples/language/repeated-anonymous-aggregate-patterns.t)
+  reaches 261 of 322 and 255 of the original 306. The Record path
+  covers named inputs and an identity body inside a final Tuple.
+  General patterns, nested Records and debugger checks remain open.

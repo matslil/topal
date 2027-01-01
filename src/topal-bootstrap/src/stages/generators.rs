@@ -260,7 +260,7 @@ fn nested_results(compiler: &Path, application: &Path) {
         .1;
     let branch = test.find("br i1 %both").unwrap();
     assert_eq!(test[..branch].matches("load i64").count(), 2);
-    assert!(branch < test.find("call ptr @right(").unwrap());
+    assert!(branch < test.find("call ptr @r(").unwrap());
     assert_eq!(ir.matches("call i1 @result.row.equal(").count(), 1);
     let rational = include_str!("../../../../examples/language/custom-generator-result-values.t");
     check_closed(
@@ -319,7 +319,7 @@ fn close(compiler: &Path, application: &Path) {
             .0;
         assert_eq!(edge.matches("call ptr @result.error(").count(), 1);
         assert!(edge.contains("ptr @generator.domain, i32 0"));
-        let error = edge.find("call ptr @right(ptr %closed)").unwrap();
+        let error = edge.find("call ptr @r(ptr %closed)").unwrap();
         let code = edge.find("load i32, ptr %code").unwrap();
         assert!(error < code && code < edge.find("ret void").unwrap());
     }
