@@ -442,6 +442,14 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Exact Function products](../../examples/language/capturing-function-aggregate-boundaries.t)
+  support statically known calls through nested Tuples, labeled Records
+  and package fields. The compiler specializes each call and passes each
+  immutable capture separately. An escaping function result includes the
+  snapshot for that invocation. Repeated patterns check source values
+  and corresponding captures before entering the body. The work list
+  for this path admits at most seven steps per input token across the
+  whole program. An incomplete expansion rejects the unit.
 * [Structured package fields](../../examples/language/structured-packaged-function-fields.t)
   accept pairs and flat structural Records. A Record literal or a
   nullary Record producer supplies a single parameter. Labels select

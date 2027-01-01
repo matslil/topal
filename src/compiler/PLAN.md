@@ -1363,3 +1363,17 @@ then migrate helpers and retire the superseded code as specified by
   The [structured fields example](../../examples/language/structured-packaged-function-fields.t)
   brings first-stage coverage to 307 of 322 and 291 of the original
   306. Recursive Record fields and debug views remain open.
+* **Step 2, exact Function products.** The
+  [private call tests](../topal-bootstrap/src/stages/function_products.rs)
+  cover seven additional programs for Tuple and Record transport,
+  captured arguments, package fields, repeated patterns, overload
+  selection and escaping nested functions. Track each value's source
+  identity separately from its operand and hidden capture paths under
+  `TOPAL-COMPILER-FUNCTION-AGGREGATE-001`,
+  `TOPAL-COMPILER-FUNCTION-AGGREGATE-CAPTURE-001` and
+  `TOPAL-COMPILER-FUNCTION-ENVIRONMENT-BOUNDARY-001`. Compare
+  mismatched captures in both a Record and a nested Tuple. Require
+  direct calls and preserve the original error and exit status.
+  First-stage coverage reaches 314 of 322 and 298 of the original
+  306. Dynamic function selection, complete checks for unused
+  bodies, separate compilation and source debug views remain open.

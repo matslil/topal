@@ -11,6 +11,7 @@ use std::process::{Command, Output, Stdio};
 
 mod callables;
 mod exits;
+mod function_products;
 mod generators;
 mod interfaces;
 mod list_queries;
@@ -683,6 +684,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     reader::check_controls(compiler, application);
     check_binding_reuse(compiler, application);
     products::check(compiler, application);
+    function_products::check(compiler, application);
     check_pair_equality(compiler, application);
     unions::check(compiler, application);
     unicode::check(compiler, application);
