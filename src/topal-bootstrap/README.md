@@ -442,6 +442,18 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Input-dependent applications](src/stages/applications.rs)
+  compile a selected source graph with a private `solve` entry.
+  Application input arrives after compilation. The transform
+  entry admits ASCII. For this domain a freestanding Topal fold
+  segments at every scalar boundary except between CR and LF.
+  The compiler rejects wider text literals in this path.
+  Traversal produces immutable Character entries. Index selection
+  uses the exact Range bounds and rejoins selected entries for
+  String results. A checked List fold carries its seed across
+  the empty path. A nested function receives the enclosing
+  operands explicitly. There is no public module format or
+  general Unicode traversal in this increment.
 * [Published library functions](src/stages/libraries.rs) use a
   private source request with explicit scope components and the
   original source for each module. Selection checks the version,

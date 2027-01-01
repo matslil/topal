@@ -1,0 +1,130 @@
+//! TOPAL-SELF-COMP-001, TOPAL-COMPILER-LIBRARY-SOURCE-001,
+//! TOPAL-STRING-CHARACTERS-COLLECT-001, TOPAL-COLLECTION-FOLD-001,
+//! TOPAL-COMPILER-RANGE-SELECTION-001 and TOPAL-NUM-INT-MODULO-001.
+//! Each application receives fresh input only after native publication.
+use super::{Entry, HEADER, libraries::bundle, publish, run, translate};
+use std::path::Path;
+
+const TEXT: (&str, &str) = ("std text", include_str!("../../../../library/std/text.t"));
+const PARSE: (&str, &str) = ("std parse", include_str!("../../../../library/std/parse.t"));
+const PATTERN: (&str, &str) = (
+    "std pattern",
+    include_str!("../../../../library/std/pattern/module.t"),
+);
+const SEQUENCE: (&str, &str) = (
+    "std sequence",
+    include_str!("../../../../library/std/sequence.t"),
+);
+
+fn execute(application: &Path, input: &str, expected: &str) {
+    let output = run(application, input.as_bytes());
+    assert!(output.status.success(), "{} for {input:?}", output.status);
+    assert_eq!(output.stdout, expected.as_bytes(), "{input:?}");
+}
+
+fn build(compiler: &Path, application: &Path, source: &str, modules: &[(&str, &str)]) {
+    let ir = translate(compiler, &bundle(source, modules));
+    assert!(ir.contains("define internal ptr @f..grapheme.clusters"));
+    publish(&ir, application, Entry::Transform).unwrap();
+}
+
+fn text_input(compiler: &Path, application: &Path) {
+    let read = format!(
+        "{HEADER}use library std (version is v0.1)\nmeasure is std words measure\nsolve is fn (source : String) -> Int\n  measure source\n"
+    );
+    let count = format!(
+        "{HEADER}pub measure is fn (s : String) -> Int\n  parts is collect (characters s)\n  entry-count parts\n"
+    );
+    build(compiler, application, &read, &[("std words", &count)]);
+    for (input, expected) in [
+        ("", "0\n"),
+        ("\r\n", "1\n"),
+        ("\ra\r\n\n", "4\n"),
+        ("one\ntwo", "7\n"),
+    ] {
+        execute(application, input, expected);
+    }
+    let ascii = (0_u8..=127).map(char::from).collect::<String>();
+    execute(application, &ascii, "128\n");
+    let unsupported = run(application, "é".as_bytes());
+    assert_eq!(unsupported.status.code(), Some(65));
+    assert!(unsupported.stdout.is_empty());
+
+    // A nested helper must see its defining frame even when its
+    // own parameter requires a different machine operand.
+    let captured = count.replace(
+        "  entry-count parts",
+        "  add-length is fn (delta : Int) -> Int\n    (entry-count parts) + delta\n  add-length 7",
+    );
+    build(compiler, application, &read, &[("std words", &captured)]);
+    execute(application, "a\r\nb", "10\n");
+    for invalid in [
+        count.replace("characters s", "characters false"),
+        count.replace("characters s", "characters unknown"),
+        count.replace("characters s", "characters \"é\""),
+        count.replace("entry-count parts", "first parts"),
+        count.replace("s : String", "s : List String"),
+        count.replace("s : String", "s : String Int"),
+        count.replace("entry-count parts", "parts fold 0 { n, n } n"),
+        count.replace("entry-count parts", "parts fold 0 { n, c } c"),
+    ] {
+        let request = bundle(&read, &[("std words", &invalid)]);
+        let out = run(compiler, request.as_bytes());
+        assert_eq!(out.status.code(), Some(65), "{invalid}");
+        assert!(out.stdout.is_empty());
+    }
+    let lines = format!(
+        "{HEADER}use library std (version is v0.1)\nlines is std text lines\nsolve is fn (input : String) -> Int\n  rows is lines input\n  entry-count rows\n"
+    );
+    build(compiler, application, &lines, &[TEXT]);
+    for (input, expected) in [
+        ("", "0\n"),
+        ("\n", "1\n"),
+        ("one\n\ntwo", "3\n"),
+        ("x\ny\n", "2\n"),
+    ] {
+        execute(application, input, expected);
+    }
+}
+
+macro_rules! example {
+    ($compiler:expr, $app:expr, $name:literal, $modules:expr) => {{
+        let source = include_str!(concat!(
+            "../../../../examples/advent-of-code/2025/",
+            $name,
+            ".t"
+        ));
+        let input = include_str!(concat!(
+            "../../../../examples/advent-of-code/2025/",
+            $name,
+            ".input"
+        ));
+        let expected = include_str!(concat!(
+            "../../../../tests/advent-of-code/2025/",
+            $name,
+            ".output"
+        ));
+        build($compiler, $app, source, $modules);
+        execute($app, input, expected);
+    }};
+}
+
+pub(super) fn check(compiler: &Path, application: &Path) {
+    text_input(compiler, application);
+    let rotations = &[TEXT, SEQUENCE, PATTERN, PARSE];
+    example!(compiler, application, "day01-part1", rotations);
+    execute(application, "L50\nR100\n", "2\n");
+    execute(application, "R250", "1\n");
+    example!(compiler, application, "day01-part2", rotations);
+    execute(application, "R250", "3\n");
+    execute(application, "L51\n", "1\n");
+}
+
+#[test]
+fn check_first_stage() {
+    let work = super::work();
+    let compiler = work.0.join("compiler");
+    let module = super::emit::module(&super::compiler_program());
+    super::publish(&module, &compiler, super::COMPILER).unwrap();
+    check(&compiler, &work.0.join("application"));
+}

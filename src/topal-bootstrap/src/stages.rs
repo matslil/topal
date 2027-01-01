@@ -9,6 +9,7 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
+mod applications;
 mod callables;
 mod exits;
 mod function_containers;
@@ -695,6 +696,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     units::check(compiler, application);
     transfer::check(compiler, application);
     libraries::check(compiler, application);
+    applications::check(compiler, application);
     function_products::check(compiler, application);
     function_containers::check(compiler, application);
     check_pair_equality(compiler, application);

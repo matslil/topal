@@ -1452,3 +1452,19 @@ then migrate helpers and retire the superseded code as specified by
   reaches 330 of 353 runnable examples. The 23 Advent of Code
   applications, public dependency metadata and wider library
   resolution remain open.
+* **Steps 2 and 3, input-dependent applications.** The
+  [application tests](../topal-bootstrap/src/stages/applications.rs)
+  build private Linux x86-64 programs from unchanged Topal sources.
+  Pass the input only to the published application. Compare stdout
+  bytes against the independent files under
+  [tests](../../tests/advent-of-code/2025), then change the input.
+  Both day 1 programs select `std` functions for line splitting,
+  prefix testing, dropping Characters and parsing signed text.
+  Reuse exact arithmetic and retain the enclosing function's
+  operands when compiling a nested declaration. Check field order
+  at the private Tuple boundary and use the declared accumulator
+  type when adapting a fold seed. The private ASCII transform
+  adapter and checked source literals limit the reachable characters.
+  Its freestanding Topal segmentation handles all ASCII scalars,
+  including the CRLF boundary. Public Unicode traversal, broader
+  source specialization and 21 other applications remain open.
