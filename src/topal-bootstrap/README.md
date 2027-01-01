@@ -648,6 +648,12 @@ lexical contexts remain open.
   the two [dynamic operations](../../examples/language/int-euclidean-modulo.t)
   report their own domains for zero, and preserve a scalar or
   a pair of integers on success.
+* [Modular numbers](../../examples/language/modular-numbers.t) have
+  inclusive bounds containing zero. Literal construction checks the
+  bounds. Explicit reduction, negation, addition, subtraction and
+  multiplication use exact decimal intermediates. Declarations with
+  identical ranges still have distinct types, including inside
+  [Lists](../../examples/language/list-modular-values.t).
 * [Finite Rational values](src/stages/rational.rs) use a pair of
   immutable integer strings. The compiler constructs the pair at
   runtime from exact decimal fractions, single integer literals and

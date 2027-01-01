@@ -822,10 +822,17 @@ nominal-phase is fn (ch : String) -> String
     = "_" then "done"
     otherwise "name"
 
+# A List of modular representatives retains the entire name
+# of its element. No declared Enum identifier starts with $.
+nominal-continue is fn (code : String, ch : String) -> (String, String)
+  ch
+    = "$" then ("name", "$")
+    otherwise (nominal-phase ch, code concat ch)
+
 nominal-letter is fn ((phase : String, code : String), ch : String) -> (String, String)
   phase
     = "prefix" then (fold-check (ch, code, "name"), "E")
-    = "name" then (nominal-phase ch, code concat ch)
+    = "name" then code nominal-continue ch
     otherwise ("bad", "")
 
 nominal-end is fn ((phase : String, code : String)) -> String
@@ -843,11 +850,25 @@ enum-element is fn (ty : String) -> String
     = 1 then ""
     otherwise nominal-field (ty, "L")
 
+modular-type is fn (ty : String) -> String
+  field is nominal-field (ty, "$")
+  field
+    = "" then ""
+    otherwise ty
+
+declared-number is fn ((name : String, prefix : String)) -> String
+  ty is "$" concat name concat "_"
+  prefix
+    = "L" then "L" concat ty
+    otherwise ty
+
 declared-enum is fn ((env : List String, name : String, prefix : String)) -> String
   ty is find-name (env, "/type/" concat name)
   expected is "E" concat name concat "_"
+  number is declared-number (name, "E")
   ty
     = expected then prefix concat name concat "_"
+    = number then declared-number (name, prefix)
     otherwise ""
 
 list-classifier is fn ((env : List String, name : String)) -> String
@@ -1348,13 +1369,25 @@ number-frame is fn (kind : String) -> String
     = "q" then "ratio"
     otherwise "integer"
 
+modular-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, output : String)) -> (List String, List String, String, String, String, String, String)
+  ty is modular-type kind
+  pending is stack prepend value prepend ty prepend output prepend op prepend "wrapped"
+  test is usable (ty, op)
+  test
+    = "bad" then bad-expr env
+    = "modulo" then bad-expr env
+    = "quotient-modulo" then bad-expr env
+    = "divide" then bad-expr env
+    = "power" then bad-expr env
+    otherwise (env, pending, "", "", body, globals, stamp)
+
 integer-frame is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, output : String)) -> (List String, List String, String, String, String, String, String)
   pending is stack prepend value prepend (integer-output (kind, op, output)) prepend op prepend (number-frame kind)
   base is integer-base kind
   base
     = "i" then (env, pending, "", "", body, globals, stamp)
     = "q" then (env, pending, "", "", body, globals, stamp)
-    otherwise bad-expr env
+    otherwise modular-frame (env, stack, kind, value, body, globals, stamp, op, output)
 
 # Normalize arithmetic results at the operation boundary. List searches
 # can then compare even computed integers without allocating in a loop.
@@ -1721,6 +1754,20 @@ ratio-unary is fn ((env : List String, stack : List String, value : String, body
     = ".int.magnitude" then (env, stack, "q", tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+reduction-line is fn ((tmp : String, ty : String, value : String)) -> String
+  tmp concat " = call ptr @" concat ty concat ".reduce(ptr " concat value concat ")
+"
+
+modular-opposite is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
+  valid is usable (modular-type kind, fn-name)
+  tmp is "%r" concat stamp
+  raw is tmp concat ".exact"
+  line is raw concat " = call ptr @f..int.opposite(ptr " concat value concat ")
+"
+  valid
+    = ".int.opposite" then (env, stack, kind, tmp, body concat line concat (reduction-line (tmp, kind, raw)), globals, increment stamp)
+    otherwise bad-expr env
+
 call-arg is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, expected : String, output : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r" concat stamp
   line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat value concat ")
@@ -1728,7 +1775,7 @@ call-arg is fn ((env : List String, stack : List String, kind : String, value : 
   kind
     = expected then integer-result (env, stack, output, tmp, body concat line, globals, stamp)
     = "q" then ratio-unary (env, stack, value, body, globals, stamp, fn-name)
-    otherwise bad-expr env
+    otherwise modular-opposite (env, stack, kind, value, body, globals, stamp, fn-name)
 
 make-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
   tmp is "%r" concat stamp
@@ -1814,6 +1861,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "e" then (byte-field shape, "")
     = "E" then (tag-field shape, "enum")
     = "L" then (data-field shape, "enum")
+    = "$" then (data-field shape, "enum")
     = "w" then (data-field shape, "")
     = "t" then (tag-field shape, "")
     = "C" then (tag-field shape, "")
@@ -1899,6 +1947,7 @@ field-part is fn ((fields : List String, word : String, phase : String, ch : Str
     = "N" then (fields, ch, "slots")
     = "E" then (fields, ch, "name")
     = "L" then (fields, ch, "name")
+    = "$" then (fields, ch, "name")
     = "." then (fields, "", "")
     otherwise (fields prepend ch, "", "")
 
@@ -2653,7 +2702,7 @@ boolean-op is fn ((env : List String, stack : List String, kind : String, value 
 comparable-nominal is fn ((env : List String, ty : String, shape : String)) -> String
   shape
     = "tree" then "x"
-    otherwise (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
+    otherwise (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty)) concat (modular-type ty)
 
 comparable-member is fn ((env : List String, ty : String)) -> String
   shape is product-shape ty
@@ -2702,7 +2751,7 @@ comparable-pair is fn ((env : List String, ty : String)) -> String
 # TOPAL-TYPE-EQUALITY-001. The representation may be shared, but
 # String and Int never implicitly convert into one another.
 nominal-equality is fn ((env : List String, pending : List String, ty : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  count is (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty)) concat (comparable-pair (env, ty))
+  count is (comparable-nominal (env, ty, "")) concat (comparable-pair (env, ty))
   count
     = "" then bad-expr env
     otherwise (env, pending, "", "", body, globals, stamp)
@@ -3580,6 +3629,25 @@ nested-call is fn ((env : List String, stack : List String, kind : String, value
     = kind then (env, skip-two stack, result, tmp, body concat code, globals, increment stamp)
     otherwise bad-expr env
 
+# A comparison observes representatives. Arithmetic returns the
+# original classifier only after exact modular reduction.
+modular-operation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  rest is more stack
+  op is second stack
+  output is third stack
+  left is second rest
+  valid is fold-check (hd rest, kind, output)
+  tmp is "%r" concat stamp
+  raw is tmp concat ".exact"
+  function is "f..int." concat op
+  test is numeric-call (tmp, output, function, left, value)
+  line is (numeric-call (raw, "i", function, left, value)) concat (reduction-line (tmp, kind, raw))
+  valid
+    = "b" then (env, skip-two rest, "b", tmp, body concat test, globals, increment stamp)
+    = "C" then (env, skip-two rest, "C", tmp, body concat test, globals, increment stamp)
+    = "i" then (env, skip-two rest, kind, tmp, body concat line, globals, increment stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
@@ -3601,6 +3669,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "range-upper" then observe-range (env, stack, kind, value, body, globals, stamp)
     = "range-lower-inclusive?" then observe-range (env, stack, kind, value, body, globals, stamp)
     = "range-upper-inclusive?" then observe-range (env, stack, kind, value, body, globals, stamp)
+    = "wrapped" then modular-operation (env, stack, kind, value, body, globals, stamp)
     = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "ratio" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "located" then located-quotient (env, stack, kind, value, body, globals, stamp)
@@ -3636,7 +3705,7 @@ continue-tuple is fn ((env : List String, stack : List String, kind : String, va
 # A nominal type can contribute exactly one field, regardless of
 # the length of its name.
 single-field is fn ((env : List String, ty : String)) -> String
-  size is (element-of ty) concat (payload-of ty) concat (enum-size (env, ty)) concat (find-name (env, "/sum/" concat ty))
+  size is comparable-nominal (env, ty, "")
   size
     = "" then "bad"
     otherwise "ok"
@@ -3739,7 +3808,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "u" then prior
     = "e" then prior
     = "d" then prior
-    otherwise usable ((enum-element token) concat (nominal-field (token, "E")), prior)
+    otherwise usable ((enum-element token) concat (nominal-field (token, "E")) concat (modular-type token), prior)
 
 pair-member-code is fn (ty : String) -> String
   fields is reversed-fields ty
@@ -3974,6 +4043,7 @@ builtin-infix is fn ((env : List String, stack : List String, kind : String, val
   x
     = "in" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
     = "contains" then (env, stack prepend value prepend kind prepend x prepend "interval", "", "", body, globals, stamp)
+    = "modulo" then (env, stack, fold-check (integer-base kind, "i", "reduce-number"), value, body, globals, stamp)
     = "append" then list-frame (env, stack, kind, value, body, globals, stamp, x)
     = "contains-entry" then query-frame (env, stack, kind, value, body, globals, stamp, x, "i", "b")
     = "contains-sequence" then query-frame (env, stack, kind, value, body, globals, stamp, x, "j", "b")
@@ -4733,6 +4803,94 @@ select-field is fn ((env : List String, stack : List String, kind : String, valu
     = "" then bad-expr env
     otherwise accept-value (env, tl stack, ty, ref, body, globals, stamp)
 
+# TOPAL-COMPILER-ANONYMOUS-CAPTURE-001. Sort distinct free names
+# in source spelling order. The private compiler profile only provides
+# equality on Strings, so compare the first different identifier bytes.
+letter-order is fn ((left : String, right : String, order : String), x : String) -> (String, String, String)
+  x
+    = left then (left, right, "after")
+    = right then (left, right, "before")
+    otherwise (left, right, order)
+
+letter-result is fn ((left : String, right : String, order : String)) -> String
+  order
+
+different-letter is fn ((left : String, right : String)) -> String
+  alphabet is "-0123456789abcdefghijklmnopqrstuvwxyz"
+  start is (left, right, "")
+  final is (unicode-scalar-characters alphabet) fold start { state, ch } state letter-order ("" concat ch)
+  right
+    = left then ""
+    = "" then "after"
+    otherwise letter-result final
+
+compare-letter is fn ((other : List String, order : String), x : String) -> (List String, String)
+  y is hd other
+  test is fold-check (order, "", "compare")
+  test
+    = "compare" then (tl other, different-letter (x, y))
+    otherwise (other, order)
+
+name-result is fn ((other : List String, order : String)) -> String
+  order
+    = "" then "before"
+    otherwise order
+
+name-order is fn ((left : String, right : String)) -> String
+  letters is (unicode-scalar-characters right) fold (Empty String) { out, ch } out prepend ("" concat ch)
+  initial is (ordered letters, "")
+  final is (unicode-scalar-characters left) fold initial { state, ch } state compare-letter ("" concat ch)
+  name-result final
+
+# Both limits span zero. Compare absolute decimal magnitudes
+# first by length, then by the spelling of equal-length digits.
+unsigned-part is fn (digits : String, ch : String) -> String
+  ch
+    = "-" then digits
+    otherwise digits concat ch
+
+magnitude-bound is fn (value : String, bound : String) -> String
+  digits is (unicode-scalar-characters value) fold "" { text, ch } text unsigned-part ("" concat ch)
+  limit is (unicode-scalar-characters bound) fold "" { text, ch } text unsigned-part ("" concat ch)
+  left is (unicode-scalar-characters digits) fold "" { text, ch } text concat "a"
+  right is (unicode-scalar-characters limit) fold "" { text, ch } text concat "a"
+  left
+    = right then name-order (digits, limit)
+    otherwise name-order (left, right)
+
+representative is fn ((env : List String, ty : String, digits : String)) -> String
+  sign is natural-digits digits
+  sign
+    = "yes" then digits magnitude-bound (find-name (env, "/max/" concat ty))
+    otherwise digits magnitude-bound (find-name (env, "/min/" concat ty))
+
+checked-representative is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  digits is integer-value x
+  global is constant-name (env, "@modular.", stamp)
+  check is usable (digits, representative (env, ty, digits))
+  check
+    = "before" then accept-value (env, stack, ty, global, body, globals concat global concat " = " concat (encode digits), increment stamp)
+    otherwise bad-expr env
+
+modular-argument is fn ((env : List String, stack : List String, ty : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  x
+    = "(" then (env, stack prepend "(", "representative", ty, body, globals, stamp)
+    otherwise checked-representative (env, stack, ty, body, globals, stamp, x)
+
+static-operand is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  kind is find-name (env, "/constructor/" concat x)
+  kind
+    = "modular" then (env, stack, "representative", declared-number (x, "E"), body, globals, stamp)
+    otherwise bad-expr env
+
+explicit-reduction is fn ((env : List String, stack : List String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ty is modular-type (find-name (env, "/type/" concat x))
+  tmp is "%r" concat stamp
+  valid is finite-domain (env, value, ty)
+  valid
+    = "" then bad-expr env
+    otherwise accept-value (env, stack, ty, tmp, body concat (reduction-line (tmp, ty, value)), globals, increment stamp)
+
 resolve-name is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, x)
   ty
@@ -4744,7 +4902,7 @@ resolve-name is fn ((env : List String, stack : List String, kind : String, valu
     = "constructor" then sum-literal (env, stack, body, globals, stamp, x)
     = "" then builtin-name (env, stack, kind, value, body, globals, stamp, x)
     = "type-object" then accept-value (env, stack, "t", find-name (env, "/fundamental/" concat x), body, globals, stamp)
-    = "static-object" then bad-expr env
+    = "static-object" then static-operand (env, stack, body, globals, stamp, x)
     = "promise" then bad-expr env
     = "label" then named-literal (env, stack, find-name (env, "/label/" concat x), body, globals, stamp, x)
     = "nested" then (env, stack prepend x prepend "nested-call", "", "", body, globals, stamp)
@@ -5142,6 +5300,8 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "qualified-root" then scope-step (env, stack, kind, value, body, globals, stamp, x)
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
+    = "representative" then modular-argument (env, stack, value, body, globals, stamp, x)
+    = "reduce-number" then explicit-reduction (env, stack, value, body, globals, stamp, x)
     = "empty-text" then empty-string (env, stack, body, globals, stamp, x)
     = "none" then absent-value (env, stack, body, globals, stamp, x)
     = "compound-none" then compound-none (env, stack, body, globals, stamp, x)
@@ -5640,45 +5800,6 @@ scan-traversal is fn ((env : List String, stack : List String, kind : String, va
     = "," then resume-expression ((traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers)) expression-step x)
     = ")" then resume-expression ((traversal-value (env, stack, kind, value, body, globals, stamp, op, pending, closers)) expression-step x)
     otherwise (env, stack, kind, value, body, globals, stamp, op, pending prepend x, traversal-stack (closers, x))
-
-# TOPAL-COMPILER-ANONYMOUS-CAPTURE-001. Sort distinct free names
-# in source spelling order. The private compiler profile only provides
-# equality on Strings, so compare the first different identifier bytes.
-letter-order is fn ((left : String, right : String, order : String), x : String) -> (String, String, String)
-  x
-    = left then (left, right, "after")
-    = right then (left, right, "before")
-    otherwise (left, right, order)
-
-letter-result is fn ((left : String, right : String, order : String)) -> String
-  order
-
-different-letter is fn ((left : String, right : String)) -> String
-  alphabet is "-0123456789abcdefghijklmnopqrstuvwxyz"
-  start is (left, right, "")
-  final is (unicode-scalar-characters alphabet) fold start { state, ch } state letter-order ("" concat ch)
-  right
-    = left then ""
-    = "" then "after"
-    otherwise letter-result final
-
-compare-letter is fn ((other : List String, order : String), x : String) -> (List String, String)
-  y is hd other
-  test is fold-check (order, "", "compare")
-  test
-    = "compare" then (tl other, different-letter (x, y))
-    otherwise (other, order)
-
-name-result is fn ((other : List String, order : String)) -> String
-  order
-    = "" then "before"
-    otherwise order
-
-name-order is fn ((left : String, right : String)) -> String
-  letters is (unicode-scalar-characters right) fold (Empty String) { out, ch } out prepend ("" concat ch)
-  initial is (ordered letters, "")
-  final is (unicode-scalar-characters left) fold initial { state, ch } state compare-letter ("" concat ch)
-  name-result final
 
 insert-capture is fn ((out : List String, name : String), x : String) -> (List String, String)
   order is name-order (name, x)
@@ -7231,7 +7352,7 @@ record-field-type is fn ((ty : String, valid : String)) -> String
     = "is" then valid
     = "si" then valid
     = "ss" then valid
-    otherwise usable ((element-of ty) concat (nominal-field (ty, "E")), valid)
+    otherwise usable ((element-of ty) concat (nominal-field (ty, "E")) concat (modular-type ty), valid)
 
 # A field and an ordinary binding use the same complete classifier
 # reader. Never infer an initializer from a partially consumed type.
@@ -10604,6 +10725,57 @@ modular-start is fn ((family : String, low-end : String)) -> String
     = "0" then "modular"
     otherwise fold-check (positive, "bad", valid)
 
+# Normalize only a parenthesized lower literal. Check both
+# delimiters before exposing the ordinary inclusive-bound grammar.
+canonical-limits is fn (tokens : List String) -> List String
+  open is fold-check (hd tokens, "(", second tokens)
+  close is hd (more tokens)
+  valid is fold-check (close, ")", open)
+  valid
+    = "(" then (tl (more tokens)) prepend (third tokens) prepend "("
+    otherwise tokens
+
+# TOPAL-COMPILER-MODULAR-001. The exact bounds belong to the
+# nominal type. Display uses the declaration name even when a
+# different declaration has exactly the same representatives.
+modular-display is fn ((ty : String, name : String)) -> String
+  label is "@" concat ty concat ".name"
+  text is label concat " = " concat (encode (name concat " "))
+  text concat "define internal ptr @" concat ty concat ".text(ptr %value) {
+  %shown = call ptr @join(ptr " concat label concat ", ptr %value)
+  ret ptr %shown
+}
+"
+
+# Subtract the origin, reduce modulo high - low + 1 and
+# restore the origin. No finite width enters the calculation.
+modular-runtime is fn ((ty : String, first : String, last : String)) -> String
+  start is "@" concat ty concat ".start"
+  end is "@" concat ty concat ".end"
+  one is "@" concat ty concat ".one"
+  a is start concat " = " concat (encode first)
+  b is end concat " = " concat (encode last)
+  c is one concat " = " concat (encode "1")
+  a concat b concat c concat "define internal ptr @" concat ty concat ".reduce(ptr %value) {
+  %span = call ptr @f..int.subtract(ptr " concat end concat ", ptr " concat start concat ")
+  %size = call ptr @f..int.add(ptr %span, ptr " concat one concat ")
+  %index = call ptr @f..int.subtract(ptr %value, ptr " concat start concat ")
+  %relative = call ptr @f..int.modulo(ptr %index, ptr %size)
+  %digits = call ptr @f..int.add(ptr %relative, ptr " concat start concat ")
+  %canonical = call ptr @flat(ptr %digits)
+  ret ptr %canonical
+}
+"
+
+modular-definition is fn ((env : List String, name : String, tokens : List String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  ty is declared-number (name, "E")
+  first is integer-value (second tokens)
+  last is integer-value (hd (more tokens))
+  scope is env prepend ty prepend (key-for ("/type/" concat name))
+  fields is scope prepend first prepend (key-for ("/min/" concat ty)) prepend last prepend (key-for ("/max/" concat ty))
+  library is (modular-display (ty, name)) concat (modular-runtime (ty, first, last))
+  (fields, fields, "initial", "", "", "", "", data concat library, "", Empty String)
+
 modular-limits is fn ((family : String, tokens : List String)) -> String
   low-end is integer-value (second tokens)
   tail is more tokens
@@ -10615,8 +10787,8 @@ modular-limits is fn ((family : String, tokens : List String)) -> String
 constructor-family is fn (line : List String) -> String
   family is third line
   family
-    = "ModNat" then modular-limits (family, more line)
-    = "ModInt" then modular-limits (family, more line)
+    = "ModNat" then modular-limits (family, canonical-limits (more line))
+    = "ModInt" then modular-limits (family, canonical-limits (more line))
     = "Int" then int-constraint line
     otherwise "bad"
 
@@ -10630,6 +10802,7 @@ constructor-line is fn ((pubs : List String, env : List String, mode : String, r
   prior is close-function (mode, result-ty, subject-ty, value, body)
   valid is usable (prior, kind)
   valid
+    = "modular" then modular-definition (next, name, canonical-limits (more line), globals concat prior)
     = "bad" then bad-file line
     otherwise (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
 
@@ -11457,6 +11630,13 @@ nominal-text is fn ((ty : String, value : String, slot : String)) -> String
     otherwise slot concat " = call ptr @" concat ty concat ".text(i32 " concat value concat ")
 "
 
+numeric-text is fn ((ty : String, value : String, slot : String)) -> String
+  nominal is modular-type ty
+  nominal
+    = "" then nominal-text (nominal-field (ty, "E"), value, slot)
+    otherwise slot concat " = call ptr @" concat ty concat ".text(ptr " concat value concat ")
+"
+
 scalar-display is fn ((ty : String, value : String, mark : String)) -> String
   slot is "%show." concat mark
   ty
@@ -11517,7 +11697,7 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
     = "b" then "%flag." concat mark concat " = icmp ne ptr " concat value concat ", null
 " concat slot concat " = select i1 %flag." concat mark concat ", ptr @true-text, ptr @false-text
 "
-    otherwise nominal-text (nominal-field (ty, "E"), value, slot)
+    otherwise numeric-text (ty, value, slot)
 
 show-option is fn ((inner : String, value : String, mark : String)) -> String
   present is "%has." concat mark
@@ -11556,6 +11736,12 @@ display-library is fn (ty : String) -> String
     = "" then ""
     otherwise library concat (optional-renderer (ty, "O", "i")) concat (optional-renderer (ty, "R", "s")) concat (optional-renderer (ty, "1", "q"))
 
+number-renderer is fn (item : String) -> String
+  ty is modular-type item
+  ty
+    = "" then "@identity.text"
+    otherwise "@" concat ty concat ".text"
+
 list-renderer is fn (item : String) -> String
   item
     = "I" then "@optional.i.text"
@@ -11567,7 +11753,7 @@ list-renderer is fn (item : String) -> String
     = "s" then "@f..display.render"
     = "2" then "@f..display.render"
     = "b" then "@boolean.text"
-    otherwise "@identity.text"
+    otherwise number-renderer item
 
 list-text is fn ((item : String, value : String, mark : String)) -> String
   shape is product-shape item
@@ -12001,6 +12187,7 @@ start-type is fn ((out : String, ch : String)) -> (String, String)
     = "f" then (out concat "i", "")
     = "E" then (out concat ch, "name")
     = "L" then (out concat ch, "name")
+    = "$" then (out concat ch, "name")
     = "N" then (out concat ch, "slots")
     otherwise (out concat ch, "")
 
@@ -12306,7 +12493,7 @@ file-end is fn ((pubs : List String, env : List String, mode : String, result-ty
     otherwise function-end (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 # TOPAL-NUM-INT-001. Compile this private Topal source through the
-# normal frontend. Only finite Int operations can request its functions.
+# normal frontend. Distinguish infinities before finite operations.
 # Digits travel through the ordinary immutable String and List primitives.
 integer-source is fn (unused : String) -> String
   arithmetic"# An integer has one sign and at least one decimal digit.
@@ -14092,6 +14279,8 @@ decimal-library is fn (needed : String, token : String) -> String
 
 numeric-library is fn (needed : String, token : String) -> String
   token
+    = "ModInt" then "division"
+    = "ModNat" then "division"
     = "/power" then "fraction"
     = "/product" then "fraction"
     = "/check" then "fraction"

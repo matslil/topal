@@ -13,6 +13,7 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     structural_equality(compiler, application);
+    modular(compiler, application);
     dynamic_infinity(compiler, application);
     infinities(compiler, application);
     numeric_lists(compiler, application);
@@ -328,6 +329,50 @@ fn dynamic_infinity(compiler: &Path, application: &Path) {
         "x : Int is +Infinity\nx % 3",
     ] {
         reject(compiler, bad);
+    }
+}
+
+// TOPAL-COMPILER-MODULAR-001 and TOPAL-COMPILER-LIST-MODULAR-CORE-001.
+fn modular(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/modular-numbers.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(ByteCounter 0, SignedByte -128, ByteCounter 255, SignedByte -128, true, true)\n",
+    );
+    let lists = include_str!("../../../../examples/language/list-modular-values.t");
+    check_closed(
+        compiler,
+        application,
+        lists,
+        concat!(
+            "(ByteCounter 0, ByteCounter 255, true, true, true, 3, true, ",
+            "ByteCounter 7, ByteCounter 0, ByteCounter 8, Entry ( ByteCounter 0, ",
+            "Entry ( ByteCounter 255, Entry ( ByteCounter 42, Empty ) ) ))\n"
+        ),
+    );
+    let header = "Digit is ModNat (0 ..= 9)\nOther is ModNat (0 ..= 9)\n";
+    let good = "((Digit 2) - (Digit 9), (Digit 7) * (Digit 8), 12345678901234567890123456789012345 modulo Digit, (Digit 7) <=> (Digit 2), negate (Digit 4))";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{header}{good}\n"),
+        "(Digit 3, Digit 6, Digit 5, Greater, Digit 6)\n",
+    );
+    for bad in [
+        "Digit 10",
+        "Digit (-1)",
+        "Digit true",
+        "(Digit 1) + (Other 1)",
+        "(Digit 1) = (Other 1)",
+        "(Digit 1) < 3",
+        "x : List Digit is Entry (Other 0, Empty)\nx",
+        "x : List Digit is Empty\ny : List Other is Empty\nx = y",
+        "(Digit 1) ^ (Digit 2)",
+        "4 modulo Missing",
+    ] {
+        reject(compiler, &format!("{header}{bad}"));
     }
 }
 

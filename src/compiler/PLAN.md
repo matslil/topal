@@ -1051,3 +1051,13 @@ then migrate helpers and retire the superseded code as specified by
   General propagation of numeric evidence through calls, products
   and expressions, recursive boundary diagnostics and debug metadata
   remain open.
+* **Step 2, nominal modular arithmetic.** Under
+  `TOPAL-COMPILER-MODULAR-001` check canonical literals against
+  inclusive decimal bounds, including signed lower bounds. Preserve
+  distinct names across calls, comparisons and products. Reduce by
+  the interval width after shifting the origin, using exact Int
+  operations. Under `TOPAL-COMPILER-LIST-MODULAR-CORE-001` retain the
+  element identity in the List classifier. The [arithmetic](../../examples/language/modular-numbers.t)
+  and [List](../../examples/language/list-modular-values.t) examples
+  reach 273 of 322 and 267 of the original 306. Checked dynamic
+  construction, named ranges and debug observations remain open.
