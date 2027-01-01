@@ -400,10 +400,10 @@ fn packages(compiler: &Path, application: &Path) {
     ));
     let main = ir.split_once("@f..answer(ptr %input) {").unwrap().1;
     assert!(main.starts_with(concat!(
-        "\n%r.0 = call ptr @f.right-value(ptr @unit)\n",
-        "%r.1 = call ptr @f.left-value(ptr @unit)\n",
+        "\n%r0 = call ptr @f.right-value(ptr @unit)\n",
+        "%r1 = call ptr @f.left-value(ptr @unit)\n",
         "%default.2 = call fastcc ptr @.default.combine.offset()\n",
-        "%r.3 = call fastcc ptr @f.combine(ptr %r.1, ptr %default.2, ptr %r.0)\n",
+        "%r3 = call fastcc ptr @f.combine(ptr %r1, ptr %default.2, ptr %r0)\n",
     )));
     for symbol in [
         "@f.right-value(",

@@ -859,3 +859,8 @@ then migrate helpers and retire the superseded code as specified by
   lexical return rules. This reaches 237 of 322, with 232 of the
   original 306. General application of constraints and modular
   arithmetic remain open.
+* **Step 1, compact operands.** The compiler reached 2,039,725
+  bytes of LLVM under the 2 MiB limit. Shorten private temporary
+  names and remove optional whitespace in product construction
+  and projection. Preserve the checks for projection reuse,
+  evaluation order and failure before payload access.

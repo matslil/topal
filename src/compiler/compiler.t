@@ -605,7 +605,7 @@ enum-size is fn ((env : List String, ty : String)) -> String
 project-field is fn ((name : String, path : String)) -> String
   name
     = "_" then ""
-    otherwise "%x." concat name concat " = call ptr @right(ptr " concat path concat ")
+    otherwise "%x." concat name concat "=call ptr @right(ptr " concat path concat ")
 "
 
 # Reserve %p, %pp, ... for the successive prefixes of the first
@@ -625,7 +625,7 @@ prefix-left is fn ((rest : List String, first : String, path : String)) -> Strin
 unpack is fn ((scope : List String, first : String, path : String, body : String), name : String) -> (List String, String, String, String)
   rest is tl scope
   next is prefix-left (rest, first, prefix-path path)
-  code is body concat (project-field (name, path)) concat next concat " = load ptr,ptr " concat path concat "
+  code is body concat (project-field (name, path)) concat next concat "=load ptr,ptr " concat path concat "
 "
   (rest, first, next, code)
 
@@ -1386,7 +1386,7 @@ ratio-output is fn (ty : String) -> String
 
 ratio-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   rest is more stack
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   ty is ratio-output (third stack)
   a is tmp concat ".a"
   b is tmp concat ".b"
@@ -1400,7 +1400,7 @@ ratio-op is fn ((env : List String, stack : List String, kind : String, value : 
     otherwise (env, tl rest, ty, tmp, body concat left concat right concat line, globals, increment stamp)
 
 integral-right is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   rest is more stack
   line is numeric-call (tmp, third stack, "f..int." concat (second stack), hd rest, value)
   key is third stack
@@ -1455,7 +1455,7 @@ ratio-power is fn ((tmp : String, base : String, exponent : String, direction : 
 
 power-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   rest is more stack
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   direction is power-domain (env, stack, kind, value)
   direction
     = "bad" then bad-expr env
@@ -1484,7 +1484,7 @@ dynamic-quotient is fn ((env : List String, stack : List String, kind : String, 
   operation is fold-check (second frame, "divide", hd frame)
   result is find-name (env, "/arithmetic-return")
   valid is fold-check (known, "q", fold-check (kind, "q", fold-check (result, "v", operation)))
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (located-pair-call (tmp, "ratio.divide", hd rest, value, line, column))
   valid
     = "ratio" then (env, tl rest, "v", tmp, code, globals, increment stamp)
@@ -1498,7 +1498,7 @@ dynamic-power is fn ((env : List String, stack : List String, kind : String, val
   operation is fold-check (second frame, "power", hd frame)
   result is find-name (env, "/arithmetic-return")
   valid is fold-check (known, "q", fold-check (kind, "i", fold-check (result, "v", operation)))
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (located-pair-call (tmp, "ratio.power", base, value, second stack, third stack))
   valid
     = "ratio" then (env, tl rest, "v", tmp, code, globals, increment stamp)
@@ -1512,7 +1512,7 @@ dynamic-modulo is fn ((env : List String, stack : List String, kind : String, va
   known is find-name (env, "/parameter/" concat value)
   result is find-name (env, "/arithmetic-return")
   valid is fold-check (known, "i", fold-check (kind, "i", fold-check (result, expected, hd frame)))
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   operation is "try." concat (second frame)
   code is body concat (located-pair-call (tmp, operation, hd rest, value, second stack, third stack))
   valid
@@ -1529,7 +1529,7 @@ located-quotient is fn ((env : List String, stack : List String, kind : String, 
     otherwise bad-expr env
 
 ratio-unary is fn ((env : List String, stack : List String, value : String, body : String, globals : String, stamp : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call ptr @ratio" concat fn-name concat "(ptr " concat value concat ")
 "
   fn-name
@@ -1538,7 +1538,7 @@ ratio-unary is fn ((env : List String, stack : List String, value : String, body
     otherwise bad-expr env
 
 call-arg is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, expected : String, output : String, fn-name : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call ptr @f." concat (unit-name (env, fn-name)) concat "(ptr " concat value concat ")
 "
   kind
@@ -1547,7 +1547,7 @@ call-arg is fn ((env : List String, stack : List String, kind : String, value : 
     otherwise bad-expr env
 
 make-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, op : String, left : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call ptr @" concat op concat "(ptr " concat left concat ", ptr " concat value concat ")
 "
   (env, stack, "s", tmp, body concat line, globals, increment stamp)
@@ -1880,12 +1880,12 @@ left-machine is fn (ty : String) -> String
     otherwise prefix-machine (carrier ty)
 
 pair-code is fn ((machine : String, tmp : String, left : String, right : String, a : String, b : String)) -> String
-  first is tmp concat ".first"
+  first is tmp concat ".i"
   machine
-    = "ptr" then tmp concat " = call ptr @cons(ptr " concat left concat ", ptr " concat right concat ")
+    = "ptr" then tmp concat "=call ptr @cons(ptr " concat left concat ",ptr " concat right concat ")
 "
-    otherwise first concat " = insertvalue " concat machine concat " poison, " concat (left-machine a) concat " " concat left concat ", 0
-" concat tmp concat " = insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
+    otherwise first concat "=insertvalue " concat machine concat " poison, " concat (left-machine a) concat " " concat left concat ", 0
+" concat tmp concat "=insertvalue " concat machine concat " " concat first concat ", " concat (typed-operand (b, right)) concat ", 1
 "
 
 # TOPAL-COMPILER-TUPLE-PARAMETER-001. A private argument and its
@@ -1902,7 +1902,7 @@ prior-pair is fn ((machine : String, env : List String, key : String)) -> String
     otherwise ""
 
 make-pair is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left-type : String, left : String, action : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   ty is left-type concat kind
   machine is pair-prefix (carrier ty, action)
   symbol is find-name (env, "/function")
@@ -2051,7 +2051,7 @@ suffix-check is fn ((suffix : String, valid : String)) -> String
 
 live-call is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, symbol : String, output : String, arguments : String)) -> (List String, List String, String, String, String, String, String)
   suffix is live-suffix (env, symbol)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call fastcc " concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat suffix concat ")
 "
   suffix
@@ -2074,7 +2074,7 @@ typed-call is fn ((env : List String, stack : List String, body : String, global
   mode is select-mode (env, key)
   output is find-name (env, key concat "/" concat mode)
   symbol is qualified-symbol (env, name, inputs, mode)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   convention is find-name (env, "/convention/" concat symbol)
   line is tmp concat " = call " concat convention concat (carrier output) concat " @f." concat symbol concat "(" concat arguments concat ")
 "
@@ -2192,7 +2192,7 @@ prefix-call is fn ((env : List String, stack : List String, body : String, globa
 # pointer slots as other values. Only a Boolean-typed operand can be
 # tested this way. Evaluate both operands before emitting the i1 operation.
 boolean-op is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is "%lhs." concat stamp concat " = icmp ne ptr " concat (second stack) concat ", null
 %rhs." concat stamp concat " = icmp ne ptr " concat value concat ", null
 %bool." concat stamp concat " = " concat (hd stack) concat " i1 %lhs." concat stamp concat ", %rhs." concat stamp concat "
@@ -2507,7 +2507,7 @@ compare-operands is fn ((env : List String, stamp : String, kind : String, left 
     otherwise compare-aggregate (env, stamp, kind, left, right, fields)
 
 mixed-equality is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, left : String, right : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   whole is tmp concat ".whole"
   line is (numeric-call (whole, "q", "cons", left, "@ratio.one")) concat "%same." concat stamp concat " = " concat (equality-test ("q", whole, right)) concat "
 " concat tmp concat " = select i1 %same." concat stamp concat (equality-result (hd stack)) concat "
@@ -2537,7 +2537,7 @@ store {ptr,ptr} " concat value concat ", ptr " concat tmp concat ".pair, align 8
 # TOPAL-COMPILER-GENERATOR-NESTED-RESULT-001. The right
 # operand is a fresh success so an Error on the left cannot match.
 compare-success is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   rhs is tmp concat ".success"
   code is body concat (box-success (rhs, value, kind))
   line is "%same." concat stamp concat " = call i1 @result.row.equal(ptr " concat (third stack) concat ", ptr " concat rhs concat ")
@@ -2548,7 +2548,7 @@ compare-success is fn ((env : List String, stack : List String, kind : String, v
     otherwise bad-expr env
 
 plain-equality is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   base is integer-base kind
   test is compare-operands (env, stamp, base, third stack, value)
   expected is second stack
@@ -2589,7 +2589,7 @@ list-tail is fn (ty : String) -> String
 list-observation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is element-of kind
   op is hd stack
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   emptiness is "%empty." concat stamp concat " = icmp eq ptr " concat value concat ", null
 " concat tmp concat " = select i1 %empty." concat stamp concat ", ptr @truth, ptr null
 "
@@ -2645,7 +2645,7 @@ range-operand is fn ((name : String, value : String)) -> String
     otherwise name
 
 range-creation is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   flags is range-flags (second stack)
   first is third stack
   rest is more stack
@@ -2661,7 +2661,7 @@ range-creation is fn ((env : List String, stack : List String, kind : String, va
     otherwise (env, tl rest, ty, tmp, code concat line, globals, increment stamp)
 
 range-membership is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, interval : String, ty : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   converted is convert-bound (ty, kind, tmp concat ".whole")
   code is body concat (range-conversion (converted, value))
   line is tmp concat " = call ptr @range.contains(ptr " concat interval concat ", ptr " concat (range-operand (converted, value)) concat ", ptr " concat (range-comparator ty) concat ")
@@ -2677,7 +2677,7 @@ range-operation is fn ((env : List String, stack : List String, kind : String, v
   first is third stack
   rest is more stack
   left is hd rest
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call ptr @range.meet(ptr " concat left concat ", ptr " concat value concat ", ptr " concat (range-comparator kind) concat ")
 "
   same is usable (endpoint-type kind, fold-check (kind, first, op))
@@ -2705,7 +2705,7 @@ range-projection is fn (ty : String) -> String
     otherwise "left"
 
 observe-range is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   op is hd stack
   domain is endpoint-type kind
   ty is range-observation (op, domain)
@@ -2724,7 +2724,7 @@ observe-range is fn ((env : List String, stack : List String, kind : String, val
 # TOPAL-STRING-EMPTY-PREDICATE-001. A concatenation may be a tree.
 # Test the preserved length without copying or displaying the value.
 empty-predicate is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is "%len." concat stamp concat " = call i64 @size(ptr " concat value concat ")
 %empty." concat stamp concat " = icmp eq i64 %len." concat stamp concat ", 0
 " concat tmp concat " = select i1 %empty." concat stamp concat ", ptr @truth, ptr null
@@ -2764,7 +2764,7 @@ projection-type is fn (op : String) -> String
 
 list-projection is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   label is "@projection." concat (find-name (env, "/function")) concat "." concat stamp
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   op is hd stack
   code is body concat tmp concat " = call ptr " concat label concat "(ptr " concat value concat ")
 "
@@ -2807,7 +2807,7 @@ head-load is fn ((ty : String, ref : String)) -> String
 
 one-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is list-of kind
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call ptr " concat (cons-call (kind, value, "null")) concat "
 "
   ty
@@ -2830,7 +2830,7 @@ list-value is fn ((env : List String, stack : List String, kind : String, value 
   ty is second stack
   op is hd stack
   expected is list-operand (op, ty)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call ptr " concat (list-call (op, expected, third stack, value)) concat "
 "
   kind
@@ -2860,7 +2860,7 @@ box-payload is fn ((kind : String, value : String, tmp : String)) -> String
 
 present-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   ty is optional-of kind
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (box-payload (kind, value, tmp))
   ty
     = "" then bad-expr env
@@ -2877,7 +2877,7 @@ query-frame is fn ((env : List String, stack : List String, kind : String, value
 query-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   expected is third stack
   rest is more stack
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call ptr @f..list." concat (second stack) concat "(ptr " concat (second rest) concat ", ptr " concat value concat ")
 "
   kind
@@ -2895,7 +2895,7 @@ sum-value is fn ((env : List String, stack : List String, kind : String, value :
   ty is find-name (env, "/label/" concat tag)
   expected is find-name (env, "/payload/" concat tag)
   index is find-name (env, "/slot/" concat tag)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat ".tag = " concat (tag-value (env, tag, ty)) concat "
 " concat tmp concat " = insertvalue " concat (carrier ty) concat " " concat tmp concat ".tag, " concat (typed-operand (kind, value)) concat ", " concat index concat "
 "
@@ -2931,7 +2931,7 @@ numeric-identity is fn ((env : List String, stack : List String, kind : String, 
   digit is identity-digit (hd stack)
   global is constant-name (env, "@identity.", stamp)
   data is globals concat global concat " = " concat (encode digit)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (numeric-call (tmp, "q", "cons", global, "@ratio.one"))
   key
     = "1" then (env, tl stack, "i", global, body, data, increment stamp)
@@ -2942,7 +2942,7 @@ numeric-identity is fn ((env : List String, stack : List String, kind : String, 
 # TOPAL-COMPILER-TRAVERSAL-CONTROL-001. A private tag and
 # the one evaluated Int payload occupy one aligned 16-byte cell.
 traversal-control is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call ptr @cons(ptr null, ptr " concat value concat ")
 store i64 " concat (second stack) concat ", ptr " concat tmp concat ", align 8
 "
@@ -3146,7 +3146,7 @@ entry-separator is fn ((env : List String, stack : List String, kind : String, v
 entry-close is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, action : String)) -> (List String, List String, String, String, String, String, String)
   ty is third stack
   valid is fold-check (action, ")", ty)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call ptr " concat (cons-call (element-of ty, second stack, value)) concat "
 "
   valid
@@ -3185,7 +3185,7 @@ package-argument is fn ((env : List String, fields : List String, name : String,
 
 package-invoke is fn ((env : List String, fields : List String, name : String, mode : String, args : String, body : String, stamp : String, valid : String), tail : List String) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, package-key (name, "/result"))
-  ref is "%r." concat stamp
+  ref is "%r" concat stamp
   suffix is ordinary-suffix (env, name)
   line is ref concat " = call fastcc " concat (carrier ty) concat " @f." concat name concat "(" concat args concat suffix concat ")
 "
@@ -3249,7 +3249,7 @@ count-operand is fn ((env : List String, stack : List String, kind : String, val
     otherwise bad-expr env
 
 count-encoding is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call ptr @byte.count(ptr " concat (hd stack) concat ")
 "
   x
@@ -3284,7 +3284,7 @@ concat-frame is fn ((env : List String, stack : List String, kind : String, valu
 
 reverse-list is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   item is transform-element kind
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call ptr @reverse.into(ptr " concat value concat ", ptr null)
 "
   item
@@ -3750,7 +3750,7 @@ fraction-constant is fn ((env : List String, stack : List String, body : String,
   left is constant-name (env, "@num.", stamp)
   right is constant-name (env, "@den.", stamp)
   data is globals concat left concat " = " concat (encode numerator) concat right concat " = " concat (encode denominator)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (numeric-call (tmp, "q", "ratio.new", left, right))
   fact is (unicode-scalar-characters numerator) fold "0" { state, ch } state fraction-nonzero ("" concat ch)
   scope is literal-scope (env, tmp, fact)
@@ -3850,7 +3850,7 @@ embed-integer is fn ((tmp : String, value : String)) -> String
 
 ratio-name is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   base is integer-base (find-name (env, x))
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   base
     = "i" then accept-value (env, stack, "q", tmp, body concat (embed-integer (tmp, local-reference (env, x))), globals, increment stamp)
     otherwise after-value (env, stack, "t", "3", body, globals, stamp, x)
@@ -3877,7 +3877,7 @@ checked-parameter is fn ((env : List String, stack : List String, body : String,
   output is third stack
   contract is find-name (env, "/parameter/" concat ref)
   shape is fold-check (input, contract, output concat input)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (validation-call (tmp, output, ref, second stack, hd stack))
   shape
     = "iq" then accept-value (env, more stack, "y", tmp, code, globals, increment stamp)
@@ -3919,7 +3919,7 @@ make-ratio is fn ((env : List String, stack : List String, body : String, global
   left is find-name (env, "/parameter/" concat (local-reference (env, a)))
   right is find-name (env, "/parameter/" concat (local-reference (env, b)))
   valid is fold-check (first, "i", fold-check (last, "i", fold-check (left, "i", right)))
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is located-pair-call (tmp, "ratio.make", local-reference (env, a), local-reference (env, b), second stack, third stack)
   valid
     = "i" then accept-value (env, more stack, "v", tmp, body concat line, globals, increment stamp)
@@ -3994,7 +3994,7 @@ function-reference is fn ((env : List String, name : String)) -> String
 sum-literal is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String, tag : String)) -> (List String, List String, String, String, String, String, String)
   ty is find-name (env, "/label/" concat tag)
   payload is find-name (env, "/payload/" concat tag)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = " concat (tag-value (env, tag, ty)) concat "
 "
   payload
@@ -4205,7 +4205,7 @@ version-value is fn ((env : List String, stack : List String, kind : String, val
   zero is constant-name (env, "@major.", stamp)
   one is constant-name (env, "@minor.", stamp)
   data is globals concat zero concat " = " concat (encode "0") concat one concat " = " concat (encode "1")
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   fields is "ptr " concat zero concat ", ptr " concat one concat ", ptr " concat zero concat ", ptr " concat zero
   code is body concat tmp concat " = alloca [4 x ptr], align 8
 store [4 x ptr] [" concat fields concat "], ptr " concat tmp concat ", align 8
@@ -4257,13 +4257,13 @@ stored-code is fn (tmp : String, value : String) -> String
 "
 
 optional-error-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, field : String, ty : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   read is tmp concat " = call ptr @error." concat field concat "(ptr " concat value concat ")
 "
   accept-value (env, tl stack, ty, tmp, body concat read, globals, increment stamp)
 
 error-field is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   domain is tmp concat " = call ptr @left(ptr " concat value concat ")
 "
   x
@@ -4286,7 +4286,7 @@ field-selection is fn (x : String) -> String
     otherwise ""
 
 checked-error is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat ".tag = load i64, ptr " concat value concat ", align 8
 " concat tmp concat ".failed = icmp eq i64 " concat tmp concat ".tag, 1
 br i1 " concat tmp concat ".failed, label %error.field." concat stamp concat ", label %error.invalid." concat stamp concat "
@@ -4305,7 +4305,7 @@ result-operand is fn ((env : List String, stack : List String, kind : String, va
     otherwise after-value (env, stack, kind, value, body, globals, stamp, x)
 
 location-operand is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   row is tmp concat " = call ptr @left(ptr " concat value concat ")
 "
   col is tmp concat " = call ptr @right(ptr " concat value concat ")
@@ -4764,7 +4764,7 @@ range-index-flag is fn (op : String) -> String
 select-range is fn ((env : List String, ref : String, body : String, globals : String, stamp : String, op : String, tokens : List String)) -> (String, String, String, String, String)
   interval is simple-expr (env, tokens, body, globals, stamp)
   mark is expr-stamp interval
-  tmp is "%r." concat mark
+  tmp is "%r" concat mark
   line is tmp concat " = call ptr @range.select(ptr " concat ref concat ", ptr " concat (expr-value interval) concat ", i1 " concat (range-index-flag op) concat ")
 "
   ty is expr-type interval
@@ -5025,7 +5025,7 @@ specialized-body is fn ((env : List String, stack : List String, kind : String, 
   guards is find-name (scope, "/pattern-guards")
   result is simple-expr (local, tokens, guards, globals, "0")
   ty is expr-type result
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   signature is (carrier ty) concat " @anon." concat symbol concat "("
   definition is "define internal fastcc " concat signature concat params concat ") {
 " concat (expr-code result) concat "ret " concat (typed-operand (ty, expr-value result)) concat "
@@ -5369,7 +5369,7 @@ specialize-parameter is fn ((env : List String, stack : List String, kind : Stri
 " concat (expr-code result) concat "ret " concat (typed-operand (ty, expr-value result)) concat "
 }
 "
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call fastcc " concat signature concat tag concat hidden concat ")
 "
   valid is expr-value result
@@ -5514,7 +5514,7 @@ emit-scope is fn ((scope : List String, params : String, args : String, env : Li
   terminal is scope-terminal (scope, origin, tokens, ty, stem, globals)
   initial is (stem, ty, params, expr-code terminal, expr-value terminal, expr-data terminal, "")
   final is path fold initial { state, x } state scope-wrapper x
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   line is tmp concat " = call fastcc " concat (scope-head final) concat "0" concat args concat ")
 "
   valid is usable (hd path, usable (expr-value terminal, "ok"))
@@ -6637,7 +6637,7 @@ natural-value is fn ((ty : String, value : String, body : String, globals : Stri
 
 ratio-context is fn ((ty : String, value : String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
   base is integer-base ty
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   base
     = "i" then ("q", tmp, body concat (embed-integer (tmp, value)), globals, increment stamp)
     otherwise (ty, value, body, globals, stamp)
@@ -6799,7 +6799,7 @@ integer-proof is fn (line : List String) -> String
 
 exact-binding is fn ((value : String, body : String, globals : String, stamp : String, line : List String)) -> (String, String, String, String, String)
   proof is integer-proof line
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat " = call ptr @left(ptr " concat value concat ")
 "
   proof
@@ -6823,7 +6823,7 @@ result-contract is fn ((ty : String, value : String, body : String, globals : St
 # inside a function with the same code vocabulary unwraps success
 # only after testing the tag. Return the original Result on failure.
 project-success is fn ((value : String, body : String, globals : String, stamp : String, payload : String, contract : String)) -> (String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat tmp concat ".tag = load i64, ptr " concat value concat ", align 8
 " concat tmp concat ".failed = icmp eq i64 " concat tmp concat ".tag, 1
 br i1 " concat tmp concat ".failed, label %propagate." concat stamp concat ", label %project." concat stamp concat "
@@ -6870,7 +6870,7 @@ initializer-site is fn ((env : List String, line : List String)) -> List String
     otherwise Empty String
 
 validate-initializer is fn ((ty : String, value : String, body : String, globals : String, stamp : String), line : List String) -> (String, String, String, String, String)
-  tmp is "%r." concat stamp
+  tmp is "%r" concat stamp
   code is body concat (validation-call (tmp, "i", value, second line, third line))
   project-success (tmp, code, globals, increment stamp, "i", hd line)
 

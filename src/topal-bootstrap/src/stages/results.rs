@@ -190,7 +190,11 @@ fn division(compiler: &Path, application: &Path) {
         .0;
     let (before, after) = function.split_once(" = call ptr @f.divide(").unwrap();
     let original = before.lines().last().unwrap().trim();
-    assert!(original.starts_with("%r."));
+    assert!(
+        original
+            .strip_prefix("%r")
+            .is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()))
+    );
     let (failure, success) = after.split_once("\nproject.").unwrap();
     assert!(failure.contains("\npropagate."));
     assert!(failure.ends_with(&format!("ret ptr {original}")));
