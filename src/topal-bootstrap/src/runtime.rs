@@ -4,7 +4,8 @@
 pub const SUPPORT: &str = r"
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 ; The first 64 KiB are the short String table inside this arena.
-@used = internal global i64 65536, align 8
+; The next 128 KiB hold 16384 linked String pointers.
+@used = internal global i64 196608, align 8
 declare void @exhausted() noreturn
 
 define internal ptr @product(ptr %out, i64 %bytes) {
@@ -205,6 +206,33 @@ bounded:
   %small = icmp ule i64 %size, 16
   br i1 %small, label %copy, label %share
 share:
+  ; A long join can outlive every later replacement of its slot.
+  ; Compare the actual operands before sharing a permanent node.
+  %x = ptrtoint ptr %a to i64
+  %y = ptrtoint ptr %b to i64
+  %lo = and i64 %x, 4095
+  %hi = and i64 %y, 4095
+  %left.mix = mul i64 %lo, 251
+  %right.mix = mul i64 %hi, 37
+  %hash = xor i64 %left.mix, %right.mix
+  %offset = and i64 %hash, 131064
+  %table = getelementptr i8, ptr @arena, i64 65536
+  %slot = getelementptr i8, ptr %table, i64 %offset
+  %prior = load ptr, ptr %slot, align 8
+  %empty = icmp eq ptr %prior, null
+  br i1 %empty, label %make, label %match
+match:
+  %old.a = getelementptr ptr, ptr %prior, i64 1
+  %old.b = getelementptr ptr, ptr %prior, i64 2
+  %prior.a = load ptr, ptr %old.a, align 8
+  %prior.b = load ptr, ptr %old.b, align 8
+  %first.same = icmp eq ptr %a, %prior.a
+  %second.same = icmp eq ptr %b, %prior.b
+  %hit = and i1 %first.same, %second.same
+  br i1 %hit, label %reuse, label %make
+reuse:
+  ret ptr %prior
+make:
   %node = call ptr @reserve(i64 24)
   %tag = sub i64 0, %size
   store i64 %tag, ptr %node, align 8
@@ -212,6 +240,7 @@ share:
   %q = getelementptr ptr, ptr %node, i64 2
   store ptr %a, ptr %p, align 8
   store ptr %b, ptr %q, align 8
+  store ptr %node, ptr %slot, align 8
   ret ptr %node
 copy:
   %result = call ptr @short.join(ptr %a, ptr %b, i64 %n, i64 %m, i64 %size)

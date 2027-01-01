@@ -13,6 +13,7 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     structural_equality(compiler, application);
+    structural_order(compiler, application);
     constraints(compiler, application);
     checked_modular(compiler, application);
     modular(compiler, application);
@@ -497,6 +498,50 @@ fn constraints(compiler: &Path, application: &Path) {
         "Name is String constraint { value } value != \"\"\nName \"\"",
         "Positive is Rational constraint { x } x > 0\nPositive (Rational (-1, 2))",
         "A is Int constraint { x } x > 0\nB is Int constraint { x } x > 1\nb : B is A 1\nb",
+    ] {
+        reject(compiler, bad);
+    }
+}
+
+// TOPAL-COMPILER-STRUCTURAL-COMPARISON-001.
+fn structural_order(compiler: &Path, application: &Path) {
+    check_closed(
+        compiler,
+        application,
+        include_str!("../../../../examples/language/equality-and-ordering.t"),
+        "(true, true, true, true)\n",
+    );
+    let program = format!(
+        "{HEADER}a is (1, 999) < (2, 0)
+b is (2, -1) > (1, 0)
+c is (2, 7) <= (2.0, 7)
+d is (3, 5) >= (3, 6)
+e is (0, (1.5, 0)) <=> (0, (2, -1))
+f is (n is 1, s is \"a\") != (s is \"b\", n is 1.0)
+(a, b, c, d, e, f)\n"
+    );
+    check_closed(
+        compiler,
+        application,
+        &program,
+        "(true, true, true, false, Less, true)\n",
+    );
+    let ir = translate(compiler, &program);
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}(n : Int is 1) = (n is 1.0)\n"),
+        "true\n",
+    );
+    assert!(ir.contains("br i1 %continue."));
+    assert!(ir.contains(" = phi i32 ["));
+    for bad in [
+        "(1, 2) < (3, false)",
+        "(1, (2, 3)) > ((1, 2), 3)",
+        "(1, 2) < (1, 2, 3)",
+        "(x is 1, y is 2) = (x is 1, z is 2)",
+        "(x is 1, x is 2) = (x is 1, y is 2)",
+        "(x is 1, y is true) != (y is 1, x is 1)",
     ] {
         reject(compiler, bad);
     }

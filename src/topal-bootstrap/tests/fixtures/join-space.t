@@ -7,4 +7,7 @@ solve is fn (source : String) -> String
   a is last-label source
   b is last-label source
   c is last-label source
-  a concat b concat c
+  d is last-label source
+  e is last-label source
+  f is last-label source
+  a concat b concat c concat d concat e concat f

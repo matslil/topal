@@ -36,6 +36,9 @@ more is fn (xs : List String) -> List String
 reverse-step is fn (xs : List String, x : String) -> List String
   xs prepend x
 
+prepend-all is fn ((out : List String, tokens : List String)) -> List String
+  tokens fold out { state, x } state reverse-step x
+
 ordered is fn (xs : List String) -> List String
   nil is Empty String
   xs fold nil { acc, x } acc reverse-step x
@@ -484,11 +487,15 @@ lex-source is fn (source : String) -> List String
 key-for is fn (name : String) -> String
   "///" concat name
 
+table-hit is fn (state : List String, key : String) -> List String
+  key
+    = "" then state
+    otherwise Empty String
+
 table-match is fn (state : List String, item : String) -> List String
   needle is second state
   needle
-    = "" then state
-    = item then Empty String
+    = item then state table-hit item
     otherwise state
 
 table-step is fn (state : List String, item : String) -> List String
@@ -8890,13 +8897,280 @@ call-binding is fn ((pubs : List String, env : List String, mode : String, resul
     = "record-function" then record-application (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise value-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
-local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+# TOPAL-COMPILER-STRUCTURAL-COMPARISON-001. Derive a common
+# exact numeric order per field. Integer fields already have the
+# required value. Promote only the fields of a mixed comparison.
+comparable-number is fn (ty : String) -> String
+  ty
+    = "i" then "i"
+    = "n" then "i"
+    = "q" then "q"
+    otherwise ""
+
+common-numbers is fn ((a : String, b : String)) -> String
+  pair is (comparable-number a) concat (comparable-number b)
+  pair
+    = "ii" then "i"
+    = "iq" then "q"
+    = "qi" then "q"
+    = "qq" then "q"
+    otherwise ""
+
+field-order is fn ((a : String, b : String, x : String, y : String, tmp : String)) -> String
+  kind is common-numbers (a, b)
+  n is tmp concat ".n"
+  d is tmp concat ".d"
+  p is tmp concat ".p"
+  q is tmp concat ".q"
+  left is ratio-fields (number-frame a, x, n, d)
+  right is ratio-fields (number-frame b, y, p, q)
+  kind
+    = "i" then numeric-call (tmp, "C", "f..int.compare", x, y)
+    = "q" then left concat right concat (ratio-lines ("compare", "C", tmp, n, d, p, q))
+    otherwise ""
+
+# Both operands are complete before the first block. The merge
+# receives the first unequal Comparison or the final Equal.
+ordered-leaf is fn ((left : String, right : String, rest : List String, paths : List String, end : String, mark : String, code : String, arms : String, check : String, token : String)) -> (String, String, List String, List String, String, String, String, String, String)
+  path is hd paths
+  a is "%a." concat mark
+  b is "%b." concat mark
+  tmp is "%comparison." concat mark
+  test is field-order (token, hd rest, a, b, tmp)
+  next is mark concat "p"
+  block is "order." concat mark
+  lines is code concat block concat ":
+" concat a concat " = extractvalue " concat left concat path concat "
+" concat b concat " = extractvalue " concat right concat path concat "
+" concat test concat "%continue." concat mark concat " = icmp eq i32 " concat tmp concat ", 1
+br i1 %continue." concat mark concat ", label %order." concat next concat ", label %" concat end concat "
+"
+  prior is arms concat "[" concat tmp concat ", %" concat block concat "], "
+  (left, right, tl rest, tl paths, end, next, lines, prior, usable (test, check))
+
+ordered-node is fn ((left : String, right : String, rest : List String, paths : List String, end : String, mark : String, code : String, arms : String, check : String), token : String) -> (String, String, List String, List String, String, String, String, String, String)
+  token
+    = "Q" then (left, right, tl rest, tl paths, end, mark, code, arms, fold-check (hd rest, "Q", check))
+    otherwise ordered-leaf (left, right, rest, paths, end, mark, code, arms, check, token)
+
+select-order is fn (op : String) -> String
+  op
+    = "<" then "ult"
+    = ">" then "ugt"
+    = "<=" then "ule"
+    = ">=" then "uge"
+    = "<=>" then "value"
+    otherwise ""
+
+ordered-end is fn ((left : String, right : String, rest : List String, paths : List String, end : String, mark : String, code : String, arms : String, check : String), op : String) -> (String, String, String)
+  test is select-order op
+  tmp is "%value." concat end
+  ref is "%answer." concat end
+  line is code concat "order." concat mark concat ":
+br label %" concat end concat "
+" concat end concat ":
+" concat tmp concat " = phi i32 " concat arms concat "[1, %order." concat mark concat "]
+"
+  result is line concat "%accepted." concat end concat " = icmp " concat test concat " i32 " concat tmp concat ", 1
+" concat ref concat " = select i1 %accepted." concat end concat ", ptr @truth, ptr null
+"
+  valid is fold-check (hd rest, "", fold-check (check, "ok", usable (arms, usable (test, test))))
+  valid
+    = "bad" then ("bad", "", "")
+    = "value" then ("C", tmp, line)
+    otherwise ("b", ref, result)
+
+structural-value is fn ((ty : String, ref : String, code : String), frame : List String) -> (String, String, String, String, String)
+  (ty, ref, (hd frame) concat code, second frame, increment (third frame))
+
+tuple-order is fn ((a : String, b : String, x : String, y : String, op : String, body : String, data : String, stamp : String)) -> (String, String, String, String, String)
+  l is pair-member-code a
+  r is pair-member-code b
+  fields is raw-fields l
+  left is typed-operand (a, x)
+  right is typed-operand (b, y)
+  start is (left, right, ordered (raw-fields r), ordered (tree-paths fields), "ordered." concat stamp, stamp, "br label %order." concat stamp concat "
+", "", usable (x, usable (y, "ok")))
+  final is (ordered fields) fold start { state, token } state ordered-node token
+  frame is (Empty String) prepend stamp prepend data prepend body
+  (final ordered-end op) structural-value frame
+
+numeric-label is fn ((a : String, b : String, x : String, y : String, tmp : String, numeric : String, comparison : String)) -> String
+  numeric
+    = "" then ""
+    otherwise (field-order (a, b, x, y, comparison)) concat tmp concat " = icmp eq i32 " concat comparison concat ", 1
+"
+
+# Compare corresponding labels after evaluating every field of
+# the left Record and then every field of the right Record.
+same-label-value is fn ((a : String, b : String, x : String, y : String, tmp : String)) -> String
+  numeric is common-numbers (a, b)
+  comparison is tmp concat ".order"
+  test is tmp concat " = " concat (equality-test (a, x, y)) concat "
+"
+  pair is a concat b
+  pair
+    = "ss" then test
+    = "bb" then test
+    otherwise numeric-label (a, b, x, y, tmp, numeric, comparison)
+
+compare-member is fn ((scope : List String, remaining : List String, mark : String, code : String, prior : String, check : String), label : String) -> (List String, List String, String, String, String, String)
+  left is record-key ("/lhs", label)
+  right is record-key ("/rhs", label)
+  a is find-name (scope, left)
+  b is find-name (scope, right)
+  x is find-name (scope, "/operand/" concat left)
+  y is find-name (scope, "/operand/" concat right)
+  tmp is "%aligned." concat mark
+  both is tmp concat ".equal"
+  test is same-label-value (a, b, x, y, tmp)
+  valid is usable (hd remaining, usable (test, check))
+  line is code concat test concat both concat " = and i1 " concat prior concat ", " concat tmp concat "
+"
+  (scope, tl remaining, mark concat "p", line, both, valid)
+
+compared-fields is fn ((scope : List String, remaining : List String, mark : String, code : String, prior : String, check : String), frame : List String) -> (String, String, String, String, String)
+  valid is fold-check (hd remaining, "", check)
+  ref is "%same.record." concat mark
+  result is code concat ref concat " = select i1 " concat prior concat (equality-result (hd frame)) concat "
+"
+  valid
+    = "ok" then ("b", ref, result, second frame, increment (third frame))
+    otherwise ("bad", "", "", "", "")
+
+compare-labels is fn ((env : List String, scope : List String, name : String, base : String, labels : List String, closers : List String, pending : List String, body : String, globals : String, stamp : String, valid : String), op : String) -> (String, String, String, String, String)
+  left is record-labels (scope, "/lhs")
+  initial is (scope, labels, stamp, body, "true", fold-check (hd closers, "", valid))
+  final is left fold initial { state, label } state compare-member label
+  frame is (Empty String) prepend stamp prepend globals prepend op
+  final compared-fields frame
+
+comparison-record is fn ((env : List String, name : String, tokens : List String, body : String, globals : String, stamp : String, valid : String)) -> (List String, List String, String, String, List String, List String, List String, String, String, String, String)
+  reversed is ordered (tl tokens)
+  fields is record-tokens reversed
+  nil is Empty String
+  syntax is fold-check (hd tokens, "(", fold-check (hd reversed, ")", valid))
+  initial is (env, env, name, "", nil, nil, nil, body, globals, stamp, syntax)
+  final is fields fold initial { state, x } state record-step x
+  record-member final
+
+right-record is fn ((env : List String, scope : List String, name : String, base : String, labels : List String, closers : List String, pending : List String, body : String, globals : String, stamp : String, valid : String), tail : List String) -> (String, String, String, String, String)
+  local is remember-body (scope, "/labels/" concat name, ordered labels)
+  check is fold-check (hd closers, "", valid)
+  right is comparison-record (local, "/rhs", tl tail, body, globals, stamp, check)
+  right compare-labels (hd tail)
+
+labeled-operands is fn ((action : String, parts : List String)) -> List String
+  action
+    = "record" then parts prepend action
+    otherwise Empty String
+
+ordered-operands is fn ((op : String, parts : List String)) -> List String
+  op
+    = "" then Empty String
+    otherwise parts prepend "tuple"
+
+compare-tuples is fn ((env : List String, first : List String, tail : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  left is simple-expr (env, first, body, globals, stamp)
+  right is simple-expr (env, tl tail, expr-code left, expr-data left, expr-stamp left)
+  tuple-order (expr-type left, expr-type right, expr-value left, expr-value right, hd tail, expr-code right, expr-data right, expr-stamp right)
+
+split-products is fn ((closers : List String, before : List String, after : List String, phase : String), x : String) -> (List String, List String, List String, String)
+  depth is traversal-stack (closers, x)
+  group is hd depth
+  step is fold-check (group, "", "right")
+  phase
+    = "right" then (closers, before, after prepend x, phase)
+    otherwise (depth, before prepend x, after, step)
+
+outer-comma is fn ((closers : List String, shape : String), x : String) -> (List String, String)
+  rest is traversal-stack (closers, x)
+  single is fold-check (hd closers, ")", fold-check (second closers, "", x))
+  single
+    = "," then (rest, "pair")
+    otherwise (rest, shape)
+
+separated-form is fn ((closers : List String, shape : String)) -> String
+  shape
+
+record-side is fn (token : String) -> String
+  token
+    = ":" then "record"
+    = "is" then "record"
+    otherwise ""
+
+structural-parts is fn ((closers : List String, before : List String, after : List String, phase : String)) -> List String
+  nil is Empty String
+  left is ordered before
+  tail is ordered after
+  op is hd tail
+  separated is left fold (nil, "") { state, x } state outer-comma x
+  form is fold-check (second tail, "(", op)
+  action is record-side (third left)
+  parts is prepend-all (tail prepend "/right", before)
+  form
+    = "=" then labeled-operands (action, parts)
+    = "!=" then labeled-operands (action, parts)
+    otherwise ordered-operands (select-order (fold-check (separated-form separated, "pair", form)), parts)
+
+possible-order is fn (prior : String, x : String) -> String
+  test is select-order x
+  test
+    = "" then prior
+    otherwise "order"
+
+product-comparison is fn (tokens : List String) -> List String
+  nil is Empty String
+  initial is (nil, nil, nil, "")
+  form is tokens fold (record-side (third tokens)) { state, x } state possible-order x
+  form
+    = "" then nil
+    otherwise structural-parts (tokens fold initial { state, x } state split-products x)
+
+comparison-parts is fn (tokens : List String) -> List String
+  first is hd tokens
+  first
+    = "(" then product-comparison tokens
+    otherwise Empty String
+
+structural-comparison is fn ((env : List String, parts : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  shape is hd parts
+  sides is cut-at (tl parts, "/right")
+  first is before-tokens sides
+  tail is after-tokens sides
+  shape
+    = "record" then (comparison-record (env, "/lhs", first, body, globals, stamp, "ok")) right-record tail
+    otherwise compare-tuples (env, first, tail, body, globals, stamp)
+
+structural-binding is fn ((pubs : List String, env : List String, mode : String, result-ty : String, expected : String, name : String, body : String, globals : String, stamp : String, parts : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  answer is structural-comparison (env, parts, body, globals, stamp)
+  ty is expr-type answer
+  ref is expr-value answer
+  valid is usable (ref, binding-check (expected, ty, vacant (env, name)))
+  code is (expr-code answer) concat "%x." concat name concat " = " concat (alias-value (ty, ref)) concat "
+"
+  valid
+    = "ok" then (pubs, local-binding (env, name, ty, ref, mode), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, Empty String)
+    otherwise bad-file parts
+
+structural-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String, result-ty : String, parts : List String)) -> (String, String, String, String, String)
+  parts
+    Empty then expected-expression (env, line, body, globals, stamp, result-ty)
+    Entry (one, rest) then structural-comparison (env, parts, body, globals, stamp)
+
+plain-local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   opening is fold-check (subject-ty, "", local-form line)
   opening
     = "{" then braced-local (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "record" then record-binding (pubs, env, mode, result-ty, hd line, "", body, globals, stamp, tl line)
     = "reconstruct" then record-binding (pubs, env, mode, result-ty, hd line, second line, body, globals, stamp, more line)
     otherwise call-binding (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
+local-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  parts is comparison-parts (tl line)
+  parts
+    Empty then plain-local-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    Entry (one, rest) then structural-binding (pubs, env, mode, result-ty, subject-ty, hd line, body, globals, stamp, parts)
 
 ordinary-classified is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   tokens is cut-at (skip-two line, "is")
@@ -8959,7 +9233,7 @@ decomposed-product is fn ((pubs : List String, env : List String, mode : String,
 
 expression-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   nil is Empty String
-  answer is expected-expression (env, line, body, globals, stamp, result-ty)
+  answer is structural-expression (env, line, body, globals, stamp, result-ty, comparison-parts line)
   ref is expr-value answer
   ref
     = "" then decomposed-product (pubs, env, mode, body, globals, stamp, line)
@@ -9794,9 +10068,6 @@ sum-comparison is fn ((scope : List String, name : String)) -> String
 ret i1 %same.test
 }
 "
-
-prepend-all is fn ((out : List String, tokens : List String)) -> List String
-  tokens fold out { state, x } state reverse-step x
 
 sum-dependency is fn ((pubs : List String, children : List String), tag : String) -> (List String, List String)
   ty is find-name (pubs, "/payload/" concat tag)
@@ -11438,7 +11709,8 @@ runtime is fn (program : String) -> String
 @arena = internal global [134217728 x i8] zeroinitializer, align 8
 ; The first 65536 bytes hold 8192 initially null short String slots.
 ; The next 65536 bytes hold 8192 immutable product pointers.
-@used = internal global i64 131072, align 8
+; The next 131072 bytes hold 16384 linked String pointers.
+@used = internal global i64 262144, align 8
 declare void @exhausted() noreturn
 declare void @corrupt() noreturn
 declare void @pattern_error(ptr) noreturn
@@ -11820,6 +12092,33 @@ bounded:
   %small = icmp ule i64 %size, 16
   br i1 %small, label %copy, label %share
 share:
+  ; A long join can outlive every later replacement of its slot.
+  ; Compare the actual operands before sharing a permanent node.
+  %x = ptrtoint ptr %a to i64
+  %y = ptrtoint ptr %b to i64
+  %lo = and i64 %x, 4095
+  %hi = and i64 %y, 4095
+  %left.mix = mul i64 %lo, 251
+  %right.mix = mul i64 %hi, 37
+  %hash = xor i64 %left.mix, %right.mix
+  %offset = and i64 %hash, 131064
+  %table = getelementptr i8, ptr @arena, i64 131072
+  %slot = getelementptr i8, ptr %table, i64 %offset
+  %prior = load ptr, ptr %slot, align 8
+  %empty = icmp eq ptr %prior, null
+  br i1 %empty, label %make, label %match
+match:
+  %old.a = getelementptr ptr, ptr %prior, i64 1
+  %old.b = getelementptr ptr, ptr %prior, i64 2
+  %prior.a = load ptr, ptr %old.a, align 8
+  %prior.b = load ptr, ptr %old.b, align 8
+  %first.same = icmp eq ptr %a, %prior.a
+  %second.same = icmp eq ptr %b, %prior.b
+  %hit = and i1 %first.same, %second.same
+  br i1 %hit, label %reuse, label %make
+reuse:
+  ret ptr %prior
+make:
   %node = call ptr @reserve(i64 24)
   %tag = sub i64 0, %size
   store i64 %tag, ptr %node, align 8
@@ -11827,6 +12126,7 @@ share:
   %q = getelementptr ptr, ptr %node, i64 2
   store ptr %a, ptr %p, align 8
   store ptr %b, ptr %q, align 8
+  store ptr %node, ptr %slot, align 8
   ret ptr %node
 copy:
   %result = call ptr @short.join(ptr %a, ptr %b, i64 %n, i64 %m, i64 %size)

@@ -211,6 +211,13 @@ lexical contexts remain open.
   the two evaluated products using those existing layouts. It
   requires matching classifiers and equality for every field,
   including the leaves of nested pairs.
+  [Structural comparison](../../examples/language/equality-and-ordering.t)
+  also supports lexicographic order of numeric pairs and trees of
+  such pairs. Both complete operands run before comparison. Only
+  tied fields advance to the next comparison. Two inline Records
+  can compare equal with different field orders. Both paths use
+  exact numeric conversions per field. Embedded comparisons,
+  wider ordering and general field types remain open.
   Decomposition follows each intermediate layout, including discards.
   A [List of pairs](../../examples/language/list-int-string-pair-values.t)
   accepts Int and String in either field. The node stores both fields
@@ -799,10 +806,12 @@ The Rust bootstrap builder instead reserves one result array per
 direct product-valued fold step before its loop. It evaluates all
 new fields before storing any of them. A caller's original product
 is never used as this destination.
-Above that length both runtimes link the immutable operands in a
-24-byte node, which takes less space than a flat copy including
-its eight-byte header. The [label test](tests/fixtures/join-space.t)
-builds three labels per input scalar across three complete traversals.
+Above 16 bytes both runtimes link the immutable operands in a
+24-byte node. Each reserves a further 128 KiB within the arena
+for 16,384 pointers to these nodes. Only identical left and right
+operand pointers can reuse a node. The
+[label test](tests/fixtures/join-space.t) builds a long label
+per input scalar across six complete traversals.
 Scalar traversal shares one immutable
 value per ASCII byte in the single-threaded runtime. A
 [repeated traversal](tests/fixtures/scalar-space.t) checks nine passes

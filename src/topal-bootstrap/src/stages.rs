@@ -161,8 +161,8 @@ fn comparison_space_is_reusable_in_both_runtimes() {
 }
 
 // TOPAL-STRING-CONCAT-001 and TOPAL-BOOT-PROFILE-005. Copying
-// the 33-byte labels into 48-byte allocations on all three passes
-// requires 144 MiB. Sharing the prefix uses 24 bytes per join.
+// the 33-byte labels into 48-byte allocations on even three passes
+// requires 144 MiB. Six passes require reuse of linked nodes too.
 #[test]
 fn repeated_labels_share_their_prefix_in_both_runtimes() {
     let work = work();
@@ -179,7 +179,7 @@ fn repeated_labels_share_their_prefix_in_both_runtimes() {
         for (text, last) in [(input.as_slice(), "Z"), ("x🦊".as_bytes(), "🦊")] {
             let output = run(&application, text);
             assert!(output.status.success(), "{}", output.status);
-            let expected = format!("0123456789abcdef0123456789abcdef{last}").repeat(3);
+            let expected = format!("0123456789abcdef0123456789abcdef{last}").repeat(6);
             assert_eq!(output.stdout, expected.as_bytes());
         }
     }

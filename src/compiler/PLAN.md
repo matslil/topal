@@ -1107,3 +1107,22 @@ then migrate helpers and retire the superseded code as specified by
   128 MiB arena. Mix just the two page offsets before selecting an
   aligned slot. Require exact identity of both fields for a hit.
   Repeat the complete fixed-point comparison with unchanged limits.
+* **Step 2, structural comparison.** Under
+  `TOPAL-COMPILER-STRUCTURAL-COMPARISON-001`, evaluate both operands
+  once and align inline Record fields by label. Use canonical
+  numeric conversions per field. For numeric pairs and nested
+  pairs branch to the next comparison only after Equal. Compare
+  all five operators, inferred and classified fields, incompatible
+  shapes and duplicate labels. The
+  [example](../../examples/language/equality-and-ordering.t) reaches
+  279 of 322 and 273 of the original 306. General expression
+  positions, wider products and nonnumeric order remain open.
+* **Step 1, longer String joins.** The structural comparison change
+  reached status 71 during stage 2. Both emitters now reserve a
+  further 128 KiB of the same arena for linked String reuse. The
+  index uses offsets within a page and both complete immutable
+  operand pointers must match. Six traversals of a full input
+  exercise reuse of the 24-byte nodes in the
+  [label test](../topal-bootstrap/tests/fixtures/join-space.t).
+  Retain earlier results across replacements. Avoid testing for
+  the end of a table search until the key matches.
