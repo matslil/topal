@@ -460,6 +460,14 @@ lexical contexts remain open.
   constraint or modular constructor or reduction requires an
   already checked declaration. These [exit tests](src/stages/exits.rs)
   do not qualify execution of the abandoned operation.
+  The compiler also checks [Int evidence](../../examples/language/constraints-and-derived-capabilities.t)
+  and [the other scalar bases](../../examples/language/constraint-fundamental-bases.t).
+  It recognizes closed Boolean identity, nonempty String and
+  literal numeric comparisons, with a zero bound for fractions.
+  A direct parameter at a checked application site runs the typed
+  predicate once. Success carries the original value and failure
+  records the domain and operand position. General proof evaluation,
+  computed arguments and debug metadata remain open.
 * [Traversal control](../../examples/language/traversal-control.t)
   supports Continue and Finish with an Int payload in a List Int
   fold. Finish returns from the current action without invoking the

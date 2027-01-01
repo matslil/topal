@@ -13,6 +13,7 @@ fn check_first_stage() {
 
 pub(super) fn check(compiler: &Path, application: &Path) {
     structural_equality(compiler, application);
+    constraints(compiler, application);
     checked_modular(compiler, application);
     modular(compiler, application);
     dynamic_infinity(compiler, application);
@@ -444,6 +445,60 @@ read is fn (x : Result (Index, lang arithmetic ArithmeticErrorCode)) -> Index
         let output = run(compiler, bad.as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
+    }
+}
+
+// TOPAL-COMPILER-CONSTRAINT-VALIDATE-001 and
+// TOPAL-COMPILER-CONSTRAINT-FUNDAMENTAL-BASES-001.
+fn constraints(compiler: &Path, application: &Path) {
+    let integers =
+        include_str!("../../../../examples/language/constraints-and-derived-capabilities.t");
+    let bases = include_str!("../../../../examples/language/constraint-fundamental-bases.t");
+    check_closed(
+        compiler,
+        application,
+        integers,
+        "(3, true, true, 5, Error ( domain is root.Positive(Int), code is out-of-range ))\n",
+    );
+    check_closed(
+        compiler,
+        application,
+        bases,
+        concat!(
+            "(true, \"Topal\", Rational ( 3, 2 ), true, ",
+            "Error ( domain is root.Pass(Boolean), code is out-of-range ), \"native\", ",
+            "Error ( domain is root.Nonempty(String), code is out-of-range ), Rational ( 1, 2 ), ",
+            "Error ( domain is root.PositiveRational(Rational), code is out-of-range ), 9, ",
+            "Error ( domain is root.Small(Nat), code is out-of-range ))\n"
+        ),
+    );
+    let ir = translate(compiler, integers);
+    assert_eq!(ir.matches("call ptr @predicate.Positive(").count(), 1);
+    assert!(ir.contains("ptr @constraint.Positive.domain, i64 12, i64 12)"));
+    let ir = translate(compiler, bases);
+    assert_eq!(ir.matches("call ptr @constraint.validate(").count(), 4);
+    check_closed(
+        compiler,
+        application,
+        &format!(
+            "{HEADER}Limit is Int constraint {{ x }} x < -12345678901234567890\nLimit -12345678901234567891\n"
+        ),
+        "-12345678901234567891\n",
+    );
+    for bad in [
+        "Positive is Int constraint { x } x > 0\nPositive 0",
+        "Positive is Int constraint { x } x > 0\nPositive -1",
+        "Positive is Int constraint { x } x > 0\nn : Positive is Positive 1 - 2\nn",
+        "Positive is Int constraint { x } x > 0\nPositive true",
+        "Positive is Int constraint { x } x + 1\ntrue",
+        "Limit is Int constraint { x } x < -15\nLimit -14",
+        "Small is Nat constraint { x } x < 10\nSmall 10",
+        "Pass is Boolean constraint { value } value\nPass false",
+        "Name is String constraint { value } value != \"\"\nName \"\"",
+        "Positive is Rational constraint { x } x > 0\nPositive (Rational (-1, 2))",
+        "A is Int constraint { x } x > 0\nB is Int constraint { x } x > 1\nb : B is A 1\nb",
+    ] {
+        reject(compiler, bad);
     }
 }
 

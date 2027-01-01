@@ -1077,3 +1077,16 @@ then migrate helpers and retire the superseded code as specified by
   for short String reuse and start the product table immediately
   after it. Check exact equality on collisions, prior bindings,
   large repeated traversals and complete self-translation.
+* **Step 2, fundamental constraints.** Under
+  `TOPAL-TYPE-CONSTRAINT-VALIDATE-001`,
+  `TOPAL-COMPILER-CONSTRAINT-VALIDATE-001` and
+  `TOPAL-COMPILER-CONSTRAINT-FUNDAMENTAL-BASES-001`, check the
+  predicate in a scope containing its typed argument. Evaluate
+  supported closed comparisons exactly, rejecting failed proofs.
+  At a direct dynamic application call the retained predicate once
+  and return the unchanged operand or a located out-of-range Error.
+  The [tests](../topal-bootstrap/src/stages/rational.rs) cover
+  all five bases, declaration order, mismatched evidence and
+  arbitrary-width integer bounds. The two examples reach 276 of
+  322 and 270 of the original 306. General predicate evaluation,
+  refined debug metadata and computed operands remain open.

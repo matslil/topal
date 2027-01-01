@@ -479,13 +479,16 @@ lex-source is fn (source : String) -> List String
 # even from the internal /intern tokens of retained expression bodies.
 # An unmatched lookup keeps the same two cells throughout the scan.
 # A hit leaves an empty state for one step, then a singleton result.
+# Only a search in progress has a nonempty second entry. The
+# singleton must survive empty values elsewhere in the table.
 key-for is fn (name : String) -> String
   "///" concat name
 
 table-match is fn (state : List String, item : String) -> List String
   needle is second state
-  item
-    = needle then Empty String
+  needle
+    = "" then state
+    = item then Empty String
     otherwise state
 
 table-step is fn (state : List String, item : String) -> List String
@@ -1263,12 +1266,20 @@ arithmetic-result-type is fn (env : List String, x : String) -> String
     = "Int" then "y"
     = "Nat" then "z"
     = "Rational" then "v"
+    = "Boolean" then "~b_"
+    = "String" then "~s_"
     otherwise env nominal-result-type x
+
+nominal-success is fn (ty : String) -> String
+  ty
+    = "~b_" then "b"
+    = "~s_" then "s"
+    otherwise nominal-field (ty, "~")
 
 result-number is fn (ty : String) -> String
   ty byte-count Utf8
     = 1 then ""
-    otherwise nominal-field (ty, "~")
+    otherwise nominal-success ty
 
 success-type is fn (ty : String) -> String
   ty
@@ -3666,6 +3677,137 @@ modular-operation is fn ((env : List String, stack : List String, kind : String,
     = "i" then (env, skip-two rest, kind, tmp, body concat line, globals, increment stamp)
     otherwise bad-expr env
 
+# TOPAL-COMPILER-ANONYMOUS-CAPTURE-001. Sort distinct free names
+# in source spelling order. The private compiler profile only provides
+# equality on Strings, so compare the first different identifier bytes.
+letter-order is fn ((left : String, right : String, order : String), x : String) -> (String, String, String)
+  x
+    = left then (left, right, "after")
+    = right then (left, right, "before")
+    otherwise (left, right, order)
+
+letter-result is fn ((left : String, right : String, order : String)) -> String
+  order
+
+different-letter is fn ((left : String, right : String)) -> String
+  alphabet is "-0123456789abcdefghijklmnopqrstuvwxyz"
+  start is (left, right, "")
+  final is (unicode-scalar-characters alphabet) fold start { state, ch } state letter-order ("" concat ch)
+  right
+    = left then ""
+    = "" then "after"
+    otherwise letter-result final
+
+compare-letter is fn ((other : List String, order : String), x : String) -> (List String, String)
+  y is hd other
+  test is fold-check (order, "", "compare")
+  test
+    = "compare" then (tl other, different-letter (x, y))
+    otherwise (other, order)
+
+name-result is fn ((other : List String, order : String)) -> String
+  order
+    = "" then "before"
+    otherwise order
+
+name-order is fn ((left : String, right : String)) -> String
+  letters is (unicode-scalar-characters right) fold (Empty String) { out, ch } out prepend ("" concat ch)
+  initial is (ordered letters, "")
+  final is (unicode-scalar-characters left) fold initial { state, ch } state compare-letter ("" concat ch)
+  name-result final
+
+# Both limits span zero. Compare absolute decimal magnitudes
+# first by length, then by the spelling of equal-length digits.
+unsigned-part is fn (digits : String, ch : String) -> String
+  ch
+    = "-" then digits
+    otherwise digits concat ch
+
+magnitude-bound is fn (value : String, bound : String) -> String
+  digits is (unicode-scalar-characters value) fold "" { text, ch } text unsigned-part ("" concat ch)
+  limit is (unicode-scalar-characters bound) fold "" { text, ch } text unsigned-part ("" concat ch)
+  left is (unicode-scalar-characters digits) fold "" { text, ch } text concat "a"
+  right is (unicode-scalar-characters limit) fold "" { text, ch } text concat "a"
+  left
+    = right then name-order (digits, limit)
+    otherwise name-order (left, right)
+
+# Equality and order in a checked predicate belong to the base.
+# Compare the signs before the magnitudes. Only a zero bound
+# can use the sign alone for a nonzero reduced fraction.
+constraint-magnitude is fn (left : String, right : String) -> String
+  valid is usable (left, usable (right, "ok"))
+  order is left magnitude-bound right
+  valid
+    = "ok" then order
+    otherwise "bad"
+
+constraint-order is fn ((sign : String, limit : String, digits : String, bound : String)) -> String
+  key is sign concat limit
+  key
+    = "negativezero" then "before"
+    = "negativeyes" then "before"
+    = "zeroyes" then "before"
+    = "zerozero" then "equal"
+    = "zeronegative" then "after"
+    = "yesnegative" then "after"
+    = "yeszero" then "after"
+    = "yesyes" then digits constraint-magnitude bound
+    = "negativenegative" then bound constraint-magnitude digits
+    otherwise "bad"
+
+constraint-relation is fn ((op : String, order : String)) -> String
+  key is op concat order
+  key
+    = "=equal" then "ok"
+    = "!=before" then "ok"
+    = "!=after" then "ok"
+    = ">after" then "ok"
+    = "<before" then "ok"
+    = ">=equal" then "ok"
+    = "<=equal" then "ok"
+    = ">=after" then "ok"
+    = "<=before" then "ok"
+    otherwise "bad"
+
+constraint-comparison is fn ((env : List String, name : String, op : String, value : String)) -> String
+  digits is find-name (env, "/digits/" concat value)
+  bound is find-name (env, "/bound/" concat name)
+  sign is number-fact (env, value)
+  limit is find-name (env, "/bound-sign/" concat name)
+  order is constraint-order (sign, limit, digits, bound)
+  digits
+    = bound then constraint-relation (op, usable (digits, "equal"))
+    otherwise constraint-relation (op, order)
+
+nonempty-proof is fn ((env : List String, value : String)) -> String
+  literal is exact-string (env, value)
+  literal
+    = ":" then "bad"
+    otherwise usable (literal, "ok")
+
+constraint-test is fn ((env : List String, name : String, base : String, value : String)) -> String
+  op is find-name (env, "/predicate/" concat name)
+  base
+    = "b" then fold-check (value, "@truth", fold-check (op, "true", "ok"))
+    = "s" then fold-check (op, "!=", nonempty-proof (env, value))
+    otherwise constraint-comparison (env, name, op, value)
+
+constraint-argument is fn ((env : List String, kind : String, base : String, value : String)) -> String
+  key is base concat kind
+  key
+    = "ni" then literal-kind (number-fact (env, value))
+    otherwise kind
+
+constrained-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  name is second stack
+  base is find-name (env, "/base/" concat name)
+  actual is constraint-argument (env, kind, base, value)
+  proof is fold-check (actual, base, constraint-test (env, name, base, value))
+  proof
+    = "ok" then (env, skip-two stack, base, value, body, globals, stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
@@ -3687,6 +3829,7 @@ accept-value is fn ((env : List String, stack : List String, kind : String, valu
     = "range-upper" then observe-range (env, stack, kind, value, body, globals, stamp)
     = "range-lower-inclusive?" then observe-range (env, stack, kind, value, body, globals, stamp)
     = "range-upper-inclusive?" then observe-range (env, stack, kind, value, body, globals, stamp)
+    = "refine" then constrained-value (env, stack, kind, value, body, globals, stamp)
     = "wrapped" then modular-operation (env, stack, kind, value, body, globals, stamp)
     = "integer" then integer-op (env, stack, kind, value, body, globals, stamp)
     = "ratio" then integer-op (env, stack, kind, value, body, globals, stamp)
@@ -4431,15 +4574,30 @@ literal-sign is fn (digits : String) -> String
 # The active block and loop keep a positional prefix used by
 # local-reference. Insert facts outside it, including in a loop
 # nested inside a block. Other scopes allow constant-time extension.
-literal-scope is fn ((env : List String, global : String, digits : String)) -> List String
+literal-details is fn ((env : List String, global : String, digits : String, evidence : String)) -> List String
   key is key-for ("/natural/" concat global)
-  evidence is literal-sign digits
-  outer is (Empty String) prepend evidence prepend key
+  exact is key-for ("/digits/" concat global)
+  outer is (Empty String) prepend digits prepend exact prepend evidence prepend key
   first is hd env
   first
-    = "//block" then (tl env) prepend evidence prepend key prepend first
+    = "//block" then (tl env) prepend digits prepend exact prepend evidence prepend key prepend first
     = "//loop" then (ordered env) fold outer { state, x } state prepend x
-    otherwise env prepend evidence prepend key
+    otherwise env prepend digits prepend exact prepend evidence prepend key
+
+literal-scope is fn ((env : List String, global : String, digits : String)) -> List String
+  literal-details (env, global, digits, literal-sign digits)
+
+sign-agreement is fn (a : String, b : String) -> String
+  a
+    = b then "yes"
+    otherwise "negative"
+
+fraction-sign is fn ((numerator : String, denominator : String, nonzero : String)) -> String
+  direction is literal-sign numerator
+  sign is literal-sign denominator
+  nonzero
+    = "0" then "zero"
+    otherwise direction sign-agreement sign
 
 # TOPAL-SYN-NUM-001. A fractional group starts after three digits.
 # An ungrouped fraction can have any positive length. Preserve the
@@ -4510,7 +4668,7 @@ fraction-constant is fn ((env : List String, stack : List String, body : String,
   tmp is "%r" concat stamp
   code is body concat (numeric-call (tmp, "q", "ratio.new", left, right))
   fact is (unicode-scalar-characters numerator) fold "0" { state, ch } state fraction-nonzero ("" concat ch)
-  scope is literal-scope (env, tmp, fact)
+  scope is literal-details (env, tmp, "", fraction-sign (numerator, denominator, fact))
   valid is usable (numerator, denominator)
   valid
     = "bad" then bad-expr env
@@ -4821,61 +4979,6 @@ select-field is fn ((env : List String, stack : List String, kind : String, valu
     = "" then bad-expr env
     otherwise accept-value (env, tl stack, ty, ref, body, globals, stamp)
 
-# TOPAL-COMPILER-ANONYMOUS-CAPTURE-001. Sort distinct free names
-# in source spelling order. The private compiler profile only provides
-# equality on Strings, so compare the first different identifier bytes.
-letter-order is fn ((left : String, right : String, order : String), x : String) -> (String, String, String)
-  x
-    = left then (left, right, "after")
-    = right then (left, right, "before")
-    otherwise (left, right, order)
-
-letter-result is fn ((left : String, right : String, order : String)) -> String
-  order
-
-different-letter is fn ((left : String, right : String)) -> String
-  alphabet is "-0123456789abcdefghijklmnopqrstuvwxyz"
-  start is (left, right, "")
-  final is (unicode-scalar-characters alphabet) fold start { state, ch } state letter-order ("" concat ch)
-  right
-    = left then ""
-    = "" then "after"
-    otherwise letter-result final
-
-compare-letter is fn ((other : List String, order : String), x : String) -> (List String, String)
-  y is hd other
-  test is fold-check (order, "", "compare")
-  test
-    = "compare" then (tl other, different-letter (x, y))
-    otherwise (other, order)
-
-name-result is fn ((other : List String, order : String)) -> String
-  order
-    = "" then "before"
-    otherwise order
-
-name-order is fn ((left : String, right : String)) -> String
-  letters is (unicode-scalar-characters right) fold (Empty String) { out, ch } out prepend ("" concat ch)
-  initial is (ordered letters, "")
-  final is (unicode-scalar-characters left) fold initial { state, ch } state compare-letter ("" concat ch)
-  name-result final
-
-# Both limits span zero. Compare absolute decimal magnitudes
-# first by length, then by the spelling of equal-length digits.
-unsigned-part is fn (digits : String, ch : String) -> String
-  ch
-    = "-" then digits
-    otherwise digits concat ch
-
-magnitude-bound is fn (value : String, bound : String) -> String
-  digits is (unicode-scalar-characters value) fold "" { text, ch } text unsigned-part ("" concat ch)
-  limit is (unicode-scalar-characters bound) fold "" { text, ch } text unsigned-part ("" concat ch)
-  left is (unicode-scalar-characters digits) fold "" { text, ch } text concat "a"
-  right is (unicode-scalar-characters limit) fold "" { text, ch } text concat "a"
-  left
-    = right then name-order (digits, limit)
-    otherwise name-order (left, right)
-
 representative is fn ((env : List String, ty : String, digits : String)) -> String
   sign is natural-digits digits
   sign
@@ -4917,6 +5020,8 @@ static-operand is fn ((env : List String, stack : List String, body : String, gl
   kind is find-name (env, "/constructor/" concat x)
   kind
     = "modular" then (env, stack, "representative", declared-number (x, "E"), body, globals, stamp)
+    = "int" then (env, stack prepend x prepend "refine", "", "", body, globals, stamp)
+    = "refined" then (env, stack prepend x prepend "refine", "", "", body, globals, stamp)
     otherwise bad-expr env
 
 explicit-reduction is fn ((env : List String, stack : List String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
@@ -4980,12 +5085,19 @@ entry-open is fn ((env : List String, stack : List String, kind : String, value 
     = "(" then (env, stack prepend "entry-head", "", "", body, globals, stamp)
     otherwise bad-expr env
 
+proof-position is fn ((env : List String, stack : List String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tag is hd stack
+  tag
+    = "refine" then (env, skip-two stack, "proof-row", second stack, body, globals, stamp)
+    otherwise bad-expr env
+
 primary is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
   x
     = "_" then bad-expr env
     = "Completed" then accept-value (env, stack, "d", "0", body, globals, stamp)
     = "Effects" then (env, stack, "open-row", "", body, globals, stamp)
     = "/site" then (env, stack, "site-line", "", body, globals, stamp)
+    = "/prove" then proof-position (env, stack, body, globals, stamp)
     = "/product" then (env, stack, "site-line", "", body, globals, stamp)
     = "/power" then (env, stack, "site-line", "", body, globals, stamp)
     = "/modulo" then (env, stack, "site-line", "", body, globals, stamp)
@@ -5301,6 +5413,22 @@ nominal-operand is fn ((env : List String, stack : List String, kind : String, v
     = "" then after-value (env, stack, kind, value, body, globals, stamp, x)
     otherwise result-operand (env, stack, kind, value, body, globals, stamp, x)
 
+dynamic-predicate is fn ((env : List String, stack : List String, name : String, body : String, globals : String, stamp : String, x : String)) -> (List String, List String, String, String, String, String, String)
+  ref is local-reference (env, x)
+  base is find-name (env, "/base/" concat name)
+  output is find-name (env, "/checked/" concat name)
+  param is find-name (env, "/parameter/" concat ref)
+  valid is fold-check (param, base, fold-check (find-name (env, x), base, usable (base, "ok")))
+  tmp is "%r" concat stamp
+  test is "%condition." concat stamp
+  code is test concat " = call ptr @predicate." concat name concat "(ptr " concat ref concat ")
+"
+  line is tmp concat " = call ptr @constraint.validate(ptr " concat ref concat ", ptr " concat test concat ", ptr @constraint." concat name concat ".domain, i64 " concat (second stack) concat ", i64 " concat (hd stack) concat ")
+"
+  valid
+    = "ok" then accept-value (env, skip-two stack, output, tmp, body concat code concat line, globals, increment stamp)
+    otherwise bad-expr env
+
 expression-token is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String), x : String) -> (List String, List String, String, String, String, String, String)
   kind
     = "t" then type-tail (env, stack, kind, value, body, globals, stamp, x)
@@ -5343,6 +5471,9 @@ expression-token is fn ((env : List String, stack : List String, kind : String, 
     = "remainder" then nested-entry (env, stack, kind, value, body, globals, stamp, x)
     = "entry-open" then entry-open (env, stack, kind, value, body, globals, stamp, x)
     = "representative" then modular-argument (env, stack, value, body, globals, stamp, x)
+    = "proof-row" then (env, stack prepend x, "proof-col", value, body, globals, stamp)
+    = "proof-col" then (env, stack prepend x, "proof-check", value, body, globals, stamp)
+    = "proof-check" then dynamic-predicate (env, stack, value, body, globals, stamp, x)
     = "numeric-row" then (env, stack prepend x, "numeric-col", value, body, globals, stamp)
     = "numeric-col" then (env, stack prepend x, "numeric-check", value, body, globals, stamp)
     = "numeric-check" then dynamic-representative (env, stack, value, body, globals, stamp, x)
@@ -7335,6 +7466,9 @@ measure-scope is fn ((env : List String, name : String, position : String, left 
 numeric-parameter is fn ((env : List String, ty : String, name : String)) -> List String
   ty
     = "q" then env prepend ty prepend (key-for ("/parameter/%x." concat name))
+    = "n" then env prepend ty prepend (key-for ("/parameter/%x." concat name))
+    = "b" then env prepend ty prepend (key-for ("/parameter/%x." concat name))
+    = "s" then env prepend ty prepend (key-for ("/parameter/%x." concat name))
     = "i" then env prepend ty prepend (key-for ("/parameter/%x." concat name))
     otherwise env
 
@@ -8692,12 +8826,47 @@ ordinary-classified is fn ((pubs : List String, env : List String, mode : String
     = "done" then local-line (pubs, env, mode, result-ty, ty, value, body, globals, stamp, (after-tokens tokens) prepend (hd line))
     otherwise bad-file line
 
+# A classified binding needs evidence for the entire initializer.
+# Retain the literal facts through the last expression step and
+# forget the evidence only when the base operand is consumed.
+evidence-result is fn ((env : List String, stack : List String, ty : String, ref : String, code : String, data : String, mark : String), name : String) -> (String, String, String, String, String)
+  path is stack prepend name prepend "refine"
+  end-expr (constrained-value (env, path, ty, ref, code, data, mark))
+
+evidence-expression is fn ((env : List String, line : List String, body : String, globals : String, stamp : String)) -> (String, String, String, String, String)
+  tokens is skip-two line
+  initial is (env, Empty String, "", "", body, globals, stamp)
+  final is tokens fold initial { state, x } state expression-step x
+  final evidence-result (second line)
+
+constraint-initializer is fn ((pubs : List String, env : List String, mode : String, result-ty : String, base : String, value : String, body : String, globals : String, stamp : String, line : List String, valid : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  name is hd line
+  answer is evidence-expression (env, line, body, globals, stamp)
+  ref is expr-value answer
+  code is (expr-code answer) concat "%x." concat name concat " = " concat (alias-value (base, ref)) concat "
+"
+  checked is fold-check (valid, "ok", usable (ref, fold-check (expr-type answer, base, vacant (env, name))))
+  checked
+    = "ok" then (pubs, local-binding (env, name, base, ref, mode), mode, result-ty, "", "", code, expr-data answer, expr-stamp answer, Empty String)
+    otherwise bad-file line
+
+constraint-classified is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  ty is third line
+  base is find-name (env, "/base/" concat ty)
+  source is more line
+  valid is fold-check (hd source, "is", fold-check (second source, ty, "ok"))
+  refined is env prepend ty prepend (key-for ("/evidence/" concat (hd line)))
+  form is fold-check (base, "", "ordinary")
+  form
+    = "ordinary" then ordinary-classified (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise constraint-initializer (pubs, refined, mode, result-ty, base, value, body, globals, stamp, (tl source) prepend (hd line), valid)
+
 classified-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   ty is fold-check (hd (more line), "is", third line)
   ty
     = "Scope" then local-line (pubs, env, mode, result-ty, "w", value, body, globals, stamp, (tl (more line)) prepend (hd line))
     = "Function" then classified-function (pubs, env, mode, result-ty, "f", value, body, globals, stamp, (tl (more line)) prepend (hd line))
-    otherwise ordinary-classified (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    otherwise constraint-classified (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
 # A Record retained as fields has no ordinary value operand.
 # Delay only a complete root product until the display boundary.
@@ -10757,18 +10926,88 @@ enum-line is fn ((pubs : List String, env : List String, mode : String, result-t
     = "ok" then (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
     otherwise bad-file line
 
-# TOPAL-COMPILER-CONSTRAINT-VALUE-001. The only name in
-# scope while checking this predicate is its Int parameter.
-# Retain the checked source separately from the observation name.
-int-constraint is fn (tokens : List String) -> String
+# TOPAL-COMPILER-CONSTRAINT-VALIDATE-001. A retained declaration
+# checks the predicate in a scope containing only its typed argument.
+predicate-input is fn (family : String) -> String
+  family
+    = "Boolean" then "b"
+    = "String" then "s"
+    = "Int" then "i"
+    = "Nat" then "n"
+    = "Rational" then "q"
+    otherwise ""
+
+constraint-family is fn (family : String) -> String
+  family
+    = "Int" then "int"
+    otherwise usable (predicate-input family, "refined")
+
+constraint-syntax is fn (tokens : List String) -> String
   form is more tokens
   param is third form
   tail is more form
   a is fold-check (hd form, "constraint", fold-check (second form, "{", id-name param))
-  b is fold-check (a, "ok", fold-check (hd tail, "}", "int"))
-  scope is (Empty String) prepend "i" prepend (key-for param)
-  result is simple-expr (scope, tl tail, "", "", "0")
-  fold-check (expr-type result, "b", usable (expr-value result, b))
+  b is fold-check (a, "ok", fold-check (hd tail, "}", constraint-family (third tokens)))
+  usable (hd (tl tail), b)
+
+# A closed comparison against zero needs only direction and
+# zero evidence. Keep an arbitrary canonical Int bound for other
+# integer comparisons. Unsupported proofs cannot admit a literal.
+string-proof is fn ((op : String, terms : List String)) -> String
+  kind is hd terms
+  literal is second terms
+  direct is fold-check (kind, q"""q, fold-check (literal, "/empty-string", op))
+  kind
+    = "/intern" then fold-check (literal, "@empty", op)
+    otherwise direct
+
+predicate-limit is fn ((ty : String, op : String, terms : List String)) -> String
+  x is hd terms
+  check is fold-check (second terms, "", "ok")
+  ty
+    = "b" then fold-check (op, "", "true")
+    = "s" then fold-check (third terms, "", string-proof (op, terms))
+    otherwise fold-check (check, "ok", usable (integer-value x, op))
+
+predicate-proof is fn ((ty : String, param : String, terms : List String)) -> String
+  operator is predicate-limit (ty, second terms, skip-two terms)
+  fold-check (hd terms, param, operator)
+
+predicate-output is fn (ty : String) -> String
+  ty
+    = "b" then "~b_"
+    = "s" then "~s_"
+    = "i" then "y"
+    = "n" then "z"
+    = "q" then "v"
+    otherwise ""
+
+predicate-module is fn ((name : String, param : String, family : String, ref : String, code : String)) -> String
+  label is "@constraint." concat name concat ".domain"
+  declaration is label concat " = " concat (encode ("root." concat name concat "(" concat family concat ")"))
+  declaration concat "define internal ptr @predicate." concat name concat "(ptr %x." concat param concat ") {
+" concat code concat "ret ptr " concat ref concat "
+}
+"
+
+# The same binding supplies the executable predicate and the
+# evidence for checking closed operands. It cannot capture a root.
+predicate-definition is fn ((env : List String, name : String, line : List String, data : String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  family is third line
+  ty is predicate-input family
+  param is third (more line)
+  terms is tl (more (more line))
+  local is (Empty String) prepend ty prepend (key-for param) prepend (".predicate." concat name) prepend (key-for "/function")
+  answer is simple-expr (local, terms, "", "", "0")
+  code is predicate-module (name, param, family, expr-value answer, expr-code answer)
+  scope is env prepend ty prepend (key-for ("/base/" concat name)) prepend (predicate-output ty) prepend (key-for ("/checked/" concat name))
+  bound is integer-value (third terms)
+  facts is scope prepend bound prepend (key-for ("/bound/" concat name)) prepend (literal-sign bound) prepend (key-for ("/bound-sign/" concat name))
+  fields is facts prepend (predicate-proof (ty, param, terms)) prepend (key-for ("/predicate/" concat name))
+  valid is fold-check (expr-type answer, "b", usable (expr-value answer, "ok"))
+  valid
+    = "ok" then (fields, fields, "initial", "", "", "", "", data concat (expr-data answer) concat code, "", Empty String)
+    otherwise bad-file line
 
 # A nonempty finite interval containing zero needs no comparison
 # of arbitrary magnitudes. ModNat additionally fixes its lower bound.
@@ -10867,8 +11106,7 @@ constructor-family is fn (pubs : List String, line : List String) -> String
   family
     = "ModNat" then modular-limits (family, declared-limits (pubs, more line))
     = "ModInt" then modular-limits (family, declared-limits (pubs, more line))
-    = "Int" then int-constraint line
-    otherwise "bad"
+    otherwise constraint-syntax line
 
 constructor-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   name is hd line
@@ -10882,7 +11120,7 @@ constructor-line is fn ((pubs : List String, env : List String, mode : String, r
   valid
     = "modular" then modular-definition (next, name, declared-limits (pubs, more line), globals concat prior)
     = "bad" then bad-file line
-    otherwise (next, next, "initial", "", "", "", "", globals concat prior, "", Empty String)
+    otherwise predicate-definition (next, name, line, globals concat prior)
 
 constraint-head is fn (tail : String) -> String
   tail
@@ -10894,6 +11132,10 @@ declaration-head is fn ((form : String, tail : String)) -> String
     = "ModInt" then "//constructor"
     = "ModNat" then "//constructor"
     = "Int" then constraint-head tail
+    = "Nat" then constraint-head tail
+    = "String" then constraint-head tail
+    = "Rational" then constraint-head tail
+    = "Boolean" then constraint-head tail
     otherwise form
 
 interval-declaration is fn (line : List String) -> String
@@ -11724,6 +11966,10 @@ nominal-text is fn ((ty : String, value : String, slot : String)) -> String
 number-result-text is fn ((ty : String, value : String, slot : String)) -> String
   success is result-number ty
   success
+    = "b" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @boolean.text)
+"
+    = "s" then slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @f..display.render)
+"
     = "" then nominal-text (nominal-field (ty, "E"), value, slot)
     otherwise slot concat " = call ptr @result.text(ptr " concat value concat ", ptr @" concat success concat ".text)
 "
@@ -13736,13 +13982,55 @@ lower-unit is fn ((tokens : List String, support : String, context : List String
   final is tokens fold start { state, x } state file-step x
   file-end final
 
+# Keep leading constraint definitions in front of reordered
+# functions. Reorder only the suffix, leaving the initializer
+# order and forward-reference checks in that suffix intact.
+prefix-line is fn ((prefix : List String, pending : List String, rest : List String, mode : String, x : String)) -> (List String, List String, List String, String)
+  line is ordered pending
+  form is hd (more line)
+  form
+    = "constraint" then ((prepend-all (prefix, line)) prepend x, Empty String, rest, mode)
+    otherwise (prefix, Empty String, (prepend-all (rest, line)) prepend x, "rest")
+
+prefix-word is fn ((prefix : List String, pending : List String, rest : List String, mode : String, x : String)) -> (List String, List String, List String, String)
+  mode
+    = "rest" then (prefix, pending, rest prepend x, mode)
+    otherwise (prefix, pending prepend x, rest, mode)
+
+constraint-prefix-step is fn ((prefix : List String, pending : List String, rest : List String, mode : String), x : String) -> (List String, List String, List String, String)
+  phase is fold-check (mode, "", x)
+  phase
+    = "
+" then prefix-line (prefix, pending, rest, mode, x)
+    otherwise prefix-word (prefix, pending, rest, mode, x)
+
+restore-prefix is fn ((tokens : List String, scope : List String), prefix : List String) -> (List String, List String)
+  (prepend-all (tokens, prefix), scope)
+
+prefix-end is fn ((prefix : List String, pending : List String, rest : List String, mode : String), scope : List String) -> (List String, List String)
+  suffix is ordered (prepend-all (rest, ordered pending))
+  (declaration-order (suffix, scope)) restore-prefix prefix
+
+ordered-prefix is fn (tokens : List String, scope : List String) -> (List String, List String)
+  nil is Empty String
+  initial is (nil, nil, nil, "")
+  final is tokens fold initial { state, x } state constraint-prefix-step x
+  final prefix-end scope
+
+dependency-order is fn (tokens : List String) -> (List String, List String)
+  first is hd (more tokens)
+  scope is retry-scope tokens
+  first
+    = "constraint" then tokens ordered-prefix scope
+    otherwise declaration-order (tokens, scope)
+
 ordered-retry is fn ((tokens : List String, scope : List String), context : List String) -> String
   lower-unit (tokens, hd context, tl context, scope)
 
 ordered-unit is fn ((tokens : List String, support : String, context : List String)) -> String
   module is lower-unit (tokens, support, context, Empty String)
   module
-    = "" then (declaration-order (tokens, retry-scope tokens)) ordered-retry (context prepend support)
+    = "" then (dependency-order tokens) ordered-retry (context prepend support)
     otherwise module
 
 # Share identical immutable String data across functions and matchers.
@@ -13806,6 +14094,7 @@ needs-index is fn (prior : String, x : String) -> String
     = "characters" then "characters"
     = "Character" then "index"
     = "character-at" then "index"
+    = "constraint" then "index"
     = "character-count" then "index"
     = "entry-count" then "index"
     = "select-index" then "index"
@@ -14246,6 +14535,7 @@ arithmetic-site is fn (needed : List String, token : String) -> List String
     = "/power" then needed prepend "yes" prepend (key-for token)
     = "/product" then needed prepend "yes" prepend (key-for token)
     = "/validate" then needed prepend "yes" prepend (key-for token)
+    = "/prove" then needed prepend "yes" prepend (key-for token)
     otherwise needed
 
 # Confirm the distinguished operand before checking the other
@@ -14354,6 +14644,23 @@ success:
 "llvm
     otherwise ""
 
+# A successful constraint carries the unchanged operand. The
+# predicate and its exact domain are fixed at the call site.
+constraint-validation is fn (needed : String) -> String
+  needed
+    = "yes" then llvm"define internal ptr @constraint.validate(ptr %v, ptr %test, ptr %domain, i64 %line, i64 %column) {
+  %accepted = icmp ne ptr %test, null
+  br i1 %accepted, label %success, label %failure
+failure:
+  %bad = call ptr @result.error(ptr %domain, i32 0, i64 %line, i64 %column)
+  ret ptr %bad
+success:
+  %ok = call ptr @result.ok(ptr %v)
+  ret ptr %ok
+}
+"llvm
+    otherwise ""
+
 arithmetic-results is fn (tokens : List String) -> String
   sites is tokens fold (Empty String) { state, x } state arithmetic-site x
   division is include-division (find-name (sites, "/site"))
@@ -14364,7 +14671,8 @@ arithmetic-results is fn (tokens : List String) -> String
   fields is include-provenance (find-name (sites, "/provenance"))
   products is include-products (find-name (sites, "/product"))
   validations is nominal-validation (find-name (sites, "/validate"))
-  code is division concat make concat power concat checks concat modulo concat products concat validations
+  evidence is constraint-validation (find-name (sites, "/prove"))
+  code is division concat make concat power concat checks concat modulo concat products concat validations concat evidence
   code
     = "" then fields
     otherwise fields concat (arithmetic-failures "") concat code
@@ -14408,6 +14716,7 @@ numeric-library is fn (needed : String, token : String) -> String
     = "ModInt" then "division"
     = "ModNat" then "division"
     = "/power" then "fraction"
+    = "/prove" then "fraction"
     = "/product" then "fraction"
     = "/check" then "fraction"
     = "/narrow" then "fraction"
@@ -16874,6 +17183,11 @@ constructor-site is fn ((names : List String, prior : String, before : String, e
   key
     = "is/ModNat" then (names prepend "yes" prepend (key-for before), x, prior, before)
     = "is/ModInt" then (names prepend "yes" prepend (key-for before), x, prior, before)
+    = "Int/constraint" then (names prepend "proof" prepend (key-for earlier), x, prior, before)
+    = "Nat/constraint" then (names prepend "proof" prepend (key-for earlier), x, prior, before)
+    = "Boolean/constraint" then (names prepend "proof" prepend (key-for earlier), x, prior, before)
+    = "Rational/constraint" then (names prepend "proof" prepend (key-for earlier), x, prior, before)
+    = "String/constraint" then (names prepend "proof" prepend (key-for earlier), x, prior, before)
     otherwise (names, x, prior, before)
 
 site-names is fn ((names : List String, prior : String, before : String, earlier : String)) -> List String
@@ -16881,8 +17195,12 @@ site-names is fn ((names : List String, prior : String, before : String, earlier
 
 nominal-site is fn ((sites : List String, out : List String, prior : List String, names : List String, token : String)) -> List String
   known is find-name (names, hd out)
-  known
+  tag is fold-check (token, "constraint", "declaration")
+  site is fold-check (tag, "bad", known)
+  site
+    = "bad" then out prepend token
     = "yes" then checked-position (out, token, second sites, third sites, "/validate")
+    = "proof" then checked-position (out, token, second sites, third sites, "/prove")
     otherwise positioned-token (out, token, second sites, third sites, prior)
 
 # A dynamic infinity product reports the original operator site.
