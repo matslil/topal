@@ -25338,14 +25338,37 @@ link-app-token is fn ((env : List String, pending : List String, out : List Stri
 
 # Extend the work list while rewriting a selected body under its
 # original namespace. Each helper is reached at most once.
-link-definition is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String), chunks : List String) -> (List String, List String, List String, List String, String)
+# A parameter obscures a same-module helper with the same
+# spelling. Index the source header before following references.
+link-argument is fn ((names : List String, prior : String), word : String) -> (List String, String)
+  word
+    = ":" then (names prepend "yes" prepend (key-for prior), word)
+    otherwise (names, word)
+
+link-arguments is fn ((names : List String, prior : String)) -> List String
+  names
+
+link-use is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String), names : List String) -> (List String, String, List String, List String, String, List String)
+  (env, scope, pending, out, valid, names)
+
+link-local is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String, names : List String), word : String) -> (List String, String, List String, List String, String, List String)
+  bound is find-name (names, word)
+  next is (env, scope, pending, out, valid)
+  bound
+    = "yes" then (env, scope, pending, out prepend word, link-check-word (env, word, valid), names)
+    otherwise (next link-reference word) link-use names
+
+link-definition is fn ((env : List String, scope : String, pending : List String, out : List String, valid : String, names : List String), chunks : List String) -> (List String, List String, List String, List String, String)
   (env, pending, chunks, out, valid)
 
 link-expand is fn ((env : List String, pending : List String, chunks : List String, out : List String, valid : String, symbol : String)) -> (List String, List String, List String, List String, String)
   scope is flow-get (env, symbol, "scope")
   words is flow-items (chunks, symbol, "body")
-  initial is (env, scope, tl pending, out, usable (hd words, valid))
-  final is words fold initial { state, x } state link-reference x
+  header is first-row words
+  names is link-arguments (header fold (Empty String, "") { state, x } state link-argument x)
+  rest is tl words
+  initial is (env, scope, tl pending, out prepend symbol, usable (hd words, valid), names)
+  final is rest fold initial { state, x } state link-local x
   final link-definition chunks
 
 link-step is fn ((env : List String, pending : List String, chunks : List String, out : List String, valid : String), unused : String) -> (List String, List String, List String, List String, String)
@@ -26039,6 +26062,16 @@ app-entry is fn ((env : List String, work : List String, values : List String, s
     = "L" then app-instruction (env, work, values, site, code concat items, data, mark, out, app-two ("cons", a, b))
     otherwise app-fail env
 
+app-instance-key is fn ((name : String, ty : String)) -> String
+  "/instance/" concat name concat "/" concat ty
+
+app-resolve is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, name : String, ty : String, ref : String)) -> (List String, List String, List String, String, String, String, String)
+  key is app-instance-key (name, ty)
+  instance is flow-get (env, "symbol", key)
+  instance
+    = "" then app-ordinary (env, work, values, site, code, data, mark, name, ty, ref)
+    otherwise app-ordinary (env, work, values, site, code, data, mark, key, ty, ref)
+
 app-invoke is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, op : String, ty : String, ref : String)) -> (List String, List String, List String, String, String, String, String)
   op
     = "entry-count" then app-size (env, work, values, site, code, data, mark, ty, ref)
@@ -26061,7 +26094,7 @@ app-invoke is fn ((env : List String, work : List String, values : List String, 
     = "unicode-whitespace-character" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "unicode-line-feed-character" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
     = "unicode-carriage-return-character" then app-char-op (env, work, values, site, code, data, mark, op, ty, ref)
-    otherwise app-ordinary (env, work, values, site, code, data, mark, op, ty, ref)
+    otherwise app-resolve (env, work, values, site, code, data, mark, op, ty, ref)
 
 app-literal is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, ty : String, text : String)) -> (List String, List String, List String, String, String, String, String)
   name is "@app.value." concat mark
@@ -26587,7 +26620,7 @@ br i1 " concat cond concat ", label %" concat label concat ".yes, label %" conca
 " concat label concat ".yes:
 "
   state is skip-two values
-  next is (skip-two work) prepend (second work) prepend label prepend "/alternative" prepend (hd work) prepend "/arm"
+  next is (tl work) prepend label prepend "/alternative" prepend (hd work) prepend "/arm"
   kind is hd values
   kind
     = "b" then (env, next, state, site, code concat line, data, increment mark)
@@ -26613,6 +26646,21 @@ app-action is fn (line : List String) -> List String
     = "otherwise" then tl line
     otherwise after-tokens (cut-at (line, "then"))
 
+# A comparison may fall through to another comparison. Retain
+# the evaluated subject. Only the matching action is executed.
+app-case-chain is fn ((ty : String, first : List String, last : List String, marker : String)) -> String
+  pair is app-case-shape (ty, first, last)
+  test is fold-check (app-rank (hd first), "test", usable (second first, "test"))
+  marker
+    = "/end-arms" then fold-check (app-case-tail last, "ok", pair)
+    otherwise test
+
+app-alternative is fn (work : List String) -> List String
+  key is third work
+  key
+    = "/end-arms" then (more work) prepend (second work) prepend "/arm"
+    otherwise (tl work) prepend "/decision"
+
 app-decision is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
   a is flow-items (env, hd work, "line")
   b is flow-items (env, second work, "line")
@@ -26620,10 +26668,10 @@ app-decision is fn ((env : List String, work : List String, values : List String
   last is app-pattern b
   ty is hd values
   ref is second values
-  pair is app-case-shape (ty, first, last)
+  pair is app-case-chain (ty, first, last, third work)
   mode is app-subject-kind ty
   next is work prepend "/test" prepend (hd first) prepend "/binary"
-  valid is fold-check (app-case-tail last, "ok", fold-check (third values, "", pair))
+  valid is fold-check (third values, "", pair)
   valid
     = "pair" then app-case-test (env, work, values prepend ref prepend mode, site, code, data, mark)
     = "test" then (env, flow-eval (tl first, next), values prepend ref prepend ty, site, code, data, mark)
@@ -26673,7 +26721,7 @@ app-arm-return is fn ((env : List String, work : List String, values : List Stri
 app-statement-mode is fn ((word : String, kids : List String)) -> String
   kids
     Empty then "value"
-    Entry (one, rest) then fold-check (third kids, "", usable (second kids, "decision"))
+    Entry (one, rest) then usable (second kids, "decision")
 
 app-statement-action is fn ((op : String, word : String, kids : List String)) -> String
   op
@@ -26690,7 +26738,7 @@ app-statement-kind is fn ((op : String, word : String, kids : List String)) -> S
 app-statement is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, row : String, line : List String)) -> (List String, List String, List String, String, String, String, String)
   kids is flow-lines (env, row)
   key is app-statement-kind (second line, third line, kids)
-  decision is work prepend (second kids) prepend (hd kids) prepend "/decision"
+  decision is (flow-append (kids, work prepend "/end-arms")) prepend "/decision"
   action is fold-check (hd values, "", key)
   action
     = "fn" then app-function (env, work, values, site, code, data, mark, row, line)
@@ -26727,7 +26775,7 @@ app-dispatch is fn ((env : List String, work : List String, values : List String
     = "/test" then app-case-test (env, work, values, site, code, data, mark)
     = "/arm" then app-arm (env, work, values, site, code, data, mark)
     = "/arm-return" then app-arm-return (env, work, values, site, code, data, mark)
-    = "/alternative" then (env, (tl work) prepend "/arm", values, site, code concat (hd work) concat ".no:
+    = "/alternative" then (env, app-alternative work, values, site, code concat (hd work) concat ".no:
 ", data, mark)
     otherwise app-parts (env, work, values, site, code, data, mark, op)
 
@@ -26778,9 +26826,90 @@ app-accept is fn ((env : List String, row : List String)) -> (List String, Strin
     Empty then (env, "", "", row)
     Entry (one, rest) then (scope, second parts, third parts, Empty String)
 
+# TOPAL-COMPILER-LIBRARY-GENERIC-001. A checked specialization
+# belongs to the exact argument shape of its declaration. Bind the
+# classifier variable under a capability in the parameter only.
+# Recheck the complete body and direct helper calls for each admitted
+# scalar substitution. No spelling of the variable survives at run time.
+app-bound is fn (capability : String) -> String
+  capability
+    = "Type" then "ok"
+    = "Equality" then "ok"
+    otherwise ""
+
+app-variable is fn (words : List String) -> String
+  third-word is third words
+  open is hd (more words)
+  valid is fold-check (open, "(", fold-check (second words, ":", app-bound (hd words)))
+  valid
+    = "ok" then third-word
+    otherwise ""
+
+app-detected is fn ((word : String, prior : String, key : String)) -> String
+  fresh is fold-check (prior, "", word)
+  fresh
+    = ")" then key
+    otherwise prior
+
+app-detect is fn ((out : List String, prior : String), word : String) -> (List String, String)
+  key is app-variable out
+  name is app-detected (word, prior, key)
+  (out prepend word, name)
+
+app-discovered is fn ((out : List String, name : String)) -> String
+  name
+
+app-special-word is fn ((name : String, ty : String, out : List String, word : String)) -> (String, String, List String)
+  word
+    = name then (name, ty, out prepend ty)
+    otherwise (name, ty, out prepend word)
+
+app-special-token is fn ((name : String, ty : String, out : List String), word : String) -> (String, String, List String)
+  next is app-variable out
+  complete is fold-check (word, ")", next)
+  complete
+    = ty then (name, ty, (tl (more out)) prepend ty)
+    otherwise app-special-word (name, ty, out, word)
+
+app-special-end is fn ((name : String, ty : String, out : List String)) -> List String
+  ordered out
+
+app-special is fn ((name : String, ty : String, tokens : List String)) -> List String
+  initial is (name, ty, Empty String)
+  app-special-end (tokens fold initial { state, x } state app-special-token x)
+
+app-published is fn ((env : List String, tokens : List String, name : String, row : List String)) -> (List String, String, String, List String, String)
+  parts is more row
+  key is app-instance-key (hd row, second row)
+  symbol is flow-get (env, "symbol", key)
+  valid is fold-check (symbol, "", usable (hd row, "ok"))
+  scope is app-declare (env, key, second row, third row, hd parts)
+  valid
+    = "ok" then (scope, second parts, third parts, tokens, name)
+    otherwise (env, "", "", tokens, name)
+
+app-instance is fn ((env : List String, data : String, mark : String, tokens : List String, name : String), ty : String) -> (List String, String, String, List String, String)
+  concrete is app-special (name, ty, tokens)
+  mark
+    = "" then (env, data, mark, tokens, name)
+    otherwise app-published (env, tokens, name, app-block (env, data, mark, concrete))
+
+app-instances-end is fn ((env : List String, data : String, mark : String, tokens : List String, name : String)) -> (List String, String, String, List String)
+  (env, data, mark, Empty String)
+
+app-definitions is fn ((env : List String, data : String, mark : String, tokens : List String)) -> (List String, String, String, List String)
+  header is before-tokens (cut-at (first-row tokens, "->"))
+  start is (Empty String, "")
+  name is app-discovered (header fold start { state, x } state app-detect x)
+  types is (Empty String) prepend "String" prepend "Character" prepend "Nat" prepend "Int"
+  initial is (env, data, mark, tokens, name)
+  name
+    = "" then app-accept (env, app-block (env, data, mark, tokens))
+    otherwise app-instances-end (types fold initial { state, x } state app-instance x)
+
 app-line is fn ((env : List String, data : String, mark : String, line : List String, x : String)) -> (List String, String, String, List String)
   x
-    = "/end" then app-accept (env, app-block (env, data, mark, ordered line))
+    = "/end" then app-definitions (env, data, mark, ordered line)
     otherwise (env, data, mark, line prepend x)
 
 app-token is fn ((env : List String, data : String, mark : String, line : List String), x : String) -> (List String, String, String, List String)

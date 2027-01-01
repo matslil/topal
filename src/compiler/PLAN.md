@@ -1477,3 +1477,12 @@ then migrate helpers and retire the superseded code as specified by
   cover signed coordinates, an extra field, a cycle, a missing
   mandatory node and the opposite visit order. The first-stage
   compiler has executed 335 of 353 runnable examples.
+* **Step 3, scalar specialization and comparisons.** Build both
+  day 7 applications and day 10 part 1. Specialize a selected
+  single-variable generic declaration for private scalar operands,
+  respecting parameter shadowing. Check its body again after each
+  substitution. Altering the helper changes the output, while an
+  incompatible element type or unresolved capability fails before
+  publication. Preserve one subject across a sequence of comparison
+  cases. This covers part of `TOPAL-COMPILER-LIBRARY-GENERIC-001`.
+  First-stage native coverage reaches 338 of 353 runnable examples.

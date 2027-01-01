@@ -58,7 +58,24 @@ fn text_input(compiler: &Path, application: &Path) {
     );
     build(compiler, application, &read, &[("std words", &captured)]);
     execute(application, "a\r\nb", "10\n");
+    // Check the source of the selected generic helper. Its parameter
+    // shadows an unrelated declaration outside the requested closure.
+    let generic = format!(
+        "{HEADER}values is fn (xs : Unknown) -> Mystery\n  xs\ncopy is fn (values : List (Item : Type)) -> List Item\n  values\n{count}",
+        count = count
+            .strip_prefix(HEADER)
+            .unwrap()
+            .replace("entry-count parts", "entry-count (copy parts)"),
+    );
+    build(compiler, application, &read, &[("std words", &generic)]);
+    execute(application, "abc", "3\n");
+    let twice = generic.replace("  values\n", "  values concat values\n");
+    build(compiler, application, &read, &[("std words", &twice)]);
+    execute(application, "abc", "6\n");
     for invalid in [
+        generic.replace("List Item", "List Int"),
+        generic.replace("copy parts", "absent parts"),
+        generic.replace("Item : Type", "Item : Unknown"),
         count.replace("characters s", "characters false"),
         count.replace("characters s", "characters unknown"),
         count.replace("characters s", "characters \"é\""),
@@ -138,6 +155,18 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     example!(compiler, application, "day11-part2", graph);
     execute(application, "svr: dac\ndac: out\n", "0\n");
     execute(application, "svr: fft\nfft: dac\ndac: out\n", "1\n");
+    let beams = &[TEXT, PARSE, SEQUENCE];
+    example!(compiler, application, "day07-part1", beams);
+    execute(application, ".S.\n.^.", "1\n");
+    example!(compiler, application, "day07-part2", beams);
+    execute(application, ".S.\n.^.", "2\n");
+    let machine = &[(
+        "advent-of-code machine",
+        include_str!("../../../../library/advent-of-code/machine.t"),
+    )];
+    example!(compiler, application, "day10-part1", machine);
+    execute(application, "[##] (0) (1)\n", "2\n");
+    execute(application, "[##] (0,1)\n", "1\n");
 }
 
 #[test]
