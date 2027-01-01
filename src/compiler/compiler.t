@@ -21990,6 +21990,77 @@ flow-remap is fn ((env : List String, dest : String, source : String, prefix : S
 flow-mapped is fn ((env : List String, dest : String, source : String, prefix : String)) -> List String
   env
 
+flow-unbox is fn ((owner : String, ref : String)) -> String
+  box is ref concat ".box"
+  box concat " = call ptr @r(ptr " concat owner concat ")
+" concat ref concat " = load i32, ptr " concat box concat ", align 4
+"
+
+flow-load-node is fn ((owner : String, name : String, ref : String)) -> String
+  name
+    = "0" then ref concat " = load i32, ptr " concat owner concat ", align 4
+"
+    otherwise ref concat " = call ptr @r(ptr " concat owner concat ")
+"
+
+# The resolved position is part of the proof. Follow only the
+# links before it, then load the selected observation field.
+flow-link is fn ((mode : String, node : String, next : String)) -> String
+  mode
+    = "map" then next concat ".link = getelementptr i8, ptr " concat node concat ", i64 16
+" concat next concat " = load ptr, ptr " concat next concat ".link, align 8
+"
+    otherwise next concat " = call ptr @r(ptr " concat node concat ")
+"
+
+flow-advance is fn ((node : String, dst : String, index : String, mode : String, code : String), name : String) -> (String, String, String, String, String)
+  next is dst concat ".next." concat index
+  step is flow-link (mode, node, next)
+  (next, dst, increment index, mode, code concat step)
+
+flow-read-index is fn ((node : String, dst : String, index : String, mode : String, code : String)) -> String
+  slot is dst concat ".slot"
+  line is slot concat " = getelementptr i8, ptr " concat node concat ", i64 8
+" concat dst concat " = load i32, ptr " concat slot concat ", align 4
+"
+  mode
+    = "map" then code concat line
+    otherwise code concat dst concat " = load i32, ptr " concat node concat ", align 4
+"
+
+flow-preceding is fn ((pos : String, index : String, pending : List String), item : String) -> (String, String, List String)
+  pos
+    = index then (pos, index, pending)
+    otherwise (pos, increment index, pending prepend item)
+
+flow-prefix is fn ((pos : String, index : String, pending : List String)) -> List String
+  pending
+
+flow-load-index is fn ((env : List String, base : String, source : String, name : String, mode : String, ref : String)) -> String
+  pos is flow-get (env, base, "position/" concat name)
+  nodes is flow-items (env, base, "nodes")
+  steps is nodes fold (pos, "0", Empty String) { state, x } state flow-preceding x
+  prior is flow-prefix steps
+  start is ref concat ".start"
+  code is start concat " = call ptr @r(ptr " concat source concat ")
+"
+  initial is (start, ref, "0", mode, code)
+  final is prior fold initial { state, x } state flow-advance x
+  flow-read-index final
+
+flow-load is fn ((env : List String, owner : String, name : String, pos : String, ref : String)) -> String
+  base is flow-origin (env, owner)
+  kind is flow-get (env, base, "mode")
+  source is flow-ref (env, owner)
+  kind
+    = "optional" then flow-unbox (source, ref)
+    = "result" then flow-unbox (source, ref)
+    = "list" then flow-load-node (source, name, ref)
+    = "array" then flow-load-index (env, base, source, name, kind, ref)
+    = "map" then flow-load-index (env, base, source, name, kind, ref)
+    otherwise ref concat " = extractvalue " concat (flow-operand (env, owner)) concat ", " concat (decimal pos) concat "
+"
+
 flow-project is fn ((env : List String, owner : String, name : String, id : String), code : String) -> (List String, String)
   base is flow-origin (env, owner)
   child is flow-get (env, base, "member/" concat name)
@@ -22000,8 +22071,7 @@ flow-project is fn ((env : List String, owner : String, name : String, id : Stri
   prefix is name concat "."
   initial is (a, id, owner, prefix)
   final is keys fold initial { state, key } state flow-remap key
-  line is ref concat " = extractvalue " concat (flow-operand (env, owner)) concat ", " concat (decimal pos) concat "
-"
+  line is flow-load (env, owner, name, pos, ref)
   child
     = "" then (env, "")
     otherwise (flow-mapped final, code concat line)
@@ -22178,7 +22248,8 @@ flow-capture is fn ((env : List String, site : String, id : String, blocked : Li
   key is "capture/" concat name
   seen is flow-get (env, id, key)
   shadow is find-name (blocked, name)
-  test is fold-check (shadow, "", fold-check (seen, "", usable (source, "take")))
+  visible is fold-check (flow-get (env, source, "declaration"), "", usable (source, "take"))
+  test is fold-check (shadow, "", fold-check (seen, "", visible))
   captured is flow-contains-function (env, source)
   mode is flow-capture-mode word
   action is fold-check (test, "take", captured)
@@ -22279,12 +22350,31 @@ flow-field-eval is fn ((env : List String, work : List String, values : List Str
     = "ok" then (env, next, values, site, code, data, mark)
     otherwise flow-fail env
 
+flow-rational is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, x : String)) -> (List String, List String, List String, String, String, String, String)
+  parts is decimal-parts x
+  numerator is hd parts
+  denominator is second parts
+  nonzero is (unicode-scalar-characters numerator) fold "0" { state, ch } state fraction-nonzero ("" concat ch)
+  left is "@left." concat mark
+  right is "@right." concat mark
+  globals is data concat left concat " = " concat (encode numerator) concat right concat " = " concat (encode denominator)
+  ref is "%ratio." concat mark
+  line is numeric-call (ref, "q", "ratio.new", left, right)
+  a is flow-put (env, "runtime", "fraction", "yes")
+  b is flow-value (a, mark, " Rational", "ptr", ref)
+  scope is flow-put (b, mark, "nonzero", nonzero)
+  valid is usable (numerator, usable (denominator, "ok"))
+  valid
+    = "ok" then (scope, work, values prepend mark, site, code concat line, globals, increment mark)
+    otherwise flow-fail env
+
 flow-literal is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, x : String)) -> (List String, List String, List String, String, String, String, String)
   digits is integer-value x
   global is "@exact." concat mark
-  next is flow-value (env, mark, " Int", "ptr", global)
+  typed is flow-value (env, mark, " Int", "ptr", global)
+  next is flow-put (typed, mark, "literal", digits)
   digits
-    = "" then flow-fail env
+    = "" then flow-rational (env, work, values, site, code, data, mark, x)
     otherwise (next, work, values prepend mark, site, code, data concat global concat " = " concat (encode digits), increment mark)
 
 flow-string is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, text : String)) -> (List String, List String, List String, String, String, String, String)
@@ -22320,6 +22410,27 @@ flow-outer-words is fn ((env : List String, out : List String), row : String) ->
   initial is (env, prepend-all (out, flow-raw (env, line)))
   inner fold initial { state, x } state flow-inner-words x
 
+flow-dependency is fn ((env : List String, row : String, keys : List String, source : String, status : String), name : String) -> (List String, String, List String, String, String)
+  key is "seen/" concat name
+  seen is flow-get (env, row, key)
+  path is "capture/" concat name
+  saved is flow-get (env, source, path)
+  fresh is flow-put (env, row, key, "yes")
+  scope is flow-put (fresh, row, path, saved)
+  seen
+    = "" then (scope, row, keys prepend name, source, status)
+    otherwise (env, row, keys, source, status)
+
+flow-inherited is fn ((env : List String, row : String, keys : List String, source : String, status : String), mode : String) -> (List String, String, List String, String, String)
+  (env, row, keys, mode, status)
+
+flow-dependencies is fn ((env : List String, row : String, keys : List String, item : String, mode : String, status : String)) -> (List String, String, List String, String, String)
+  source is flow-get (env, item, "declaration")
+  names is flow-items (env, source, "roots")
+  initial is (env, row, keys, source, status)
+  final is names fold initial { state, x } state flow-dependency x
+  final flow-inherited mode
+
 flow-roots is fn ((env : List String, row : String, keys : List String, prior : String, status : String), x : String) -> (List String, String, List String, String, String)
   name is flow-free-name (env, "root", prior, x)
   item is flow-local (env, "root", name)
@@ -22331,7 +22442,7 @@ flow-roots is fn ((env : List String, row : String, keys : List String, prior : 
   fresh
     = "@" then (flow-put (next, row, path, item), row, keys prepend name, mode, usable (item, status))
     = "root" then (next, row, keys prepend name, mode, status)
-    otherwise (env, row, keys, mode, status)
+    otherwise flow-dependencies (env, row, keys, item, mode, status)
 
 flow-root-plan is fn ((env : List String, row : String, keys : List String, prior : String, status : String)) -> List String
   a is flow-put (env, row, "available", status)
@@ -22359,7 +22470,7 @@ flow-admit-capture is fn ((ty : String, status : String)) -> String
 flow-material is fn ((env : List String, site : String, row : String, id : String, paths : List String, status : String), name : String) -> (List String, String, String, String, List String, String)
   path is "capture/" concat name
   saved is flow-get (env, row, path)
-  item is flow-original-value (saved, flow-local (env, site, name))
+  item is flow-original-value (flow-local (env, site, name), saved)
   ty is flow-type (env, item)
   valid is fold-check (flow-contains-function (env, item), "", flow-admit-capture (ty, status))
   scope is flow-put (env, id, path, item)
@@ -22464,7 +22575,7 @@ flow-binary-end is fn ((left : List String, op : String, right : List String), w
     = "" then (flow-append (words, work prepend "/stop")) prepend "/primary"
     otherwise flow-eval (ordered left, flow-eval (words, work prepend op prepend "/math"))
 
-flow-plan is fn ((env : List String, words : List String, work : List String)) -> List String
+flow-formula is fn ((env : List String, words : List String, work : List String)) -> List String
   nil is Empty String
   initial is (nil, "", nil)
   split is words fold initial { state, x } state flow-binary x
@@ -22472,6 +22583,64 @@ flow-plan is fn ((env : List String, words : List String, work : List String)) -
   kind
     = "{" then (flow-append (words, work prepend "/stop")) prepend "/primary"
     otherwise split flow-binary-end work
+
+flow-quotient is fn ((words : List String, work : List String)) -> List String
+  info is more words
+  row is hd info
+  col is second info
+  next is work prepend col prepend row prepend "/divide"
+  valid is fold-check (third words, "/site", usable (row, usable (col, "ok")))
+  valid
+    = "ok" then flow-eval (single-word (hd words), flow-eval (skip-two info, next))
+    otherwise work prepend "/bad"
+
+flow-collection-form is fn ((env : List String, words : List String, work : List String)) -> List String
+  op is second words
+  rest is more words
+  checked is fold-check (third words, "Array", fold-check (hd rest, "", "/array"))
+  op
+    = "/" then flow-quotient (words, work)
+    = "collect" then flow-eval (single-word (hd words), work prepend checked)
+    otherwise flow-formula (env, words, work)
+
+flow-sum-action is fn ((kind : String, first : String, last : String, name : String)) -> String
+  name
+    = "" then "bad"
+    = first then "active"
+    = last then "absent"
+    otherwise kind
+
+flow-sum-source is fn ((env : List String, words : List String, work : List String)) -> List String
+  name is hd words
+  line is tl words
+  kind is flow-get (env, name, "sum-kind")
+  owner is flow-get (env, name, "family")
+  first is flow-get (env, owner, "first")
+  last is flow-get (env, owner, "last")
+  token is name concat " at " concat (third words)
+  valid is fold-check (second words, "at", fold-check (flow-get (env, token, "family"), name, "/sum"))
+  action is flow-sum-action (kind, first, last, name)
+  action
+    = "variant" then flow-eval (more words, work prepend token prepend valid)
+    = "active" then flow-eval (line, work prepend name prepend "/sum")
+    = "absent" then work prepend name prepend (fold-check (hd line, "", "/absent"))
+    otherwise flow-collection-form (env, words, work)
+
+flow-plan is fn ((env : List String, words : List String, work : List String)) -> List String
+  op is hd words
+  rest is tl words
+  empty is fold-check (hd rest, "", "/empty")
+  op
+    = "None" then work prepend op prepend empty
+    = "Empty" then work prepend op prepend empty
+    = "Some" then flow-eval (rest, work prepend op prepend "/box")
+    = "Entry" then flow-eval (rest, work prepend "/entry")
+    = "array-at?" then flow-eval (rest, work prepend "/array-query")
+    = "map-lookup" then flow-eval (rest, work prepend "/map-query")
+    = "entry-count" then flow-eval (rest, work prepend op prepend "/size")
+    = "empty?" then flow-eval (rest, work prepend op prepend "/size")
+    = "collect-map" then flow-eval (single-word (hd rest), work prepend (third rest) prepend (fold-check (second rest, "resolving", fold-check (hd (more rest), "", "/map"))))
+    otherwise flow-sum-source (env, words, work)
 
 # TOPAL-COMPILER-FUNCTION-AGGREGATE-CAPTURE-001. A source
 # operand precedes its hidden arguments. Remapping never replays
@@ -22921,14 +23090,674 @@ flow-named is fn ((env : List String, work : List String, values : List String, 
     = "root" then flow-declare (flow-root-info (scope, row), work, values, site, code, data, mark, row, hd line)
     otherwise flow-nested (b, work, values, site, code, data, mark, row, params)
 
+# TOPAL-COMPILER-OPTIONAL-FUNCTION-001 and TOPAL-COMPILER-LIST-FUNCTION-001.
+# The static description carries an exact alternative and the source of
+# each callable. Runtime values carry only the ordinary observation.
+flow-callable-text is fn ((env : List String, id : String)) -> String
+  base is flow-origin (env, id)
+  row is flow-get (env, base, "target")
+  line is flow-items (env, row, "line")
+  name is hd line
+  params is flow-items (env, row, "parts")
+  symbol is flow-get (env, base, "symbol")
+  plain is flow-original-value (symbol, anonymous-display (decimal (flow-arity params)))
+  name
+    = "" then plain
+    otherwise callable-spelling name
+
+flow-container is fn ((env : List String, id : String, ty : String, machine : String, ref : String, mode : String, tag : String, text : String)) -> List String
+  a is flow-value (env, id, ty, machine, ref)
+  b is flow-put (a, id, "mode", mode)
+  c is flow-put (b, id, "variant", tag)
+  d is flow-put (c, id, "functions", "yes")
+  flow-put (d, id, "text", text)
+
+flow-child is fn ((env : List String, owner : String, name : String, item : String)) -> List String
+  a is flow-put (env, owner, "member/" concat name, item)
+  flow-inherit (a, owner, item, name concat ".")
+
+flow-property is fn ((env : List String, id : String, key : String)) -> String
+  flow-get (env, flow-origin (env, id), key)
+
+flow-empty is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, kind : String)) -> (List String, List String, List String, String, String, String, String)
+  ref is "%none." concat mark
+  absent is flow-container (env, mark, " Optional Function", "ptr", ref, "optional", "None", "None")
+  line is ref concat " = call ptr @cell(ptr null, ptr null)
+store i64 0, ptr " concat ref concat ", align 8
+"
+  nil is flow-container (env, mark, " List Function", "ptr", "null", "list", "Empty", "Empty")
+  kind
+    = "None" then (absent, work, values prepend mark, site, code concat line, data, increment mark)
+    otherwise (nil, work, values prepend mark, site, code, data, increment mark)
+
+flow-bit is fn (kind : String) -> String
+  kind
+    = "Some" then "1"
+    otherwise "0"
+
+flow-box-type is fn (kind : String) -> String
+  kind
+    = "Some" then " Optional Function"
+    otherwise " Result (,: Function,: lang arithmetic ArithmeticErrorCode)"
+
+flow-box-mode is fn (kind : String) -> String
+  kind
+    = "Some" then "optional"
+    otherwise "result"
+
+flow-box-text is fn ((kind : String, text : String)) -> String
+  kind
+    = "Some" then "Some " concat text
+    otherwise text
+
+flow-boxed is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, kind : String)) -> (List String, List String, List String, String, String, String, String)
+  item is hd values
+  text is flow-callable-text (env, item)
+  ref is "%box." concat mark
+  payload is ref concat ".value"
+  line is payload concat " = call ptr @reserve(i64 8)
+store " concat (flow-operand (env, item)) concat ", ptr " concat payload concat ", align 4
+" concat ref concat " = call ptr @cell(ptr null, ptr " concat payload concat ")
+store i64 " concat (flow-bit kind) concat ", ptr " concat ref concat ", align 8
+"
+  a is flow-container (env, mark, flow-box-type kind, "ptr", ref, flow-box-mode kind, kind, flow-box-text (kind, text))
+  b is flow-child (a, mark, "0", item)
+  scope is flow-save (b, mark, "keys", single-word "0")
+  ty is flow-type (env, item)
+  ty
+    = " Function" then (scope, work, (tl values) prepend mark, site, code concat line, data, increment mark)
+    otherwise flow-fail env
+
+flow-list-type is fn (ty : String) -> String
+  ty
+    = " Function" then " List Function"
+    = " (,: String,: Function)" then " List (,: String,: Function)"
+    otherwise ""
+
+flow-list-check is fn ((env : List String, rest : String, ty : String)) -> String
+  tag is flow-property (env, rest, "variant")
+  kind is flow-property (env, rest, "mode")
+  test is fold-check (kind, "list", usable (ty, "ok"))
+  tag
+    = "Empty" then test
+    otherwise fold-check (flow-type (env, rest), ty, test)
+
+flow-list-text is fn ((first : String, rest : String)) -> String
+  rest
+    = "" then first
+    otherwise first concat ", " concat rest
+
+flow-map-node is fn ((ref : String, key : String, tag : String, next : String)) -> String
+  ref concat " = call ptr @reserve(i64 24)
+store ptr " concat key concat ", ptr " concat ref concat ", align 8
+" concat ref concat ".value = getelementptr i8, ptr " concat ref concat ", i64 8
+store i32 " concat tag concat ", ptr " concat ref concat ".value, align 4
+" concat ref concat ".next = getelementptr i8, ptr " concat ref concat ", i64 16
+store ptr " concat next concat ", ptr " concat ref concat ".next, align 8
+"
+
+flow-list-pair is fn ((env : List String, owner : String, ref : String, next : String)) -> String
+  left is ref concat ".key"
+  right is ref concat ".tag"
+  item is flow-operand (env, owner)
+  left concat " = extractvalue " concat item concat ", 0
+" concat right concat " = extractvalue " concat item concat ", 1
+" concat (flow-map-node (ref, left, right, next))
+
+flow-list-code is fn ((env : List String, first : String, rest : String, ty : String, ref : String)) -> String
+  next is flow-ref (env, rest)
+  line is ref concat " = call ptr @cell(ptr null, ptr " concat next concat ")
+store " concat (flow-operand (env, first)) concat ", ptr " concat ref concat ", align 4
+"
+  ty
+    = " List Function" then line
+    otherwise flow-list-pair (env, first, ref, next)
+
+flow-list is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  rest is hd values
+  first is second values
+  ty is flow-list-type (flow-type (env, first))
+  valid is flow-list-check (env, rest, ty)
+  ref is "%node." concat mark
+  name is flow-callable-text (env, first)
+  text is "Entry ( " concat name concat ", " concat (flow-property (env, rest, "text")) concat " )"
+  items is flow-list-text (name, flow-property (env, rest, "items"))
+  a is flow-container (env, mark, ty, "ptr", ref, "list", "Entry", text)
+  b is flow-child (a, mark, "0", first)
+  c is flow-child (b, mark, "1", rest)
+  nodes is flow-items (env, flow-origin (env, rest), "nodes")
+  d is flow-save (c, mark, "nodes", nodes prepend first)
+  scope is flow-put (d, mark, "items", items)
+  line is flow-list-code (env, first, rest, ty, ref)
+  valid
+    = "ok" then (scope, work, (skip-two values) prepend mark, site, code concat line, data, increment mark)
+    otherwise flow-fail env
+
+flow-unpack is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, op : String)) -> (List String, List String, List String, String, String, String, String)
+  owner is hd values
+  keys is flow-items (env, flow-origin (env, owner), "keys")
+  valid is fold-check (flow-property (env, owner, "mode"), "tuple", fold-check (flow-arity keys, "2", "ok"))
+  plan is work prepend op prepend "1" prepend owner prepend "/project" prepend "0" prepend owner prepend "/project"
+  valid
+    = "ok" then (env, plan, tl values, site, code, data, mark)
+    otherwise flow-fail env
+
+# Closed decisions still require both alternatives. Projection of an
+# absent payload is never scheduled.
+flow-bind-item is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, name : String)) -> (List String, List String, List String, String, String, String, String)
+  scope is flow-bind (env, site, name, hd values)
+  valid is fold-check (flow-local (env, site, name), "", id-name name)
+  valid
+    = "ok" then (scope, work, tl values, site, code, data, mark)
+    otherwise flow-fail env
+
+flow-bind-plan is fn ((owner : String, name : String, index : String, work : List String)) -> List String
+  work prepend name prepend "/bind" prepend index prepend owner prepend "/project"
+
+flow-list-bind is fn ((env : List String, owner : String, pattern : String, work : List String)) -> List String
+  fields is flow-items (env, pattern, "parts")
+  first is flow-parameter-name (env, hd fields)
+  last is flow-parameter-name (env, second fields)
+  valid is fold-check (flow-arity fields, "2", fold-check (flow-type (env, owner), " List Function", "ok"))
+  next is flow-bind-plan (owner, last, "1", work)
+  valid
+    = "ok" then flow-bind-plan (owner, first, "0", next)
+    otherwise work prepend "/bad"
+
+flow-case-tag is fn ((env : List String, owner : String)) -> String
+  mode is flow-property (env, owner, "mode")
+  mode
+    = "list" then "Entry"
+    = "optional" then "Some"
+    = "result" then "Ok"
+    otherwise flow-property (env, owner, "first")
+
+flow-other-tag is fn ((env : List String, owner : String)) -> String
+  mode is flow-property (env, owner, "mode")
+  mode
+    = "list" then "Empty"
+    = "optional" then "None"
+    = "result" then "Error"
+    otherwise flow-property (env, owner, "last")
+
+flow-other-arm is fn ((env : List String, owner : String, seen : String)) -> String
+  first is flow-case-tag (env, owner)
+  seen
+    = first then flow-other-tag (env, owner)
+    = "" then ""
+    otherwise first
+
+flow-pattern-tag is fn ((word : String, match-word : String, index : String)) -> String
+  match-word
+    = "at" then word concat " at " concat index
+    otherwise word
+
+flow-arm-tag is fn ((env : List String, owner : String, test : List String, seen : String)) -> String
+  word is hd test
+  tag is flow-pattern-tag (word, second test, third test)
+  tag
+    = "otherwise" then flow-other-arm (env, owner, seen)
+    otherwise tag
+
+flow-arm-name is fn (test : List String) -> String
+  literal is second test
+  literal
+    = "at" then hd (more test)
+    otherwise literal
+
+flow-other-size is fn (mode : String) -> String
+  mode
+    = "result" then "2"
+    otherwise "1"
+
+flow-arm-size is fn ((env : List String, owner : String, test : List String, tag : String)) -> String
+  first is flow-case-tag (env, owner)
+  mode is flow-property (env, owner, "mode")
+  word is hd test
+  word
+    = "otherwise" then "1"
+    = first then "2"
+    otherwise flow-other-size mode
+
+flow-pattern-length is fn ((mode : String, count : String)) -> String
+  mode
+    = "variant" then "4"
+    otherwise count
+
+flow-arm-check is fn ((env : List String, owner : String, test : List String, tag : String, seen : String, status : String)) -> String
+  first is flow-case-tag (env, owner)
+  last is flow-other-tag (env, owner)
+  size is flow-arm-size (env, owner, test, tag)
+  count is flow-pattern-length (flow-property (env, owner, "sum-kind"), size)
+  valid is fold-check (flow-arity test, count, usable (tag, status))
+  tag
+    = seen then "bad"
+    = first then valid
+    = last then valid
+    otherwise "bad"
+
+flow-bind-payload is fn ((env : List String, owner : String, tag : String, mode : String, binder : String, work : List String)) -> List String
+  tag
+    = "Entry" then flow-list-bind (env, owner, binder, work)
+    = "Error" then work
+    otherwise flow-bind-plan (owner, binder, "0", work)
+
+flow-arm-body is fn ((env : List String, owner : String, tag : String, binder : String, work : List String)) -> List String
+  mode is flow-property (env, owner, "mode")
+  binder
+    = "" then work
+    otherwise flow-bind-payload (env, owner, tag, mode, binder, work)
+
+flow-arm-line is fn (line : List String) -> List String
+  token is hd line
+  token
+    = "otherwise" then (tl line) prepend "then" prepend token
+    otherwise line
+
+flow-arm is fn ((env : List String, owner : String, selected : String, status : String, seen : String, work : List String), row : String) -> (List String, String, String, String, String, List String)
+  words is flow-arm-line (flow-source (env, row))
+  parts is cut-at (words, "then")
+  test is before-tokens parts
+  action is after-tokens parts
+  tag is flow-arm-tag (env, owner, test, seen)
+  binder is flow-arm-name test
+  checked is flow-arm-check (env, owner, test, tag, seen, status)
+  valid is usable (hd action, checked)
+  pending is flow-eval (action, work)
+  match is fold-check (tag, selected, "yes")
+  next is flow-arm-body (env, owner, tag, binder, pending)
+  match
+    = "yes" then (env, owner, selected, valid, tag, next)
+    otherwise (env, owner, selected, valid, tag, work)
+
+flow-decided is fn ((env : List String, owner : String, selected : String, status : String, seen : String, work : List String), frame : List String) -> (List String, List String, List String, String, String, String, String)
+  status
+    = "ok" then (env, work, tl (more frame), hd frame, second frame, third frame, hd (more frame))
+    otherwise flow-fail env
+
+flow-decide is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, row : String)) -> (List String, List String, List String, String, String, String, String)
+  owner is hd values
+  selected is flow-property (env, owner, "variant")
+  rows is flow-lines (env, row)
+  valid is fold-check (flow-arity rows, "2", usable (selected, "ok"))
+  initial is (env, owner, selected, valid, "", work)
+  final is rows fold initial { state, x } state flow-arm x
+  final flow-decided ((tl values) prepend mark prepend data prepend code prepend site)
+
+# TOPAL-COMPILER-ARRAY-FUNCTION-001. A collection shares the
+# evaluated List. Transfer each path from its List position to its
+# exact index, including across a private parameter.
+flow-header is fn ((ref : String, count : String, nodes : String)) -> String
+  ref concat " = call ptr @cell(ptr null, ptr " concat nodes concat ")
+store i64 " concat count concat ", ptr " concat ref concat ", align 8
+"
+
+flow-array-item is fn ((env : List String, dest : String, owner : String, prefix : String, index : String), item : String) -> (List String, String, String, String, String)
+  id is dest concat ".slot." concat index
+  start is flow-alias (env, id, item, "")
+  keys is flow-paths (env, item)
+  initial is (start, id, owner, prefix concat "0.")
+  final is keys fold initial { state, x } state flow-remap x
+  named is flow-put (flow-mapped final, dest, "position/" concat (decimal index), index)
+  next is flow-child (named, dest, decimal index, id)
+  (next, dest, owner, prefix concat "1.", increment index)
+
+flow-indexed is fn ((env : List String, dest : String, owner : String, prefix : String, index : String)) -> List String
+  env
+
+flow-array is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  owner is hd values
+  nodes is flow-items (env, flow-origin (env, owner), "nodes")
+  count is decimal (flow-arity nodes)
+  ty is " Array (,: " concat count concat ",: Function)"
+  text is "Array (" concat (flow-property (env, owner, "items")) concat ")"
+  ref is "%array." concat mark
+  line is flow-header (ref, count, flow-ref (env, owner))
+  a is flow-container (env, mark, ty, "ptr", ref, "array", "", text)
+  b is flow-save (a, mark, "nodes", nodes)
+  initial is (b, mark, owner, "", "0")
+  final is nodes fold initial { state, x } state flow-array-item x
+  valid is flow-type (env, owner)
+  valid
+    = " List Function" then (flow-indexed final, work, (tl values) prepend mark, site, code concat line, data, increment mark)
+    otherwise flow-fail env
+
+flow-query-type is fn (kind : String) -> String
+  kind
+    = "array" then " Int"
+    otherwise " String"
+
+flow-query is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, kind : String)) -> (List String, List String, List String, String, String, String, String)
+  key is hd values
+  owner is second values
+  name is flow-property (env, key, "literal")
+  mode is flow-property (env, owner, "mode")
+  expected is flow-query-type kind
+  valid is fold-check (mode, kind, fold-check (flow-type (env, key), expected, usable (name, "ok")))
+  item is flow-property (env, owner, "member/" concat name)
+  pending is work prepend "Some" prepend "/box" prepend name prepend owner prepend "/project"
+  action is fold-check (valid, "ok", item)
+  action
+    = "bad" then flow-fail env
+    = "" then flow-empty (env, work, skip-two values, site, code, data, mark, "None")
+    otherwise (env, pending, skip-two values, site, code, data, mark)
+
+flow-size-kind is fn ((mode : String, kind : String)) -> String
+  mode
+    = "array" then kind
+    = "map" then kind
+    otherwise "bad"
+
+flow-size is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, kind : String)) -> (List String, List String, List String, String, String, String, String)
+  owner is hd values
+  mode is flow-property (env, owner, "mode")
+  n is "%size." concat mark
+  out is "%count." concat mark
+  line is n concat " = load i64, " concat (flow-operand (env, owner)) concat ", align 8
+"
+  count is out concat " = call ptr @decimal(i64 " concat n concat ")
+"
+  empty is out concat ".zero = icmp eq i64 " concat n concat ", 0
+" concat out concat " = select i1 " concat out concat ".zero, ptr @truth, ptr null
+"
+  command is flow-size-kind (mode, kind)
+  command
+    = "entry-count" then (flow-value (env, mark, " Int", "ptr", out), work, (tl values) prepend mark, site, code concat line concat count, data, increment mark)
+    = "empty?" then (flow-value (env, mark, " Boolean", "ptr", out), work, (tl values) prepend mark, site, code concat line concat empty, data, increment mark)
+    otherwise flow-fail env
+
+# TOPAL-COMPILER-MAP-FUNCTION-001. Resolve literal String keys
+# before assigning the ordered capture paths. Replacing a value
+# preserves the first appearance of the key.
+flow-collision is fn ((policy : String, prior : String, item : String)) -> String
+  policy
+    = "keep-first" then prior
+    = "keep-last" then item
+    otherwise ""
+
+flow-new-key is fn ((prior : String, names : List String, name : String)) -> List String
+  prior
+    = "" then names prepend name
+    otherwise names
+
+flow-map-policy is fn ((ty : String, policy : String)) -> String
+  valid is fold-check (ty, " List (,: String,: Function)", "ok")
+  policy
+    = "keep-first" then valid
+    = "keep-last" then valid
+    = "reject" then valid
+    otherwise "bad"
+
+flow-map-separator is fn (index : String) -> String
+  index
+    = "0" then "@opening"
+    otherwise "@exact.comma"
+
+flow-map-choice is fn ((policy : String, prior : String, item : String)) -> String
+  prior
+    = "" then item
+    otherwise flow-collision (policy, prior, item)
+
+flow-map-entry is fn ((env : List String, seen : List String, names : List String, policy : String, status : String), pair : String) -> (List String, List String, List String, String, String)
+  key is flow-property (env, pair, "member/0")
+  name is flow-property (env, key, "literal")
+  prior is find-name (seen, name)
+  item is flow-map-choice (policy, prior, pair)
+  next is seen prepend item prepend (key-for name)
+  order is flow-new-key (prior, names, name)
+  valid is usable (name, usable (item, status))
+  (env, next, order, policy, valid)
+
+flow-map-slot is fn ((env : List String, seen : List String, id : String, index : String), key : String) -> (List String, List String, String, String)
+  pair is find-name (seen, key)
+  item is flow-property (env, pair, "member/1")
+  a is flow-put (env, id, "position/" concat key, index)
+  b is flow-put (a, id, "pair/" concat key, pair)
+  c is flow-child (b, id, key, item)
+  (c, seen, id, increment index)
+
+flow-map-indexed is fn ((env : List String, seen : List String, id : String, index : String)) -> List String
+  env
+
+flow-map-slots is fn ((env : List String, seen : List String, names : List String, id : String)) -> List String
+  initial is (env, seen, id, "0")
+  final is names fold initial { state, x } state flow-map-slot x
+  flow-map-indexed final
+
+flow-map-order is fn ((env : List String, seen : List String, names : List String, policy : String, status : String), id : String) -> (List String, List String, String)
+  scope is flow-save (env, id, "nodes", ordered names)
+  next is flow-map-slots (scope, seen, ordered names, id)
+  (next, names, status)
+
+flow-map-build is fn ((env : List String, id : String, nodes : String, code : String, index : String), key : String) -> (List String, String, String, String, String)
+  pair is flow-get (env, id, "pair/" concat key)
+  ref is "%map." concat id concat "." concat index
+  line is flow-list-pair (env, pair, ref, nodes)
+  (env, id, ref, code concat line, increment index)
+
+flow-map-end is fn ((env : List String, id : String, nodes : String, code : String, index : String), frame : List String) -> (List String, List String, List String, String, String, String, String)
+  rest is more frame
+  work is flow-items (env, id, "work")
+  data is hd frame
+  site is second frame
+  ref is flow-ref (env, id)
+  line is flow-header (ref, decimal index, nodes)
+  valid is third frame
+  valid
+    = "ok" then (env, work, rest prepend id, site, code concat line, data, increment id)
+    otherwise flow-fail env
+
+flow-map-code is fn ((env : List String, keys : List String, status : String), frame : List String) -> (List String, List String, List String, String, String, String, String)
+  code is hd frame
+  mark is second frame
+  rest is skip-two frame
+  initial is (env, mark, "null", code, "0")
+  final is keys fold initial { state, x } state flow-map-build x
+  final flow-map-end ((skip-two rest) prepend status prepend (second rest) prepend (hd rest))
+
+flow-map is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, policy : String)) -> (List String, List String, List String, String, String, String, String)
+  owner is hd values
+  pairs is flow-items (env, flow-origin (env, owner), "nodes")
+  ref is "%map." concat mark
+  ty is " Map (,: String,: Function)"
+  a is flow-container (env, mark, ty, "ptr", ref, "map", "", "")
+  b is flow-save (a, mark, "work", work)
+  valid is flow-map-policy (flow-type (env, owner), policy)
+  initial is (b, Empty String, Empty String, policy, valid)
+  final is pairs fold initial { state, x } state flow-map-entry x
+  frame is (tl values) prepend site prepend data prepend mark prepend code
+  (final flow-map-order mark) flow-map-code frame
+
+flow-map-label is fn ((env : List String, owner : String, prior : String, code : String, data : String, mark : String, index : String), key : String) -> (List String, String, String, String, String, String, String)
+  pair is flow-property (env, owner, "pair/" concat key)
+  literal is flow-property (env, pair, "member/0")
+  op is flow-property (env, owner, "member/" concat key)
+  name is flow-callable-text (env, op)
+  id is mark concat "." concat index
+  prefix is "%pair." concat id
+  label is "@map.label." concat id
+  constants is label concat " = " concat (encode (", " concat name concat ")"))
+  line is prefix concat ".key = call fastcc ptr @f..display.render(ptr " concat (flow-ref (env, flow-origin (env, literal))) concat ")
+" concat prefix concat ".start = call ptr @join(ptr " concat prior concat ", ptr " concat (flow-map-separator index) concat ")
+" concat prefix concat ".text = call ptr @join(ptr " concat prefix concat ".start, ptr " concat prefix concat ".key)
+" concat prefix concat " = call ptr @join(ptr " concat prefix concat ".text, ptr " concat label concat ")
+"
+  (env, owner, prefix, code concat line, data concat constants, mark, increment index)
+
+flow-map-display-end is fn ((env : List String, owner : String, prior : String, code : String, data : String, mark : String, index : String), frame : List String) -> (List String, List String, List String, String, String, String, String)
+  work is flow-items (env, mark, "work")
+  ref is "%map.text." concat mark
+  line is ref concat " = call ptr @join(ptr " concat prior concat ", ptr @closing)
+"
+  (env, work, (tl frame) prepend ref, hd frame, code concat line, data, increment mark)
+
+flow-show-map is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, id : String)) -> (List String, List String, List String, String, String, String, String)
+  keys is flow-items (env, flow-origin (env, id), "nodes")
+  scope is flow-save (env, mark, "work", work)
+  initial is (scope, id, "@exact.map", code, data, mark, "0")
+  final is keys fold initial { state, x } state flow-map-label x
+  final flow-map-display-end (values prepend site)
+
+# TOPAL-COMPILER-SUM-FUNCTION-001. A two-way family retains
+# a declaration tag independently of the payload's observation.
+flow-sum-declare is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, name : String, kind : String, first : String, last : String, machine : String, status : String)) -> (List String, List String, List String, String, String, String, String)
+  a is flow-put (env, name, "sum-kind", kind)
+  b is flow-put (a, name, "first", first)
+  c is flow-put (b, name, "last", last)
+  d is flow-put (c, name, "carrier", machine)
+  e is flow-put (d, first, "family", name)
+  scope is flow-put (e, last, "family", name)
+  valid is fold-check (flow-get (env, name, "sum-kind"), "", fold-check (enum-name name, "ok", status))
+  valid
+    = "ok" then (scope, work, values, site, code, data, mark)
+    otherwise flow-fail env
+
+flow-distinct-names is fn ((first : String, last : String, valid : String)) -> String
+  first
+    = last then "bad"
+    otherwise valid
+
+flow-union is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, row : String, line : List String)) -> (List String, List String, List String, String, String, String, String)
+  rows is flow-lines (env, row)
+  a is flow-source (env, hd rows)
+  b is flow-source (env, second rows)
+  first is hd a
+  last is hd b
+  slots is fold-check (row-key (tl a), " : Function", fold-check (second b, "", fold-check (third rows, "", "ok")))
+  free is fold-check (flow-get (env, first, "family"), "", fold-check (flow-get (env, last, "family"), "", slots))
+  valid is fold-check (enum-name first, "ok", fold-check (enum-name last, "ok", fold-check (hd (more line), "", free)))
+  check is flow-distinct-names (first, last, valid)
+  flow-sum-declare (env, work, values, site, code, data, mark, hd line, "union", first, last, "{i32, i32}", check)
+
+flow-variant is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, line : List String)) -> (List String, List String, List String, String, String, String, String)
+  name is hd line
+  sig is flow-shape (env, more line)
+  first is name concat " at 0"
+  last is name concat " at 1"
+  valid is fold-check (sig, " (,: Function,: Int)", "ok")
+  flow-sum-declare (env, work, values, site, code, data, mark, name, "variant", first, last, "{i32, i32, ptr}", valid)
+
+flow-sum-value is fn ((env : List String, family : String, id : String, ref : String, tag : String, text : String)) -> List String
+  machine is flow-get (env, family, "carrier")
+  a is flow-container (env, id, " " concat family, machine, ref, "sum", tag, text)
+  b is flow-put (a, id, "first", flow-get (env, family, "first"))
+  c is flow-put (b, id, "last", flow-get (env, family, "last"))
+  flow-put (c, id, "sum-kind", flow-get (env, family, "sum-kind"))
+
+flow-absent is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, tag : String)) -> (List String, List String, List String, String, String, String, String)
+  family is flow-get (env, tag, "family")
+  ref is "%sum." concat mark
+  machine is flow-get (env, family, "carrier")
+  line is ref concat " = insertvalue " concat machine concat " zeroinitializer, i32 1, 0
+"
+  scope is flow-sum-value (env, family, mark, ref, tag, tag)
+  (scope, work, values prepend mark, site, code concat line, data, increment mark)
+
+flow-sum is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, tag : String)) -> (List String, List String, List String, String, String, String, String)
+  family is flow-get (env, tag, "family")
+  first is flow-get (env, family, "first")
+  op is hd values
+  machine is flow-get (env, family, "carrier")
+  ty is flow-type (env, op)
+  second-slot is fold-check (tag, first, "")
+  index is flow-result-choice (second-slot, "1", "2")
+  which is flow-result-choice (second-slot, "0", "1")
+  expected is flow-result-choice (second-slot, " Function", " Int")
+  ref is "%sum." concat mark
+  line is ref concat ".tag = insertvalue " concat machine concat " zeroinitializer, i32 " concat which concat ", 0
+" concat ref concat " = insertvalue " concat machine concat " " concat ref concat ".tag, " concat (flow-operand (env, op)) concat ", " concat index concat "
+"
+  text is flow-result-choice (second-slot, tag concat " " concat (flow-callable-text (env, op)), "")
+  a is flow-sum-value (env, family, mark, ref, tag, text)
+  b is flow-child (a, mark, "0", op)
+  scope is flow-put (b, mark, "index/0", index)
+  ty
+    = expected then (scope, work, (tl values) prepend mark, site, code concat line, data, increment mark)
+    otherwise flow-fail env
+
+# TOPAL-COMPILER-RESULT-FUNCTION-001. A known denominator fixes
+# the selected alternative. The arithmetic operation still runs
+# once with the source site, and the original Error object returns
+# unchanged through each intervening projection.
+flow-contract is fn ((env : List String, site : String)) -> String
+  declaration is flow-get (env, site, "callee")
+  flow-get (env, declaration, "result")
+
+flow-propagate is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  ty is flow-contract (env, site)
+  expected is flow-box-type "Ok"
+  next is after-tokens (cut-at (work, "/return"))
+  check is fold-check (ty, expected, hd values)
+  check
+    = "bad" then flow-fail env
+    otherwise (env, next prepend "/return", single-word (hd values), site, code, data, mark)
+
+flow-division is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, line : String, column : String)) -> (List String, List String, List String, String, String, String, String)
+  first is second values
+  last is hd values
+  result is "%quotient." concat mark
+  call is located-pair-call (result, "ratio.divide", flow-ref (env, first), flow-ref (env, last), line, column)
+  value is result concat ".value"
+  read is value concat " = call ptr @r(ptr " concat result concat ")
+"
+  a is flow-value (env, mark, " Rational", "ptr", value)
+  b is flow-container (env, mark, flow-box-type "Ok", "ptr", result, "result", "Error", "")
+  next is (skip-two values) prepend mark
+  valid is fold-check (flow-type (env, first), " Rational", fold-check (flow-type (env, last), " Rational", flow-property (env, last, "nonzero")))
+  valid
+    = "1" then (a, work, next, site, code concat call concat read, data, increment mark)
+    = "0" then flow-propagate (b, work, next, site, code concat call, data, increment mark)
+    otherwise flow-fail env
+
+flow-classify is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, row : String)) -> (List String, List String, List String, String, String, String, String)
+  line is flow-source (env, row)
+  id is hd values
+  ty is flow-type (env, id)
+  expected is flow-box-type "Ok"
+  mode is fold-check (third line, "Function", fold-check (ty, expected, flow-property (env, id, "variant")))
+  next is work prepend row prepend "/store" prepend "0" prepend id prepend "/project"
+  mode
+    = "Error" then flow-propagate (env, work, values, site, code, data, mark)
+    = "Ok" then (env, next, tl values, site, code, data, mark)
+    otherwise flow-store (env, work, values, site, code, data, mark, row)
+
+flow-return is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> (List String, List String, List String, String, String, String, String)
+  ty is flow-contract (env, site)
+  expected is flow-box-type "Ok"
+  kind is fold-check (ty, expected, flow-type (env, hd values))
+  kind
+    = " Function" then flow-boxed (env, work prepend "/return", values, site, code, data, mark, "Ok")
+    otherwise flow-result (env, work, values, site, code, data, mark)
+
+flow-error is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, id : String)) -> (List String, List String, List String, String, String, String, String)
+  ref is "%error." concat mark
+  line is ref concat ".payload = call ptr @r(" concat (flow-operand (env, id)) concat ")
+" concat ref concat " = call ptr @error.text(ptr " concat ref concat ".payload)
+"
+  (env, work, values prepend ref, site, code concat line, data, increment mark)
+
+flow-library is fn (env : List String) -> String
+  fraction is flow-get (env, "runtime", "fraction")
+  fraction
+    = "yes" then (selected-library "fraction") concat (arithmetic-failures "") concat (quotient-runtime "") concat (result-display (arithmetic-display ""))
+    otherwise selected-library "int"
+
+flow-subject is fn ((env : List String, row : String, line : List String, work : List String)) -> List String
+  cases is flow-lines (env, row)
+  cases
+    Empty then flow-eval (line, work)
+    Entry (one, rest) then flow-eval (line, work prepend row prepend "/decide")
+
 flow-statement is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, row : String)) -> (List String, List String, List String, String, String, String, String)
   line is flow-source (env, row)
   rhs is after-tokens (cut-at (line, "is"))
   value is hd rhs
   next is work prepend row prepend "/store"
   value
+    = "Union" then flow-union (env, work, values, site, code, data, mark, row, line)
+    = "Variant" then flow-variant (env, work, values, site, code, data, mark, line)
     = "fn" then flow-named (env, work, values, site, code, data, mark, row, line)
-    = "" then (env, flow-eval (line, work), values, site, code, data, mark)
+    = "" then (env, flow-subject (env, row, line, work), values, site, code, data, mark)
     otherwise (env, flow-eval (rhs, next), values, site, code, data, mark)
 
 flow-projection is fn ((env : List String, code : String), frame : List String) -> (List String, List String, List String, String, String, String, String)
@@ -23083,10 +23912,12 @@ flow-show is fn ((env : List String, work : List String, values : List String, s
 "
   ty
     = " Int" then (env, work, values prepend ref, site, code, data, mark)
+    = " Boolean" then (env, work, values prepend out, site, code concat out concat " = call ptr @boolean.text(ptr " concat ref concat ")
+", data, increment mark)
     = " String" then (env, work, values prepend out, site, code concat line, data, increment mark)
     otherwise flow-fail env
 
-flow-display is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, id : String)) -> (List String, List String, List String, String, String, String, String)
+flow-display-fields is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, id : String)) -> (List String, List String, List String, String, String, String, String)
   base is flow-origin (env, id)
   keys is flow-items (env, base, "keys")
   order is ordered keys
@@ -23096,6 +23927,27 @@ flow-display is fn ((env : List String, work : List String, values : List String
   keys
     Empty then flow-show (env, work, values, site, code, data, mark, ty, ref)
     Entry (one, rest) then (env, plan, values prepend id prepend "@opening", site, code, data, mark)
+
+flow-display-action is fn ((ty : String, text : String, mode : String)) -> String
+  ty
+    = " List (,: String,: Function)" then "unsupported"
+    otherwise fold-check (text, "", mode)
+
+flow-display is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, id : String)) -> (List String, List String, List String, String, String, String, String)
+  text is flow-property (env, id, "text")
+  ty is flow-type (env, id)
+  ref is "@observation." concat mark
+  mode is flow-property (env, id, "mode")
+  action is flow-display-action (ty, text, mode)
+  action
+    = "unsupported" then flow-fail env
+    = "record" then flow-fail env
+    = "sum" then flow-fail env
+    = "result" then flow-error (env, work, values, site, code, data, mark, id)
+    = "map" then flow-show-map (env, work, values, site, code, data, mark, id)
+    = "" then flow-display-fields (env, work, values, site, code, data, mark, id)
+    = "tuple" then flow-display-fields (env, work, values, site, code, data, mark, id)
+    otherwise (env, work, values prepend ref, site, code, data concat ref concat " = " concat (encode text), increment mark)
 
 flow-render is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, name : String)) -> (List String, List String, List String, String, String, String, String)
   owner is second values
@@ -23169,7 +24021,7 @@ flow-guards is fn ((env : List String, work : List String, values : List String,
     = "" then flow-fail env
     otherwise (env, next, values, site, code concat line, data, increment mark)
 
-flow-compare is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, left : String, right : String)) -> (List String, List String, List String, String, String, String, String)
+flow-compare-fields is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, left : String, right : String)) -> (List String, List String, List String, String, String, String, String)
   a is flow-origin (env, left)
   keys is ordered (flow-items (env, a, "keys"))
   initial is (left, right, work)
@@ -23180,22 +24032,82 @@ flow-compare is fn ((env : List String, work : List String, values : List String
     = "" then flow-guards (env, work, values, site, code, data, mark, left, right)
     otherwise (env, flow-repeat-keys final, values, site, code, data, mark)
 
+flow-tag-type is fn (mode : String) -> String
+  mode
+    = "sum" then "i32"
+    otherwise "i64"
+
+flow-tag-load is fn ((mode : String, ref : String, operand : String)) -> String
+  mode
+    = "sum" then ref concat " = extractvalue " concat operand concat ", 0
+"
+    otherwise ref concat " = load i64, " concat operand concat ", align 8
+"
+
+flow-payload-match is fn ((env : List String, first : String, last : String, work : List String, left : String, right : String)) -> List String
+  item is flow-property (env, left, "member/0")
+  check is fold-check (first, last, usable (item, "yes"))
+  check
+    = "yes" then work prepend "/equal" prepend "0" prepend right prepend "/project" prepend "0" prepend left prepend "/project"
+    otherwise work
+
+# A known alternative determines which payload may be read. The
+# guard compares runtime tags before any projected observation.
+flow-match-tags is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, left : String, right : String)) -> (List String, List String, List String, String, String, String, String)
+  first is flow-property (env, left, "variant")
+  last is flow-property (env, right, "variant")
+  mode is flow-property (env, left, "mode")
+  x is "%tag.a." concat mark
+  y is "%tag.b." concat mark
+  line is (flow-tag-load (mode, x, flow-operand (env, left))) concat (flow-tag-load (mode, y, flow-operand (env, right)))
+  test is "icmp eq " concat (flow-tag-type mode) concat " " concat x concat ", " concat y
+  guard is identity-guard (Empty String, test, mark)
+  body is code concat line concat (find-name (guard, "/pattern-guards"))
+  pending is flow-payload-match (env, first, last, work, left, right)
+  (env, pending, values, site, body, data, increment mark)
+
+flow-compare is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, left : String, right : String)) -> (List String, List String, List String, String, String, String, String)
+  tag is flow-property (env, left, "variant")
+  valid is fold-check (flow-type (env, left), flow-type (env, right), tag)
+  valid
+    = "bad" then flow-fail env
+    = "" then flow-compare-fields (env, work, values, site, code, data, mark, left, right)
+    = "Entry" then flow-fail env
+    = "Empty" then flow-fail env
+    otherwise flow-match-tags (env, work, values, site, code, data, mark, left, right)
+
 flow-dispatch is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String, op : String)) -> (List String, List String, List String, String, String, String, String)
   head is hd work
   rest is tl work
   op
     = "/row" then flow-statement (env, rest, values, site, code, data, mark, head)
-    = "/store" then flow-store (env, rest, values, site, code, data, mark, head)
+    = "/store" then flow-classify (env, rest, values, site, code, data, mark, head)
     = "/field" then flow-field-eval (env, rest, values, site, code, data, mark, head)
     = "/tuple" then flow-tuple (env, rest, values, site, code, data, mark, head)
     = "/compare" then flow-compare (env, tl rest, values, site, code, data, mark, head, hd rest)
     = "/equal" then flow-compare (env, work, skip-two values, site, code, data, mark, second values, hd values)
     = "/pack" then flow-arguments (env, rest, values, site, code, data, mark, head, "package")
     = "/default" then flow-default (env, rest, values, site, code, data, mark, head)
+    = "/box" then flow-boxed (env, rest, values, site, code, data, mark, head)
+    = "/empty" then flow-empty (env, rest, values, site, code, data, mark, head)
+    = "/entry" then flow-unpack (env, work, values, site, code, data, mark, "/list")
+    = "/list" then flow-list (env, work, values, site, code, data, mark)
+    = "/decide" then flow-decide (env, rest, values, site, code, data, mark, head)
+    = "/bind" then flow-bind-item (env, rest, values, site, code, data, mark, head)
+    = "/array" then flow-array (env, work, values, site, code, data, mark)
+    = "/map" then flow-map (env, rest, values, site, code, data, mark, head)
+    = "/array-query" then flow-unpack (env, work, values, site, code, data, mark, "/lookup-index")
+    = "/map-query" then flow-unpack (env, work, values, site, code, data, mark, "/lookup-key")
+    = "/lookup-index" then flow-query (env, work, values, site, code, data, mark, "array")
+    = "/lookup-key" then flow-query (env, work, values, site, code, data, mark, "map")
+    = "/size" then flow-size (env, rest, values, site, code, data, mark, head)
+    = "/absent" then flow-absent (env, rest, values, site, code, data, mark, head)
+    = "/sum" then flow-sum (env, rest, values, site, code, data, mark, head)
     = "/math" then flow-math (env, rest, values, site, code, data, mark, head)
     = "/project" then flow-select (env, tl rest, values prepend head, site, code, data, mark, hd rest)
     = "/apply" then flow-apply (env, work, values, site, code, data, mark)
-    = "/return" then flow-result (env, work, values, site, code, data, mark)
+    = "/divide" then flow-division (env, tl rest, values, site, code, data, mark, head, hd rest)
+    = "/return" then flow-return (env, work, values, site, code, data, mark)
     = "/display" then flow-display (env, work, tl values, site, code, data, mark, hd values)
     = "/render-part" then flow-render (env, rest, values, site, code, data, mark, head)
     = "/join" then flow-join (env, work, values, site, code, data, mark)
@@ -23213,7 +24125,7 @@ flow-step is fn ((env : List String, work : List String, values : List String, s
     otherwise flow-dispatch (env, tl work, values, site, code, data, mark, op)
 
 # Bound expansion by the source. Never publish an unfinished call
-# or an unconsumed terms.
+# or an unconsumed expression.
 flow-round is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String), tokens : List String) -> (List String, List String, List String, String, String, String, String)
   op is hd work
   initial is (env, work, values, site, code, data, mark)
@@ -23225,7 +24137,7 @@ flow-round is fn ((env : List String, work : List String, values : List String, 
 flow-end is fn ((env : List String, work : List String, values : List String, site : String, code : String, data : String, mark : String)) -> String
   valid is fold-check (site, "root", fold-check (hd work, "", fold-check (second values, "", usable (hd values, "ok"))))
   valid
-    = "ok" then text-result (hd values, code, data concat (selected-library "int") concat (display-library "s"))
+    = "ok" then text-result (hd values, code, data concat (flow-library env) concat (display-library "s"))
     otherwise ""
 
 flow-compile is fn (tokens : List String) -> String
@@ -23233,7 +24145,8 @@ flow-compile is fn (tokens : List String) -> String
   groups is tokens fold (nil, nil, "1") { state, x } state flow-group-token x
   env is flow-rows groups
   work is flow-schedule (env, "root", nil prepend "/display")
-  initial is (env, work, nil, "root", "", "", "1")
+  constants is "@exact.map = " concat (encode "Map (") concat "@exact.comma = " concat (encode ", (")
+  initial is (env, work, nil, "root", "", constants, "1")
   a is initial flow-round tokens
   b is a flow-round tokens
   c is b flow-round tokens

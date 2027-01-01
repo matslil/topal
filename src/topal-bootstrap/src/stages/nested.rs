@@ -39,12 +39,18 @@ fn captured_parameters(compiler: &Path, application: &Path) {
         &more,
         "(42, 42, (7, \"seven\"), 42)\n",
     );
-    // Outside this closed forwarding profile or invalid even for general calls.
+    // The full specialization path may change the explicit operand while
+    // preserving the original captures.
+    check_closed(
+        compiler,
+        application,
+        &source.replace("apply-int (operation, value)", "apply-int (operation, 1)"),
+        "(4, 41, (7, \"seven\"), 3)\n",
+    );
     for bad in [
         source
             .replace("operation", "bad")
             .replace("bad value", "bad true"),
-        source.replace("apply-int (operation, value)", "apply-int (operation, 1)"),
         source.replace(
             "apply-int (operation, value)",
             "forward-int (operation, value)",

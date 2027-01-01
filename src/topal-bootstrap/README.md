@@ -442,6 +442,13 @@ lexical contexts remain open.
   data parameter or forwards both unchanged. The final target may
   be a capturing anonymous function or a non-escaping nested one.
   General higher-order bodies remain unsupported.
+* [Exact Function containers](src/stages/function_containers.rs) cover
+  Optional, two-way nominal sums, arithmetic Result, finite List, fixed
+  Array and String-keyed Map. A known alternative or position supplies
+  the call target. A List node holds a tag and a link. An Array shares
+  those nodes. A Map resolves collisions before assigning capture paths.
+  Result projection supports known success and failure of a division by
+  an exact Rational parameter. The runtime keeps the structured Error.
 * [Exact Function products](../../examples/language/capturing-function-aggregate-boundaries.t)
   support statically known calls through nested Tuples, labeled Records
   and package fields. The compiler specializes each call and passes each

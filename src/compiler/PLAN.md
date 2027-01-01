@@ -1377,3 +1377,15 @@ then migrate helpers and retire the superseded code as specified by
   First-stage coverage reaches 314 of 322 and 298 of the original
   306. Dynamic function selection, complete checks for unused
   bodies, separate compilation and source debug views remain open.
+* **Step 2, exact container environments.** The
+  [container tests](../topal-bootstrap/src/stages/function_containers.rs)
+  cover six more shared examples. Retain the selected Optional, nominal
+  Sum or arithmetic Result, the finite List positions, the exact Array
+  extent and the surviving Map keys. Preserve only the relevant
+  captures across projections. Reuse the original Error on a failed
+  Result projection and check its division site. Two earlier negative
+  tests now execute valid forwarding programs, one with an explicit
+  replacement argument and one with a returned captured parameter.
+  First-stage coverage reaches 320 of 322 and 304 of the original
+  306. General payloads, dynamically selected alternatives, checking
+  every inactive action and source debug views remain open.

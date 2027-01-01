@@ -112,13 +112,21 @@ answer is {
     );
     assert_eq!(ir.matches("call fastcc ptr @anon.").count(), 4);
     check_closed(compiler, application, source, "(42, 42, 42, 2)\n");
+    // TOPAL-COMPILER-FUNCTION-CAPTURE-RESULT-001 includes an exact
+    // captured Function parameter returned to its original caller.
+    let header = "use-one is fn (op : Function) -> Int\n  op 1\npass is fn (op : Function) -> Function\n  op\n";
+    let forwarded = "y is 1\noperation is { x } y + x\ncopy is pass operation\ncopy 5";
+    check_closed(
+        compiler,
+        application,
+        &format!("{HEADER}{header}{forwarded}"),
+        "6\n",
+    );
     for bad in [
         "operation is { a, b } a + b\nuse-one operation",
         "operation is { a } true\nuse-one operation",
-        "y is 1\noperation is { x } y + x\ncopy is pass operation\ncopy 5",
         "op is { x } x\noperation is { x } (op, x)\nuse-one operation",
     ] {
-        let header = "use-one is fn (op : Function) -> Int\n  op 1\npass is fn (op : Function) -> Function\n  op\n";
         let output = run(compiler, format!("{HEADER}{header}{bad}").as_bytes());
         assert_eq!(output.status.code(), Some(65), "{bad}");
         assert!(output.stdout.is_empty());
