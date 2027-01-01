@@ -391,6 +391,10 @@ lexical contexts remain open.
   The [generator code](../../examples/language/generator-error-codes.t)
   has its own identity and can occur in an immutable binding or product.
   Qualify each code with its namespace.
+* [Traversal control](../../examples/language/traversal-control.t)
+  supports Continue and Finish with an Int payload in a List Int
+  fold. Finish returns from the current action without invoking the
+  action on a later entry.
 * [Finite ranges](../../examples/language/finite-range-observation.t)
   retain both endpoint values and inclusivity flags across observation,
   membership, intersection, display and ordinary unary calls. Mixed

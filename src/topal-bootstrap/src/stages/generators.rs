@@ -13,6 +13,7 @@ fn check_first_stage() {
 }
 
 pub(super) fn check(compiler: &Path, application: &Path) {
+    traversal_control(compiler, application);
     ranges(compiler, application);
     local_scope(compiler, application);
     overloads(compiler, application);
@@ -25,6 +26,44 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     transfers(compiler, application);
     close(compiler, application);
     nested_results(compiler, application);
+}
+
+// TOPAL-COMPILER-TRAVERSAL-CONTROL-001 and TOPAL-EXEC-TRAVERSAL-CONTROL-001
+fn traversal_control(compiler: &Path, application: &Path) {
+    let source = include_str!("../../../../examples/language/traversal-control.t");
+    check_closed(
+        compiler,
+        application,
+        source,
+        "(1, (Continue 1, Finish 2))\n",
+    );
+    let ir = translate(compiler, source);
+    assert!(ir.contains("br i1 %control."));
+    let all = source.replace("Finish (state + value)", "Continue (state + value)");
+    check_closed(
+        compiler,
+        application,
+        &all,
+        "(103, (Continue 1, Finish 2))\n",
+    );
+    let empty = source
+        .replace("Entry (1, Entry (2, Entry (100, Empty)))", "Empty")
+        .replace("fold 0", "fold 41");
+    check_closed(
+        compiler,
+        application,
+        &empty,
+        "(41, (Continue 1, Finish 2))\n",
+    );
+    for bad in [
+        source.replace("Continue 1", "Continue true"),
+        source.replace("Finish (state + value)", "Finish \"bad\""),
+        source.replace("fold 0", "fold true"),
+    ] {
+        let output = run(compiler, bad.as_bytes());
+        assert_eq!(output.status.code(), Some(65), "{bad}");
+        assert!(output.stdout.is_empty());
+    }
 }
 
 // TOPAL-COMPILER-RANGE-001 and TOPAL-COMPILER-GENERATOR-RANGE-001

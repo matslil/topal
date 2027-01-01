@@ -833,3 +833,10 @@ then migrate helpers and retire the superseded code as specified by
   `TOPAL-COMPILER-GENERATOR-RANGE-001`. The stage tests now
   cover 231 of 322, with 226 of the original 306. Infinite
   endpoints, collection selection and debugging remain open.
+* **Step 2, early exit from a fold.** Under
+  `TOPAL-COMPILER-TRAVERSAL-CONTROL-001`, construct a private tag
+  and one Int payload. Branch directly from the action to the
+  result on Finish. Check the [shared program](../../examples/language/traversal-control.t),
+  Continue across every entry, an empty List with a nonzero seed,
+  and mismatched payloads. Stage coverage reaches 232 of 322,
+  including 227 of the original 306. Debug history remains open.

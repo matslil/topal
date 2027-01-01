@@ -1651,6 +1651,7 @@ machine-field is fn ((shape : String, ch : String)) -> (String, String)
     = "6" then (data-field shape, "")
     = "7" then (data-field shape, "")
     = "8" then (data-field shape, "")
+    = "9" then (data-field shape, "")
     = "c" then (data-field shape, "")
     = "o" then (data-field shape, "")
     = "Y" then (data-field shape, "")
@@ -2935,9 +2936,21 @@ numeric-identity is fn ((env : List String, stack : List String, kind : String, 
     = "3" then (env, tl stack, "q", tmp, code, data, increment stamp)
     otherwise ordinary-one (env, stack, kind, value, body, globals, stamp)
 
+# TOPAL-COMPILER-TRAVERSAL-CONTROL-001. A private tag and
+# the one evaluated Int payload occupy one aligned 16-byte cell.
+traversal-control is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
+  tmp is "%r." concat stamp
+  line is tmp concat " = call ptr @cons(ptr null, ptr " concat value concat ")
+store i64 " concat (second stack) concat ", ptr " concat tmp concat ", align 8
+"
+  kind
+    = "i" then (env, skip-two stack, "9", tmp, body concat line, globals, increment stamp)
+    otherwise bad-expr env
+
 accept-value is fn ((env : List String, stack : List String, kind : String, value : String, body : String, globals : String, stamp : String)) -> (List String, List String, String, String, String, String, String)
   op is hd stack
   op
+    = "control" then traversal-control (env, stack, kind, value, body, globals, stamp)
     = "construct" then sum-value (env, stack, kind, value, body, globals, stamp)
     = "Some" then present-value (env, stack, kind, value, body, globals, stamp)
     = "entry-count" then list-observation (env, stack, kind, value, body, globals, stamp)
@@ -3011,6 +3024,7 @@ product-kind is fn ((env : List String, ty : String)) -> String
     = "6" then "ok"
     = "7" then "ok"
     = "8" then "ok"
+    = "9" then "ok"
     = "b" then "ok"
     = "c" then "ok"
     = "o" then "ok"
@@ -3069,6 +3083,7 @@ pair-letter is fn (prior : String, token : String) -> String
     = "6" then prior
     = "7" then prior
     = "8" then prior
+    = "9" then prior
     = "c" then prior
     = "o" then prior
     = "s" then prior
@@ -4041,6 +4056,8 @@ primary is fn ((env : List String, stack : List String, kind : String, value : S
     = "/power" then (env, stack, "site-line", "", body, globals, stamp)
     = "/modulo" then (env, stack, "site-line", "", body, globals, stamp)
     = "Some" then (env, stack prepend x, "", "", body, globals, stamp)
+    = "Continue" then (env, stack prepend "0" prepend "control", "", "", body, globals, stamp)
+    = "Finish" then (env, stack prepend "1" prepend "control", "", "", body, globals, stamp)
     = "None" then (env, stack, "none", "", body, globals, stamp)
     = "-" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
     = "negate" then (env, stack prepend ".int.opposite" prepend "i" prepend "i" prepend "call", "", "", body, globals, stamp)
@@ -4482,6 +4499,29 @@ br label %loop." concat mark concat "
 done." concat mark concat ":
 "
 
+# TOPAL-EXEC-TRAVERSAL-CONTROL-001. Finish exits directly from
+# the action block. The ordinary empty edge carries the seed or
+# the most recent Continue payload. Neither edge reruns a step.
+control-loop is fn ((ty : String, value : String, body : String, data : String, stamp : String), mark : String) -> (String, String, String, String, String)
+  result is "%control." concat mark
+  exit is result concat ".exit"
+  tag is result concat ".tag"
+  code is body concat tag concat " = load i64, ptr " concat value concat ", align 8
+" concat exit concat " = icmp eq i64 " concat tag concat ", 1
+%update." concat mark concat " = call ptr @right(ptr " concat value concat ")
+%next." concat mark concat " = " concat (loop-next ("j", mark)) concat "
+br i1 " concat exit concat ", label %done." concat mark concat ", label %loop." concat mark concat "
+done." concat mark concat ":
+" concat result concat " = phi ptr [%acc." concat mark concat ", %loop." concat mark concat "], [%update." concat mark concat ", %each." concat mark concat "]
+"
+  ("i", result, code, data, stamp)
+
+fold-result is fn ((check : String, ty : String, state-type : String, actual : String)) -> String
+  key is ty concat state-type concat actual
+  key
+    = "ji9" then fold-check (check, "ok", "control")
+    otherwise fold-check (actual, state-type, check)
+
 item-type is fn (ty : String) -> String
   ty
     = "s" then "c"
@@ -4499,9 +4539,10 @@ fold-action is fn ((env : List String, stream : String, ty : String, tokens : Li
   scope is local prepend (item-type ty) prepend (key-for item) prepend mark prepend "//loop"
   prefix is code concat (loop-body (stream, ty, mark, initial, state-type))
   step is simple-expr (scope, tl rest, prefix, data, increment mark)
-  valid is fold-check (expr-type step, state-type, c)
+  valid is fold-result (c, ty, state-type, expr-type step)
   body is (expr-code step) concat (loop-end (ty, mark, expr-value step, state-type))
   valid
+    = "control" then step control-loop mark
     = "ok" then (state-type, "%acc." concat mark, body, expr-data step, expr-stamp step)
     otherwise ("bad", "", "", "", "")
 
@@ -9780,6 +9821,8 @@ scalar-display is fn ((ty : String, value : String, mark : String)) -> String
 "
     = "8" then slot concat " = call ptr @range.text(ptr " concat value concat ", ptr @ratio.text)
 "
+    = "9" then slot concat " = call ptr @control.text(ptr " concat value concat ")
+"
     = "s" then slot concat " = call ptr @f..display.render(ptr " concat value concat ")
 "
     = "u" then slot concat " = getelementptr i8, ptr @unit, i64 0
@@ -10095,9 +10138,22 @@ source-display is fn (prefix : String) -> String
 }
 "llvm
 
+control-display is fn (code : String) -> String
+  labels is code concat "@advance = " concat (encode "Continue ") concat "@stop = " concat (encode "Finish ")
+  labels concat llvm"define internal ptr @control.text(ptr %control) {
+  %tag = load i64, ptr %control, align 8
+  %stop = icmp eq i64 %tag, 1
+  %prefix = select i1 %stop, ptr @stop, ptr @advance
+  %value = call ptr @right(ptr %control)
+  %text = call ptr @join(ptr %prefix, ptr %value)
+  ret ptr %text
+}
+"llvm
+
 code-renderer is fn ((env : List String, code : String, key : String, ty : String)) -> (List String, String)
   next is env prepend "rendered" prepend (key-for key)
   ty
+    = "9" then (next, control-display code)
     = "o" then (next, source-display code)
     = "V" then (next, code concat "@version.text = " concat (encode "v0.1"))
     = "A" then (next, arithmetic-display code)
