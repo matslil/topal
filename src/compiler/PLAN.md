@@ -1593,3 +1593,21 @@ then migrate helpers and retire the superseded code as specified by
   These storage checks alone could not establish why translation
   failed. A smaller source check separately exposed a rejected
   double parameter pattern in a new helper.
+* **Steps 2 and 3, closed library calls.** The new
+  [stage cases](../topal-bootstrap/src/stages/standard.rs) run 11 of
+  the 25 [standard library programs](../../tests/standard-library)
+  at stage one. The harness, HTTP, addresses, I²C, spans, build graph,
+  store, queues, geometry, machine and packing cases produce the
+  expected Boolean values. Resolve inline parameters before following
+  module dependencies. Check source-defined predicates, specialize
+  whole product arguments and compare nested products field by field.
+  Check failure and rejection independently. Under
+  `TOPAL-COMPILER-LIBRARY-NAT-PAIR-FOLD-001`, put the two pointers
+  and link directly in the immutable node and follow the third word
+  in the fold. All 23 application programs still pass at stage one.
+  Replacing the two unpacked parameter groups with a single
+  accumulator allowed the 1,392,134-byte compiler source to rebuild
+  to identical LLVM and 1,476,912-byte stage 2 and 3 executables.
+  The next parsing case requires equality over nested Lists and
+  Optionals and traversal of strings with combining marks. Public
+  dependency metadata and debug information remain open.

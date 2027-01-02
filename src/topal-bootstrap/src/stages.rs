@@ -31,6 +31,7 @@ mod results;
 mod roots;
 mod serialization;
 mod singletons;
+mod standard;
 mod tasks;
 mod transfer;
 mod traversals;
@@ -747,6 +748,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     lint_examples::check(compiler, application);
     transfer::check(compiler, application);
     libraries::check(compiler, application);
+    standard::check(compiler, application);
     applications::check(compiler, application);
     function_products::check(compiler, application);
     function_containers::check(compiler, application);

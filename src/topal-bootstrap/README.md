@@ -493,6 +493,16 @@ lexical contexts remain open.
   scalar variables and nested List or Optional prefixes. Retain the
   definition scope during that check. Reject inconsistent substitutions.
   General overload resolution and full Unicode traversal remain open.
+* [Standard library programs](src/stages/standard.rs) also use explicit
+  source requests. Check the original Boolean constraint and evaluate
+  each initializer before printing the final value. Inline fold parameters
+  can shadow a function from the same module. A classifier variable may
+  bind a whole product, including a List field. A later operand must fit
+  that binding. List nodes for pairs store both fields followed by the
+  link. The test checks the scatter/gather constructors and fold in LLVM.
+  The queue case also varies the expected head and tail independently,
+  changes the predicate and rejects an inaccessible function and
+  inconsistent classifiers before emitting any module.
 * [Dependency-only programs](src/stages/transfer.rs) can explicitly
   select v0.1 of `std` and `advent-of-code` without resolving a member.
   Checking the two identities and versions adds no runtime operation.
