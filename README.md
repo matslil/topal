@@ -45,10 +45,10 @@ in that tool's directory.
 
 ## Build
 
-For the [first compiler bootstrap](src/topal-bootstrap/README.md), build
-only `topal-bootstrap`. The current Topal compiler translates a small
-subset of Boolean expressions and String functions. The commands below
-still exercise the reference tools.
+For the [self-hosted compiler](src/topal-bootstrap/README.md), build
+only `topal-bootstrap`. The Topal implementation rebuilds itself and
+supports a subset of the language. The commands below still exercise
+the reference tools.
 
 Build and test the workspace with Rust 1.97 or newer:
 

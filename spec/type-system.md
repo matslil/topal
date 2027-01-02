@@ -104,6 +104,13 @@ order is declaration order and does not affect label lookup. A closed record
 admits no additional field; an open record pattern may observe additional
 visible fields but neither captures nor reconstructs them.
 
+For an anonymous Record under `TOPAL-SYN-GRAMMAR-001`, infer the
+classifier of each unclassified field from its initializer. For
+`lᵢ : Tᵢ is eᵢ`, check `eᵢ` against `Tᵢ` and retain `lᵢ:Tᵢ`. Reject
+an unsatisfied classifier or an initializer with insufficient information
+to infer a required field type. Whether a classifier was written shall
+have no effect on label identity or field order.
+
 `Variant(T₁…Tₙ)` is positional and selects one member by index.
 `Union{Cᵢ:Tᵢ}` carries exactly one labeled tag and payload. An enum is a nominal
 union whose payloads are all `Unit`.

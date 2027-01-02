@@ -11,42 +11,97 @@ type Checked<T> = Result<T, String>;
 enum Type {
     Text,
     Character,
+    Strings,
     Product(Vec<Self>),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Revision {
+    One,
+    Two,
+    Three,
+    Four,
+    Five,
+    Six,
+    Seven,
+    Eight,
+}
+
+impl Revision {
+    pub fn utf8(self) -> bool {
+        !matches!(self, Self::One | Self::Two)
+    }
+
+    pub fn diagnostics(self) -> bool {
+        matches!(self, Self::Five | Self::Six | Self::Seven | Self::Eight)
+    }
+
+    pub fn source_bytes(self) -> usize {
+        if self == Self::Eight {
+            2 << 20
+        } else {
+            1 << 20
+        }
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Key {
+    Text(String),
+    Bound(usize),
+    Width(u8),
+    Empty,
 }
 
 #[derive(Debug)]
 pub struct Function {
-    pub parameters: usize,
+    #[cfg(test)]
+    pub name: String,
+    /// Binding slots per operand, in declaration order. A destructured
+    /// operand supplies one slot for each immediate field.
+    pub parameters: Vec<Vec<usize>>,
+    /// Only flat products of Strings and String Lists may be results.
+    pub result_fields: Option<usize>,
     pub body: Expr,
 }
 
 #[derive(Debug)]
 pub enum Expr {
+    Empty,
     Text(String),
     Value(usize),
     Field(Box<Self>, usize),
     Product(Vec<Self>),
+    Prepend(Box<Self>, Box<Self>),
     Concat(Box<Self>, Box<Self>),
     Call(usize, Vec<Self>),
-    Match(Box<Self>, Vec<(String, Self)>, Box<Self>),
+    Match(Box<Self>, Vec<(Key, Self)>, Box<Self>),
     Bind(usize, Box<Self>, Box<Self>),
     Fold(Box<Self>, Box<Self>, usize, usize, Box<Self>),
+    ListFold(Box<Self>, Box<Self>, usize, usize, Box<Self>),
 }
 
 pub struct Program {
     pub functions: Vec<Function>,
     pub entry: usize,
+    pub reporter: Option<usize>,
 }
 
 type Names = BTreeMap<String, (Type, usize)>;
 type Signature = (Vec<Type>, Type, usize);
 struct Checker<'a> {
+    revision: Revision,
     source: &'a SourceText,
     functions: BTreeMap<String, Signature>,
     next: usize,
 }
 
+#[cfg(test)]
 pub fn check(source: &str) -> Checked<Program> {
+    for_revision(source, Revision::Two)
+}
+
+pub fn for_revision(source: &str, revision: Revision) -> Checked<Program> {
     let source = SourceText::new(source).map_err(|e| e.message)?;
     let tokens = lex(&source);
     let mut depth = 0_u32;
@@ -82,6 +137,7 @@ pub fn check(source: &str) -> Checked<Program> {
         return Err("expected v0.1 without features".into());
     }
     let mut checker = Checker {
+        revision,
         source: &source,
         functions: BTreeMap::new(),
         next: 0,
@@ -99,6 +155,12 @@ pub fn check(source: &str) -> Checked<Program> {
     Ok(Program {
         functions,
         entry: *entry,
+        reporter: match checker.functions.get("compiler-diagnostic") {
+            Some((args, Type::Text, index)) if revision.diagnostics() && args == &[Type::Text] => {
+                Some(*index)
+            }
+            _ => None,
+        },
     })
 }
 
@@ -139,18 +201,26 @@ impl Checker<'_> {
         Ok(slot)
     }
 
+    fn simple_type(&self, text: &str) -> Checked<Type> {
+        match text.trim() {
+            "String" => Ok(Type::Text),
+            "List String" if self.revision != Revision::One => Ok(Type::Strings),
+            _ => Err(format!("unsupported classifier {text}")),
+        }
+    }
+
     fn classifier(&self, span: Span) -> Checked<Type> {
         let text = self.source.slice(span).trim();
-        if text == "String" {
-            return Ok(Type::Text);
-        }
         if let Some(fields) = text.strip_prefix('(').and_then(|s| s.strip_suffix(')')) {
-            let fields: Vec<_> = fields.split(',').map(str::trim).collect();
-            if fields.len() >= 2 && fields.iter().all(|f| *f == "String") {
-                return Ok(Type::Product(vec![Type::Text; fields.len()]));
+            let fields = fields
+                .split(',')
+                .map(|s| self.simple_type(s))
+                .collect::<Checked<Vec<_>>>()?;
+            if fields.len() >= 2 {
+                return Ok(Type::Product(fields));
             }
         }
-        Err(format!("unsupported classifier {text}"))
+        self.simple_type(text)
     }
 
     fn parameter(&self, p: &FunctionParameter) -> Checked<Type> {
@@ -193,6 +263,8 @@ impl Checker<'_> {
         let mut names = Names::new();
         let mut bindings = Vec::new();
         let mut types = Vec::new();
+        let mut slots = Vec::new();
+        let mut unpacked = 0;
         for (index, parameter) in parameters.iter().enumerate() {
             let ty = self.parameter(parameter)?;
             if parameter.fields.is_empty() {
@@ -200,18 +272,21 @@ impl Checker<'_> {
                 if names.insert(key.clone(), (ty.clone(), index)).is_some() {
                     return Err(format!("duplicate parameter {key}"));
                 }
+                slots.push(vec![index]);
             } else {
-                for (field, part) in parameter.fields.iter().enumerate() {
-                    let slot = self.bind(&mut names, part.name, self.parameter(part)?)?;
-                    bindings.push((slot, Expr::Field(Box::new(Expr::Value(index)), field)));
+                let mut fields = Vec::new();
+                for part in &parameter.fields {
+                    fields.push(self.bind(&mut names, part.name, self.parameter(part)?)?);
                 }
+                unpacked += fields.len();
+                slots.push(fields);
             }
             types.push(ty);
         }
         let Some((S::Expression(last), locals)) = body.split_last() else {
             return Err(format!("missing result in {name}"));
         };
-        if locals.len() + bindings.len() > 128 {
+        if locals.len() + unpacked > 128 {
             return Err(format!("bootstrap binding limit exceeded in {name}"));
         }
         for local in locals {
@@ -237,12 +312,19 @@ impl Checker<'_> {
         for (index, value) in bindings.into_iter().rev() {
             body = Expr::Bind(index, Box::new(value), Box::new(body));
         }
+        let function = Function {
+            #[cfg(test)]
+            name: name.clone(),
+            parameters: slots,
+            result_fields: match &ty {
+                Type::Product(fields) => Some(fields.len()),
+                _ => None,
+            },
+            body,
+        };
         self.functions
             .insert(name, (types, ty, self.functions.len()));
-        Ok(Function {
-            parameters: parameters.len(),
-            body,
-        })
+        Ok(function)
     }
 
     fn literal(&self, span: Span) -> Checked<String> {
@@ -252,10 +334,28 @@ impl Checker<'_> {
             .strip_suffix(tag)
             .and_then(|s| s.strip_suffix('"'))
             .ok_or("bad string delimiter")?;
-        if !text.is_ascii() {
+        if !matches!(
+            self.revision,
+            Revision::Six | Revision::Seven | Revision::Eight
+        ) && !text.is_ascii()
+        {
             return Err("non-ASCII bootstrap literal".into());
         }
         Ok(text.into())
+    }
+
+    // TOPAL-BOOT-PROFILE-003. The only numeric use is a decision on
+    // prospective UTF-8 size. No general Int values enter the builder.
+    fn width_subject<'a>(&self, subject: &'a E) -> Option<&'a E> {
+        if self.revision.utf8()
+            && let E::Application { items, .. } = subject
+            && let [value, E::Identifier(op), E::Identifier(encoding)] = &items[..]
+            && self.source.slice(*op) == "byte-count"
+            && self.source.slice(*encoding) == "Utf8"
+        {
+            return Some(value);
+        }
+        None
     }
 
     fn expression(&mut self, e: &E, names: &Names) -> Checked<(Type, Expr)> {
@@ -281,7 +381,11 @@ impl Checker<'_> {
                 Ok((Type::Product(types), Expr::Product(values)))
             }
             E::DecisionTable { subject, rules, .. } => {
-                let (ty, subject) = self.expression(subject, names)?;
+                let width = self.width_subject(subject);
+                let (ty, subject) = self.expression(width.unwrap_or(subject), names)?;
+                if ty == Type::Strings && width.is_none() {
+                    return self.list_decision(subject, rules, names);
+                }
                 if ty != Type::Text {
                     return Err("expected String subject".into());
                 }
@@ -296,13 +400,30 @@ impl Checker<'_> {
                 for rule in cases {
                     let DecisionMatcher::Comparison {
                         kind: CallableKind::Equal,
-                        operand: E::String(span),
+                        operand,
                         ..
                     } = &rule.matcher
                     else {
-                        return Err("expected a String literal pattern".into());
+                        return Err("expected an equality pattern".into());
                     };
-                    let key = self.literal(*span)?;
+                    let key = match operand {
+                        E::Integer(span) if width.is_some() => match self.source.slice(*span) {
+                            "1" => Key::Width(1),
+                            "2" => Key::Width(2),
+                            "3" => Key::Width(3),
+                            _ => return Err("expected a width of 1, 2 or 3".into()),
+                        },
+                        _ if width.is_some() => return Err("expected a byte width".into()),
+                        E::String(span) => Key::Text(self.literal(*span)?),
+                        E::Identifier(span) if self.revision != Revision::One => {
+                            let Some((Type::Text, slot)) = names.get(self.source.slice(*span))
+                            else {
+                                return Err("expected bound String matcher".into());
+                            };
+                            Key::Bound(*slot)
+                        }
+                        _ => return Err("expected String matcher".into()),
+                    };
                     if choices.iter().any(|(s, _)| *s == key) {
                         return Err("duplicate pattern".into());
                     }
@@ -322,12 +443,47 @@ impl Checker<'_> {
         }
     }
 
+    fn list_decision(
+        &mut self,
+        subject: Expr,
+        rules: &[topal_syntax::DecisionRule],
+        names: &Names,
+    ) -> Checked<(Type, Expr)> {
+        let [empty, entry] = rules else {
+            return Err("expected Empty and Entry".into());
+        };
+        let (DecisionMatcher::ListEmpty(_), DecisionMatcher::ListEntry { first, rest, .. }) =
+            (&empty.matcher, &entry.matcher)
+        else {
+            return Err("expected Empty then Entry".into());
+        };
+        let slot = self.next;
+        self.next += 1;
+        let (ty, fallback) = self.expression(&empty.action, names)?;
+        let mut scope = names.clone();
+        let head = self.bind(&mut scope, *first, Type::Text)?;
+        let tail = self.bind(&mut scope, *rest, Type::Strings)?;
+        let (other, action) = self.expression(&entry.action, &scope)?;
+        if ty != other {
+            return Err("list decision result mismatch".into());
+        }
+        let field = |i| Box::new(Expr::Field(Box::new(Expr::Value(slot)), i));
+        let body = Expr::Bind(tail, field(1), Box::new(action));
+        let body = Expr::Bind(head, field(0), Box::new(body));
+        let result = Expr::Match(
+            Box::new(Expr::Value(slot)),
+            vec![(Key::Empty, fallback)],
+            Box::new(body),
+        );
+        Ok((ty, Expr::Bind(slot, Box::new(subject), Box::new(result))))
+    }
+
     fn application(&mut self, items: &[E], names: &Names) -> Checked<(Type, Expr)> {
         if items.len() > 257 {
             return Err("bootstrap application limit exceeded".into());
         }
         if let [
-            E::Application { items: input, .. },
+            input,
             E::Identifier(op),
             start,
             E::AnonymousFunction {
@@ -335,32 +491,48 @@ impl Checker<'_> {
             },
         ] = items
             && self.source.slice(*op) == "fold"
-            && let [E::Identifier(scalars), text] = &input[..]
-            && self.source.slice(*scalars) == "unicode-scalar-characters"
             && let [
                 AnonymousPattern::Binding(state),
                 AnonymousPattern::Binding(character),
             ] = &parameters[..]
         {
-            let (input_type, text) = self.expression(text, names)?;
-            if input_type != Type::Text {
-                return Err("fold requires String input".into());
-            }
+            let (item_type, text, fold) = if let E::Application { items: fields, .. } = input
+                && let [E::Identifier(scalars), text] = &fields[..]
+                && self.source.slice(*scalars) == "unicode-scalar-characters"
+            {
+                let (ty, value) = self.expression(text, names)?;
+                if ty != Type::Text {
+                    return Err("fold requires String input".into());
+                }
+                (Type::Character, value, Expr::Fold as fn(_, _, _, _, _) -> _)
+            } else {
+                let (ty, value) = self.expression(input, names)?;
+                if ty != Type::Strings {
+                    return Err("expected List String".into());
+                }
+                (Type::Text, value, Expr::ListFold as fn(_, _, _, _, _) -> _)
+            };
             let (ty, initial) = self.expression(start, names)?;
             let mut scope = names.clone();
             let acc = self.bind(&mut scope, *state, ty.clone())?;
-            let item = self.bind(&mut scope, *character, Type::Character)?;
+            let item = self.bind(&mut scope, *character, item_type)?;
             let (next, step) = self.expression(body, &scope)?;
             if next != ty {
                 return Err("fold changes state type".into());
             }
             return Ok((
                 ty,
-                Expr::Fold(Box::new(text), Box::new(initial), acc, item, Box::new(step)),
+                fold(Box::new(text), Box::new(initial), acc, item, Box::new(step)),
             ));
         }
         if let [E::Identifier(name), argument] = items {
             let name = self.source.slice(*name);
+            if self.revision != Revision::One
+                && name == "Empty"
+                && matches!(argument, E::Identifier(id) if self.source.slice(*id)=="String")
+            {
+                return Ok((Type::Strings, Expr::Empty));
+            }
             let Some((parameters, result, index)) = self.functions.get(name).cloned() else {
                 return Err(format!("unknown function {name}"));
             };
@@ -379,6 +551,10 @@ impl Checker<'_> {
                 return Err("expected concat".into());
             };
             let (other, right) = self.expression(rhs, names)?;
+            if self.source.slice(*op) == "prepend" && ty == Type::Strings && other == Type::Text {
+                result = Expr::Prepend(Box::new(result), Box::new(right));
+                continue;
+            }
             if let Some((parameters, output, index)) = self.functions.get(self.source.slice(*op)) {
                 if parameters.as_slice() != [ty, other] {
                     return Err(format!("incorrect operands at byte {}", op.start));

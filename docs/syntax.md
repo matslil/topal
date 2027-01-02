@@ -618,20 +618,28 @@ Biased is BiasedBinary (
 )
 ```
 
-This is structural syntax, not ordinary function application: `bias is 127` is
-one named association, whereas `bias 127` applies the object named `bias`.
-Parentheses containing `name is value` are consequently a named-argument list,
-not a grouped lexical binding. A lexical binding uses binding position outside
-an association list.
+The association `bias is 127` supplies one named field. The expression
+`bias 127` applies the object named `bias`. Field labels introduce no
+lexical bindings.
 
-Named arguments do not infer a new anonymous record type by themselves. They
-must be consumed by a constructor or expected record type which declares their
-fields. An anonymous record remains explicit about each inferred field type:
+When a constructor or expected type supplies a schema, it still determines
+how to check the associations. Without such a context, a labeled product
+constructs an anonymous Record. Each field can infer its classifier from
+its initializer or state it explicitly. Both spellings below give the
+same single-field Record.
+
+```topal
+inferred is (age is 36)
+explicit is (age : Int is 36)
+```
+
+An explicit classifier constrains the initializer. The compiler rejects
+`(age : Int is "thirty-six")`. Fields in one Record can use either form.
 
 ```topal
 point is (
-  x : Float is 12.5,
-  y : Float is 7.0
+  x : Int is 12,
+  y is 7
 )
 ```
 
@@ -713,7 +721,7 @@ than a unary function application. Selection groups with its record before
 ordinary application, so `operating-system close file descriptor` applies
 `close` to `file descriptor`.
 
-An anonymous record combines field classification and initialization:
+An anonymous record combines initialization with optional field classifiers:
 
 ```topal
 pair is (
@@ -1960,17 +1968,14 @@ classifier-expression = binary-chain ;
 binary-chain      = prefix-expression
                     { binary-operator prefix-expression } ;
 prefix-expression = { prefix-operator } primary ;
-primary           = identifier | literal | product | association-list
-                  | anonymous-record | grouped ;
+primary           = identifier | literal | product | association-list | grouped ;
 grouped           = "(" expression ")" ;
 product           = "(" expression "," expression
                     { "," expression } ")" ;
-association-list  = "(" association { "," association } ")" ;
-association       = association-key "is" expression ;
-association-key   = identifier | literal | grouped | product ;
-anonymous-record  = "(" record-field "," record-field
-                    { "," record-field } ")" ;
-record-field      = identifier ":" classifier-expression "is" expression ;
+association-list  = "(" association { "," association } [ "," ] ")" ;
+association       = record-field | association-key "is" expression ;
+association-key   = literal | grouped | product ;
+record-field      = identifier [ ":" classifier-expression ] "is" expression ;
 
 function          = "fn" [ "static" ] input-pattern "->" type-expression block ;
 decision          = expression decision-block ;
@@ -1985,11 +1990,11 @@ Identifiers such as `fn`, `is`, `then`, `when`, and `otherwise` are structural
 in the shown positions. `static` is structural directly after `fn` and otherwise
 participates in ordinary expression parsing. Function arity and object kinds
 are checked after the source has been grouped; they must not change that
-grouping. At the top level inside parentheses, `name is value` selects an
-`association-list`; a comma-separated sequence of
-`name : classifier is value` fields selects an anonymous record. The `grouped`
-alternative therefore does not accept a top-level unclassified binding and
-cannot compete with the named-association form. Although `_` is accepted in a
+grouping. Inside parentheses, both `name is value` and
+`name : classifier is value` select an `association-list`. The `grouped`
+alternative excludes a top-level field association. An anonymous Record
+requires identifier labels. An expected Map can interpret an unclassified
+identifier as a key expression. Although `_` is accepted in a
 binding position, it introduces no binding and cannot act as a matcher; the
 surrounding classification or declaration still supplies every applicable type
 check.

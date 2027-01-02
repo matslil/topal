@@ -42,9 +42,11 @@ old bootstrap revision for that source. Never silently reinterpret a
 released profile. Applications, libraries, other tools and the kernel
 must remain independent of profile membership and revision.
 
-The first profile is provisional. The full compiler and its minimum
-source closure have yet to be demonstrated. Track its coverage separately
-from the set of programs the resulting compiler can compile.
+The [second profile](../spec/compiler-bootstrap.md) built the first
+self-hosting compiler. Revision 3 builds the UTF-8 reader.
+The minimum subset for full language coverage
+remains provisional. Track it separately from the set of programs the
+resulting compiler can compile.
 
 | Construct used to build the compiler | Current user in the [compiler source](../src/compiler/compiler.t) |
 | --- | --- |
@@ -54,12 +56,26 @@ from the set of programs the resulting compiler can compile.
 | Local bindings | Share a generated instruction name between the line and its successor. |
 | Ordered comparisons and a fallback | Dispatch by token and reject unsupported input. |
 | Left fold over scalar characters | Traverse the input once in source order. |
+| List String, prepend, ordered fold and decomposition | Retain token streams and pending expressions across nested products and calls. |
+| Bound String comparison | Resolve function and local names and recognize closing literal tags. |
+| UTF-8 byte count as a decision subject | Count bytes in generated LLVM String constants while traversing Unicode scalars. |
 
-This first compiler needs no numbers, recursion, general indexing,
+The revision 2 compiler needed no numbers. Its scalar counter could
+also count bytes because the input was ASCII. In revision 3 a scalar
+can require four bytes. The compiler tests widths 1, 2 and 3 and uses
+the fallback for 4. It still needs no general numeric operations,
+recursion, general indexing,
 imports, user-defined type declarations, generics, effects or inline
-assembly in its Topal source. A source traversal using finite products
-can express this first parser. It does not yet demonstrate efficient
-recursive syntax trees, lexical scopes or general type checking.
+assembly in its Topal source. It constructs LLVM text for the target
+runtime. Only the bootstrap compiler uses Rust for frontend checks and
+lowering. The existing Rust reference tools remain during migration.
+
+The [fixed-point test](../src/topal-bootstrap/src/stages.rs) compares
+successive LLVM modules and static executables. It covers the actual
+compiler source, including String literals containing LLVM text.
+Further work includes full Unicode and source position support, general
+diagnostics, remaining type and effect rules, module resolution and
+the native publication and debug contracts.
 
 ## Route to a self-build
 
