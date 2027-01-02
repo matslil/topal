@@ -72,6 +72,7 @@ pub enum Expr {
     Value(usize),
     Field(Box<Self>, usize),
     Product(Vec<Self>),
+    Prepend(Box<Self>, Box<Self>),
     Concat(Box<Self>, Box<Self>),
     Call(usize, Vec<Self>),
     Match(Box<Self>, Vec<(Key, Self)>, Box<Self>),
@@ -551,7 +552,7 @@ impl Checker<'_> {
             };
             let (other, right) = self.expression(rhs, names)?;
             if self.source.slice(*op) == "prepend" && ty == Type::Strings && other == Type::Text {
-                result = Expr::Product(vec![right, result]);
+                result = Expr::Prepend(Box::new(result), Box::new(right));
                 continue;
             }
             if let Some((parameters, output, index)) = self.functions.get(self.source.slice(*op)) {

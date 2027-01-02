@@ -4,9 +4,11 @@
 pub const SUPPORT: &str = r"
 @arena = external hidden global [0 x i8], align 8
 @topal_arena_limit = external hidden constant i64, align 8
-; The first 64 KiB are the short String table inside this arena.
+; As in the Topal emitter, retain up to 32768 short String prefixes.
+; The first 256 KiB are the short String table inside this arena.
 ; The next 128 KiB hold 16384 linked String pointers.
-@used = internal global i64 196608, align 8
+; The final 64 KiB hold 8192 immutable List node pointers.
+@used = internal global i64 458752, align 8
 declare void @exhausted() noreturn
 
 define internal ptr @product(ptr %out, i64 %bytes) {
@@ -35,6 +37,41 @@ take:
   store i64 %after, ptr @used, align 8
   %result = getelementptr i8, ptr @arena, i64 %before
   ret ptr %result
+}
+
+; TOPAL-LIST-PREPEND-001. A List stores a String and a List, never
+; a mutable fold destination. Compare both before returning a hit.
+define internal ptr @cons(ptr %x, ptr %y) {
+  %a = ptrtoint ptr %x to i64
+  %b = ptrtoint ptr %y to i64
+  %lo = and i64 %a, 4095
+  %hi = and i64 %b, 4095
+  %first.mix = mul i64 %lo, 251
+  %second.mix = mul i64 %hi, 37
+  %hash = xor i64 %first.mix, %second.mix
+  %offset = and i64 %hash, 65528
+  %table = getelementptr i8, ptr @arena, i64 393216
+  %slot = getelementptr i8, ptr %table, i64 %offset
+  %prior = load ptr, ptr %slot, align 8
+  %empty = icmp eq ptr %prior, null
+  br i1 %empty, label %make, label %compare
+compare:
+  %head = load ptr, ptr %prior, align 8
+  %link = getelementptr ptr, ptr %prior, i64 1
+  %tail = load ptr, ptr %link, align 8
+  %first = icmp eq ptr %x, %head
+  %second = icmp eq ptr %y, %tail
+  %hit = and i1 %first, %second
+  br i1 %hit, label %reuse, label %make
+reuse:
+  ret ptr %prior
+make:
+  %node = call ptr @reserve(i64 16)
+  store ptr %x, ptr %node, align 8
+  %rest = getelementptr ptr, ptr %node, i64 1
+  store ptr %y, ptr %rest, align 8
+  store ptr %node, ptr %slot, align 8
+  ret ptr %node
 }
 
 ; The private runtime is single-threaded. Cache one immutable value
@@ -77,6 +114,11 @@ unicode:
 
 define internal i1 @equal(ptr %x0, ptr %y0) {
 entry:
+  %same = icmp eq ptr %x0, %y0
+  br i1 %same, label %identical, label %lengths
+identical:
+  ret i1 true
+lengths:
   %nx = call i64 @size(ptr %x0)
   %ny = call i64 @size(ptr %y0)
   %match = icmp eq i64 %nx, %ny
@@ -165,7 +207,7 @@ scan:
   %more = icmp ult i64 %next, %end
   br i1 %more, label %scan, label %lookup
 lookup:
-  %index = and i64 %updated, 8191
+  %index = and i64 %updated, 32767
   %slot = getelementptr ptr, ptr @arena, i64 %index
   %cached = load ptr, ptr %slot, align 8
   %missing = icmp eq ptr %cached, null
@@ -221,7 +263,7 @@ share:
   %right.mix = mul i64 %hi, 37
   %hash = xor i64 %left.mix, %right.mix
   %offset = and i64 %hash, 131064
-  %table = getelementptr i8, ptr @arena, i64 65536
+  %table = getelementptr i8, ptr @arena, i64 262144
   %slot = getelementptr i8, ptr %table, i64 %offset
   %prior = load ptr, ptr %slot, align 8
   %empty = icmp eq ptr %prior, null

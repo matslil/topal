@@ -1580,3 +1580,16 @@ then migrate helpers and retire the superseded code as specified by
   The Topal compiler follows [the decision syntax](../../docs/syntax.md#decision-tables)
   and [the phrase grammar](../../spec/syntax.md#topal-syn-grammar-001--phrase-grammar),
   which admit the decision as a source statement.
+* **Step 1, bootstrap storage under TOPAL-BOOT-PROFILE-008.**
+  Stage one exhausted its private arena during the library work.
+  Keep all profile limits. Share literal descriptors and short
+  prefixes. Distinguish List construction from ordinary product
+  construction so both emitters can reuse fully initialized List
+  cells. Test nine traversals at the older limit. Reserve separate
+  temporary products in functions returning String or List String
+  only where a product cannot escape. Bound this space to 32 pointer
+  slots per invocation and keep repeated sites out of the frame.
+  Exercise empty, nonempty, nested and returned fold states.
+  These storage checks alone could not establish why translation
+  failed. A smaller source check separately exposed a rejected
+  double parameter pattern in a new helper.

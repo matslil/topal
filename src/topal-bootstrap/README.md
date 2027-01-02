@@ -1006,9 +1006,8 @@ test](tests/fixtures/retained-tails.t) checks exhaustion and flattening
 above 128 MiB in both emitters. The [linked String test](tests/fixtures/join-bound.t)
 checks that the logical length leaves room for its header within the
 same bound. A String join copies up to 16 bytes.
-The Rust builder reserves 64 KiB inside that arena for 8,192
-reusable short String pointers. The Topal builder reserves 256 KiB
-for 32,768 slots after the other tables. A candidate must match every
+Both builders share immutable String literals and reserve 256 KiB
+inside the arena for 32,768 short String slots. A candidate must match every
 byte. Replacing the pointer leaves earlier bindings valid. The
 [short join test](tests/fixtures/short-joins.t) covers two different
 Strings sharing a slot and six traversals of a full input.
@@ -1019,13 +1018,18 @@ The Rust bootstrap builder instead reserves one result array per
 direct product-valued fold step before its loop. It evaluates all
 new fields before storing any of them. A caller's original product
 is never used as this destination.
+For functions returning a String or List String, the bootstrap can
+keep up to 32 pointer slots for temporary products in the call frame.
+Neither result can retain a product. Each slot belongs to a distinct
+site outside a repeated fold step. The arena holds larger sets of
+temporaries, product results that might escape and nested fold storage.
 Above 16 bytes both runtimes link the immutable operands in a
 24-byte node. Each reserves a further 128 KiB within the arena
 for 16,384 pointers to these nodes. Only identical left and right
 operand pointers can reuse a node. The
 [label test](tests/fixtures/join-space.t) builds a long label
 per input scalar across six complete traversals.
-The self-hosted builder uses another 64 KiB for 8,192 immutable
+Both builders use another 64 KiB for 8,192 pointers to immutable
 List cells, with the same exact pointer checks as for products.
 The [entry test](tests/fixtures/entry-space.t) traverses a full
 input nine times. Headers and tag slots that need a subsequent

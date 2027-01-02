@@ -153,6 +153,43 @@ fn compiler_build_and_fresh_programs() {
     }
 }
 
+// TOPAL-BOOT-COMP-001. A pair returned by a function and the result
+// of a repeated nested fold must remain independent of local scratch.
+#[test]
+fn private_fold_pairs_have_distinct_lifetimes() {
+    let source = r#"use language (version is v0.1)
+step is fn ((a : String, b : String), x : String) -> (String, String)
+  (b, a concat x)
+both is fn ((a : String, b : String)) -> String
+  a concat ":" concat b
+keep is fn (source : String) -> (String, String)
+  (unicode-scalar-characters source) fold ("a", "b") { saved, ch } saved step ("" concat ch)
+solve is fn (source : String) -> String
+  initial is keep source
+  direct is (unicode-scalar-characters source) fold initial { state, x } state step ("" concat x)
+  entries is (Empty String) prepend "2" prepend "1"
+  listed is entries fold initial { previous, item } previous step item
+  nested is entries fold initial { last, text } (unicode-scalar-characters text) fold last { pair, letter } pair step ("" concat letter)
+  (both initial) concat "/" concat (both direct) concat "/" concat (both listed) concat "/" concat (both nested)
+"#;
+    let module = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    // A caller-owned result for keep and two independent fold destinations.
+    let (helpers, caller) = module.split_once("define internal ptr @f3(").unwrap();
+    assert!(!helpers.contains("alloca [2 x ptr]"));
+    assert_eq!(caller.matches("alloca [2 x ptr]").count(), 3);
+    let work = work();
+    let compiler = work.0.join("compiler");
+    publish(&module, &compiler, COMPILER).unwrap();
+    for (input, expected) in [
+        ("", "a:b/a:b/a1:b2/a1:b2"),
+        ("x", "b:ax/ax:bx/b1:ax2/b1:ax2"),
+    ] {
+        let output = run(&compiler, input.as_bytes());
+        assert!(output.status.success());
+        assert_eq!(output.stdout, expected.as_bytes());
+    }
+}
+
 // TOPAL-STRING-CONCAT-001, TOPAL-BOOT-PROFILE-003. Each outcome alone
 // would retain over 128 MiB if comparisons leaked both flattened values.
 #[test]
@@ -223,17 +260,23 @@ fn repeated_entries_share_only_initialized_cells() {
     }
     assert!(ir.contains("@used = internal global i64 524288, align 8"));
     assert!(!ir.contains("call ptr @cons(ptr null,"));
-    publish(&ir, &application, PREVIOUS_COMPILER).unwrap();
+    let bootstrap = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    assert!(bootstrap.contains("call ptr @cons("));
+    assert!(bootstrap.contains("getelementptr i8, ptr @arena, i64 393216"));
+    assert!(bootstrap.contains("@used = internal global i64 458752, align 8"));
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';
-    for (text, last) in [
-        (input.as_slice(), "Z"),
-        ("xyx🦊".as_bytes(), "🦊"),
-        (b"", "-"),
-    ] {
-        let output = run(&application, text);
-        assert!(output.status.success(), "{}", output.status);
-        assert_eq!(output.stdout, last.repeat(9).as_bytes());
+    for module in [&bootstrap, &ir] {
+        publish(module, &application, PREVIOUS_COMPILER).unwrap();
+        for (text, last) in [
+            (input.as_slice(), "Z"),
+            ("xyx🦊".as_bytes(), "🦊"),
+            (b"", "-"),
+        ] {
+            let output = run(&application, text);
+            assert!(output.status.success(), "{}", output.status);
+            assert_eq!(output.stdout, last.repeat(9).as_bytes());
+        }
     }
 }
 
@@ -243,6 +286,11 @@ fn repeated_entries_share_only_initialized_cells() {
 fn check_short_joins(compiler: &Path, application: &Path) {
     let source = include_str!("../tests/fixtures/short-joins.t");
     let bootstrap = emit::module(&check::for_revision(source, PROFILE).unwrap());
+    // Both occurrences of "A" must use one String descriptor. Check
+    // that the linked String table follows the complete short table.
+    assert_eq!(bootstrap.matches(r#"c"\41""#).count(), 1);
+    assert!(bootstrap.contains("%index = and i64 %updated, 32767"));
+    assert!(bootstrap.contains("getelementptr i8, ptr @arena, i64 262144"));
     let native = translate(compiler, source);
     let mut input = vec![b'x'; 1 << 20];
     *input.last_mut().unwrap() = b'Z';

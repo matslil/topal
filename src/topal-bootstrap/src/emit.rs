@@ -15,6 +15,11 @@ pub fn module(program: &Program) -> String {
     let mut functions = String::new();
     for (index, function) in program.functions.iter().enumerate() {
         emitter.locals.clear();
+        emitter.local_words = if function.result_fields.is_none() {
+            32
+        } else {
+            0
+        };
         let mut args = Vec::new();
         for &i in function.parameters.iter().flatten() {
             args.push(format!("ptr %a{i}"));
@@ -95,9 +100,11 @@ ok:
 struct Emitter<'a> {
     functions: &'a [Function],
     constants: String,
+    strings: BTreeMap<String, String>,
     code: String,
     block: String,
     locals: BTreeMap<usize, String>,
+    local_words: usize,
     count: usize,
 }
 
@@ -119,7 +126,13 @@ impl Emitter<'_> {
     }
 
     fn literal(&mut self, text: &str) -> String {
+        // A shared descriptor also lets repeated joins of literal operands
+        // reuse the same immutable node. Assign labels in encounter order.
+        if let Some(name) = self.strings.get(text) {
+            return name.clone();
+        }
         let name = format!("@s{}", self.fresh());
+        self.strings.insert(text.to_owned(), name.clone());
         let n = text.len();
         write!(
             self.constants,
@@ -139,8 +152,7 @@ impl Emitter<'_> {
     }
 
     // TOPAL-BOOT-COMP-001. Flatten only parameters the checker
-    // destructures. A List node also uses Product internally but
-    // supplies one intact value. Evaluate computed products once.
+    // destructures. Keep List operands intact. Evaluate products once.
     fn call(&mut self, index: usize, operands: &[Expr], into: Option<&str>) -> String {
         let mut args = Vec::new();
         let parameters = &self.functions[index].parameters;
@@ -160,8 +172,12 @@ impl Emitter<'_> {
                 }
             }
         }
-        if self.functions[index].result_fields.is_some() {
-            args.push(format!("ptr {}", into.unwrap_or("null")));
+        if let Some(fields) = self.functions[index].result_fields {
+            let local = into.is_none().then(|| self.temporary(fields)).flatten();
+            args.push(format!(
+                "ptr {}",
+                into.or(local.as_deref()).unwrap_or("null")
+            ));
         }
         self.instruction(&format!("call ptr @f{index}({})", args.join(", ")))
     }
@@ -175,7 +191,29 @@ impl Emitter<'_> {
             return None;
         };
         let fields = self.functions[*index].result_fields?;
-        Some(self.instruction(&format!("call ptr @reserve(i64 {})", fields * 8)))
+        Some(self.product_storage(fields))
+    }
+
+    // Neither String nor List String can retain a product. In a function
+    // returning either, reserve at most 32 pointer slots for once-entered
+    // sites. Each has a distinct lifetime through the entire invocation.
+    fn temporary(&mut self, fields: usize) -> Option<String> {
+        self.local_words = self.local_words.checked_sub(fields)?;
+        Some(self.instruction(&format!("alloca [{fields} x ptr], align 8")))
+    }
+
+    fn product_storage(&mut self, fields: usize) -> String {
+        self.temporary(fields)
+            .unwrap_or_else(|| self.instruction(&format!("call ptr @reserve(i64 {})", fields * 8)))
+    }
+
+    fn fold_step(&mut self, step: &Expr, destination: Option<&str>) -> String {
+        // A step can run repeatedly and pass its result to the next
+        // iteration. Never place an alloca in the loop, even for nested folds.
+        let saved = std::mem::take(&mut self.local_words);
+        let value = self.lower_into(step, destination);
+        self.local_words = saved;
+        value
     }
 
     fn lower(&mut self, expr: &Expr) -> String {
@@ -196,6 +234,11 @@ impl Emitter<'_> {
                 let product = self.lower(value);
                 self.field(&product, *index)
             }
+            Expr::Prepend(tail, head) => {
+                let rest = self.lower(tail);
+                let item = self.lower(head);
+                self.instruction(&format!("call ptr @cons(ptr {item}, ptr {rest})"))
+            }
             Expr::Product(fields) => {
                 // Later fields may still read the previous iteration.
                 let values: Vec<_> = fields.iter().map(|field| self.lower(field)).collect();
@@ -204,7 +247,7 @@ impl Emitter<'_> {
                     Some(out) => {
                         self.instruction(&format!("call ptr @product(ptr {out}, i64 {bytes})"))
                     }
-                    None => self.instruction(&format!("call ptr @reserve(i64 {bytes})")),
+                    None => self.product_storage(fields.len()),
                 };
                 for (i, v) in values.iter().enumerate() {
                     let address =
@@ -237,7 +280,7 @@ impl Emitter<'_> {
                 let width = self.instruction(&format!("load i64, ptr {scalar}, align 8"));
                 self.locals.insert(*item, scalar);
                 self.locals.insert(*state, format!("%state{k}"));
-                let result = self.lower_into(step, destination.as_deref());
+                let result = self.fold_step(step, destination.as_deref());
                 writeln!(self.code, "  br label %back{k}").unwrap();
                 self.label(&format!("back{k}"));
                 writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %next{k} = add i64 %i{k}, {width}\n  br label %loop{k}").unwrap();
@@ -257,7 +300,7 @@ impl Emitter<'_> {
                 let head = self.instruction(&format!("load ptr, ptr %cell{k}, align 8"));
                 self.locals.insert(*item, head);
                 self.locals.insert(*state, format!("%state{k}"));
-                let result = self.lower_into(step, destination.as_deref());
+                let result = self.fold_step(step, destination.as_deref());
                 writeln!(self.code, "  br label %back{k}").unwrap();
                 self.label(&format!("back{k}"));
                 writeln!(self.code, "  %step{k} = getelementptr i8, ptr {result}, i64 0\n  %tail{k} = getelementptr ptr, ptr %cell{k}, i64 1\n  %next{k} = load ptr, ptr %tail{k}, align 8\n  br label %loop{k}").unwrap();
