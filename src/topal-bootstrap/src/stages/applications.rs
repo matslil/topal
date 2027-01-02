@@ -381,6 +381,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
             let (source, input, expected) = fixture!($name);
             build(compiler, application, source, $modules);
             execute(application, input, expected);
+            super::inventory::program(source);
             assert!(
                 passed.insert($name.to_owned()),
                 "duplicate run for {}",

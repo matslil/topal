@@ -16,7 +16,9 @@ mod function_containers;
 mod function_products;
 mod generators;
 mod interfaces;
+mod inventory;
 mod libraries;
+mod lint_examples;
 mod list_queries;
 mod locations;
 mod nested;
@@ -434,13 +436,13 @@ fn rebuild_the_compiler_to_a_fixed_point() {
         second == translate(&compiler, SOURCE),
         "published compiler did not reproduce the module"
     );
-    PASSED.take();
+    inventory::start_rebuilt();
     check_programs(&compiler, &application);
     recursion::check(&compiler, &application);
     rational::check(&compiler, &application);
     results::check(&compiler, &application);
     generators::check(&compiler, &application);
-    check_language_inventory();
+    inventory::check_rebuilt();
     let ir = translate(&compiler, include_str!("../tests/fixtures/transform.t"));
     publish(&ir, &application, Entry::Transform).unwrap();
     let value = run(&application, b"fresh");
@@ -694,6 +696,7 @@ fn check_programs(compiler: &Path, application: &Path) {
     products::check(compiler, application);
     record_boundaries::check(compiler, application);
     units::check(compiler, application);
+    lint_examples::check(compiler, application);
     transfer::check(compiler, application);
     libraries::check(compiler, application);
     applications::check(compiler, application);
@@ -1552,43 +1555,7 @@ fn check_closed(compiler: &Path, application: &Path, source: &str, expected: &st
     let output = run(application, b"");
     assert!(output.status.success());
     assert_eq!(output.stdout, expected.as_bytes());
-    PASSED.with_borrow_mut(|passed| {
-        passed.insert(source.to_owned());
-    });
-}
-
-// TOPAL-SELF-COMP-001. Count observations only after native execution
-// and output comparison. The inventory never supplies an executable
-// input. A new file needs its own reviewed positive test first.
-thread_local! {
-    static PASSED: std::cell::RefCell<std::collections::BTreeSet<String>> = const {
-        std::cell::RefCell::new(std::collections::BTreeSet::new())
-    };
-}
-
-fn check_language_inventory() {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/language");
-    let passed = PASSED.take();
-    let mut missing = Vec::new();
-    let mut total = 0;
-    for file in std::fs::read_dir(path).unwrap() {
-        let file = file.unwrap();
-        let path = file.path();
-        if path.extension().is_none_or(|ext| ext != "t") {
-            continue;
-        }
-        assert!(file.file_type().unwrap().is_file(), "{path:?}");
-        total += 1;
-        if !passed.contains(&std::fs::read_to_string(&path).unwrap()) {
-            missing.push(file.file_name());
-        }
-    }
-    missing.sort();
-    assert!(
-        missing.is_empty(),
-        "missing rebuilt compiler runs for {missing:?}"
-    );
-    assert!(total > 0, "missing shared language inventory");
+    inventory::program(source);
 }
 
 // TOPAL-STRING-LITERAL-COMPOSE-001. A generated label must never be
@@ -1762,12 +1729,16 @@ fn check_booleans(compiler: &Path, application: &Path) {
         assert_eq!(value.stdout, expected.as_bytes());
     }
 
+    // TOPAL-EXEC-BLOCK-001 and TOPAL-SYN-BIND-001. A final binding
+    // has no result expression. Its initializer must still be complete.
+    let declarations = bindings.replace("b xor (a and true)", "");
+    check_closed(compiler, application, &declarations, "()\n");
     for invalid in [
         bindings.replace("flip true", "flip \"true\""),
         bindings.replace("a and true", "a and \"true\""),
         bindings.replace("b xor", "b concat"),
         bindings.replace("b is", "a is"),
-        bindings.replace("b xor (a and true)", ""),
+        declarations.replace("b is not (false or a)", "b is"),
         decisions.replace("true then false", "false then false"),
         decisions.replace("true then false", ""),
         decisions.replace("true then false", "true then \"false\""),

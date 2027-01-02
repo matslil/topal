@@ -115,6 +115,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     );
     let ir = translate(compiler, &request);
     assert_eq!(ir.matches("call ptr @predicate.Pass(").count(), 6);
+    super::inventory::program(firewall);
     let rest = include_str!("../../../../examples/data-transfer/rest-controller.t");
     let http = include_str!("../../../../library/std/web/http.t");
     let request = bundle(rest, &[("std web http", http)]);
@@ -126,6 +127,7 @@ pub(super) fn check(compiler: &Path, application: &Path) {
     );
     let ir = translate(compiler, &request);
     assert_eq!(ir.matches("call ptr @predicate.Pass(").count(), 14);
+    super::inventory::program(rest);
 }
 
 #[test]

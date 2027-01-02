@@ -68,6 +68,12 @@ A failed stage stops that chain. Other tests exercise
 unsupported constructs, input rejection, and preservation of an earlier
 output on failed verification.
 
+After rebuilding, the [inventory check](src/stages/inventory.rs) matches
+every Topal source under [examples](../../examples/) against the source
+of a completed check. It distinguishes 360 native runs, two modules
+compiled with their directory applications and three expected rejections.
+Tests name each input explicitly. Discovery only checks coverage.
+
 ## Current boundary
 
 The Topal compiler accepts the supported common subset of `v0.1` and
@@ -84,7 +90,16 @@ Both revisions accept an explicitly empty feature collection. Other
 feature selections and assurance clauses are rejected. Both revisions
 accept declarations, a closed program or declarations followed by a
 closed program. The private builder still requires `v0.1` compiler source.
-Its reader accepts UTF-8 in String literals and comments. Root value
+
+The [linter examples](src/stages/lint_examples.rs) include a root Boolean
+decision with two delayed actions. A final binding, Union or supported
+function declaration with no transform entry yields `()`. The suite also
+uses the declared values and calls each of the four static rules with
+literal facts after checking the original module's signature, pure syntax
+and resource limits. These calls test ordinary compiled Topal expressions.
+No application state or lint execution authority is supplied.
+
+The compiler reader accepts UTF-8 in String literals and comments. Root value
 names also admit a checked subset of NFC Latin and Greek letters,
 pictographs, embedded plus signs and question marks. References to these names use
 the checked initializer operand. Function names and literal tags

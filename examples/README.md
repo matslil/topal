@@ -1,7 +1,8 @@
 # Topal examples
 
-These files are runnable programs for the currently implemented language
-subset. They are both learning material and automated compatibility fixtures.
+This directory contains runnable programs, supporting modules and deliberate
+diagnostic cases. They are both learning material and automated compatibility
+fixtures.
 
 Programs under `language/` demonstrate language features independently of the
 tool which consumes them. The interpreter, source debugger, language server,
@@ -26,10 +27,13 @@ Programs under `language-diagnostics/` are shared malformed or failing language
 examples. Tools use them to compare diagnostics and retained failure behavior;
 they are kept outside the successful `language/` corpus intentionally.
 
-Programs under `linter/` are Topal rule modules rather than applications. They
-explicitly select the `lint` language variant and are admitted by `topal-lint`
-before contained rule execution; the language server opens the same files for
-variant-aware editing support.
+The four `linter/*-rule.t` modules explicitly select the `lint` language variant.
+`topal-lint` checks admission before contained rule execution. The other
+three files demonstrate the source patterns those rules inspect. The
+[Boolean decision](linter/design-pattern-ap-03-boolean-state.t) evaluates
+to `true`. The [state Union](linter/design-pattern-ap-03-state-explosion.t)
+and [protocol binding](linter/design-pattern-ap-04-boolean-protocol.t)
+contain declarations only.
 
 Programs under `data-transfer/` are executable, self-checking application
 policies built over the source standard library. `firewall.t` introduces

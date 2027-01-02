@@ -8,6 +8,31 @@ Use the [bootstrap order](../../se/compiler-bootstrap.md), the five
 compiler row identifies behavior to reproduce. It supplies no evidence
 about [compiler.t](compiler.t).
 
+## Example milestone
+
+All 44 [bootstrap tests](../topal-bootstrap/src/stages.rs) passed on
+Linux x86-64. Stages 2 and 3 produced identical LLVM modules and native
+executables. The [rebuilt compiler check](../topal-bootstrap/src/stages/inventory.rs)
+accounted for every one of the 365 Topal sources in [examples](../../examples).
+
+| Source group | Native programs | Other checks |
+| --- | ---: | --- |
+| Shared language | 322 | All 306 original paths and 16 later additions |
+| Advent of Code | 23 | Golden answers and changed inputs after linking |
+| Data transfer | 3 | Source dependencies and policy results |
+| Directory applications | 2 | Two companion modules compiled with their callers |
+| Debugger | 3 | One expected failure |
+| Linter | 1 | Six declaration files also run unchanged and with explicit callers |
+| Language diagnostics | 0 | Two expected failures |
+
+The 354 programs and six declaration files produced the expected
+output. All three intentional failures exited 65 with no LLVM output.
+See the [build instructions](../topal-bootstrap/README.md#reproduce-the-bootstrap)
+to repeat the checks. The separate standard-library tests, public
+interfaces and production qualification remain open. Multi-file cases
+use explicitly supplied source sets and the application input adapter
+currently accepts ASCII.
+
 ## Starting evidence
 
 At `e2a60ccdc830` the private revision 3 builder constructs a Linux x86-64
@@ -1528,3 +1553,30 @@ then migrate helpers and retire the superseded code as specified by
   compares completed runs to the names in the fixture directory.
   The previous total of 353 omitted the Boolean program under
   `examples/linter`, which also contains declarations and lint rules.
+* **Steps 2 and 3, declaration results and root decisions.**
+  The 353-program revision passed 43 tests, including the native
+  fixed point. Under `TOPAL-EXEC-BLOCK-001`, preserve initializer
+  evaluation and return Unit for a final binding, checked Union
+  or supported function declaration without a transform entry.
+  Under `TOPAL-DECISION-BOOLEAN-001`, reuse the typed branch
+  operations for a root Boolean decision. Check that the generated
+  module evaluates the subject once and calls only on the chosen
+  branch. The [linter cases](../topal-bootstrap/src/stages/lint_examples.rs)
+  run all seven originals at stage one. Further Topal expressions
+  use the two declarations and call all four static rules with
+  literal facts. Check the original rule's size, signature and
+  pure expression budget before use. The four original modules also
+  pass `topal-lint --check-rule` under `TOPAL-LINT-VARIANT-001`.
+  [Coverage](../topal-bootstrap/src/stages/inventory.rs) now checks
+  every source under `examples/` after execution. Keep the two
+  directory dependencies and three expected failures distinct from
+  positive program checks.
+  An earlier test treated the omission of a final Boolean
+  expression as an error. The reference interpreter returned
+  `()` for the preceding bindings and both declaration examples.
+  The test now compares that value and rejects an unfinished
+  initializer separately. The interpreter reports
+  `E-DISCARDED-VALUE` at the subject of the Boolean example.
+  The Topal compiler follows [the decision syntax](../../docs/syntax.md#decision-tables)
+  and [the phrase grammar](../../spec/syntax.md#topal-syn-grammar-001--phrase-grammar),
+  which admit the decision as a source statement.

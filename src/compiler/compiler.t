@@ -13809,10 +13809,44 @@ unindented is fn ((pubs : List String, env : List String, mode : String, result-
     = "root" then root-declaration (pubs, env, body, globals, stamp, line)
     otherwise top-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
+# TOPAL-DECISION-BOOLEAN-001. A Boolean table at the root has
+# one less level of indentation. Use the same delayed branches
+# as a function, with a private Boolean result for the display code.
+root-pending is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  mode
+    = "bad" then bad-file line
+    otherwise (pubs, env, "root-arm", "root", mode, "", body, globals, stamp, line)
+
+root-selected is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  mode
+    = "returned" then (pubs, env, "root-done", "root", "b", "", body, globals, stamp, line)
+    otherwise bad-file line
+
+root-action-kind is fn (row : List String) -> String
+  token is hd row
+  token
+    = "otherwise" then action-kind (tl row)
+    otherwise action-kind (skip-two row)
+
+root-arm-mode is fn ((mode : String, ty : String)) -> String
+  mode
+    = "value" then fold-check (ty, "b", mode)
+    otherwise mode
+
+root-table is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
+  row is tl line
+  phase is root-arm-mode (mode, subject-ty)
+  action is fold-check (root-action-kind row, "returned", phase)
+  form is fold-check (result-ty, "root", action)
+  form
+    = "value" then root-pending (boolean-case (pubs, env, "value", "b", subject-ty, value, body, globals, stamp, row))
+    = "root-arm" then root-selected (remaining-case (pubs, env, subject-ty, "b", "b", "", body, globals, stamp, row))
+    otherwise statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+
 read-line is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> (List String, List String, String, String, String, String, String, String, String, List String)
   indent-word is hd line
   indent-word
-    = "  " then statement (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
+    = "  " then root-table (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     = "    " then decision-line (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, tl line)
     = "" then (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
     otherwise unindented (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
@@ -14537,19 +14571,6 @@ ret ptr %answer
 }
 "
   text-module (globals concat newline concat code, "@application.value", "")
-
-function-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
-  code is close-function (mode, result-ty, subject-ty, value, body)
-  key is call-key ("solve", "s.")
-  context is select-mode (pubs, key)
-  output is find-name (pubs, key concat "/" concat context)
-  entry is "@f." concat (qualified-symbol (pubs, "solve", "s.", context))
-  valid is usable (code, output)
-  valid
-    = "s" then text-module (globals concat code, entry, diagnostic-entry pubs)
-    = "i" then integer-entry (globals concat code, entry)
-    = "n" then integer-entry (globals concat code, entry)
-    otherwise ""
 
 boolean-result is fn ((value : String, body : String, globals : String)) -> String
   records is ir"@yes = private constant {i64, [5 x i8]} {i64 5, [5 x i8] c"true\0A"}, align 8
@@ -15874,17 +15895,62 @@ ordinary-result is fn ((env : List String, mode : String, ty : String, value : S
     = "" then ""
     otherwise closed-result (mode, types, value, body, data concat support)
 
+# TOPAL-EXEC-BLOCK-001. A final binding still evaluates its
+# initializer. A final Union must finish the same validation as
+# a declaration followed by an explicit Unit expression.
+union-result is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
+  valid is fold-check (mode, "value", fold-check (result-ty, "root", subject-ty))
+  valid
+    = "u" then text-result (value, body, globals)
+    otherwise ""
+
+# A checked function with no transform entry contributes a
+# declaration only. Calling it still needs an explicit expression.
+declaration-result is fn ((mode : String, data : String)) -> String
+  mode
+    = "value" then text-result ("@unit", "", data)
+    = "returned" then text-result ("@unit", "", data)
+    otherwise ""
+
+function-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
+  code is close-function (mode, result-ty, subject-ty, value, body)
+  key is call-key ("solve", "s.")
+  context is select-mode (pubs, key)
+  output is find-name (pubs, key concat "/" concat context)
+  entry is "@f." concat (qualified-symbol (pubs, "solve", "s.", context))
+  valid is usable (code, output)
+  valid
+    = "" then declaration-result (mode, globals concat code)
+    = "s" then text-module (globals concat code, entry, diagnostic-entry pubs)
+    = "i" then integer-entry (globals concat code, entry)
+    = "n" then integer-entry (globals concat code, entry)
+    otherwise ""
+
 root-result is fn ((env : List String, mode : String, ty : String, value : String, body : String, globals : String)) -> String
   mode
+    = "root" then text-result ("@unit", body, globals)
+    = "root-arm" then ""
+    = "root-done" then boolean-result ("%chosen", "%chosen = call ptr @root.choice()
+", globals concat "define internal ptr @root.choice() {
+" concat body concat "}
+")
     = "mixed" then mixed-result (env, body, globals, value)
     = "promise" then text-result ("@observation", body, globals concat "@observation = " concat (encode value))
     = "record-value" then record-result (env, value, body, globals)
     otherwise ordinary-result (env, mode, ty, value, body, globals)
 
+file-kind is fn ((mode : String, ty : String)) -> String
+  mode
+    = "bad" then "bad"
+    = "union" then "union"
+    otherwise ty
+
 file-end is fn ((pubs : List String, env : List String, mode : String, result-ty : String, subject-ty : String, value : String, body : String, globals : String, stamp : String, line : List String)) -> String
-  complete is fold-check (hd line, "", result-ty)
+  kind is fold-check (hd line, "", mode)
+  complete is file-kind (kind, result-ty)
   complete
     = "bad" then ""
+    = "union" then union-result (after-sum (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, (Empty String) prepend ")" prepend "("))
     = "root" then root-result (env, mode, subject-ty, value, body, globals)
     otherwise function-end (pubs, env, mode, result-ty, subject-ty, value, body, globals, stamp, line)
 
